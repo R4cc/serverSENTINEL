@@ -42,10 +42,9 @@ type ArchiveDownloadToken = {
 export const archiveDownloadTokens = new Map<string, ArchiveDownloadToken>();
 
 export const filePreviewSizeLimit = 96 * 1024;
-const fileDownloadMaxBytes = config.fileDownloadMaxBytes;
 /**
- * The byte limit alone does not bound a download plan: a tree of empty files costs nothing in bytes but
- * retains one entry object per descendant, and the plan then lives in a global token map for minutes.
+ * Downloads have no byte limit, but a download plan still needs bounds: a tree of empty files costs
+ * nothing in bytes yet retains one entry object per descendant, and the plan then lives in a global token map for minutes.
  * The depth bound additionally stops a compromised node from recursing forever by listing itself as its
  * own child.
  */
@@ -136,13 +135,6 @@ export async function requireFilePathPermission(request: { headers: { cookie?: s
   return requireRequestPermission(request, permission);
 }
 
-function fileDownloadLimitError(size: number): never {
-  throwHttp(413, `Download is larger than ${Math.floor(fileDownloadMaxBytes / 1024 / 1024)} MiB`, {
-    code: "download_size_limit",
-    details: { size, limit: fileDownloadMaxBytes }
-  });
-}
-
 function archiveSegment(name: string) {
   // Letters and digits in any script are kept: zip names are UTF-8, and folding every non-ASCII
   // character to "_" made siblings such as 日本.txt and 中文.txt both "__.txt".
@@ -185,12 +177,7 @@ function publicPathContains(parent: string, child: string) {
   return normalizedParent === "/" || normalizedChild === normalizedParent || normalizedChild.startsWith(`${normalizedParent}/`);
 }
 
-export function assertDownloadSize(totalSize: number) {
-  if (totalSize > fileDownloadMaxBytes) fileDownloadLimitError(totalSize);
-}
-
 export function fileDownloadIntentMode(input: { hasDirectory: boolean; fileCount: number; totalSize: number }) {
-  assertDownloadSize(input.totalSize);
   return input.hasDirectory || (input.fileCount > 1 && (input.fileCount >= fileDownloadZipThresholdCount || input.totalSize >= fileDownloadZipThresholdBytes))
     ? "archive"
     : "individual";
@@ -289,7 +276,6 @@ export async function collectArchiveEntries(
   }
   if (selection.type === "file") {
     total.size += selection.size;
-    assertDownloadSize(total.size);
     entries.push({
       sourcePath: selection.target,
       archivePath,

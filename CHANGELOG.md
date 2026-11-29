@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.12.3 - 2026-11-29
+
+- Downloads from the file manager no longer have a size limit. Files and folders larger than 512 MiB used to fail; they now stream to the browser at any size, including from remote nodes, which now allow a download up to six hours to finish instead of two minutes. The `SERVERSENTINEL_FILE_DOWNLOAD_MAX_BYTES` setting is gone.
+
 ## 26.12.2 - 2026-11-28
 
 - Panel and node processes start faster by loading only their runtime. The panel reads historical resource samples on demand and does less work to reconcile local servers.

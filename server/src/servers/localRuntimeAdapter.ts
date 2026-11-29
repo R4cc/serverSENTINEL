@@ -15,7 +15,7 @@ import { streamDockerLogs, streamLatestServerLog } from "./overview.js";
 import type { ConsoleUpstream } from "./consoleChannel.js";
 import { basename, dirname } from "node:path";
 import { copyServerFile, createServerFolder, deleteServerEntry, fileUploadSizeLimit, listServerDirectory, moveServerEntry, previewServerFile, publicZipExtractionPlan, readServerTextFile, renameServerEntry, resolveUploadTarget, writeRuntimeUpload, writeServerTextFile } from "../runtime/local/fileService.js";
-import { assertDownloadSize, filePreviewSizeLimit, fileZipLimits, toPublicPath } from "../files/fileService.js";
+import { filePreviewSizeLimit, fileZipLimits, toPublicPath } from "../files/fileService.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
 import { extractZipArchive, planZipExtraction } from "../zipArchive.js";
 import { deleteModIcon } from "../mods/icons.js";
@@ -214,21 +214,14 @@ export async function localPreviewFile(server: ManagedServer, target: string) {
 }
 
 export async function localDownloadFile(_server: ManagedServer, target: string) {
-  // Size check and stream come from the same open handle, so the bytes sent are the bytes measured and
-  // a symlink swapped in after validation cannot redirect the read outside the server root.
+  // Size and stream come from the same open handle, so the announced Content-Length matches the bytes
+  // sent and a symlink swapped in after validation cannot redirect the read outside the server root.
   const { stream, size } = await openContainedReadStream(target);
-  try {
-    assertDownloadSize(size);
-  } catch (error) {
-    stream.destroy();
-    throw error;
-  }
   return { filename: basename(target), size, stream };
 }
 
 export async function localDownloadArchive(_server: ManagedServer, entries: FileArchiveEntry[], filename: string) {
   const size = entries.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0);
-  assertDownloadSize(size);
   return {
     filename,
     size,
