@@ -10,7 +10,7 @@ import { multipartUpload } from "../http/multipart.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
 import { getServer } from "../servers/store.js";
 import { operationErrorMessage, requireServerStoppedForMutableConfiguration } from "../servers/lifecycle.js";
-import { archiveDownloadTokens, assertFileRevision, cleanupArchiveDownloadTokens, createArchiveDownloadToken, dedupeDownloadSelections, downloadSelection, fileContentRevision, fileDownloadIntentMode, fileEditLockPath, fileLeaseOwner, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission, assertDownloadSize, prepareDownload, type DownloadSelection } from "../files/fileService.js";
+import { archiveDownloadTokens, assertFileRevision, cleanupArchiveDownloadTokens, createArchiveDownloadToken, dedupeDownloadSelections, downloadSelection, fileContentRevision, fileDownloadIntentMode, fileEditLockPath, fileLeaseOwner, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission, prepareDownload, type DownloadSelection } from "../files/fileService.js";
 import { withTrackedModMutation } from "../mods/modService.js";
 import { fileUploadSizeLimit, safeFileManagerName } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
@@ -183,7 +183,6 @@ app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/server
   await requireFilePathPermission(request, runtime, server, target, "files.download");
   const selection = await downloadSelection(runtime, server, target);
   if (selection.type !== "file") throw new Error("Only files can be downloaded");
-  assertDownloadSize(selection.size);
   const download = await runtime.downloadFile(server, target);
   return reply
     .header("Content-Type", "application/octet-stream")
@@ -210,7 +209,6 @@ app.post<{ Params: { id: string }; Body: { paths?: unknown } }>("/api/servers/:i
   const fileOnly = deduped.every((entry) => entry.type === "file");
   const selectedFileCount = deduped.filter((entry) => entry.type === "file").length;
   const selectedFileSize = deduped.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0);
-  assertDownloadSize(selectedFileSize);
 
   const mode = fileDownloadIntentMode({ hasDirectory: !fileOnly, fileCount: selectedFileCount, totalSize: selectedFileSize });
   if (mode === "individual") {

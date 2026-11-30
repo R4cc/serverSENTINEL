@@ -203,6 +203,15 @@
   opacity: 1;
 }
 
+.consolePromptSending {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--terminal-text) 74%, var(--terminal-bg));
+  font-size: var(--type-meta-size);
+  white-space: nowrap;
+}
+
+.consolePromptSending:empty { position: absolute; }
+
 .consolePromptInput:focus,
 .consolePromptInput:focus-visible {
   outline: none;

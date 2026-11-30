@@ -58,10 +58,31 @@ async function waitForCount(page, count) {
   await page.waitForFunction(count => document.querySelectorAll(".scheduleTableRow").length === count, count);
 }
 
+async function hoverContrast(button) {
+  await button.hover();
+  await button.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+  return button.evaluate(element => {
+    const context = document.createElement("canvas").getContext("2d");
+    const style = getComputedStyle(element);
+    const luminance = color => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const rgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map(value => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    };
+    const pair = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+    return (pair[0] + 0.05) / (pair[1] + 0.05);
+  });
+}
+
 try {
   for (const [engine, width, theme] of [
     [chromium, 1440, "dark"], [chromium, 1440, "light"],
     [chromium, 1024, "dark"], [chromium, 768, "light"],
+    [chromium, 600, "light"],
     [chromium, 390, "dark"], [webkit, 320, "light"]
   ]) {
     const browser = await launchBrowser(engine);
@@ -84,6 +105,11 @@ try {
         await page.goto(harness.baseUrl);
         await page.locator(".scheduleTableRow").waitFor();
         await page.evaluate(() => document.fonts.ready);
+        if (width <= 640) {
+          const search = await page.locator(".scheduleListControls .uiSearchField").boundingBox();
+          const filter = await page.getByRole("combobox", { name: "Filter schedules" }).boundingBox();
+          assert(Math.abs(search.x - filter.x) < 1 && Math.abs(search.width - filter.width) < 1, "Stacked schedule filters have different edges");
+        }
         await capture(page, `${width}-${theme}-initial`);
         const recentRun = page.locator(".scheduledRunItem").first();
         await recentRun.scrollIntoViewIfNeeded();
@@ -109,6 +135,17 @@ try {
         await page.locator(".scheduleRunModalPanel").waitFor();
         await page.keyboard.press("Escape");
         await page.locator(".scheduleRunModalPanel").waitFor({ state: "detached" });
+        if (width === 1440) {
+          await page.getByRole("button", { name: "Add schedule", exact: true }).click();
+          const modal = page.locator(".scheduleModalPanel");
+          const help = modal.getByRole("button", { name: "About wait until empty", exact: true });
+          await help.focus();
+          assert.equal(await help.getAttribute("aria-expanded"), "true");
+          await page.keyboard.press("Escape");
+          assert.equal(await help.getAttribute("aria-expanded"), "false");
+          await page.keyboard.press("Escape");
+          await modal.waitFor({ state: "detached" });
+        }
         for (const [template, name] of [["Nightly restart", "Nightly restart"], ["Hourly save", "Hourly world save"], ["Weekly restart when empty", "Weekly restart when empty"]]) {
           await page.getByRole("button", { name: "Add schedule", exact: true }).click();
           const modal = page.locator(".scheduleModalPanel");
@@ -199,7 +236,12 @@ try {
         await modal.getByRole("button", { name: "Save changes", exact: true }).click();
         await modal.waitFor({ state: "detached" });
         await action(page, "Paused hourly save", "Delete");
-        await page.getByRole("button", { name: "Delete schedule", exact: true }).click();
+        const deleteSchedule = page.getByRole("button", { name: "Delete schedule", exact: true });
+        if (width === 1440) {
+          const ratio = await hoverContrast(deleteSchedule);
+          assert(ratio >= 4.5, `${theme} critical button hover text contrast is ${ratio.toFixed(2)}:1`);
+        }
+        await deleteSchedule.click();
         await waitForCount(page, 4);
         await filter.selectOption("enabled");
         await waitForCount(page, 4);

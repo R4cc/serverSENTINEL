@@ -15,6 +15,7 @@ type FileEditorModalProps = {
   fileOpening: boolean;
   fileOpenFailed: boolean;
   fileReadError: string;
+  fileSaveError?: string;
   fileSaving: boolean;
   editing: boolean;
   editBusy: boolean;
@@ -73,7 +74,7 @@ function EditorLoadingState() {
   );
 }
 
-/** The editor binds CodeMirror's Mod-s, which is Cmd on Apple platforms and Ctrl elsewhere. */
+/** Show the platform's familiar modifier for the editor dialog's save shortcut. */
 const saveShortcutLabel = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘S" : "Ctrl+S";
 
 export function FileEditorModal({
@@ -83,6 +84,7 @@ export function FileEditorModal({
   fileOpening,
   fileOpenFailed,
   fileReadError,
+  fileSaveError = "",
   fileSaving,
   editing,
   editBusy,
@@ -129,7 +131,11 @@ export function FileEditorModal({
   return (
     <>
       {selectedPath && (
-        <DialogSurface mobileFullscreen backdrop="fileEditorBackdrop" dismissible={canCloseEditor} className="modalPanel fileEditorModal" labelledBy="file-editor-title" onClose={onRequestClose}>
+        <DialogSurface mobileFullscreen backdrop="fileEditorBackdrop" dismissible={canCloseEditor} className="modalPanel fileEditorModal" labelledBy="file-editor-title" onClose={onRequestClose} onKeyDown={(event) => {
+          if (event.key.toLowerCase() !== "s" || (!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (!saveDisabled) onSave();
+        }}>
           <header className="fileEditorHeader">
             <div>
               <h2 id="file-editor-title">{editorFileName}</h2>
@@ -164,7 +170,7 @@ export function FileEditorModal({
               </div>
             </div>
             {editingRestriction && <p className="fileEditorRestrictionReason" role="status">{editingRestriction}</p>}
-            <div className={`fileEditorMainArea${fileReadError && !fileOpenFailed ? " hasReadError" : ""}`}>
+            <div className={`fileEditorMainArea${(fileReadError || fileSaveError) && !fileOpenFailed ? " hasReadError" : ""}`}>
               {fileOpening ? (
                 <div className="fileEditorStateFill">
                   <CodeLoadingSkeleton label="Opening file" />
@@ -182,6 +188,7 @@ export function FileEditorModal({
                       />
                     </div>
                   )}
+                  {fileSaveError && <InlineState tone="error" title="Could not save this file" message={`${fileSaveError} Your changes are still in the editor.`} />}
                   {!fileOpenFailed && (
                     <EditorLoadBoundary key={selectedPath}>
                       <Suspense fallback={<EditorLoadingState />}>
@@ -190,9 +197,7 @@ export function FileEditorModal({
                           fileName={editorFileName}
                           value={editorText}
                           disabled={editorDisabled}
-                          saveDisabled={saveDisabled}
                           onChange={onTextChange}
-                          onSave={onSave}
                           onCursorChange={setCursor}
                         />
                       </Suspense>

@@ -114,6 +114,27 @@ try {
       await page.reload();
       await page.locator(".appShell").waitFor();
 
+      if (width === 1440) {
+        const switcher = page.getByRole("button", { name: /^Switch server/ });
+        await switcher.focus();
+        await page.keyboard.press("Enter");
+        const menu = page.getByRole("menu", { name: /^Switch server/ });
+        await menu.waitFor();
+        await page.keyboard.press("Tab");
+        await menu.waitFor({ state: "detached" });
+        assert(await page.getByRole("button", { name: "Overview", exact: true }).evaluate(element => element === document.activeElement));
+
+        const details = page.getByRole("button", { name: "Details", exact: true }).first();
+        await details.click();
+        const drawer = page.getByRole("dialog");
+        await drawer.waitFor();
+        await page.keyboard.press("Shift+Tab");
+        assert(await drawer.evaluate(element => element.contains(document.activeElement)), "Reverse Tab left the open node drawer");
+        await page.keyboard.press("Escape");
+        await drawer.waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Details");
+      }
+
       await openPage(page, "mods");
       await page.locator(".modsWorkspaceRow").first().waitFor();
       const installed = page.getByRole("searchbox", { name: "Search installed mods", exact: true });

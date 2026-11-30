@@ -71,6 +71,7 @@ export function useFileEditorSession({
   const [fileLeaseMessage, setFileLeaseMessage] = useState("");
   const dirty = editorText !== savedEditorText;
   const [fileReadError, setFileReadError] = useState("");
+  const [fileSaveErrorMessage, setFileSaveErrorMessage] = useState("");
   const [fileOpenFailed, setFileOpenFailed] = useState(false);
   const [fileOpening, setFileOpening] = useState(false);
   const [fileSaving, setFileSaving] = useState(false);
@@ -182,6 +183,7 @@ export function useFileEditorSession({
     setFileLeaseBusy(false);
     setFileLeaseMessage("");
     setFileReadError("");
+    setFileSaveErrorMessage("");
     setFileOpenFailed(false);
     setFileOpening(false);
     setFileSaving(false);
@@ -339,7 +341,7 @@ export function useFileEditorSession({
     setFileSaving(true);
     setNotice("");
     setFileReadError("");
-    setFileOpenFailed(false);
+    setFileSaveErrorMessage("");
     const pathError = validateSafePath(selectedPath);
     if (pathError) {
       setNotice(pathError);
@@ -396,8 +398,7 @@ export function useFileEditorSession({
         setFileEditMode(false);
         setFileLeaseMessage(saveError.message);
       }
-      setFileReadError(saveError.message);
-      setFileOpenFailed(false);
+      setFileSaveErrorMessage(saveError.message);
       setNotice(saveError.message);
       notify("error", saveError.message);
     } finally {
@@ -421,6 +422,7 @@ export function useFileEditorSession({
       fileOpening,
       fileOpenFailed,
       fileReadError,
+      fileSaveError: fileSaveErrorMessage,
       fileSaving,
       fileEditMode,
       fileLeaseBusy,

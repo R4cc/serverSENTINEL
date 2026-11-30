@@ -75,6 +75,7 @@ export function FilesPage({
     fileOpening,
     fileOpenFailed,
     fileReadError,
+    fileSaveError,
     fileSaving,
     fileEditMode,
     fileLeaseBusy,
@@ -112,6 +113,7 @@ export function FilesPage({
   const [fileDropTargetPath, setFileDropTargetPath] = useState("");
   const initialFilesLoading = filesLoading && !filesLoaded;
   const operationLabel = fileOperationBusy === "upload" ? "Uploading file…"
+    : fileOperationBusy === "download" ? "Preparing download…"
     : fileOperationBusy === "new-folder" ? "Creating folder…"
       : fileOperationBusy === "rename" ? "Renaming item…"
         : fileOperationBusy === "move" ? "Moving item…"
@@ -723,6 +725,7 @@ export function FilesPage({
         fileOpening={fileOpening}
         fileOpenFailed={fileOpenFailed}
         fileReadError={fileReadError}
+        fileSaveError={fileSaveError}
         fileSaving={fileSaving}
         editing={fileEditMode}
         editBusy={fileLeaseBusy}

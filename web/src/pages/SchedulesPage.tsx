@@ -477,7 +477,7 @@ export function SchedulePage({
       />
 
       {disabled && disabledReason && !saveRunning && (
-        <InlineState tone="warning" title="Schedules are unavailable" message={disabledReason} />
+        <InlineState tone="warning" title="Schedule changes are unavailable" message={disabledReason} />
       )}
 
       {error && (
@@ -635,7 +635,7 @@ export function SchedulePage({
                         triggerClassName="scheduleActionMenuTrigger"
                         portal
                         menuClassName="scheduleActionMenuPopover"
-                        disabled={disabled}
+                        disabled={disabled && !schedule.recentRuns?.length}
                         items={[
                           {
                             id: "run-now",

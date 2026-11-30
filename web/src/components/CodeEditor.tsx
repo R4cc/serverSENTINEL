@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { type Extension } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { search } from "@codemirror/search";
 import { tags } from "@lezer/highlight";
 import { editorLanguageKind, type EditorLanguageKind } from "./editorLanguage";
@@ -16,9 +16,7 @@ type CodeEditorProps = {
   fileName: string;
   value: string;
   disabled: boolean;
-  saveDisabled: boolean;
   onChange: (value: string) => void;
-  onSave: () => void;
   /** Where the caret is, for the editor's status line. */
   onCursorChange?: (cursor: EditorCursor) => void;
 };
@@ -220,19 +218,13 @@ export default function CodeEditor({
   fileName,
   value,
   disabled,
-  saveDisabled,
   onChange,
-  onSave,
   onCursorChange
 }: CodeEditorProps) {
   const onChangeRef = useRef(onChange);
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
-  const onSaveRef = useRef(onSave);
-  const saveDisabledRef = useRef(saveDisabled);
   onChangeRef.current = onChange;
-  onSaveRef.current = onSave;
-  saveDisabledRef.current = saveDisabled;
 
   const handleChange = useCallback((nextValue: string) => {
     onChangeRef.current(nextValue);
@@ -245,35 +237,25 @@ export default function CodeEditor({
       syntaxHighlighting(serverSentinelHighlightStyle, { fallback: true }),
       language,
       editorSearchExtension,
+      EditorView.contentAttributes.of({ "aria-label": `Edit ${fileName}`, "aria-readonly": String(disabled) }),
       EditorView.updateListener.of((update) => {
         if (!update.selectionSet && !update.docChanged) return;
         const head = update.state.selection.main.head;
         const line = update.state.doc.lineAt(head);
         onCursorChangeRef.current?.({ line: line.number, column: head - line.from + 1 });
-      }),
-      keymap.of([
-        {
-          key: "Mod-s",
-          preventDefault: true,
-          run: () => {
-            if (!saveDisabledRef.current) onSaveRef.current();
-            return true;
-          }
-        }
-      ])
+      })
     ],
-    [language]
+    [disabled, fileName, language]
   );
 
   return (
     <CodeMirror
-      aria-label={`Edit ${fileName}`}
       basicSetup={disabled ? readOnlyBasicSetup : editableBasicSetup}
       className={`fileCodeEditor${disabled ? " fileCodeEditor-disabled" : ""}`}
       editable={!disabled}
       extensions={extensions}
       height="100%"
-      indentWithTab
+      indentWithTab={false}
       minHeight="100%"
       onChange={handleChange}
       onCreateEditor={revealMeasuredEditor}

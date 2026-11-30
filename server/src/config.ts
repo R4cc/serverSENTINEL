@@ -159,7 +159,6 @@ export const config = {
   setupToken: optionalSecretEnv("SERVERSENTINEL_SETUP_TOKEN"),
   /** How long an uploaded import archive may sit unconsumed before maintenance reclaims its space. */
   importRetentionMs: parseHourDurationEnv("SERVERSENTINEL_IMPORT_RETENTION_HOURS", 6),
-  fileDownloadMaxBytes: parseByteLimitEnv("SERVERSENTINEL_FILE_DOWNLOAD_MAX_BYTES", 512 * 1024 * 1024),
   fileDownloadZipThresholdBytes: parseByteLimitEnv("SERVERSENTINEL_FILE_DOWNLOAD_ZIP_THRESHOLD_BYTES", 128 * 1024 * 1024),
   fileDownloadZipThresholdCount: parseCountLimitEnv("SERVERSENTINEL_FILE_DOWNLOAD_ZIP_THRESHOLD_COUNT", 10),
   fileZipMaxEntries: parseCountLimitEnv("SERVERSENTINEL_FILE_ZIP_MAX_ENTRIES", 10_000),

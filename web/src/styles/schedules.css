@@ -1642,7 +1642,7 @@
   .scheduleWorkspaceToolbar .uiToolbarSecondary { width: 100%; }
   .scheduleWorkspaceContext { width: 100%; }
   .scheduleListControls { align-items: stretch; flex-direction: column; padding-inline: var(--space-4); }
-  .scheduleListControls .uiSearchField { max-width: none; }
+  .scheduleListControls .uiSearchField { width: 100%; max-width: none; }
   .scheduleListControls > select { width: 100%; }
   .scheduleCardHeader .uiPanelHeaderCopy { flex: 1; }
   .scheduleCardHeader .uiPanelHeaderActions { margin-left: 44px; }

@@ -4,6 +4,7 @@ import { recallNextCommand, recallPreviousCommand, type TerminalHistoryState } f
 
 type ConsolePromptProps = {
   canSendCommands: boolean;
+  sending?: boolean;
   disabledReason: string;
   commandHistory: string[];
   /** The console's own type size, so the command line is set like the output above it. */
@@ -21,7 +22,7 @@ type ConsolePromptProps = {
  * the line on every keystroke and every batch of arriving output. The browser does all of it, and a
  * caret it owns cannot be caught mid-redraw by a frame that lands at the wrong moment.
  */
-export function ConsolePrompt({ canSendCommands, disabledReason, commandHistory, fontSize, onCommand }: ConsolePromptProps) {
+export function ConsolePrompt({ canSendCommands, sending = false, disabledReason, commandHistory, fontSize, onCommand }: ConsolePromptProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState("");
   // Where arrow-key recall currently sits, and what was typed before it started.
@@ -73,9 +74,10 @@ export function ConsolePrompt({ canSendCommands, disabledReason, commandHistory,
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const command = value.trim();
+    if (!command || sending) return;
     setValue("");
     setHistory({ index: null, draft: "" });
-    if (command) onCommand(command);
+    onCommand(command);
   }
 
   if (!canSendCommands) {
@@ -112,6 +114,7 @@ export function ConsolePrompt({ canSendCommands, disabledReason, commandHistory,
         spellCheck={false}
         enterKeyHint="send"
       />
+      <span className="consolePromptSending" role="status">{sending ? "Sending command…" : ""}</span>
     </form>
   );
 }

@@ -24,7 +24,6 @@ import { parseCookies, sessionExpired, sessionMaxAgeSeconds } from "./auth/sessi
 import { dockerHostPortBindings } from "./core.js";
 import { allocateQueryPort, findExistingServerPortConflict, normalizeCreateServerPorts, unresolvedServerPortIssues } from "./servers/ports.js";
 import {
-  assertDownloadSize,
   assertFileRevision,
   dedupeDownloadSelections,
   fileContentRevision,
@@ -406,8 +405,9 @@ describe("file download planning", () => {
     expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 2, totalSize: 128 * 1024 * 1024 })).toBe("archive");
   });
 
-  it("rejects downloads above the configured hard cap", () => {
-    expect(() => assertDownloadSize(512 * 1024 * 1024 + 1)).toThrow("Download is larger");
+  it("plans downloads of any size", () => {
+    expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 1, totalSize: 8 * 1024 * 1024 * 1024 })).toBe("individual");
+    expect(fileDownloadIntentMode({ hasDirectory: true, fileCount: 3, totalSize: 8 * 1024 * 1024 * 1024 })).toBe("archive");
   });
 
   it("deduplicates child paths when their parent folder is selected", () => {

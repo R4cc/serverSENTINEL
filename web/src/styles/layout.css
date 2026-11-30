@@ -228,7 +228,9 @@ button .buttonIcon {
 .sideNav button {
   position: relative;
   width: 100%;
-  min-height: var(--sidebar-row-height);
+  /* Navigation rows stand 20% taller than the shared sidebar row so the page list
+     reads less cramped; on touch layouts this still clears the 44px target. */
+  min-height: calc(var(--sidebar-row-height) * 1.2);
   display: flex;
   align-items: center;
   justify-content: flex-start;

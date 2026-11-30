@@ -34,6 +34,13 @@ const modrinthCommandTimeoutMs = 5 * 60 * 1000;
 const archiveCommandTimeoutMs = 30 * 60 * 1000;
 const exportTransferTimeoutMs = 6 * 60 * 60 * 1000;
 /**
+ * File downloads have no size cap, and the transfer deadline covers the whole body rather than idle
+ * time, so it has to allow a multi-gigabyte file over a slow link just as an export does.
+ */
+const fileDownloadTransferTimeoutMs = exportTransferTimeoutMs;
+/** Sent as the transfer ceiling; the node's own default when the field is absent is far smaller. */
+const unlimitedTransferBytes = Number.MAX_SAFE_INTEGER;
+/**
  * A node does not answer `server.stop` or `server.restart` until Docker has taken the container
  * down, and Docker waits out the Minecraft stop timeout before it kills the JVM. The panel has to
  * outlast that whole window plus the node's own round trip, or it reports a timeout for a stop that
@@ -456,7 +463,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
 
   async downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult> {
     const binaryNode = await this.binaryTransferNode(server);
-    const download = await this.connections.download(binaryNode, "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, config.fileDownloadMaxBytes, transferCommandTimeoutMs);
+    const download = await this.connections.download(binaryNode, "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileDownloadTransferTimeoutMs);
     if (download.size === undefined) throw new Error("Node omitted file download size");
     return { ...download, size: download.size };
   }

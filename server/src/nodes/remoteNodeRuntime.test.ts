@@ -636,7 +636,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
     await runtime.installMod(server, { projectId: "fabric-api" });
 
     expect(calls).toEqual([
-      { command: "files.download", timeoutMs: 120_000 },
+      { command: "files.download", timeoutMs: 6 * 60 * 60 * 1000 },
       { command: "files.upload", timeoutMs: 120_000 },
       { command: "mods.upload", timeoutMs: 120_000 },
       { command: "mods.list", timeoutMs: 30_000 },
@@ -654,7 +654,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
     await drain(archive.stream);
 
     expect(calls).toEqual([
-      { command: "files.download", timeoutMs: 120_000 }
+      { command: "files.download", timeoutMs: 6 * 60 * 60 * 1000 }
     ]);
   });
 });

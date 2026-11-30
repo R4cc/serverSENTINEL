@@ -6,6 +6,8 @@ const focusableSelector = [
   "input:not([disabled])",
   "select:not([disabled])",
   "textarea:not([disabled])",
+  "details > summary:first-of-type",
+  '[contenteditable]:not([contenteditable="false"])',
   '[tabindex]:not([tabindex="-1"])'
 ].join(", ");
 
@@ -22,8 +24,8 @@ if (typeof document !== "undefined") {
   const trackingWindow = window as DialogTrackingWindow;
   if (!trackingWindow.__serverSentinelDialogTriggerTracking) {
     document.addEventListener("pointerdown", (event) => {
-      if (event.target instanceof HTMLElement) {
-        trackingWindow.__serverSentinelDialogTrigger = event.target.closest<HTMLElement>(focusableSelector) || event.target;
+      if (event.target instanceof Element) {
+        trackingWindow.__serverSentinelDialogTrigger = event.target.closest<HTMLElement>(focusableSelector);
         trackingWindow.__serverSentinelDialogTriggerAt = performance.now();
       }
     }, true);
@@ -84,7 +86,10 @@ export function useDialogFocus<T extends HTMLElement>({
       if (event.key !== "Tab") return;
 
       const dialog = dialogRef.current;
-      const focusable = Array.from(dialog?.querySelectorAll<HTMLElement>(focusableSelector) ?? []);
+      const focusable = Array.from(dialog?.querySelectorAll<HTMLElement>(focusableSelector) ?? []).filter((element) => (
+        element.getAttribute("tabindex") === null || element.tabIndex >= 0
+      ) && !element.matches(":disabled") && !element.closest("[inert]")
+        && element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
       if (!focusable.length) {
         event.preventDefault();
         dialog?.focus({ preventScroll: true });
@@ -93,10 +98,12 @@ export function useDialogFocus<T extends HTMLElement>({
 
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !dialog?.contains(document.activeElement))) {
+      const active = document.activeElement;
+      const focusNeedsBoundary = active === dialog || !dialog?.contains(active);
+      if (event.shiftKey && (active === first || focusNeedsBoundary)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !dialog?.contains(document.activeElement))) {
+      } else if (!event.shiftKey && (active === last || focusNeedsBoundary)) {
         event.preventDefault();
         first.focus();
       }

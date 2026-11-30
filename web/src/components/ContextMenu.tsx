@@ -61,6 +61,7 @@ export function ContextMenuSurface({
             ref={(node) => { if (itemRefs) itemRefs.current[index] = node; }}
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className={`actionMenuItem ${item.critical ? "actionMenuItem--critical" : ""} ${item.active ? "actionMenuItem--active" : ""}`.trim()}
             disabled={item.disabled}
             aria-current={item.active ? "true" : undefined}
@@ -118,6 +119,7 @@ export function ContextMenu({
       if (!menuRef.current?.contains(event.target as Node)) dismiss();
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!menuRef.current?.contains(document.activeElement) && document.activeElement !== returnFocus) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -128,6 +130,7 @@ export function ContextMenu({
       }
       if (event.key === "Tab") {
         onClose();
+        if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
         return;
       }
       focusNextMenuItem(event, itemRefs.current);

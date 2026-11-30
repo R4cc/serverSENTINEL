@@ -53,7 +53,7 @@ try {
         runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", runtimeVersion: "0.16.10", javaMajorVersion: 21, jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
         dockerContainer: "survival", dockerImage: "eclipse-temurin:21-jre", hasDockerContainer: true,
         dockerPorts: "25565:25565/tcp,25566:25566/udp,8123:8123/tcp", javaArgs: "-Xms2G -Xmx4G -XX:+UseG1GC",
-        startOnNodeStart: false, createdAt: now, updatedAt: now
+        startOnNodeStart: false, managedPorts: [], createdAt: now, updatedAt: now
       };
       const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready", totalMemory: 32 * 1024 ** 3 }];
       let running = false;
@@ -112,12 +112,22 @@ try {
         await page.locator("#properties-query-port").fill("25565");
         assert(await page.getByRole("button", { name: "Save changes", exact: true }).isDisabled(), "Conflicting ports can be saved");
         await page.getByText("Server port and Query port must be different.", { exact: true }).waitFor();
+        if (width === 1440 && theme === "dark") {
+          server.displayName = "Survival refreshed";
+          server.updatedAt = new Date().toISOString();
+          await page.getByRole("button", { name: "Refresh server status", exact: true }).click();
+          await page.locator(".activeServerStrip").getByText("Survival refreshed", { exact: true }).waitFor();
+          assert.equal(await name.inputValue(), "Survival");
+          assert.equal(await page.locator("#properties-query-port").inputValue(), "25565");
+          await capture(page, "desktop-port-draft-after-refresh");
+        }
         await capture(page, `${width}-${theme}-invalid`);
         await page.getByRole("button", { name: "Discard", exact: true }).click();
         await page.locator(".propertiesSaveDock").waitFor({ state: "detached" });
         assert.equal(await minimum.inputValue(), "2");
         assert.equal(await maximum.inputValue(), "4");
         assert.equal(await page.locator("#properties-query-port").inputValue(), "25566");
+        assert.equal(await name.inputValue(), server.displayName);
 
         await name.fill("Survival Updated");
         await page.locator(".propertiesStartupToggle").click();
