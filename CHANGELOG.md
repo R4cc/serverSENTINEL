@@ -3,6 +3,7 @@
 ## 26.12.3 - 2026-11-29
 
 - Downloads from the file manager no longer have a size limit. Files and folders larger than 512 MiB used to fail; they now stream to the browser at any size, including from remote nodes, which now allow a download up to six hours to finish instead of two minutes. The `SERVERSENTINEL_FILE_DOWNLOAD_MAX_BYTES` setting is gone.
+- Sidebar navigation entries are 20% taller, which gives the page list more room to breathe and a larger click target.
 
 ## 26.12.2 - 2026-11-28
 
