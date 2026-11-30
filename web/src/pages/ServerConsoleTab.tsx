@@ -38,6 +38,7 @@ export function ServerConsoleTab({
   generation,
   entries,
   canSendCommands,
+  commandSending,
   disabledReason,
   commandHistory,
   fontSize,
@@ -50,6 +51,7 @@ export function ServerConsoleTab({
   generation: number;
   entries: ConsoleLine[];
   canSendCommands: boolean;
+  commandSending: boolean;
   disabledReason: string;
   commandHistory: string[];
   fontSize: ConsoleFontSize;
@@ -168,6 +170,7 @@ export function ServerConsoleTab({
             ) : <TerminalLoadingSkeleton />}
             <ConsolePrompt
               canSendCommands={canSendCommands}
+              sending={commandSending}
               disabledReason={disabledReason}
               commandHistory={commandHistory}
               fontSize={fontSize}

@@ -36,7 +36,7 @@ const bundle = await build({
       const s = session.state, a = session.actions;
       return <FileEditorModal selectedPath={s.selectedPath} editorText={s.editorText}
         dirty={s.dirty} fileOpening={s.fileOpening} fileOpenFailed={s.fileOpenFailed}
-        fileReadError={s.fileReadError} fileSaving={s.fileSaving} editing={s.fileEditMode}
+        fileReadError={s.fileReadError} fileSaveError={s.fileSaveError} fileSaving={s.fileSaving} editing={s.fileEditMode}
         editBusy={s.fileLeaseBusy} editMessage={s.fileLeaseMessage} editDisabled={false}
         editorDisabled={!s.fileEditMode} saveDisabled={!s.fileEditMode || s.fileSaving || !s.dirty}
         discardRequestOpen={!!s.discardEditorRequest} onTextChange={a.setEditorText}
@@ -104,10 +104,23 @@ try {
   };
 
   await open(); await edit();
+  const editor = page.getByRole('textbox', { name: 'Edit a.txt', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'a.txt', exact: true });
+  const focused = locator => locator.evaluate(element => element === document.activeElement);
+  await page.locator('[data-file-code-editor-measured="true"] .cm-content[aria-readonly="false"]').waitFor();
+  await editor.focus();
+  await page.keyboard.press('Shift+Tab');
+  assert(await focused(dialog.getByRole('button', { name: 'Copy entire file', exact: true })),
+    `Shift+Tab from editor focused ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 240))}`);
+  await page.keyboard.press('Tab');
+  assert(await focused(editor));
+  await page.keyboard.press('Tab');
+  assert(await focused(dialog.getByRole('button', { name: 'Cancel', exact: true })));
   await action('setEditorText', 'sent');
   await page.evaluate(() => window.heartbeat());
   const heartbeat = await request('POST', '/heartbeat');
-  await action('saveFile');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).focus();
+  await page.keyboard.press('Control+s');
   const save = await request('PUT', '/file');
   await page.locator('.cm-content[contenteditable="true"]').waitFor();
   await action('setEditorText', 'newer text');
@@ -122,6 +135,13 @@ try {
   assert.equal((await state()).discardEditorRequest.action, 'close');
   await action('setDiscardEditorRequest', null);
   assert.equal((await edit('lease2')).revision, 'r2');
+  await editor.focus();
+  await page.keyboard.press('Control+s');
+  await finish(await request('PUT', '/file'), 'Injected save failure', true);
+  await dialog.getByText('Could not save this file', { exact: true }).waitFor();
+  assert.equal((await state()).editorText, 'newer text');
+  assert.equal((await state()).fileReadError, '');
+  assert(await dialog.getByRole('button', { name: 'Save', exact: true }).isEnabled());
   await action('saveFile');
   await finish(await request('PUT', '/file'), { revision: 'r3' });
   assert.equal((await state()).dirty, false);

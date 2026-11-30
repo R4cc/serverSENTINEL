@@ -35,7 +35,7 @@
 .textLinkButton { border-color: transparent; background: transparent; color: var(--accent); box-shadow: none; }
 .textLinkButton:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--sentinel-accent-strong); }
 .uiButton--critical { border-color: var(--sentinel-danger); background: var(--sentinel-danger); color: var(--swiss-white); box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 0.16); }
-.uiButton--critical:hover:not(:disabled) { border-color: color-mix(in srgb, var(--sentinel-danger) 88%, var(--text)); background: color-mix(in srgb, var(--sentinel-danger) 88%, var(--text)); color: var(--swiss-white); }
+.uiButton--critical:hover:not(:disabled) { border-color: var(--control-critical-hover); background: var(--control-critical-hover); color: var(--swiss-white); }
 .uiButton--compact { min-height: var(--control-height-compact); padding-inline: var(--space-3); font-size: var(--type-meta-size); }
 .uiButton--icon,
 .iconButton,

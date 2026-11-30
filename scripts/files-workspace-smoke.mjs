@@ -126,9 +126,25 @@ try {
   assert.equal(await page.evaluate(() => window.workspace.data.filePreview.data.content), "current server");
   assert.equal(await page.evaluate(() => window.workspace.data.filePreview.error), "");
 
+  const download = page.getByRole("button", { name: "Download selected items", exact: true });
+  await download.click();
+  await page.getByRole("status").filter({ hasText: "Preparing download…" }).waitFor();
+  assert(await download.isDisabled());
+  await finish(await request("/files/download/intent"), "Injected download failure", true);
+  await page.getByRole("status").filter({ hasText: "Preparing download…" }).waitFor({ state: "hidden" });
+  assert.match(await page.evaluate(() => window.notifications.at(-1)[1]), /Injected download failure/);
+
   await page.locator('input[type="file"]').setInputFiles({ name: "alpha.txt", mimeType: "text/plain", buffer: Buffer.from("replacement") });
   assert.match(await page.evaluate(() => window.notifications.at(-1)[1]), /already exists/);
-  assert.equal(await page.evaluate(() => window.requests.filter(r => r.options.method === "POST").length), 0, "Known duplicates must be rejected before upload");
+  assert.equal(await page.evaluate(() => window.requests.filter(r => r.options.method === "POST" && !r.url.endsWith("/files/download/intent")).length), 0, "Known duplicates must be rejected before upload");
+  const alphaRow = page.getByRole("rowheader", { name: "alpha.txt", exact: true });
+  await alphaRow.focus();
+  await page.keyboard.press("Shift+F10");
+  const contextMenu = page.getByRole("menu", { name: "File actions", exact: true });
+  await contextMenu.waitFor();
+  await page.keyboard.press("Tab");
+  await contextMenu.waitFor({ state: "detached" });
+  assert(await page.evaluate(() => Boolean(document.activeElement?.closest(".fileTableRow"))), "Tab did not continue from the invoking file row");
   await action("clearFileSelection");
   for (const width of [1440, 768, 390, 320]) {
     for (const theme of ["themeLight", "themeDark"]) {

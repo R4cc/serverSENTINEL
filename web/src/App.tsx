@@ -2413,6 +2413,7 @@ export default function App() {
                 generation={consoleGeneration}
                 entries={logs}
                 canSendCommands={canSendConsoleCommands}
+                commandSending={commandSending}
                 disabledReason={consoleCommandDisabledReason}
                 commandHistory={commandHistory}
                 fontSize={consoleFontSize}
@@ -2494,6 +2495,7 @@ export default function App() {
               <section className="tabPage settingsPage layoutWide">
                 <Suspense fallback={<FeaturePageLoadingSkeleton label="Loading server properties" page="properties" />}>
                   <ServerEditForm
+                    key={activeServer.id}
                     server={activeServer}
                     totalMemory={activeNode.totalMemory || effectiveAppState.totalMemory}
                     onSubmit={updateServer}

@@ -240,8 +240,10 @@ export function ServerEditForm({
     max: clampNumber(initialMaximumHeapGb, memoryBounds.min, memoryBounds.max),
     args: wizardJavaArgs(clampNumber(initialMinimumHeapGb, memoryBounds.min, memoryBounds.max), clampNumber(initialMaximumHeapGb, memoryBounds.min, memoryBounds.max), initialJavaArgs)
   });
-  const [serverPort, setServerPort] = useState(() => serverPortForServer(server));
-  const [queryPort, setQueryPort] = useState(() => queryPortForServer(server));
+  const persistedServerPort = serverPortForServer(server);
+  const persistedQueryPort = queryPortForServer(server);
+  const [serverPort, setServerPort] = useState(persistedServerPort);
+  const [queryPort, setQueryPort] = useState(persistedQueryPort);
   const [startOnNodeStart, setStartOnNodeStart] = useState(server.startOnNodeStart ?? false);
   const [resetVersion, setResetVersion] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -253,13 +255,10 @@ export function ServerEditForm({
   const memoryWarning = maximumHeapGb > memoryBounds.max * 0.8;
 
   useEffect(() => {
-    resetFormState();
-  }, [server.id, server.updatedAt]);
-
-  useEffect(() => {
-    setServerPort(serverPortForServer(server));
-    setQueryPort(queryPortForServer(server));
-  }, [server.id, server.dockerPorts, server.managedPorts]);
+    // Background refreshes deliver fresh records, including during an edit. Only a clean form
+    // follows those records automatically. Discard still resets to the latest persisted values.
+    if (!dirty) resetFormState();
+  }, [server.id, server.updatedAt, persistedServerPort, persistedQueryPort, dirty]);
 
   function resetFormState() {
     const nextJavaArgs = server.javaArgs || memoryArgs(parseMaxMemoryGb(server.javaArgs));
@@ -271,8 +270,8 @@ export function ServerEditForm({
     setServerJar(server.runtimeProfile.jarArtifact.filename);
     setDockerContainer(server.dockerContainer || "");
     resetMemory(nextMinimum, nextMaximum, nextJavaArgs);
-    setServerPort(serverPortForServer(server));
-    setQueryPort(queryPortForServer(server));
+    setServerPort(persistedServerPort);
+    setQueryPort(persistedQueryPort);
     setStartOnNodeStart(server.startOnNodeStart ?? false);
     setResetVersion((current) => current + 1);
     setDirty(false);

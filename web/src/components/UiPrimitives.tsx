@@ -204,7 +204,8 @@ export function HelpTooltip({
           && !(event.relatedTarget instanceof Node && contentRef.current?.contains(event.relatedTarget))) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
           event.stopPropagation();
           buttonRef.current?.focus();
           pinnedRef.current = false;

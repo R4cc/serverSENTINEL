@@ -37,6 +37,9 @@ try {
       const errors = [];
       const failedRequests = [];
       let overviewRequests = 0;
+      const submittedCommands = [];
+      let completeFirstCommand;
+      const commandInFlight = new Promise(resolve => { completeFirstCommand = resolve; });
       page.on("pageerror", error => errors.push(error.message));
       // Navigation deliberately aborts unrelated reads; retain them only as loading diagnostics.
       page.on("requestfailed", request => failedRequests.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`));
@@ -75,7 +78,7 @@ try {
         } else ws.send(backlog);
         onConnect?.();
       });
-      await page.route("**/api/**", route => {
+      await page.route("**/api/**", async route => {
         const path = new URL(route.request().url()).pathname;
         const json = body => route.fulfill({ json: body });
         if (path === "/api/auth/session") return json({ ...session, demo: false });
@@ -87,6 +90,11 @@ try {
           return json({ events: [], activity: {} });
         }
         if (path.endsWith("/files")) return json({ path: "/", entries: [] });
+        if (path.endsWith("/command") && route.request().method() === "POST") {
+          submittedCommands.push(route.request().postDataJSON().command);
+          if (submittedCommands.length === 1) await commandInFlight;
+          return json({ ok: true });
+        }
         if (path.endsWith("/console")) return json({ epoch, lines, nextSeq: (lines.at(-1)?.seq ?? 0) + 1, truncated: false });
         return route.continue();
       });
@@ -264,6 +272,20 @@ try {
           // The old console handler scheduled an Overview read 500 ms after this frame.
           await page.waitForTimeout(650);
           assert.equal(overviewRequests, before, "Console output triggered a hidden Overview request");
+          const prompt = page.getByRole("textbox", { name: "Console command", exact: true });
+          const pendingStatus = page.getByText("Sending command…", { exact: true });
+          await prompt.fill("list");
+          await prompt.press("Enter");
+          await pendingStatus.waitFor();
+          await prompt.fill("say next");
+          await prompt.press("Enter");
+          assert.equal(await prompt.inputValue(), "say next", "An in-flight command discarded the next draft");
+          completeFirstCommand();
+          await pendingStatus.waitFor({ state: "hidden" });
+          const nextCommand = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/command"));
+          await prompt.press("Enter");
+          assert.ok((await nextCommand).ok());
+          assert.deepEqual(submittedCommands, ["list", "say next"]);
           const overviewLoaded = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/events"));
           await navigate("overview");
           assert.ok((await overviewLoaded).ok(), "Opening Overview did not refresh its events");

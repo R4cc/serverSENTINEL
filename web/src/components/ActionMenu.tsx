@@ -99,6 +99,7 @@ export function ActionMenu({
       if (!containerRef.current?.contains(event.target as Node) && !menuRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!menuRef.current?.contains(document.activeElement) && document.activeElement !== triggerRef.current) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -106,7 +107,7 @@ export function ActionMenu({
         triggerRef.current?.focus({ preventScroll: true });
         return;
       }
-      if (portal && event.key === "Tab") {
+      if (event.key === "Tab") {
         setOpen(false);
         triggerRef.current?.focus({ preventScroll: true });
         return;
@@ -132,6 +133,7 @@ export function ActionMenu({
             ref={(node) => { itemRefs.current[index] = node; }}
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className={`actionMenuItem ${item.critical ? "actionMenuItem--critical" : ""} ${item.active ? "actionMenuItem--active" : ""}`.trim()}
             disabled={item.disabled}
             aria-current={item.active ? "true" : undefined}

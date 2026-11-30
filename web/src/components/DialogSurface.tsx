@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { KeyboardEventHandler, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./useDialogFocus";
 
@@ -8,6 +8,7 @@ export function DialogSurface({
   labelledBy,
   describedBy,
   onClose,
+  onKeyDown,
   initialFocusRef,
   allowDocumentScrollOnPhone = false,
   backdrop,
@@ -21,6 +22,7 @@ export function DialogSurface({
   labelledBy: string;
   describedBy?: string;
   onClose: () => void;
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
   initialFocusRef?: RefObject<HTMLElement | null>;
   allowDocumentScrollOnPhone?: boolean;
   /** Wraps the dialog in `.modalBackdrop`; pass a string to add a modifier class. Drawers omit it. */
@@ -47,6 +49,7 @@ export function DialogSurface({
       aria-modal="true"
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
+      onKeyDown={onKeyDown}
       tabIndex={-1}
     >
       {children}

@@ -14,6 +14,7 @@
   --sentinel-info: #1268c4;
   --sentinel-warning: #a76508;
   --sentinel-danger: #cf2848;
+  --control-critical-hover: color-mix(in srgb, var(--sentinel-danger) 88%, var(--text));
   --sentinel-success-contrast: var(--swiss-white);
   --sentinel-danger-contrast: var(--swiss-white);
   --status-success-foreground: #086858;
