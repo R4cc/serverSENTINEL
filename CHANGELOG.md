@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.12.4 - 2026-12-01
+
+- Updates dependencies, including `@fastify/static` 11 for serving the web interface, `@fastify/rate-limit` 11.3, and newer CodeMirror, Vite, and icon packages.
+
 ## 26.12.3 - 2026-11-29
 
 - Downloads from the file manager no longer have a size limit. Files and folders larger than 512 MiB used to fail; they now stream to the browser at any size, including from remote nodes, which now allow a download up to six hours to finish instead of two minutes. The `SERVERSENTINEL_FILE_DOWNLOAD_MAX_BYTES` setting is gone.
