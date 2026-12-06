@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { publicApiError, stableErrorCode } from "./errors.js";
+import { httpError, publicApiError, stableErrorCode } from "./errors.js";
 
 function error(message: string, input: { code?: string; details?: unknown; statusCode?: number } = {}) {
   const err = new Error(message) as Error & { code?: string; details?: unknown; statusCode?: number };
@@ -66,5 +66,14 @@ describe("structured API errors", () => {
       joinToken: "[redacted]",
       nested: { apiKey: "[redacted]", displayName: "Remote Node" }
     });
+  });
+
+  // Module routes return a deliberate 503 with recovery guidance; masking it as INTERNAL_ERROR left
+  // the client with nothing to act on. Unexpected 5xx errors stay generic.
+  it("keeps the code and message of an intentional 503", () => {
+    expect(publicApiError(httpError(503, "The Schedules module is not running.", { code: "MODULE_UNAVAILABLE" }), 503).error)
+      .toMatchObject({ code: "MODULE_UNAVAILABLE", message: "The Schedules module is not running." });
+    expect(publicApiError(Object.assign(new Error("socket hang up"), { statusCode: 503, code: "ECONNRESET" }), 503).error)
+      .toMatchObject({ code: "INTERNAL_ERROR", message: "Internal server error" });
   });
 });

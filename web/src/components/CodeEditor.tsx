@@ -126,11 +126,12 @@ const serverSentinelEditorTheme = EditorView.theme({
   ".cm-foldGutter .cm-gutterElement": {
     cursor: "pointer"
   },
-  "&.cm-editor[aria-readonly='true']": {
+  // aria-readonly lives on .cm-content, not on the editor root this theme is scoped to.
+  "&:has(.cm-content[aria-readonly='true'])": {
     backgroundColor: "var(--surface-muted)",
     cursor: "text"
   },
-  "&.cm-editor[aria-readonly='true'] .cm-content": {
+  ".cm-content[aria-readonly='true']": {
     caretColor: "transparent"
   },
   "&.cm-editor[aria-readonly='true'] .cm-activeLine": {
@@ -237,7 +238,7 @@ export default function CodeEditor({
       syntaxHighlighting(serverSentinelHighlightStyle, { fallback: true }),
       language,
       editorSearchExtension,
-      EditorView.contentAttributes.of({ "aria-label": `Edit ${fileName}`, "aria-readonly": String(disabled) }),
+      EditorView.contentAttributes.of({ "aria-label": `${fileName} contents`, "aria-readonly": String(disabled) }),
       EditorView.updateListener.of((update) => {
         if (!update.selectionSet && !update.docChanged) return;
         const head = update.state.selection.main.head;

@@ -1067,7 +1067,7 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 
-.fileCodeEditor:has(.cm-editor.cm-focused[aria-readonly="true"]) {
+.fileCodeEditor:has(.cm-editor.cm-focused .cm-content[aria-readonly="true"]) {
   border-color: var(--border-panel);
   box-shadow: none;
 }

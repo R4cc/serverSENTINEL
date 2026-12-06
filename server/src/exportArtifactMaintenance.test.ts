@@ -190,4 +190,38 @@ describe("export artifact maintenance", () => {
     expect(existsSync(newerPath)).toBe(true);
     expect(operations.find(newer.id)).toBeDefined();
   });
+  // Exporting A alone used to delete an earlier A+B archive outright, leaving B with no download.
+  async function succeededExport(
+    harnessValue: Awaited<ReturnType<typeof harness>>,
+    id: string,
+    createdAt: string,
+    serverIds: string[]
+  ) {
+    const { exportsDir, operations } = harnessValue;
+    const operation = operations.create({ id, type: "export.run", serverId: serverIds[0], createdAt });
+    const path = artifactPath(exportsDir, operation.id);
+    await writeFile(path, `export of ${serverIds.join("+")}`);
+    operations.succeed(operation.id, { result: { artifactPath: path, serverIds } }, createdAt);
+    return { operation, path };
+  }
+
+  it("keeps a multi-server archive until every server it holds has a newer export", async () => {
+    const value = await harness();
+    const combined = await succeededExport(value, "00000000-0000-4000-8000-000000000010", "2026-01-01T00:00:00.000Z", ["server-a", "server-b"]);
+    const onlyA = await succeededExport(value, "00000000-0000-4000-8000-000000000011", "2026-01-02T00:00:00.000Z", ["server-a"]);
+
+    await value.maintenance.replacePreviousSuccessfulExports(onlyA.operation.id, ["server-a"]);
+    await value.maintenance.maintain(Date.parse("2026-01-03T00:00:00.000Z"));
+
+    expect(existsSync(combined.path)).toBe(true);
+    expect(value.operations.find(combined.operation.id)).toBeDefined();
+
+    const onlyB = await succeededExport(value, "00000000-0000-4000-8000-000000000012", "2026-01-04T00:00:00.000Z", ["server-b"]);
+    await value.maintenance.replacePreviousSuccessfulExports(onlyB.operation.id, ["server-b"]);
+
+    expect(existsSync(combined.path)).toBe(false);
+    expect(value.operations.find(combined.operation.id)).toBeUndefined();
+    expect(existsSync(onlyA.path)).toBe(true);
+    expect(existsSync(onlyB.path)).toBe(true);
+  });
 });

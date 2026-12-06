@@ -224,7 +224,7 @@ describe("ExportServerPanel", () => {
     expect(html).toContain("Compressing world files");
     expect(html).toContain("37%");
     expect(html).toMatch(/<progress[^>]*value="37"/);
-    expect(html).toContain(" Abort</button>");
+    expect(html).toContain(" Cancel export</button>");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*New export/s);
   });
 
@@ -248,7 +248,7 @@ describe("ExportServerPanel", () => {
 
     expect(html).toContain("Finalizing export");
     expect(html).toContain("99%");
-    expect(html).not.toContain(" Abort</button>");
+    expect(html).not.toContain(" Cancel export</button>");
     expect(html).not.toContain("started by another user");
   });
 
@@ -322,7 +322,7 @@ describe("ExportServerPanel", () => {
 
     expect(html).toContain("This export was started by another user.");
     expect(html).toContain("Download available to the user who created it.");
-    expect(html).not.toContain(" Abort</button>");
+    expect(html).not.toContain(" Cancel export</button>");
     expect(html).not.toContain('href="/api/exports/export-1/download"');
   });
 });

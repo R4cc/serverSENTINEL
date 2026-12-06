@@ -97,6 +97,26 @@ describe("player ping collection", () => {
     fixture.collector.stop();
   });
 
+  // The log tail is re-read every poll, so the older login comes back after the newer one.
+  it("ignores a replayed older login instead of clearing the current session", async () => {
+    const fixture = await collectorFixture();
+    const older = { player: "Alex", address: "198.51.100.8", port: 50001, at: "2026-09-02T11:00:00.000Z" };
+    const newer = { player: "Alex", address: "198.51.100.8", port: 50002, at: "2026-09-02T11:30:00.000Z" };
+    fixture.collector.observeLogin(server, older);
+    fixture.collector.observeLogin(server, newer);
+    fixture.setObservation({
+      status: "available", instanceId: "container-1",
+      connections: [{ remoteAddress: "198.51.100.8", remotePort: 50002, rttUs: 42_000 }]
+    });
+    await fixture.collector.collectAll();
+
+    fixture.collector.observeLogin(server, older);
+    fixture.collector.observeLogin(server, newer);
+
+    expect(fixture.collector.latest(server.id).get(playerGeoKey("Alex"))).toBe(42);
+    fixture.collector.stop();
+  });
+
   it("persists a rolling minute average and starts fresh on a newer login", async () => {
     const fixture = await collectorFixture();
     const start = Date.parse("2026-09-02T12:00:00.000Z");

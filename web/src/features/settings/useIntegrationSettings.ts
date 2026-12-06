@@ -25,13 +25,13 @@ export function useIntegrationSettings(inputs: {
   const [maxmindBusy, setMaxmindBusy] = useState(false);
   const [playerHeadsOnboardingError, setPlayerHeadsOnboardingError] = useState("");
 
-  async function updateModrinthKey(event: FormEvent<HTMLFormElement>) {
+  async function updateModrinthKey(event: FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
-    if (!canManageIntegrations || modrinthBusy) return;
+    if (!canManageIntegrations || modrinthBusy) return false;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const key = trimFormValue(form, "modrinthApiKey");
-    if (setValidationNotice(formElement, key ? [] : [{ field: "modrinthApiKey", message: "Modrinth API key is required." }], (message) => notify("error", message))) return;
+    if (setValidationNotice(formElement, key ? [] : [{ field: "modrinthApiKey", message: "Modrinth API key is required." }], (message) => notify("error", message))) return false;
     setModrinthBusy(true);
     try {
       await api("/api/settings/modrinth", {
@@ -41,8 +41,10 @@ export function useIntegrationSettings(inputs: {
       formElement.reset();
       notify("success", "Modrinth API key saved");
       await refreshApp();
+      return true;
     } catch (error) {
       notify("error", errorMessage(error, "Could not save the Modrinth API key."));
+      return false;
     } finally {
       setModrinthBusy(false);
     }
@@ -53,9 +55,9 @@ export function useIntegrationSettings(inputs: {
    * because MaxMind authenticates with the pair, and neither is ever read back: the API reports
    * only whether a pair is stored.
    */
-  async function updateMaxmindCredentials(event: FormEvent<HTMLFormElement>) {
+  async function updateMaxmindCredentials(event: FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
-    if (!canManageIntegrations || maxmindBusy) return;
+    if (!canManageIntegrations || maxmindBusy) return false;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const accountId = trimFormValue(form, "maxmindAccountId");
@@ -64,7 +66,7 @@ export function useIntegrationSettings(inputs: {
       ...(accountId ? [] : [{ field: "maxmindAccountId", message: "MaxMind account ID is required." }]),
       ...(licenseKey ? [] : [{ field: "maxmindLicenseKey", message: "MaxMind license key is required." }])
     ];
-    if (setValidationNotice(formElement, problems, (message) => notify("error", message))) return;
+    if (setValidationNotice(formElement, problems, (message) => notify("error", message))) return false;
     setMaxmindBusy(true);
     try {
       await api("/api/settings/maxmind", {
@@ -74,8 +76,10 @@ export function useIntegrationSettings(inputs: {
       formElement.reset();
       notify("success", "MaxMind credentials saved");
       await refreshApp();
+      return true;
     } catch (error) {
       notify("error", errorMessage(error, "Could not save the MaxMind credentials."));
+      return false;
     } finally {
       setMaxmindBusy(false);
     }

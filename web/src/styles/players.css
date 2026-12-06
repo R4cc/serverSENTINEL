@@ -1233,6 +1233,12 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   gap: var(--space-1);
 }
 
+/* A newly chosen range that is still loading; the pressed button stays on the plotted range. */
+.playerRangeSwitch .uiButton[aria-busy="true"] {
+  color: var(--accent);
+  cursor: progress;
+}
+
 .playerMapScopeSwitch .uiButton {
   min-width: 78px;
 }

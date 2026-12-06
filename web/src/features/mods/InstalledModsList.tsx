@@ -254,7 +254,7 @@ const InstalledModRow = memo(function InstalledModRow({
         </div>
         <div className="modsWorkspaceEnabled">
           <label className="switch modsWorkspaceSwitch">
-            <input type="checkbox" checked={mod.enabled} onChange={() => actions.toggle(mod, !mod.enabled)} disabled={locked} aria-label={`${mod.enabled ? "Disable" : "Enable"} ${mod.displayName}`} />
+            <input type="checkbox" checked={mod.enabled} onChange={() => actions.toggle(mod, !mod.enabled)} disabled={locked} aria-label={`${mod.displayName} enabled`} />
             <span className="slider" />
           </label>
         </div>

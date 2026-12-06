@@ -213,8 +213,25 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
       await waitForCommandDelay(delaySeconds, active.controller.signal);
       active.waitingDelaySeconds = undefined;
       active.waitingUntil = undefined;
-      active.message = runningMessage;
       throwIfScheduleCancelled(active.controller.signal);
+      // The empty-server check above is only true at the moment it ran. A delay is exactly the window
+      // in which players join, so an empty-only run checks again before acting on a stale answer.
+      // Skipped once an earlier step stopped the server on purpose: it is empty because it is off.
+      const serverStoppedByRun = schedule.steps.slice(0, index).some((previous) => previous.type === "action" && previous.procedure === "stop");
+      if (schedule.onlyWhenNoPlayers && delaySeconds && !serverStoppedByRun) {
+        active.message = "Checking online players";
+        const count = await services.playerSnapshotCoordinator!.freshOnlineCount(server);
+        throwIfScheduleCancelled(active.controller.signal);
+        if (count === null || count > 0) {
+          const reason = count === null ? "online player count could not be determined" : `${count} player${count === 1 ? "" : "s"} joined`;
+          logInfo({ ...serverLogFields(server), scheduleId: schedule.id, stepIndex: index, playersOnline: count, reason: count === null ? "player_count_unknown" : "players_online" }, "Schedule skipped remaining steps");
+          return { status: "skipped", message: `Skipped step ${index + 1} and later because ${reason}`, details: details() };
+        }
+      }
+      active.message = runningMessage;
+      // The record captured when the run began can be minutes or hours old by now: a settings change
+      // during a delay (a renamed container, new ports) must not be undone by acting on the old copy.
+      server = services.serversRepository.find(server.id) ?? server;
       const stepDetails: ScheduledRunStepDetails = {
         stepIndex: index,
         type: step.type,
@@ -242,9 +259,16 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
         active.cancellable = false;
         try {
           const hasFollowingStep = index < schedule.steps.length - 1;
-          const startupLogsBefore = hasFollowingStep && step.procedure !== "stop"
+          let startupLogsBefore = hasFollowingStep && step.procedure !== "stop"
             ? await scheduledRunLogSnapshot(runtime, server)
             : undefined;
+          // A server that has never been started has no container, so there are no logs to read yet.
+          // Its first container starts with an empty log, which is a sound baseline for spotting the
+          // startup line; without this, Start followed by a command could never run on a new server.
+          if (hasFollowingStep && step.procedure === "start" && startupLogsBefore === undefined
+            && await runtimeContainerAbsent(runtime, server)) {
+            startupLogsBefore = "";
+          }
           if (hasFollowingStep && step.procedure !== "stop" && startupLogsBefore === undefined) {
             throw new Error("Server logs are unavailable, so startup cannot be validated before the next schedule step");
           }
@@ -255,6 +279,11 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
             await waitForScheduleStartup(runtime, server, startupLogsBefore!);
           }
           active.message = scheduleProcedureCompletedMessage[step.procedure];
+          // The guard covers the lifecycle step itself; once it has finished, a later delay or
+          // command can be cancelled (or the schedule deleted) again. A Stop that a later Start in
+          // this run is meant to undo stays guarded, so cancelling cannot strand the server offline.
+          const startFollows = schedule.steps.slice(index + 1).some((next) => next.type === "action" && next.procedure !== "stop");
+          active.cancellable = !(step.procedure === "stop" && startFollows);
         } catch (error) {
           stepDetails.status = "failed";
           throw error;
@@ -377,6 +406,13 @@ async function withScheduleMutation<T>(
   // slip between them on this event loop, while action failures still propagate without retrying
   // already-executed schedule steps.
   return services.exportCoordinator.withMutation(serverId, action);
+}
+
+/** Docker answered and has no container for this server (see `dockerStatus`), as opposed to "unknown". */
+async function runtimeContainerAbsent(runtime: NodeRuntime, server: ManagedServer) {
+  const status = await runtime.serverStatus(server).catch(() => undefined) as
+    { docker?: { available?: boolean; running?: boolean; state?: string } } | undefined;
+  return status?.docker?.available === true && status.docker.running === false && status.docker.state === "unknown";
 }
 
 function scheduledRunLogSnapshot(runtime: NodeRuntime, server: ManagedServer) {

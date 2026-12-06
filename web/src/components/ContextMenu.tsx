@@ -165,6 +165,9 @@ export function ContextMenu({
       menuRef={menuRef}
       itemRefs={itemRefs}
       onSelect={(item) => {
+        // Hand focus back first so a dialog the action opens records the invoker as its return
+        // target, instead of the menu item that is about to unmount.
+        if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
         item.onSelect();
         onClose();
       }}

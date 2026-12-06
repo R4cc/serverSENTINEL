@@ -161,8 +161,15 @@ export default function App() {
   const phoneLayout = useMobileViewport();
   const overviewTimelineVisible = useOverviewTimelineVisibility();
   const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
+  const workspaceHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [preferredCreateNodeId, setPreferredCreateNodeId] = useState("");
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  // Which Settings category an in-app link asked for; cleared when Settings is left so the sidebar
+  // entry keeps opening the default category.
+  const [settingsEntryCategory, setSettingsEntryCategory] = useState<"appearance" | "integrations" | undefined>(undefined);
+  useEffect(() => {
+    if (activePage !== "settings") setSettingsEntryCategory(undefined);
+  }, [activePage]);
   const {
     themePreference,
     setThemePreference,
@@ -629,6 +636,7 @@ export default function App() {
     setNotice,
     handleStaleSession,
     setActiveJobs,
+    requestConfirmation,
     refreshModsAfterFilesChange: () => refreshModsAfterFileMutationRef.current()
   });
   useEffect(() => {
@@ -2111,7 +2119,9 @@ export default function App() {
 
   async function finishOnboarding(playerHeadsEnabled: boolean) {
     if (canManageIntegrations && (effectiveAppState.playerHeads.onboardingRequired || effectiveAppState.playerHeads.enabled !== playerHeadsEnabled)) {
-      const saved = await updatePlayerHeads(playerHeadsEnabled, true);
+      // The wizard has no slot for the standalone prompt's inline error, so a failure is reported as a
+      // toast and the wizard stays open on Finish setup for a retry.
+      const saved = await updatePlayerHeads(playerHeadsEnabled);
       if (!saved) return;
     }
     try {
@@ -2147,9 +2157,23 @@ export default function App() {
     Object.keys(overviewData.activity).length
   );
 
+  // Compact navigation hides the sidebar on every choice. When the choice came from the keyboard
+  // the focused item disappears with it, so focus moves to the destination's heading instead of <body>.
+  function closeCompactNavigation() {
+    if (!window.matchMedia("(max-width: 1100px)").matches) return;
+    const focusWasInSidebar = Boolean(document.activeElement?.closest("#application-sidebar"));
+    setSidebarCollapsed(true);
+    if (focusWasInSidebar) window.requestAnimationFrame(() => workspaceHeadingRef.current?.focus({ preventScroll: true }));
+  }
+
   function openSidebarPage(page: ActivePage) {
     setActivePage(page);
-    if (window.matchMedia("(max-width: 1100px)").matches) setSidebarCollapsed(true);
+    closeCompactNavigation();
+  }
+
+  function openServerFromSidebar(serverId: string) {
+    openServerFromNode(serverId);
+    closeCompactNavigation();
   }
 
   return (
@@ -2166,7 +2190,7 @@ export default function App() {
           isPageAvailable={(page) => isPageAvailable(activeModules, page)}
           servers={effectiveAppState.servers}
           activeServer={activeServer}
-          onSelectServer={openServerFromNode}
+          onSelectServer={openServerFromSidebar}
           serverCommandTone={serverCommandTone}
           isProvisioning={isProvisioning}
           provisioningNavigationReason={provisioningNavigationReason}
@@ -2183,7 +2207,7 @@ export default function App() {
       <section inert={phoneLayout && !sidebarCollapsed ? true : undefined} className={`workspace workspacePage-${activePage} ${isServerWorkspacePage(activePage) && (activeServer || (!applicationReady && shellVisible)) ? "workspaceServerPage" : ""}`.trim()}>
         <header className="workspaceHeader">
           <div>
-            <h2>{currentPageTitle}</h2>
+            <h2 ref={workspaceHeadingRef} tabIndex={-1}>{currentPageTitle}</h2>
           </div>
           <div className="workspaceActions">
             {activePage === "create" && <Button variant="secondary" onClick={() => setActivePage("nodes")} disabled={isProvisioning} title={isProvisioning ? provisioningNavigationReason : "Cancel server creation"}>Cancel</Button>}
@@ -2230,6 +2254,7 @@ export default function App() {
         {activePage === "settings" && (
           <Suspense fallback={<FeaturePageLoadingSkeleton label="Loading settings" page="settings" />}>
           <SettingsPage
+            initialCategory={settingsEntryCategory}
             loading={settingsDataLoading}
             themePreference={themePreference}
             relativeTimestamps={relativeTimestamps}
@@ -2630,15 +2655,17 @@ export default function App() {
           onImportServer={(nodeId) => {
             setOnboardingOpen(false);
             setActivePage("nodes");
-            exportWorkspace.openImport(nodeId);
+            // Imports are only restored onto the panel's own node, whichever node the user started from.
+            exportWorkspace.openImport(contextNodes.find((node) => node.isInternal)?.id ?? nodeId);
           }}
           onOpenServer={(serverId) => {
             setOnboardingOpen(false);
             openServerFromNode(serverId);
           }}
           onStartServer={() => runContainerAction("start", { skipConfirmation: true })}
-          onOpenSettings={() => {
+          onOpenSettings={(category) => {
             setOnboardingOpen(false);
+            setSettingsEntryCategory(category);
             setActivePage("settings");
           }}
           onFinish={finishOnboarding}

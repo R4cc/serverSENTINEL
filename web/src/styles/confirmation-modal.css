@@ -1,10 +1,19 @@
 .confirmationBackdrop {
   z-index: 200;
+  /* The desktop anchor below pushes the dialog down; the form's height budget subtracts the same
+     offset so the footer actions never fall below a short viewport. */
+  --confirmation-top: var(--space-4);
 }
 
 .confirmationModal form {
   display: grid;
-  max-height: min(720px, calc(100vh - 40px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(720px, calc(100dvh - var(--confirmation-top) - var(--space-4)));
+}
+
+.confirmationModal .confirmContent {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .confirmationModal .confirmContent > p:first-child {
@@ -71,7 +80,8 @@
 /* Anchored like the file dialogs, so a missing-reason message grows the dialog downwards only. */
 @media (min-width: 721px) {
   .modalBackdrop.confirmationBackdrop {
+    --confirmation-top: min(18vh, 160px);
     align-items: start;
-    padding-top: min(18vh, 160px);
+    padding-top: var(--confirmation-top);
   }
 }

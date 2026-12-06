@@ -178,15 +178,16 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
       command: `docker pull ${image}`
     };
   }
-  activeNodeUpdates.set(node.id, body.image?.trim()
+  const attempt = body.image?.trim()
     ? { fromVersion: node.agentVersion, fromBuildId: node.buildId }
-    : { version: appVersion, buildId: appBuildId });
+    : { version: appVersion, buildId: appBuildId };
+  activeNodeUpdates.set(node.id, attempt);
   clearNodeUpdateFailure(services.storageDatabase, node.id);
   let result: unknown;
   try {
     result = await panelNodeConnections.request(node, "node.update", { image }, 30_000);
   } catch (error) {
-    activeNodeUpdates.delete(node.id);
+    if (activeNodeUpdates.get(node.id) === attempt) activeNodeUpdates.delete(node.id);
     throw error;
   }
   const updateResult = result as { ok?: boolean; mode?: string };
@@ -196,7 +197,10 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
     // comes back cannot report anything, so the panel records the outcome itself rather than
     // leaving the Nodes page showing an update that is still "in progress" hours later.
     setTimeout(() => {
-      if (!activeNodeUpdates.delete(node.id)) return;
+      // Bound to this attempt: once it settled, a later update for the same node may own the entry,
+      // and this timer must neither clear it nor record a failure naming this attempt's image.
+      if (activeNodeUpdates.get(node.id) !== attempt) return;
+      activeNodeUpdates.delete(node.id);
       setNodeUpdateFailure(services.storageDatabase, node.id, {
         at: new Date().toISOString(),
         stage: "reconnect",
@@ -206,7 +210,7 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
       });
       logWarn({ nodeId: node.id, nodeName: node.name, image, action: "node_update", status: "failed" }, "Node did not reconnect after an update");
     }, nodeUpdateReconnectGraceMs).unref();
-  } else {
+  } else if (activeNodeUpdates.get(node.id) === attempt) {
     activeNodeUpdates.delete(node.id);
   }
   return result;
@@ -325,7 +329,16 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
     if (helloTimer) clearTimeout(helloTimer);
   });
 
-  ws.once("message", async (raw: Buffer) => {
+  // Nothing awaits an event listener, so a rejection inside the handshake (SQLite failing to persist
+  // the enrollment) became an unhandled rejection instead of a refused handshake the node retries.
+  ws.once("message", (raw: Buffer) => {
+    void acceptHello(raw).catch((error) => {
+      logWarn({ action: "node_join", status: "failed", ...errorLogFields(error) }, "Node handshake failed");
+      if (!socketClosed && ws.readyState === ws.OPEN) reject("Node handshake failed; retrying");
+    });
+  });
+
+  const acceptHello = async (raw: Buffer) => {
     if (helloTimer) clearTimeout(helloTimer);
     if (raw.byteLength > 64 * 1024) {
       reject("Node hello is too large");
@@ -450,12 +463,16 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
       logDebug({ nodeId: acceptedNode!.id, ...errorLogFields(error), category: "node_observation" }, "Remote observation refresh deferred after reconnect");
     });
     if (hello.startupId) {
-      const metadataKey = `node.startup.${acceptedNode.id}`;
-      const previousStartupId = services.storageDatabase.metadata(metadataKey);
-      services.storageDatabase.setMetadata(metadataKey, hello.startupId);
-      if (previousStartupId !== hello.startupId) {
-        services.serversRepository.markStartOnNodeStart(acceptedNode.id);
-        void services.runtimeStateCoordinator?.poll();
+      try {
+        const metadataKey = `node.startup.${acceptedNode.id}`;
+        const previousStartupId = services.storageDatabase.metadata(metadataKey);
+        services.storageDatabase.setMetadata(metadataKey, hello.startupId);
+        if (previousStartupId !== hello.startupId) {
+          services.serversRepository.markStartOnNodeStart(acceptedNode.id);
+          void services.runtimeStateCoordinator?.poll();
+        }
+      } catch (error) {
+        logWarn({ nodeId: acceptedNode.id, action: "node_join", ...errorLogFields(error) }, "Node startup marker could not be recorded");
       }
     }
     const expectedUpdate = activeNodeUpdates.get(acceptedNode.id);
@@ -478,7 +495,7 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
         status: "failed"
       }, hello.updateFailure.message);
     }
-  });
+  };
 });
 
 }

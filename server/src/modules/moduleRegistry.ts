@@ -95,15 +95,23 @@ export class ModuleRegistry {
   async setEnabled(id: ModuleId, enabled: boolean) {
     const change = this.pending.then(async () => {
       if (this.isEnabled(id) === enabled && this.isServing(id) === enabled) return this.states();
-      if (enabled) {
-        // Nothing is written until the runtime is up. A module that cannot start stays off, and the
-        // caller is told why, rather than the panel recording an enabled module that does not work.
-        await this.startRuntime(id);
-        this.disabled.delete(id);
-      } else {
-        this.disabled.add(id);
+      // The flag moves only once the new state is stored. Moving it first meant a failed write left
+      // a disabled flag in memory over a still-running runtime, and the retry, seeing "disabled",
+      // returned early without ever stopping it.
+      const next = new Set(this.disabled);
+      if (enabled) next.delete(id);
+      else next.add(id);
+      // Nothing is written until the runtime is up. A module that cannot start stays off, and the
+      // caller is told why, rather than the panel recording an enabled module that does not work.
+      if (enabled) await this.startRuntime(id);
+      try {
+        writeDisabledModules(this.storage, next);
+      } catch (error) {
+        if (enabled) await this.stopRuntime(id).catch(() => undefined);
+        throw error;
       }
-      writeDisabledModules(this.storage, this.disabled);
+      if (enabled) this.disabled.delete(id);
+      else this.disabled.add(id);
       if (!enabled) await this.stopRuntime(id);
       return this.states();
     });

@@ -457,6 +457,23 @@ describe("file download archives", () => {
 
     await expect(streamToBuffer(stream)).rejects.toThrow("disconnected during transfer");
   });
+
+  // A client disconnect destroys only the archive stream; the member being piped stayed open,
+  // holding its file handle or remote transfer until the process exited.
+  it("destroys the member being streamed when the archive stream is destroyed", async () => {
+    const member = new PassThrough();
+    const stream = createZipArchiveStream([
+      { sourcePath: "level.dat", archivePath: "world/level.dat", type: "file", size: 1024 * 1024 }
+    ], async () => member);
+    stream.resume();
+    member.write(Buffer.alloc(16));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    stream.destroy();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(member.destroyed).toBe(true);
+  });
 });
 
 describe("local file path input", () => {

@@ -48,6 +48,10 @@ function overlapsServerIds(operation: OperationRecord, serverIds: ReadonlySet<st
   return exportOperationServerIds(operation).some((serverId) => serverIds.has(serverId));
 }
 
+function coveredBy(serverIds: readonly string[], covered: ReadonlySet<string>) {
+  return serverIds.length > 0 && serverIds.every((serverId) => covered.has(serverId));
+}
+
 function insideDirectory(root: string, path: string) {
   const contained = relative(resolve(root), resolve(path));
   return contained !== ""
@@ -106,12 +110,13 @@ export class ExportArtifactMaintenance {
         report.abandonedArtifacts += cleanup.removed;
         continue;
       }
-      // The newest successful artifact is retained until another successful export replaces it.
-      // Nothing expires the only available download merely because time passed.
+      // The newest successful artifact is retained until newer successful exports replace it for
+      // every server it holds. Nothing expires the only available download merely because time
+      // passed, and a multi-server archive survives while any of its servers has nothing newer.
       const serverIds = exportOperationServerIds(operation);
       if (
         typeof exportOperationResult(operation).artifactPath === "string"
-        && serverIds.some((serverId) => retainedServerIds.has(serverId))
+        && coveredBy(serverIds, retainedServerIds)
       ) {
         const cleanup = await this.removeOperationFiles(operation, report, fileNames);
         if (cleanup.success) {
@@ -187,13 +192,24 @@ export class ExportArtifactMaintenance {
     this.operations.deleteFinished(deletable);
   }
 
+  /**
+   * Retires the successful exports the new one supersedes. An older archive goes only once every
+   * server it holds is covered by the new export or a newer retained one: exporting A alone must
+   * not delete an A+B archive that is still B's only download.
+   */
   async replacePreviousSuccessfulExports(operationId: string, serverIds: readonly string[]) {
     const scope = new Set(serverIds);
-    const previous = this.operations.listExportOperations().filter((operation) => (
-      operation.id !== operationId
-      && operation.status === "succeeded"
-      && overlapsServerIds(operation, scope)
-    ));
+    const covered = new Set(serverIds);
+    const previous: OperationRecord[] = [];
+    for (const operation of this.operations.listExportOperations()) {
+      if (operation.id === operationId || operation.status !== "succeeded") continue;
+      const operationServerIds = exportOperationServerIds(operation);
+      if (overlapsServerIds(operation, scope) && coveredBy(operationServerIds, covered)) {
+        previous.push(operation);
+        continue;
+      }
+      for (const serverId of operationServerIds) covered.add(serverId);
+    }
     const deletable: string[] = [];
     for (const operation of previous) {
       const cleanup = await this.removeOperationFiles(operation);

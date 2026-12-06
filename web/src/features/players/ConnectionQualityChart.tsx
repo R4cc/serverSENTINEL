@@ -35,7 +35,10 @@ export function ConnectionQualityChart({
   const measured = points.filter((point) => point.medianPingMs !== undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const [palette, setPalette] = useState<ConnectionQualityPalette>(defaultConnectionQualityPalette);
+  const chartMounted = measured.length >= 2;
 
+  // Re-run once the chart root mounts: the empty state renders first, and an observer attached then
+  // would never see the root and leave the plot on its fallback colors in both themes.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -49,7 +52,7 @@ export function ConnectionQualityChart({
     if (shell) observer.observe(shell, { attributes: true, attributeFilter: ["class"] });
     update();
     return () => observer.disconnect();
-  }, []);
+  }, [chartMounted]);
 
   const option = useMemo(() => measured.length < 2 ? undefined : buildConnectionQualityChartOption({
     points,

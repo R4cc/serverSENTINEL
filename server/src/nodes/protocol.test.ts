@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ManagedNode } from "../types.js";
 import {
   assertNodeSupports,
+  fitServerObservationResponse,
   nodeAdvertisesCapability,
   nodeCapabilities,
   nodeFeatures,
@@ -146,5 +147,35 @@ describe("node protocol v3.1", () => {
   it("rejects malformed stream and observation messages", () => {
     expect(() => normalizeNodeToPanelMessage({ type: "streamData", id: "stream-1", event: { type: "progress", progress: 101, task: "bad" } })).toThrow("between 0 and 100");
     expect(() => normalizeNodeToPanelMessage({ type: "streamData", id: "stream-1", event: { type: "unknown" } })).toThrow("Unsupported stream event");
+  });
+});
+
+// A reconnect refresh asks for every server's log tail at once; the sum exceeded the control-frame
+// limit, the panel closed the session, and the reconnect asked for the same refresh again.
+describe("observation reply budget", () => {
+  it("swaps the largest log and overview sections for retryable errors until the reply fits", () => {
+    const tail = (bytes: number) => ({ text: "x".repeat(bytes), source: "logs/latest.log" as const, reset: true });
+    const response = {
+      observedAt: "2026-12-06T00:00:00.000Z",
+      items: [
+        { serverId: "small", status: { running: true }, logs: tail(1_000) },
+        { serverId: "large", status: { running: true }, logs: tail(60_000) },
+        { serverId: "medium", status: { running: true }, logs: tail(30_000), overviewFiles: { properties: "motd=x" } }
+      ]
+    };
+
+    const fitted = fitServerObservationResponse(response, 50_000);
+
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(50_000);
+    expect(fitted.items[1].logs).toBeUndefined();
+    expect(fitted.items[1].errors?.logs).toMatchObject({ code: "observation_too_large", retryable: true });
+    expect(fitted.items[1].status).toEqual({ running: true });
+    expect(fitted.items[0].logs?.text).toHaveLength(1_000);
+    expect(fitted.items[2].logs?.text).toHaveLength(30_000);
+  });
+
+  it("returns a reply that already fits unchanged", () => {
+    const response = { observedAt: "2026-12-06T00:00:00.000Z", items: [{ serverId: "a", logs: { text: "ok", source: "docker" as const } }] };
+    expect(fitServerObservationResponse(response, 8_000)).toEqual(response);
   });
 });

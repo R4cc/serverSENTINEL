@@ -252,4 +252,25 @@ describe("optional module registry", () => {
     await registry.stopAll();
     expect(stop).toHaveBeenCalledTimes(1);
   });
+
+  // A failed write used to leave the flag disabled in memory over a running runtime; the retry then
+  // saw "disabled" and returned early, so the runtime kept running with nothing left to stop it.
+  it("stops the runtime on a retried disable after the first write failed", async () => {
+    const database = await storage();
+    const registry = new ModuleRegistry(database);
+    const runtime = { start: vi.fn(async () => undefined), stop: vi.fn(async () => undefined) };
+    registry.registerRuntime("schedules", runtime);
+    await registry.startEnabled();
+    const setMetadata = database.setMetadata.bind(database);
+    const failing = vi.spyOn(database, "setMetadata").mockImplementationOnce(() => { throw new Error("database is locked"); });
+
+    await expect(registry.setEnabled("schedules", false)).rejects.toThrow("database is locked");
+    expect(registry.isEnabled("schedules")).toBe(true);
+    expect(runtime.stop).not.toHaveBeenCalled();
+
+    failing.mockImplementation(setMetadata);
+    await registry.setEnabled("schedules", false);
+    expect(registry.isEnabled("schedules")).toBe(false);
+    expect(runtime.stop).toHaveBeenCalledTimes(1);
+  });
 });

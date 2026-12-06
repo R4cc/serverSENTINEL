@@ -14,6 +14,7 @@ import { fileMoveTargetPath, isFileMoveDestination, moveDemoFileTree } from "./f
 import { defaultFileSort, nextFileSort, sortFileEntries } from "./fileSorting";
 import { unsupportedEditorMessage } from "./fileEditorSession";
 import { useFileEditorSession } from "./useFileEditorSession";
+import type { RequestConfirmation } from "../../components/useConfirmationController";
 
 type DownloadIntent =
   | {
@@ -52,6 +53,7 @@ type UseFilesWorkspaceOptions = {
   handleStaleSession: (error: unknown) => boolean;
   refreshModsAfterFilesChange: () => Promise<unknown> | unknown;
   setActiveJobs: Dispatch<SetStateAction<GeneralJob[]>>;
+  requestConfirmation: RequestConfirmation;
 };
 
 export type FileActionDialog =
@@ -82,7 +84,8 @@ export function useFilesWorkspace({
   setNotice,
   handleStaleSession,
   refreshModsAfterFilesChange,
-  setActiveJobs
+  setActiveJobs,
+  requestConfirmation
 }: UseFilesWorkspaceOptions) {
   const [listing, setListing] = useState<FileListing>({ path: "/", entries: [] });
   const [selectedFilePaths, setSelectedFilePaths] = useState<string[]>([]);
@@ -782,6 +785,15 @@ export function useFilesWorkspace({
   async function startZipExtraction(destinationPath: string) {
     if (!activeServer || !selectedZipEntry || !canExtractSelectedZip) return;
     const archiveEntry = selectedZipEntry;
+    // Extraction always replaces files with the same name, so say so before anything is overwritten.
+    const confirmed = await requestConfirmation({
+      title: `Extract ${archiveEntry.name}?`,
+      description: `Contents will be extracted to ${destinationPath || "/"}.`,
+      warning: "Files in that folder with the same name as a file in the archive are replaced.",
+      confirmLabel: "Extract",
+      variant: "primary"
+    });
+    if (!confirmed) return;
     setFileOperationBusy("zip-extract");
     try {
       const operation = await api<OperationRecord>(`/api/servers/${activeServer.id}/files/archive/extract`, {

@@ -154,7 +154,7 @@ function InstallInstructions({
 
 const addNodeSteps = ["Create node", "Run install", "Connect", "Verify", "Ready"];
 
-type AddNodeFlowState = "waiting" | "success" | "expired" | "disconnected";
+type AddNodeFlowState = "waiting" | "success" | "unverified" | "expired" | "disconnected";
 
 function isAddNodeSuccess(node?: NodeView) {
   return Boolean(node && node.status === "online" && isNodeRuntimeUsable(node));
@@ -162,6 +162,8 @@ function isAddNodeSuccess(node?: NodeView) {
 
 function addNodeFlowState(node: NodeView | undefined, expiresAt: string): AddNodeFlowState {
   if (isAddNodeSuccess(node)) return "success";
+  // Connected, but Docker or the protocol version blocks it: past Connect, stuck at Verify.
+  if (node?.status === "online") return "unverified";
   if (node?.status === "offline" && node.connectedAt) return "disconnected";
   if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) return "expired";
   return "waiting";
@@ -169,6 +171,7 @@ function addNodeFlowState(node: NodeView | undefined, expiresAt: string): AddNod
 
 function addNodeActiveStep(flowState: AddNodeFlowState) {
   if (flowState === "success") return 5;
+  if (flowState === "unverified") return 4;
   if (flowState === "disconnected") return 3;
   return 2;
 }
@@ -201,7 +204,7 @@ function AddNodeStepper({ activeStep, completeAll }: { activeStep: number; compl
   );
 }
 
-function AddNodeStatusCard({ nodeName, flowState }: { nodeName: string; flowState: AddNodeFlowState; node?: NodeView }) {
+function AddNodeStatusCard({ nodeName, flowState, node }: { nodeName: string; flowState: AddNodeFlowState; node?: NodeView }) {
   if (flowState === "success") {
     return (
       <div className="addNodeStatusCard success" role="status" aria-live="polite">
@@ -219,6 +222,16 @@ function AddNodeStatusCard({ nodeName, flowState }: { nodeName: string; flowStat
         tone="error"
         title="Join token expired"
         message={`The join token for ${nodeName} expired before the node connected. Rotate the token or create a new pending node, then run the updated install command.`}
+      />
+    );
+  }
+
+  if (flowState === "unverified") {
+    return (
+      <Banner
+        tone="warning"
+        title="Node connected, but not ready"
+        message={`${nodeName} connected to the panel but cannot run servers yet: ${(node && nodeBlockReason(node)) || "its runtime could not be verified"}.`}
       />
     );
   }
@@ -518,7 +531,13 @@ export function NodesPage({
       nodesOnline: sortedNodes.filter((node) => node.status === "online").length,
       servers: servers.length,
       serversRunning: servers.filter((server) => serverStateLabel(server.id) === "RUNNING").length,
-      players: servers.reduce((total, server) => total + onlinePlayers(playerSnapshots[server.id]), 0)
+      players: servers.reduce((total, server) => total + onlinePlayers(playerSnapshots[server.id]), 0),
+      // Stale and unknown counts still add their last known value, but the tile stops calling the
+      // total current once any server's count is not live.
+      playersCurrent: servers.every((server) => {
+        const state = playerSnapshots[server.id]?.state;
+        return state === "live" || state === "stopped";
+      })
     };
   }, [playerSnapshots, serverStateLabel, sortedNodes]);
 
@@ -570,7 +589,7 @@ export function NodesPage({
               tone="accent"
               label="Players"
               value={fleet.players}
-              detail="Online now"
+              detail={fleet.playersCurrent ? "Online now" : "Last known, partial"}
             />
           </section>
 

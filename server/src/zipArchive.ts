@@ -1,7 +1,9 @@
 import { createWriteStream } from "node:fs";
 import { lstat, mkdir, rename, rm, utimes } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { crc32 } from "node:zlib";
 import yauzl, { type Entry, type ZipFile } from "yauzl";
 import { httpError } from "./http/errors.js";
 
@@ -206,7 +208,7 @@ async function openIndexedZipEntryStream(archivePath: string, target: IndexedEnt
   if (!target.rawEntry) throw zipError("Archive file was not found", "zip_entry_not_found");
   const rawEntry = target.rawEntry;
   const zip = await openZip(archivePath);
-  return new Promise<NodeJS.ReadableStream>((resolvePromise, reject) => {
+  return new Promise<Readable>((resolvePromise, reject) => {
     const fail = (error: Error) => {
       reject(error);
       zip.close();
@@ -216,8 +218,34 @@ async function openIndexedZipEntryStream(archivePath: string, target: IndexedEnt
       if (error || !stream) return fail(error ?? zipError("Could not read archive entry"));
       stream.once("end", () => zip.close());
       stream.once("error", () => zip.close());
-      resolvePromise(stream);
+      const verified = crcVerifier(target.path, rawEntry.crc32);
+      stream.once("error", (streamError) => verified.destroy(streamError));
+      // `pipe` does not carry a consumer's teardown back to the source, so an aborted extraction
+      // would leave the entry stream and the archive handle open.
+      verified.once("close", () => {
+        if (!stream.destroyed) stream.destroy();
+        zip.close();
+      });
+      resolvePromise(stream.pipe(verified));
     });
+  });
+}
+
+/**
+ * yauzl checks entry sizes but never the CRC-32, so a member corrupted without changing length was
+ * written out as a successful extraction. The check runs before the stream ends, so the caller's
+ * pipeline rejects before it publishes the file.
+ */
+function crcVerifier(path: string, expected: number) {
+  let actual = 0;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      actual = crc32(chunk, actual);
+      callback(null, chunk);
+    },
+    flush(callback) {
+      callback((actual >>> 0) === (expected >>> 0) ? null : zipError(`Archive entry ${path} is corrupted (CRC-32 mismatch)`, "zip_entry_corrupted"));
+    }
   });
 }
 
@@ -273,7 +301,26 @@ export async function planZipExtraction(archivePath: string, destinationPath: st
   return planZipExtractionFromIndex(await indexZipArchive(archivePath, limits), archivePath, destinationPath);
 }
 
+/**
+ * Windows and macOS volumes are case-insensitive by default, so `Config.txt` and `config.txt` land
+ * on one file: the second silently overwrote the first, and the conflict scan -- which only looks at
+ * what already exists on disk -- reported both as extracted.
+ */
+function assertNoCaseCollisions(index: ZipIndex) {
+  if (process.platform !== "win32" && process.platform !== "darwin") return;
+  const seen = new Map<string, string>();
+  for (const entry of index.entries) {
+    const key = entry.path.toLowerCase();
+    const previous = seen.get(key);
+    if (previous !== undefined && previous !== entry.path) {
+      throw zipError(`ZIP archive entries ${previous} and ${entry.path} differ only by letter case`);
+    }
+    seen.set(key, entry.path);
+  }
+}
+
 async function planZipExtractionFromIndex(index: ZipIndex, archivePath: string, destinationPath: string): Promise<ZipExtractionPlan> {
+  assertNoCaseCollisions(index);
   const conflicts: ZipExtractionConflict[] = [];
   const blocked: ZipExtractionConflict[] = [];
   for (const entry of index.entries) {

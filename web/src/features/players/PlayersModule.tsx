@@ -50,6 +50,7 @@ export function PlayersModule(props: PlayersModuleProps) {
       error={workspace.error}
       busy={workspace.busy}
       range={workspace.range}
+      displayedRange={workspace.displayedRange}
       onRangeChange={workspace.setRange}
       onReload={workspace.reload}
       onSaveServerAddress={(address) => void workspace.saveServerAddress(address)}

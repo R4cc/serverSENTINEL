@@ -3,7 +3,7 @@ import { minecraftContainerCreateSettings, reconcileContainerRestartPolicy } fro
 import { NodeServerUpdateRecovery } from "./serverUpdateRecovery.js";
 import { serverMutations } from "../servers/mutationCoordinator.js";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, posix, relative, resolve, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
@@ -19,7 +19,7 @@ import { storageSpaceForPath } from "../servers/storageSpace.js";
 import { mutableServerConfigurationBlockedReason } from "../servers/mutableConfigurationGate.js";
 import { appBuildId, appUserAgentFor, appVersion } from "../buildInfo.js";
 import { consoleLogLineLimit, readConsoleLogTail } from "../consoleLogs.js";
-import { ensureInsideServer, ensureWritableInsideServer, ensureWritableResolvedInsideServer, openContainedFile, openContainedReadStream, readContainedFile, parseDockerPorts, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, writeContainedFile } from "../core.js";
+import { ensureInsideServer, ensureWritableInsideServer, ensureWritableResolvedInsideServer, openContainedFile, openContainedReadStream, readContainedFile, parseDockerPorts, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, writeContainedFile } from "../core.js";
 import { readServerConfiguration, writeServerConfiguration } from "../runtime/local/configurationFiles.js";
 import { dockerAvailable, dockerBufferRequest, dockerErrorMessage, dockerJsonRequest, dockerLogTailMaxBytes, dockerReachable, dockerRequest, isMissingDockerNetworkError, sendDockerContainerStdinLine } from "../docker/dockerClient.js";
 import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
@@ -66,7 +66,7 @@ import type { ManagedServer, ReleaseChannel, ServerRuntimeProfile } from "../typ
 import { resolveMinecraftQueryEndpoints } from "../queryEndpoint.js";
 import { readMinecraftPlayerObservation } from "../playerObservationReader.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
-import { decodeTransferChunk, isNodeCapability, nodeCapabilities, nodeFeatures, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeUpdateFailure, normalizePanelToNodeMessage, normalizeServerObservationRequest } from "./protocol.js";
+import { decodeTransferChunk, isNodeCapability, nodeCapabilities, nodeFeatures, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeUpdateFailure, normalizePanelToNodeMessage, normalizeServerObservationRequest, fitServerObservationResponse } from "./protocol.js";
 import { NodeReadBackpressure, sendTransferBody, writeTransferChunk } from "./transport.js";
 import type { NodeCancelMessage, NodeHello, NodeRequestMessage, NodeResponseMessage, NodeStreamDataMessage, NodeStreamEndMessage, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferResultMessage, NodeTransferStartMessage, PanelWelcome, ServerLogCursor, ServerObservationItem, ServerObservationResponse, ServerObservationResultItem, ServerObservationSection } from "./protocol.js";
 import { openStorageDatabase, type StorageDatabase } from "../storage/database.js";
@@ -1419,7 +1419,8 @@ async function observeServers(payload: unknown, signal?: AbortSignal): Promise<S
     }
   }));
   signal?.throwIfAborted();
-  return { observedAt: new Date().toISOString(), items: results };
+  // Headroom for the response envelope and the per-section error objects that replace dropped data.
+  return fitServerObservationResponse({ observedAt: new Date().toISOString(), items: results }, nodeProtocolControlMessageMaxBytes - 64 * 1024);
 }
 
 function publicExtractionPlan(root: string, plan: ZipExtractionPlan): ZipExtractionPlan {
@@ -1851,7 +1852,7 @@ async function handleCommandImpl(command: string, payload: any, signal?: AbortSi
     const source = await inside(server, posix.join(runtime.contentDirectory, sourceName));
     const targetName = enabled ? sourceName.replace(/\.jar\.disabled$/, ".jar") : sourceName.endsWith(".jar.disabled") ? sourceName : `${sourceName}.disabled`;
     const target = await writableInside(server, posix.join(runtime.contentDirectory, safeInstalledModFilename(targetName)));
-    if (source !== target) await rename(source, target);
+    if (source !== target) await renameContentFileWithoutOverwrite(source, target);
     return { ok: true, filename: basename(target), enabled };
   }
   if (command === "mods.remove" || command === "content.remove") {
@@ -1887,6 +1888,7 @@ export async function startNodeAgent() {
   let persisted = await readNodeIdentity();
   let reconnectAttempt = 0;
   let panelSocket: WebSocket | undefined;
+  let reconnectTimer: NodeJS.Timeout | undefined;
   let stopping = false;
   if (!persisted && !config.joinToken) throw new Error("SS_JOIN_TOKEN is required for first node registration");
   console.info(`serverSENTINEL node agent ${appVersion}${appBuildId ? ` build ${appBuildId}` : ""} starting. Panel: ${config.panelUrl}. Data: ${config.nodeDataDir}.`);
@@ -1894,6 +1896,7 @@ export async function startNodeAgent() {
 
   registerShutdownHandlers(async () => {
     stopping = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
     // Closing the session lets the panel mark this node offline immediately
     // instead of waiting out its heartbeat timeout, and checkpoints the WAL.
     panelSocket?.close(1001, "Node agent shutting down");
@@ -1914,7 +1917,9 @@ export async function startNodeAgent() {
     persisted = await readNodeIdentity();
     const target = panelWebSocketUrl();
     console.info(`Connecting node agent to ${target}`);
-    const socket = new WebSocket(target, { perMessageDeflate: false, maxPayload: nodeProtocolControlMessageMaxBytes });
+    // Without a handshake deadline, a proxy that accepts TCP and never answers the upgrade leaves the
+    // socket CONNECTING forever: no close event, so no retry is ever scheduled.
+    const socket = new WebSocket(target, { perMessageDeflate: false, maxPayload: nodeProtocolControlMessageMaxBytes, handshakeTimeout: 30_000 });
     panelSocket = socket;
     const activeStreams = new Map<string, () => void>();
     const activeRequests = new Map<string, AbortController>();
@@ -1962,13 +1967,20 @@ export async function startNodeAgent() {
       // A failed update clears the flag before calling reconnectToPanel, so the report still lands.
       if (nodeUpdateInProgress) {
         console.warn(`Node agent disconnected during a self-update: ${reason}. The replacement container owns the session.`);
+        // Nothing was scheduled, so a failed update calling reconnectToPanel later must not find the
+        // flag set and return without reconnecting.
+        reconnectScheduled = false;
         return;
       }
       const reconnectDelayMs = nodeReconnectDelayMs(reconnectAttempt);
       reconnectAttempt += 1;
       console.warn(`Node agent disconnected: ${reason}. Reconnecting in ${Math.max(1, Math.round(reconnectDelayMs / 1000))}s.`);
-      const timer = setTimeout(() => void connect(), reconnectDelayMs);
-      timer.unref?.();
+      // Kept referenced: while disconnected this timer is the only handle keeping the agent process
+      // alive, and an unreferenced one let it exit instead of retrying. Shutdown clears it.
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = undefined;
+        void connect();
+      }, reconnectDelayMs);
     };
     // Closing the session is what makes the panel take a fresh handshake, which is how a stored
     // update failure reaches it. Terminating rather than closing keeps the panel from waiting.
@@ -2274,7 +2286,14 @@ export async function startNodeAgent() {
       const result = await response();
       if (deadline) clearTimeout(deadline);
       activeRequests.delete(message.id);
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(result));
+      if (socket.readyState === WebSocket.OPEN) {
+        const serialized = JSON.stringify(result);
+        // The panel closes the whole session on a frame above the control limit, failing every other
+        // in-flight request with it. Fail only this one.
+        socket.send(Buffer.byteLength(serialized) > nodeProtocolControlMessageMaxBytes
+          ? JSON.stringify({ type: "response", id: message.id, ok: false, error: { code: "response_too_large", message: "The node's reply exceeded the protocol message limit" } })
+          : serialized);
+      }
     });
     socket.on("close", (code, reason) => reconnect(`closed with code ${code}${reason.length ? ` (${reason.toString()})` : ""}`));
     socket.on("error", (error) => {

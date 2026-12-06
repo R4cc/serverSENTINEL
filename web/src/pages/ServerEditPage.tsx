@@ -583,7 +583,7 @@ export function ExportServerPanel({
               <span>{latest.progress}%</span>
             </div>
           )}
-          {(latest.status === "failed" || latest.status === "cancelled") && latest.errorMessage && (
+          {latest.status === "failed" && latest.errorMessage && (
             <Banner tone="error" compact title="Export failed" message={latest.errorMessage} />
           )}
           {active && !latest.canCancel && latest.task !== "Finalizing export" && !latest.startedByRequester && (
@@ -641,7 +641,7 @@ export function ExportServerPanel({
         </Button>
         {active && latest.canCancel && (
           <Button variant="critical" onClick={() => onCancel?.(latest.id)} disabled={cancelling} aria-busy={cancelling || undefined}>
-            <AppIcon name="x" /> {cancelling ? "Cancelling…" : "Abort"}
+            <AppIcon name="x" /> {cancelling ? "Cancelling…" : "Cancel export"}
           </Button>
         )}
       </div>

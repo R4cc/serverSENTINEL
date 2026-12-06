@@ -166,7 +166,7 @@ export function getInstalledModHealth(mod: InstalledMod, terminology: HealthTerm
       key: "review_update_available",
       label: "Review update",
       shortDescription: "An update is available, but it needs review.",
-      detailDescription: `${assessment.detailDescription} Review the available update before applying it.`,
+      detailDescription: `${withTerminalPunctuation(assessment.detailDescription)} Review the available update before applying it.`,
       tone: "review",
       needsAttention: true,
       hasSafeUpdate: false,
@@ -259,4 +259,10 @@ export function getInstallVersionHealth(version: ModrinthInstallVersion): ModCho
 
 export function modVersion(mod: InstalledMod) {
   return mod.versionInfo?.currentVersion || mod.modrinth?.versionNumber || "Unknown";
+}
+
+/** Ends a sentence that may arrive without punctuation (Modrinth reasons often do) so it can be followed by another. */
+function withTerminalPunctuation(sentence: string) {
+  const trimmed = sentence.trim();
+  return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }

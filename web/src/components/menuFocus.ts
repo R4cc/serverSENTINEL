@@ -14,5 +14,7 @@ export function focusNextMenuItem(event: KeyboardEvent, items: readonly (HTMLBut
         ? (currentIndex + 1 + enabled.length) % enabled.length
         : (currentIndex - 1 + enabled.length) % enabled.length;
   enabled[nextIndex].focus({ preventScroll: true });
+  // Menus can scroll; keep the focused item (and its ring) in view without jumping the page.
+  enabled[nextIndex].scrollIntoView?.({ block: "nearest", inline: "nearest" });
   return true;
 }

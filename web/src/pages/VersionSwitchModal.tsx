@@ -218,9 +218,11 @@ export function VersionSwitchModal({
                 </select>
               </FormField>
               <FormField htmlFor={runtimeId} label={runtime.versionLabel} descriptionPlacement="after" description={`Currently ${profile.runtimeVersion || "unknown"}`}>
-                <select id={runtimeId} value={runtimeVersion} disabled={!minecraftVersion} onChange={(event) => setRuntimeVersion(event.target.value)}>
+                {/* While the catalog for a newly chosen Minecraft version loads, the previous version's
+                    builds are hidden so a fast pick cannot pair them with the new target. */}
+                <select id={runtimeId} value={runtimeLoading ? "" : runtimeVersion} disabled={!minecraftVersion || runtimeLoading} onChange={(event) => setRuntimeVersion(event.target.value)}>
                   <option value="">{runtimeLoading ? "Latest stable (loading…)" : "Latest stable"}</option>
-                  {runtimeVersions.map((version) => (
+                  {!runtimeLoading && runtimeVersions.map((version) => (
                     <option key={version.id} value={version.runtimeVersion}>
                       {version.runtimeVersion}{version.stable === false ? " (Development)" : ""}{version.runtimeVersion === profile.runtimeVersion && minecraftVersion === profile.minecraftVersion ? " (current)" : ""}
                     </option>
@@ -261,11 +263,16 @@ export function VersionSwitchModal({
 
         {step === "done" && result && (
           <>
-            {attention > 0 ? (
+            {result.plan.contentSkippedReason ? (
+              <Banner tone="warning" title={`${Plural} were not checked`} message={result.plan.contentSkippedReason} />
+            ) : attention > 0 ? (
               <Banner
                 tone="warning"
                 title={`${attention} ${attention === 1 ? `${singular} needs` : `${plural} need`} attention`}
-                message={`They were disabled so the server can start on ${result.plan.target.minecraftVersion}. Re-enable them from ${Plural} once a compatible version is published.`}
+                message={[
+                  result.counts.disabled > 0 && `${result.counts.disabled === 1 ? `1 ${singular} was` : `${result.counts.disabled} ${plural} were`} disabled so the server can start on ${result.plan.target.minecraftVersion}. Re-enable ${result.counts.disabled === 1 ? "it" : "them"} from ${Plural} once a compatible version is published.`,
+                  result.counts.failed > 0 && `${result.counts.failed === 1 ? `1 ${singular} could` : `${result.counts.failed} ${plural} could`} not be changed. Check ${result.counts.failed === 1 ? "it" : "them"} before starting the server.`
+                ].filter(Boolean).join(" ")}
               />
             ) : (
               <Banner tone="success" title="Everything moved over" message={result.outcomes.length ? `All enabled ${plural} have a version for ${result.plan.target.minecraftVersion}.` : "Start the server to load the new version."} />
@@ -279,7 +286,7 @@ export function VersionSwitchModal({
         {step === "choose" && (
           <>
             <Button variant="secondary" onClick={onClose} disabled={planning}>Cancel</Button>
-            <Button variant="primary" onClick={() => void review()} disabled={planning || !minecraftVersion || unchanged} title={unchanged ? "Choose a different version" : undefined}>
+            <Button variant="primary" onClick={() => void review()} disabled={planning || runtimeLoading || !minecraftVersion || unchanged} title={unchanged ? "Choose a different version" : runtimeLoading ? `Loading ${runtime.versionLabel.toLowerCase()} options` : undefined}>
               {planning ? <><Spinner size="xs" tone="current" /> Checking {plural}…</> : "Review changes"}
             </Button>
           </>

@@ -991,6 +991,22 @@ export function ServerTimeline({
     void loadWindow(next, true, { incremental: true });
   }, [paused, live, loadWindow, setViewport]);
 
+  // The events popover returns focus to the marker that opened it. Closing it unmounts the focused
+  // close button; unless the dismissal already moved focus somewhere (an outside click on a control),
+  // focus would otherwise fall to <body>.
+  const popoverTriggerRef = useRef<HTMLElement | null>(null);
+  const popoverOpen = Boolean(selectedCluster);
+  useEffect(() => {
+    if (popoverOpen) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) popoverTriggerRef.current = active;
+      return;
+    }
+    const trigger = popoverTriggerRef.current;
+    popoverTriggerRef.current = null;
+    if (trigger?.isConnected && (!document.activeElement || document.activeElement === document.body)) trigger.focus({ preventScroll: true });
+  }, [popoverOpen]);
+
   useEffect(() => {
     if (!selectedCluster && !hoverTooltip?.pinned) return;
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
@@ -1169,6 +1185,7 @@ export function ServerTimeline({
     const next = { from: nextTo - span, to: nextTo };
     setSelectedCluster(null);
     setLiveMode(false);
+    setHoverTooltip(null);
     setViewport(next);
     void loadWindow(next, false);
   };
@@ -1184,6 +1201,7 @@ export function ServerTimeline({
     setSelection("custom");
     setSelectedCluster(null);
     setLiveMode(false);
+    setHoverTooltip(null);
     setViewport(next);
     if (navigationTimerRef.current !== undefined) window.clearTimeout(navigationTimerRef.current);
     navigationTimerRef.current = window.setTimeout(() => {
@@ -1251,6 +1269,7 @@ export function ServerTimeline({
       setSelection("custom");
       setSelectedCluster(null);
       setLiveMode(false);
+      setHoverTooltip(null);
       setViewport(next);
       if (navigationTimerRef.current !== undefined) window.clearTimeout(navigationTimerRef.current);
       navigationTimerRef.current = window.setTimeout(() => {
@@ -1269,6 +1288,7 @@ export function ServerTimeline({
     const next = panTimelineWindowByPixels(current, horizontalPixels, plotWidth, now);
     setSelection("custom");
     setLiveMode(false);
+    setHoverTooltip(null);
     setViewport(next);
     if (navigationTimerRef.current !== undefined) window.clearTimeout(navigationTimerRef.current);
     navigationTimerRef.current = window.setTimeout(() => {
@@ -1520,8 +1540,8 @@ export function ServerTimeline({
         {(metricBands.length > 0 || allLayersHidden) && <div className="serverTimelineMetricBands">
           {metricBands.map((band) => (
             <section className={`serverTimelineMetricBand${band.prominent ? " is-prominent" : " is-compact"}`} key={band.key} aria-label={`${band.label} timeline`}>
-              <strong className={`serverTimelineMetricBandLabel tone-${band.key}`}>{band.label}</strong>
-              <MetricBandSummary samples={data?.samples} seriesKey={band.series[0]} viewport={viewport} />
+              <strong className={`serverTimelineMetricBandLabel tone-${metricBandTone(band.key, band.series)}`}>{metricBandLabel(band.label, band.series)}</strong>
+              <MetricBandSummary samples={data?.samples} seriesKeys={band.series} viewport={viewport} />
               <EChartsCanvas
                 option={metricOptions.get(band.key)!}
                 onDataZoom={handleDataZoom}
@@ -1557,7 +1577,36 @@ export function ServerTimeline({
 }
 
 /** The band's current reading and its average over the visible window, under the band name. */
-function MetricBandSummary({ samples, seriesKey, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKey: SeriesKey; viewport: TimelineWindow }) {
+/** A band showing one of its series takes that series' own name and color (Network Out is not Network In). */
+function metricBandLabel(label: string, series: readonly SeriesKey[]) {
+  return series.length === 1 && series[0] !== undefined && label === "Network" ? seriesOptions.find((option) => option.key === series[0])?.label ?? label : label;
+}
+
+function metricBandTone(key: string, series: readonly SeriesKey[]) {
+  if (key !== "network") return key;
+  if (series.length > 1) return "network-both";
+  return series[0] === "networkTxBytesPerSecond" ? "network-out" : "network";
+}
+
+function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKeys: readonly SeriesKey[]; viewport: TimelineWindow }) {
+  if (seriesKeys.length === 1) return <SingleMetricBandSummary samples={samples} seriesKey={seriesKeys[0]} viewport={viewport} />;
+  // Several series share the band (Network In and Out): name each latest value instead of showing
+  // the first series under the band's generic heading.
+  return (
+    <span className="serverTimelineMetricBandSummary">
+      {seriesKeys.map((seriesKey) => <MetricBandSeriesLatest key={seriesKey} samples={samples} seriesKey={seriesKey} viewport={viewport} />)}
+    </span>
+  );
+}
+
+function MetricBandSeriesLatest({ samples, seriesKey, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKey: SeriesKey; viewport: TimelineWindow }) {
+  const summary = useMemo(() => timelineMetricSummary(samples ?? [], seriesKey, viewport), [samples, seriesKey, viewport]);
+  if (summary.latest === undefined) return null;
+  const label = seriesKey === "networkRxBytesPerSecond" ? "In" : seriesKey === "networkTxBytesPerSecond" ? "Out" : seriesOptions.find((option) => option.key === seriesKey)?.label;
+  return <small className={`serverTimelineMetricBandSeries series-${seriesKey}`}>{label} {formatTimelineMetric(seriesKey, summary.latest)}</small>;
+}
+
+function SingleMetricBandSummary({ samples, seriesKey, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKey: SeriesKey; viewport: TimelineWindow }) {
   const summary = useMemo(() => timelineMetricSummary(samples ?? [], seriesKey, viewport), [samples, seriesKey, viewport]);
   if (summary.latest === undefined) return null;
   return (

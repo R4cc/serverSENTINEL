@@ -24,6 +24,9 @@ export function usePlayersWorkspace(inputs: {
   handleStaleSession(error: unknown): boolean;
 }) {
   const [range, setRange] = useState<PlayerInsightsRange>("24h");
+  // The range the loaded data actually covers. It trails `range` while a new range is requested, so
+  // the selected button never claims a window the chart is not yet plotting.
+  const [displayedRange, setDisplayedRange] = useState<PlayerInsightsRange>("24h");
   const [insights, setInsights] = useState<PlayerInsightsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -52,6 +55,7 @@ export function usePlayersWorkspace(inputs: {
     inFlightRef.current = null;
     if (inputs.activeServerIsDemo) {
       setInsights(demoPlayerInsights(serverId, inputs.demoRunning, range));
+      setDisplayedRange(range);
       setError("");
       setLoading(false);
       return;
@@ -66,6 +70,7 @@ export function usePlayersWorkspace(inputs: {
       );
       if (controller.signal.aborted) return;
       setInsights(data);
+      setDisplayedRange(range);
       setError("");
     } catch (requestError) {
       if (controller.signal.aborted) return;
@@ -157,6 +162,7 @@ export function usePlayersWorkspace(inputs: {
     error,
     busy,
     range,
+    displayedRange,
     setRange,
     reload: () => void load({ showLoading: true }),
     saveServerAddress,

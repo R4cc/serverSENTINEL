@@ -92,6 +92,10 @@ export class PlayerPingCollector {
     }
     const parsedLoginAt = login.at ? Date.parse(login.at) : Number.NaN;
     const loginAt = Number.isFinite(parsedLoginAt) ? parsedLoginAt : undefined;
+    // The log tail is re-read every poll, so an older login line for the same player comes back
+    // after the newer one. Letting it through swapped the endpoint back and cleared the current
+    // session's samples twice per poll.
+    if (previous?.loginAt !== undefined && loginAt !== undefined && loginAt < previous.loginAt) return;
     if (previous && (previous.address !== address || previous.port !== login.port
       || (loginAt !== undefined && (previous.loginAt === undefined || loginAt > previous.loginAt)))) {
       this.clearPlayerPing(server.id, playerKey);

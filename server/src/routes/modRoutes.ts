@@ -6,7 +6,7 @@ import { durationSince, errorLogFields, logDebug, logError, logInfo } from "../l
 import { apiErrorResponse, throwHttp } from "../http/errors.js";
 import { modChangeRateLimit } from "../http/rateLimits.js";
 import { multipartUpload } from "../http/multipart.js";
-import { optionalBoundedInteger, optionalCompatibilityFilter, optionalReleaseChannel, validateModrinthProjectId } from "../http/validation.js";
+import { optionalBoundedInteger, optionalCompatibilityFilter, optionalReleaseChannel, validateModrinthProjectId, validateServerId } from "../http/validation.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
 import { asArray, requiredString } from "../storage/valueValidation.js";
 import { safeInstalledModFilename } from "../core.js";
@@ -166,7 +166,8 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/mods/upload", modChangeRa
 
 app.post<{ Body: { serverId?: string; projectId?: string; versionId?: string; channel?: ReleaseChannel; forceIncompatible?: boolean; overrideMinecraftVersion?: boolean } }>("/api/modrinth/install", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.install");
-  const server = await getServer(request.body.serverId);
+  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
+  const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
   return withRecordedModMutation(server, user, () => recordOperation({
@@ -422,7 +423,8 @@ app.get<{ Querystring: { query?: string; serverId?: string; channel?: ReleaseCha
 
 app.post<{ Body: { serverId?: string; filename?: string; channel?: ReleaseChannel } }>("/api/modrinth/update", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  const server = await getServer(request.body.serverId);
+  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
+  const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
   return withRecordedModMutation(server, user, () => recordOperation({
@@ -437,7 +439,8 @@ app.post<{ Body: { serverId?: string; filename?: string; channel?: ReleaseChanne
 
 app.post<{ Body: { serverId?: string; filename?: string; versionId?: string; channel?: ReleaseChannel; forceIncompatible?: boolean; overrideMinecraftVersion?: boolean } }>("/api/modrinth/switch-version", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  const server = await getServer(request.body.serverId);
+  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
+  const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
   return withRecordedModMutation(server, user, () => recordOperation({
@@ -452,7 +455,8 @@ app.post<{ Body: { serverId?: string; filename?: string; versionId?: string; cha
 
 app.post<{ Body: { serverId?: string; filename?: string } }>("/api/modrinth/acknowledge-review", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  const server = await getServer(request.body.serverId);
+  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
+  const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
   return withModMutationLock(server.id, () => recordOperation({
@@ -467,7 +471,8 @@ app.post<{ Body: { serverId?: string; filename?: string } }>("/api/modrinth/ackn
 
 app.post<{ Body: { serverId?: string; filenames?: string[]; channel?: ReleaseChannel } }>("/api/modrinth/update-safe", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  const server = await getServer(request.body.serverId);
+  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
+  const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { Singular, plural: contentPlural } = managedContentRuntime(server);
   return withRecordedModMutation(server, user, () => recordOperation({

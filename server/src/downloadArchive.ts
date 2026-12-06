@@ -67,6 +67,13 @@ export function createZipArchiveStream(
   zip.on("error", (error: Error) => {
     if (!output.destroyed) output.destroy(error);
   });
+  // Destroying the output (a client disconnect, a cancelled export) does not reach the member yazl
+  // is currently piping, which would otherwise sit paused holding its file handle or remote transfer.
+  const openMembers = new Set<Readable>();
+  output.once("close", () => {
+    for (const stream of openMembers) stream.destroy();
+    openMembers.clear();
+  });
   for (const entry of entries) {
     const archivePath = safeArchivePath(entry.archivePath);
     const mtime = entry.modifiedAt ? new Date(entry.modifiedAt) : undefined;
@@ -91,6 +98,8 @@ export function createZipArchiveStream(
               return;
             }
             stream.once("error", (error: Error) => zip.emit("error", error));
+            openMembers.add(stream);
+            stream.once("close", () => openMembers.delete(stream));
             callback(null, stream);
           })
           .catch((error) => callback(error, Readable.from([])));

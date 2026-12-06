@@ -184,7 +184,7 @@ try {
         await page.reload();
         await page.getByRole("progressbar", { name: "Export progress" }).waitFor();
         assert(await page.getByRole("button", { name: "New export", exact: true }).isDisabled());
-        assert(await page.getByRole("button", { name: "Abort", exact: true }).isEnabled());
+        assert(await page.getByRole("button", { name: "Cancel export", exact: true }).isEnabled());
         assert(await page.getByRole("link", { name: "Download", exact: true }).isVisible());
         await capture(page, `${width}-${theme}-exporting`);
         exportState.latest = { ...exportState.latest, status: "succeeded", progress: 100, task: "Export complete", finishedAt: now, canCancel: false };
@@ -192,7 +192,7 @@ try {
         await page.reload();
         await page.getByText("Export complete", { exact: true }).waitFor();
         assert(await page.getByRole("button", { name: "New export", exact: true }).isEnabled());
-        assert.equal(await page.getByRole("button", { name: "Abort", exact: true }).count(), 0);
+        assert.equal(await page.getByRole("button", { name: "Cancel export", exact: true }).count(), 0);
         await capture(page, `${width}-${theme}-export-ready`);
         assert.deepEqual(errors, []);
         console.log(`Properties UI passed: ${width}px ${theme}`);

@@ -526,8 +526,10 @@ describe("ServersRepository", () => {
   });
 
   it("deletes a node and its servers in one transaction only when forced", async () => {
-    const { nodes, servers } = await createRepositories();
+    const { nodes, servers, storage } = await createRepositories();
     servers.create(managedServer());
+    storage.setMetadata("mod-installed-snapshot:server-id", "[]");
+    storage.setMetadata("server-configuration-revision:server-id", "revision");
 
     expect(() => nodes.deleteWithServers("node-id", false)).toThrow("Cannot delete a node while servers are assigned to it");
     expect(nodes.list()).toHaveLength(1);
@@ -536,5 +538,7 @@ describe("ServersRepository", () => {
     expect(nodes.deleteWithServers("node-id", true).deletedServers).toBe(1);
     expect(nodes.list()).toEqual([]);
     expect(servers.listWithScheduleSummaries()).toEqual([]);
+    // Bulk deletion used to skip the per-server metadata cleanup that single deletion runs.
+    expect(storage.connection.prepare("SELECT COUNT(*) AS count FROM storage_metadata WHERE key LIKE '%:server-id'").get()).toEqual({ count: 0 });
   });
 });

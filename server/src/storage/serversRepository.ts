@@ -73,6 +73,15 @@ type RunRow = {
   details_json: string | null;
 };
 
+/**
+ * Removes the `storage_metadata` keys scoped to one server. Shared with node deletion, which drops a
+ * node's servers in bulk and used to leave these behind for every one of them.
+ */
+export function deleteServerScopedMetadata(database: Database.Database, serverId: string) {
+  database.prepare("DELETE FROM storage_metadata WHERE key IN (?, ?, ?, ?)")
+    .run(`mod-update-plan:${serverId}`, `mod-preferences-revision:${serverId}`, `mod-installed-snapshot:${serverId}`, `server-configuration-revision:${serverId}`);
+}
+
 function portFromRow(row: PortRow): ManagedServerPort {
   return {
     id: row.id,
@@ -261,10 +270,7 @@ export class ServersRepository {
   delete(id: string) {
     return this.storage.transaction((database) => {
       const deleted = database.prepare("DELETE FROM servers WHERE id = ?").run(id).changes > 0;
-      if (deleted) {
-        database.prepare("DELETE FROM storage_metadata WHERE key IN (?, ?, ?, ?)")
-          .run(`mod-update-plan:${id}`, `mod-preferences-revision:${id}`, `mod-installed-snapshot:${id}`, `server-configuration-revision:${id}`);
-      }
+      if (deleted) deleteServerScopedMetadata(database, id);
       return deleted;
     });
   }

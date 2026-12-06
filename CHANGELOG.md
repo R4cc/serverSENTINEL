@@ -1,5 +1,19 @@
 # Changelog
 
+## 26.12.5 - 2026-12-06
+
+- Interface polish and consistency pass across every page. Highlights:
+- Extracting a ZIP now asks first, because it replaces files with the same name. A failed import can be uploaded again from the error, and the import dialog only offers the panel's own node.
+- Mods search stops retrying a failed page in a loop and offers **Retry loading more**. Mod history no longer shows "No changes recorded" when it failed to load, and stacks into cards on phones.
+- Files keeps keyboard focus when opening folders and after context-menu actions, and the read-only editor styling now applies.
+- Settings keeps the credential editor open when saving fails. Onboarding's **Open integrations** lands on Integrations, and Finish setup reports a failed save.
+- The version switch hides the previous version's loader builds while new ones load, and its result no longer claims everything moved over when mods were skipped or failed.
+- Schedules can no longer turn a weekly schedule into a daily one by clearing the last day. Run logs say **Unavailable** instead of loading forever, and empty states wait for data.
+- The node drawer and Add node wizard tell a connected-but-unready node apart from a ready one. The fleet player total says when it is not fully current.
+- Overview: a pinned reading clears when the timeline moves, the Network band uses the right color and labels for each direction, and a stale empty player list is no longer called up to date.
+- Players: the latency range buttons match the plotted range, the connection chart follows the theme, and scrolling past the map no longer zooms it (use Ctrl + scroll or pinch).
+- Shell: choosing a server from the phone menu closes it, toasts leave the menu button tappable, confirmation buttons stay on screen in short windows, switches have larger touch targets, and dark-theme error text has better contrast.
+
 ## 26.12.4 - 2026-12-01
 
 - Updates dependencies, including `@fastify/static` 11 for serving the web interface, `@fastify/rate-limit` 11.3, and newer CodeMirror, Vite, and icon packages.

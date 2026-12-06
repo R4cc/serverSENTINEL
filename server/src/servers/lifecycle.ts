@@ -162,33 +162,51 @@ export async function restartServerGracefully(server: ManagedServer) {
     });
     services.runtimeStateCoordinator?.noteStopped(server.id);
 
-    const running = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
-    if (running === true) {
-      await runtimeForServer(server).sendConsoleCommand(server, "stop").catch((error) => {
-        logWarn({ ...serverLogFields(server), ...errorLogFields(error), action: "graceful_restart" }, "Minecraft stop command failed; Docker stop fallback will be used");
-      });
+    try {
+      return await restartAfterIntentRecorded(server);
+    } catch (error) {
+      // The explicit failures inside settle the intent themselves, but a runtime call that throws
+      // (an image that will not pull on the start half) used to escape with the server still
+      // recorded as restarting/starting, which the coordinator never retried or cleared.
+      const observed = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
+      if (observed === true) {
+        setRuntimeLifecycle(server, { runtimeIntent: "running", restartPhase: undefined });
+        services.runtimeStateCoordinator?.noteRunning(server.id);
+      } else {
+        setRuntimeLifecycle(server, { runtimeIntent: "stopped", restartPhase: undefined });
+      }
+      throw error;
     }
-    let stopped = running === false || await waitForRuntimeState(server, false, 60_000);
-    if (!stopped) {
-      await runtimeForServer(server).lifecycle(server, "stop");
-      stopped = await waitForRuntimeState(server, false, 10_000);
-    }
-    if (!stopped) {
-      setRuntimeLifecycle(server, { runtimeIntent: "stopped", restartPhase: undefined });
-      throw new Error("Minecraft did not stop within the graceful restart timeout");
-    }
-
-    setRuntimeLifecycle(server, { runtimeIntent: "restarting", restartPhase: "starting" });
-    const result = await runtimeForServer(server).lifecycle(server, "start");
-    if (!runtimeResultRunning(result) && !await waitForRuntimeState(server, true, 10_000)) {
-      setRuntimeLifecycle(server, { runtimeIntent: "stopped", restartPhase: undefined });
-      throw new Error("Minecraft did not remain running after restart");
-    }
-    setRuntimeLifecycle(server, { runtimeIntent: "running", restartPhase: undefined, crashStableSince: new Date().toISOString() });
-    services.runtimeStateCoordinator?.noteRunning(server.id);
-    services.serversRepository.clearRestartRequired(server.id);
-    return result;
   });
+}
+
+async function restartAfterIntentRecorded(server: ManagedServer) {
+  const running = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
+  if (running === true) {
+    await runtimeForServer(server).sendConsoleCommand(server, "stop").catch((error) => {
+      logWarn({ ...serverLogFields(server), ...errorLogFields(error), action: "graceful_restart" }, "Minecraft stop command failed; Docker stop fallback will be used");
+    });
+  }
+  let stopped = running === false || await waitForRuntimeState(server, false, 60_000);
+  if (!stopped) {
+    await runtimeForServer(server).lifecycle(server, "stop");
+    stopped = await waitForRuntimeState(server, false, 10_000);
+  }
+  if (!stopped) {
+    setRuntimeLifecycle(server, { runtimeIntent: "stopped", restartPhase: undefined });
+    throw new Error("Minecraft did not stop within the graceful restart timeout");
+  }
+
+  setRuntimeLifecycle(server, { runtimeIntent: "restarting", restartPhase: "starting" });
+  const result = await runtimeForServer(server).lifecycle(server, "start");
+  if (!runtimeResultRunning(result) && !await waitForRuntimeState(server, true, 10_000)) {
+    setRuntimeLifecycle(server, { runtimeIntent: "stopped", restartPhase: undefined });
+    throw new Error("Minecraft did not remain running after restart");
+  }
+  setRuntimeLifecycle(server, { runtimeIntent: "running", restartPhase: undefined, crashStableSince: new Date().toISOString() });
+  services.runtimeStateCoordinator?.noteRunning(server.id);
+  services.serversRepository.clearRestartRequired(server.id);
+  return result;
 }
 
 export async function lifecycleWithIntent(server: ManagedServer, action: "start" | "stop" | "restart") {
