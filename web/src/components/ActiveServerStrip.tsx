@@ -69,7 +69,11 @@ export function ActiveServerStrip({
   const playerCount = playerCountLabel(playerSnapshot);
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
   const controlsId = useId();
-  const controlsOpen = expandedServerId === server.id || Boolean(runtimeAction) || Boolean(status && ["starting", "stopping", "restarting"].includes(status.lifecycle.state));
+  const userExpanded = expandedServerId === server.id;
+  // A running action or lifecycle transition holds the controls open; the toggle then has nothing to
+  // do, and the user's own choice is kept for when the action ends.
+  const forcedOpen = Boolean(runtimeAction) || Boolean(status && ["starting", "stopping", "restarting"].includes(status.lifecycle.state));
+  const controlsOpen = userExpanded || forcedOpen;
   return (
     <div className={`activeServerStrip ${controlsOpen ? "serverControlsExpanded" : ""} ${runtimeAction ? `runtimeAction-${runtimeAction}` : ""} ${runtimeFeedbackAction ? `runtimeFeedback-${runtimeFeedbackAction}` : ""}`.replace(/\s+/g, " ").trim()}>
       <div className="serverStripPrimary">
@@ -80,8 +84,10 @@ export function ActiveServerStrip({
           <div className="serverStripInfo">
             {pageTitle && <h2 className="serverStripPageTitle">{pageTitle}</h2>}
             <div className="serverStripTitleRow">
-              <span className={`serverCommandStatusDot ${serverCommandTone}`} aria-hidden="true" />
-              <strong title={server.displayName}>{server.displayName}</strong>
+              <span className="serverStripName">
+                <span className={`serverCommandStatusDot ${serverCommandTone}`} aria-hidden="true" />
+                <strong title={server.displayName}>{server.displayName}</strong>
+              </span>
               <StatusBadge className={`runtimeBadge ${serverCommandTone}`}>
                 {lastKnownRuntimeLabel}
               </StatusBadge>
@@ -120,7 +126,7 @@ export function ActiveServerStrip({
             </div>
           </div>
         </div>
-        <Button variant="secondary" iconOnly className="serverControlsToggle" aria-label="Server controls" title="Server controls" aria-expanded={controlsOpen} aria-controls={controlsId} onClick={() => setExpandedServerId(controlsOpen ? null : server.id)}><AppIcon name="chevronDown" /></Button>
+        <Button variant="secondary" iconOnly className="serverControlsToggle" aria-label="Server controls" title="Server controls" aria-expanded={controlsOpen} aria-controls={controlsId} aria-disabled={forcedOpen || undefined} onClick={() => { if (!forcedOpen) setExpandedServerId(userExpanded ? null : server.id); }}><AppIcon name="chevronDown" /></Button>
         <div className="serverStripRight" id={controlsId}>
           <RuntimeControls
             status={status}

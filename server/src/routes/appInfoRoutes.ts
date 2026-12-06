@@ -17,6 +17,8 @@ import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
 import { requireStrictBoolean } from "../http/validation.js";
 import { runtimeForServer } from "../appServices.js";
 import { logInfo } from "../logging.js";
+import { hasPermission } from "../permissions.js";
+import type { StoredUser } from "../types.js";
 import { completeOnboarding, onboardingCurrentVersion, publicOnboardingState } from "../onboarding.js";
 
 /** Whether a GeoLite2 download can be authorized at all, from Settings or from the environment. */
@@ -38,6 +40,19 @@ function publicPlayerHeadsState(demoMode = false) {
     cacheEntries: cache.entries,
     cacheBytes: cache.bytes
   };
+}
+
+/**
+ * The bootstrap payloads embed each server's schedules -- definitions, console command text, and run
+ * summaries -- which the schedule endpoints only serve to `schedules.view` while the module is on.
+ * Without this, any `servers.view` user read them here instead.
+ */
+function schedulesVisibleTo(user: Pick<StoredUser, "permissions"> | null) {
+  return services.moduleRegistry.isServing("schedules") && Boolean(user && hasPermission(user, "schedules.view"));
+}
+
+function withVisibleSchedules<T extends { schedules?: unknown }>(server: T, visible: boolean): T {
+  return visible ? server : { ...server, schedules: [] };
 }
 
 export function registerAppInfoRoutes(app: FastifyInstance) {
@@ -69,7 +84,8 @@ app.get("/api/app", async (request) => {
   const dockerSocketMounted = await dockerReachable();
   const totalMemory = await detectedTotalMemory();
   return {
-    servers: await Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))),
+    servers: (await Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))))
+      .map((server) => withVisibleSchedules(server, schedulesVisibleTo(user))),
     nodes: await publicNodes(nodes, totalMemory),
     appVersion,
     buildId: appBuildId,
@@ -87,10 +103,11 @@ app.get("/api/app", async (request) => {
 });
 
 app.get("/api/context", async (request) => {
-  await requireRequestPermission(request, "servers.view");
+  const user = await requireRequestPermission(request, "servers.view");
   const servers = await listScheduleServers();
   const nodes = await readNodes();
-  const publicServers = await Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers)));
+  const publicServers = (await Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))))
+    .map((server) => withVisibleSchedules(server, schedulesVisibleTo(user)));
   const publicNodeList = await publicNodes(nodes);
   return {
     nodes: publicNodeList.map((node) => ({

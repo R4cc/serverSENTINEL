@@ -6,7 +6,7 @@ import { Banner, Button, Spinner, StatusBadge } from "../components/UiPrimitives
 import type { NodeUpdateFailureStage } from "@serversentinel/contracts";
 import type { ContextNode, NodeView, NodeManualRecovery, NodeOperation } from "../types";
 import { formatAdaptiveBytes } from "../utils/format";
-import { nodeDataPathLabel, nodeDockerLabel, nodeJoinTokenExpired, nodeWarnings } from "../utils/nodes";
+import { nodeBlockReason, nodeDataPathLabel, nodeDockerLabel, nodeJoinTokenExpired, nodeWarnings } from "../utils/nodes";
 
 type PrimaryActionKind = "operation" | "check" | "rotate-token" | "install" | "update" | null;
 
@@ -176,12 +176,15 @@ export function NodeDetailsDrawer({
         : node.status === "online"
           ? "Node online"
           : node.status === "offline" ? "Node offline" : "Waiting for node status";
+  const readinessBlock = nodeBlockReason(node);
   const statusDescription = operation?.phase === "waiting"
-    ? `Waiting for the node to reconnect · ${formatElapsedTime(operationElapsedMs)} elapsed`
+    ? "Waiting for the node to reconnect."
     : operation?.phase === "timed-out"
       ? `No reconnect was detected within ${Math.round(operationGraceMs / 60_000)} minutes. Check the node host, then try again.`
       : manualRecovery?.message
-        ?? (node.status === "online" ? "The node is connected and ready for panel operations." : "Runtime actions remain unavailable until this node reconnects.");
+        ?? (node.status === "online"
+          ? readinessBlock ? `Connected to the panel, but not ready for runtime operations: ${readinessBlock}.` : "Connected to the panel and ready for runtime operations."
+          : "Runtime actions remain unavailable until this node reconnects.");
   const statusTone = operation?.phase === "waiting" ? "working" : operation?.phase === "timed-out" || manualRecovery ? "attention" : node.status;
   const actionIds = new Set(nodeDetailsActionIds({ node, contextNode, canManageNodes }));
 
@@ -270,13 +273,17 @@ export function NodeDetailsDrawer({
       </header>
 
       <div className="nodeDrawerBody">
-        <section className={`nodeOperationStatus ${statusTone}`} aria-live="polite" aria-atomic="true">
+        <section className={`nodeOperationStatus ${statusTone}`}>
           <span className="nodeOperationStatusIcon" aria-hidden="true">
             {operation?.phase === "waiting" ? <Spinner size="md" /> : <span className={`nodeStatusDot ${node.status}`} />}
           </span>
           <div>
-            <strong>{statusTitle}</strong>
-            <p>{statusDescription}</p>
+            {/* Only phase changes are announced; the elapsed counter ticks every second outside the live region. */}
+            <div aria-live="polite" aria-atomic="true">
+              <strong>{statusTitle}</strong>
+              <p>{statusDescription}</p>
+            </div>
+            {operation?.phase === "waiting" && <small>{formatElapsedTime(operationElapsedMs)} elapsed</small>}
             {node.status !== "unknown" && (operation || manualRecovery) && <small>Last reported status: {node.status}</small>}
           </div>
         </section>

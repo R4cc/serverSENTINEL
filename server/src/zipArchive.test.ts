@@ -149,4 +149,31 @@ describe("ZIP extraction", () => {
     const index = await indexZipArchive(archive, { maxEntries: 10, maxExpandedBytes: 1024 * 1024 });
     expect(index.entries.filter((entry) => entry.type === "file")).toHaveLength(10);
   });
+  // yauzl never checks the CRC-32, so a byte flipped without changing length extracted cleanly.
+  it("rejects a member whose bytes do not match its CRC-32", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "corrupt.zip");
+    const zip = new ZipFile();
+    zip.addBuffer(Buffer.from("integrity-check-payload"), "data.txt", { compress: false });
+    zip.end();
+    await pipeline(zip.outputStream, createWriteStream(archivePath));
+    const bytes = await readFile(archivePath);
+    const offset = bytes.indexOf(Buffer.from("integrity-check-payload"));
+    bytes[offset] = bytes[offset] ^ 0xff;
+    await writeFile(archivePath, bytes);
+    const destination = join(root, "out");
+
+    await expect(extractZipArchive({ archivePath, destinationPath: destination, conflictPolicy: "replace", limits }))
+      .rejects.toThrow("CRC-32");
+    await expect(readFile(join(destination, "data.txt"))).rejects.toThrow();
+  });
+
+  it.runIf(process.platform === "win32" || process.platform === "darwin")("rejects entries that collide on a case-insensitive volume", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "case.zip");
+    await writeZip(archivePath, [{ name: "Config.txt", content: "upper" }, { name: "config.txt", content: "lower" }]);
+
+    await expect(extractZipArchive({ archivePath, destinationPath: join(root, "out"), conflictPolicy: "skip", limits }))
+      .rejects.toThrow("differ only by letter case");
+  });
 });

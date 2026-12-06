@@ -537,7 +537,7 @@ export function SchedulePage({
                     <InlineState tone="loading" title="Loading schedules" />
                   </div>
                 </div>
-              ) : scheduleRows.length ? scheduleRows.map((row) => {
+              ) : !scheduleRows.length && error && !schedules.length ? null : scheduleRows.length ? scheduleRows.map((row) => {
                 const schedule = row.original;
                 const scheduleIsActive = Boolean(schedule.activeRuns?.length);
                 const health = scheduleHealth(schedule);
@@ -747,7 +747,9 @@ export function SchedulePage({
                 </article>
               ))}
             </div>
-          ) : (
+          ) : initialLoading ? (
+            <InlineState tone="loading" title="Loading runs" />
+          ) : error && !schedules.length ? null : (
             <EmptyState compact className="scheduledRunsEmpty" title="No runs yet" />
           )}
         </aside>
@@ -854,12 +856,16 @@ export function SchedulePage({
                       <div className="scheduleWeekdayChoices">
                         {weekdayChoices.map((choice) => {
                           const selected = schedulePlan.weekdays.includes(choice.value);
+                          // No weekdays would be written as "*" and read back as Every day, so the last
+                          // chosen day cannot be cleared.
+                          const lastSelected = selected && schedulePlan.weekdays.length === 1;
                           return (
-                            <label key={choice.value} className={`scheduleWeekdayChoice ${selected ? "selected" : ""}`.trim()}>
+                            <label key={choice.value} className={`scheduleWeekdayChoice ${selected ? "selected" : ""}`.trim()} title={lastSelected ? "Choose another day before clearing this one" : undefined}>
                               <input
                                 type="checkbox"
                                 checked={selected}
-                                onChange={() => applySchedulePlan({
+                                aria-disabled={lastSelected || undefined}
+                                onChange={() => lastSelected ? undefined : applySchedulePlan({
                                   ...schedulePlan,
                                   weekdays: selected
                                     ? schedulePlan.weekdays.filter((day) => day !== choice.value)
@@ -1245,7 +1251,7 @@ function ScheduleRunStep({ step, logsLoading, logsError }: { step: ScheduledRunS
         <details className="scheduleRunLogs">
           <summary>
             <span>Logs</span>
-            <small>{logs.length ? `${logs.length} ${logs.length === 1 ? "entry" : "entries"}` : pending ? "Loading…" : "No entries"}</small>
+            <small>{logs.length ? `${logs.length} ${logs.length === 1 ? "entry" : "entries"}` : pending ? (logsLoading ? "Loading…" : "Unavailable") : "No entries"}</small>
             <AppIcon name="chevronDown" />
           </summary>
           {logs.length ? <pre>{logs.join("\n")}</pre> : <p>{logMessage}</p>}

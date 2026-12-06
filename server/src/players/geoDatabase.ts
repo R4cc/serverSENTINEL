@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -110,7 +111,6 @@ export class GeoDatabase {
   /** The fetch in flight, so `stop` can cut it off rather than wait out a 60 MB download. */
   private downloadController: AbortController | undefined;
   /** Distinct per attempt, so an orphaned download cannot write into or delete a live one's file. */
-  private temporaryFileCounter = 0;
 
   constructor(private readonly options: GeoDatabaseOptions) {}
 
@@ -230,8 +230,10 @@ export class GeoDatabase {
     if (!force && this.reader && !(await this.stale())) return false;
     if (this.abandoned(generation)) return false;
     this.lastCheckedAt = new Date(this.now()).toISOString();
-    this.temporaryFileCounter += 1;
-    const temporaryPath = `${this.path}.${this.temporaryFileCounter}.download`;
+    // Unique across instances, not just within one: disabling and re-enabling the module makes a new
+    // instance whose counter restarted, and an abandoned refresh of the old one still running would
+    // remove the new one's staging file in its cleanup.
+    const temporaryPath = `${this.path}.${randomUUID()}.download`;
     let installed = false;
     try {
       const bytes = await this.download(credentials, temporaryPath);
@@ -326,16 +328,28 @@ export class GeoDatabase {
         gunzip,
         (name) => name.toLowerCase().endsWith(".mmdb"),
         () => {
-          target = createWriteStream(temporaryPath);
+          target = createWriteStream(temporaryPath, { flags: "wx" });
           const sink = target;
+          // A write stream with no 'error' listener crashes the process on an open or write failure
+          // (a full disk, a permissions change); route it into the refresh's own rejection instead.
+          let sinkError: Error | undefined;
+          const sinkFailed = new Promise<never>((_resolve, reject) => {
+            sink.once("error", (error) => {
+              sinkError = error;
+              reject(error);
+            });
+          });
+          sinkFailed.catch(() => undefined);
           return {
             async write(chunk) {
+              if (sinkError) throw sinkError;
               written += chunk.length;
               if (written > maxDatabaseBytes) throw new Error("The GeoLite2 download is larger than this panel accepts.");
-              if (!sink.write(chunk)) await new Promise<void>((resolve) => { sink.once("drain", () => resolve()); });
+              if (!sink.write(chunk)) await Promise.race([new Promise<void>((resolve) => { sink.once("drain", () => resolve()); }), sinkFailed]);
             },
             finish() {
-              return new Promise<void>((resolve, reject) => sink.end((error?: Error) => error ? reject(error) : resolve()));
+              if (sinkError) return Promise.reject(sinkError);
+              return Promise.race([new Promise<void>((resolve, reject) => sink.end((error?: Error) => error ? reject(error) : resolve())), sinkFailed]);
             }
           };
         }

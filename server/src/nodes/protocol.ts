@@ -183,6 +183,32 @@ export type ServerObservationResultItem = {
 export type ServerObservationResponse = { observedAt: string; items: ServerObservationResultItem[] };
 
 /**
+ * Keeps a batched observation reply inside the control-frame limit. Log tails and overview files
+ * are individually bounded, but a whole node's worth of them -- every server on a reconnect
+ * refresh -- can exceed it, and an oversized frame closes the session, whose reconnect sends the
+ * same refresh again. The largest of those sections are swapped for retryable errors instead.
+ */
+export function fitServerObservationResponse(response: ServerObservationResponse, maxBytes: number): ServerObservationResponse {
+  let size = Buffer.byteLength(JSON.stringify(response));
+  if (size <= maxBytes) return response;
+  const candidates = response.items
+    .flatMap((item) => (["logs", "overviewFiles"] as const)
+      .filter((section) => item[section] !== undefined)
+      .map((section) => ({ item, section, bytes: Buffer.byteLength(JSON.stringify(item[section])) })))
+    .sort((left, right) => right.bytes - left.bytes);
+  for (const candidate of candidates) {
+    if (size <= maxBytes) break;
+    delete candidate.item[candidate.section];
+    candidate.item.errors = {
+      ...candidate.item.errors,
+      [candidate.section]: { code: "observation_too_large", message: "The observation reply was too large; this section will be retried", retryable: true }
+    };
+    size -= candidate.bytes;
+  }
+  return response;
+}
+
+/**
  * The only server fields a node ever reads. Every panel-to-node payload that carries a server must
  * go through this projection: the stored `ManagedServer` also carries schedules (with their recent
  * and active runs), the restart-required mod baseline, and crash history, none of which the node

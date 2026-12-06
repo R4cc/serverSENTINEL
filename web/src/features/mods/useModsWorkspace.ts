@@ -202,6 +202,9 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   const [searching, setSearching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState("");
+  // A failed next page pauses infinite scroll until the user retries; otherwise the still-visible
+  // sentinel would request the same page again as soon as loading clears.
+  const [loadMoreError, setLoadMoreError] = useState("");
   const [installState, setInstallState] = useState<ModInstallModalState | null>(null);
   const searchRequests = useRequestScope(JSON.stringify([activeServer?.id, query, showIncompatibleResults, addOpen, Boolean(installState)]));
   const [updatePlan, setUpdatePlan] = useState<ModUpdatePlan | null>(null);
@@ -413,6 +416,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     setSearchNextOffset(0);
     setSearchHasMore(false);
     setSearchError("");
+    setLoadMoreError("");
     setSearching(false);
     setLoadingMore(false);
     setInstallState(null);
@@ -495,6 +499,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     }
     const trimmedQuery = currentSearchQuery;
     setSearchError("");
+    setLoadMoreError("");
     if (!trimmedQuery) {
       setDebouncedQuery("");
       setSearchResults([]);
@@ -517,6 +522,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     setSearchResults([]);
     setSearchTotal(0);
     setSearchError("");
+    setLoadMoreError("");
     setLoadingMore(false);
     loadMoreInFlightRef.current = false;
     setInstallState(null);
@@ -531,6 +537,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     setSearchResults([]);
     setSearchTotal(0);
     setSearchError("");
+    setLoadMoreError("");
     setLoadingMore(false);
     loadMoreInFlightRef.current = false;
     if (activeServerIsDemo) {
@@ -584,6 +591,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     const offset = searchNextOffset;
     if (!searchHasMore) return;
     loadMoreInFlightRef.current = true;
+    setLoadMoreError("");
     setLoadingMore(true);
     const searchQuery = debouncedQuery.trim();
     if (!searchQuery || query.trim() !== searchQuery) {
@@ -623,7 +631,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       }
     } catch (error) {
       if (handleStaleSession(error)) return;
-      if (isCurrent()) setSearchError(errorMessage(error, "Could not load more search results."));
+      if (isCurrent()) setLoadMoreError(errorMessage(error, "Could not load more search results."));
     } finally {
       if (isCurrent()) {
         loadMoreInFlightRef.current = false;
@@ -635,11 +643,11 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   useEffect(() => {
     if (!sentinelRef.current) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting && !loadingMore && !searching && searchHasMore) void loadMoreMods();
+      if (entries[0].isIntersecting && !loadingMore && !searching && searchHasMore && !loadMoreError) void loadMoreMods();
     }, { rootMargin: "200px" });
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
-  }, [searchHasMore, searchNextOffset, loadingMore, searching, query, showIncompatibleResults, Boolean(installState)]);
+  }, [searchHasMore, searchNextOffset, loadingMore, searching, loadMoreError, query, showIncompatibleResults, Boolean(installState)]);
 
   async function loadInstallVersions(mod: ModrinthHit, channel: ReleaseChannel, options: { useFallbackChannel?: boolean } = {}) {
     if (!activeServer) return;
@@ -1157,13 +1165,14 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
 
   return {
     data: { installedMods: currentInstalledMods, searchResults, searchTotal, updatePlan: currentUpdatePlan },
-    state: { modsLoading, modsError, modsCachePending, installedQuery, detailsMod, addOpen, query, showIncompatibleResults, searching: searching || Boolean(query.trim() && query.trim() !== debouncedQuery.trim()), loadingMore, searchError, installState, updatePlanLoading, updatePlanError, updatePlanProgress, batchUpdateRunning },
+    state: { modsLoading, modsError, modsCachePending, installedQuery, detailsMod, addOpen, query, showIncompatibleResults, searching: searching || Boolean(query.trim() && query.trim() !== debouncedQuery.trim()), loadingMore, loadMoreError, searchError, installState, updatePlanLoading, updatePlanError, updatePlanProgress, batchUpdateRunning },
     derived: { selectedVersion, pendingDependencies: effectivePendingDependencies, canContinueInstall },
     refs: { sentinelRef },
     actions: {
       setInstalledQuery, setDetailsMod: (mod: InstalledMod | null) => setDetailsModKey(mod ? installedModKey(mod) : ""), setQuery: updateSearchQuery, setInstallState,
       openAdd: () => { setDetailsModKey(""); setAddOpen(true); },
-      closeAdd: () => { installVersionsRequestRef.current += 1; searchAbortControllerRef.current?.abort(); installReviewOpenRef.current = false; searchQueryRef.current = ""; showIncompatibleResultsRef.current = false; setInstallState(null); setQuery(""); setDebouncedQuery(""); setShowIncompatibleResults(false); setSearchResults([]); setSearchTotal(0); setSearchError(""); setLoadingMore(false); loadMoreInFlightRef.current = false; setAddOpen(false); },
+      loadMoreSearchResults: () => void loadMoreMods(),
+      closeAdd: () => { installVersionsRequestRef.current += 1; searchAbortControllerRef.current?.abort(); installReviewOpenRef.current = false; searchQueryRef.current = ""; showIncompatibleResultsRef.current = false; setInstallState(null); setQuery(""); setDebouncedQuery(""); setShowIncompatibleResults(false); setSearchResults([]); setSearchTotal(0); setSearchError(""); setLoadMoreError(""); setLoadingMore(false); loadMoreInFlightRef.current = false; setAddOpen(false); },
       refresh: refreshUpdates,
       retry: () => loadInstalledMods(activeServer?.id),
       retrySearch: () => setSearchRequestVersion((current) => current + 1),

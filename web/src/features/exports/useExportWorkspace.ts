@@ -425,11 +425,13 @@ export function useExportWorkspace(
     setImportError("");
     setImportProgress(0);
     setImportTask("Queued import");
+    let operationStarted = false;
     try {
       const operation = await api<OperationRecord>("/api/imports/apply", {
         method: "POST",
         body: JSON.stringify({ importId, targetNodeId: importTargetNodeId })
       });
+      operationStarted = true;
       const finished = await pollOperation(operation.id, (current) => {
         setImportProgress(current.progress ?? 0);
         setImportTask(current.task ?? "");
@@ -454,7 +456,15 @@ export function useExportWorkspace(
       setImportId("");
       await onImported();
     } catch (error) {
-      setImportError(errorMessage(error, "The import failed."));
+      if (operationStarted) {
+        // The panel releases the uploaded archive once the operation settles, failed or not, so the
+        // old validation cannot be applied again: the archive has to be chosen and checked anew.
+        setImportId("");
+        setImportValidation(null);
+        setImportError(`${errorMessage(error, "The import failed.")} Upload the archive again to retry.`);
+      } else {
+        setImportError(errorMessage(error, "The import failed."));
+      }
     } finally {
       setImportBusy(false);
     }

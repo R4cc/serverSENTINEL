@@ -99,4 +99,21 @@ describe("managed content request counts", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(listMods.mock.calls.every(([, options]) => options.forceRefresh !== true)).toBe(true);
   });
+
+  // Another project's JAR at the target filename was taken for an already-installed copy of the
+  // update, and the mod being updated was deleted as its "duplicate".
+  it("refuses an update whose target filename belongs to a different installed file", async () => {
+    const removeMod = vi.fn();
+    listMods.mockResolvedValue({ mods: [{ ...mods[0], sha1: "aaa" }, { ...mods[1], sha1: "bbb" }] });
+    vi.mocked(runtimeForServer).mockReturnValue({ listMods, removeMod } as unknown as NodeRuntime);
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify([{
+      id: "version-new", project_id: "project-0", version_number: "2", version_type: "release",
+      loaders: ["fabric"], game_versions: ["1.21.4"],
+      files: [{ filename: "mod-1.jar", url: "https://cdn.modrinth.com/test.jar", primary: true, hashes: { sha1: "ccc" } }]
+    }])));
+
+    await expect(updateModrinthMod(server, { filename: "mod-0.jar", channel: "release" }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(removeMod).not.toHaveBeenCalled();
+  });
 });

@@ -164,7 +164,7 @@ export function FileEditorModal({
                     Editing unavailable
                   </span>
                 )}
-                <Button iconOnly compact variant="ghost" className="fileEditorCopyButton" onClick={onCopy} aria-label="Copy entire file" title="Copy entire file">
+                <Button iconOnly compact variant="ghost" className="fileEditorCopyButton" onClick={onCopy} disabled={fileOpening || fileOpenFailed} aria-label="Copy entire file" title="Copy entire file">
                   <AppIcon name="copy" />
                 </Button>
               </div>

@@ -283,6 +283,8 @@ export function ActivePlayersPanel({
           ? { title: "Waiting for the node", message: "Player status will update automatically when the node reconnects." }
           : { title: "Player status delayed", message: `${lastChecked ? `${lastChecked} ` : ""}Retrying automatically.` };
     content = <OverviewCardState {...unavailableCopy} icon={<SidebarIcon name="players" />} tone="warning" />;
+  } else if (online === 0 && snapshot.state === "stale") {
+    content = <OverviewCardState title="No players at last check" message={`Checked ${formatRelativeTimestamp(snapshot.sampledAt).toLocaleLowerCase()}. Retrying automatically.`} icon={<SidebarIcon name="players" />} tone="warning" />;
   } else if (online === 0) {
     content = <OverviewCardState title="No players online" message="The player list is up to date." icon={<SidebarIcon name="players" />} />;
   } else {

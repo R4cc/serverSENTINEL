@@ -704,6 +704,9 @@ button .buttonIcon {
   margin-bottom: 0;
 }
 
+/* A programmatic focus target after compact navigation, not a control. */
+.workspaceHeader h2:focus { outline: none; }
+
 .workspaceActions {
   display: flex;
   gap: var(--space-2);
@@ -1184,6 +1187,13 @@ button .buttonIcon {
 @media (max-width: 600px) {
   .sonnerToast [data-button] {
     min-height: 44px !important;
+  }
+
+  /* Sonner's phone toaster is 100% wide from its left offset, so its right offset never applies.
+     Size the toast from both offsets set in AppToaster (12px left, 64px plus the safe-area inset
+     right) so the menu toggle on the right stays uncovered. */
+  .sonnerToast {
+    width: calc(100vw - 76px - env(safe-area-inset-right, 0px)) !important;
   }
 }
 
@@ -1833,6 +1843,16 @@ button .buttonIcon {
   transform: translateY(0);
 }
 
+/* The dot travels with the name, so a long name ellipsizes beside it instead of leaving it alone on a row. */
+.activeServerStrip .serverStripName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .activeServerStrip .serverStripTitleRow strong {
   flex: 0 1 auto;
   min-width: 0;
@@ -1915,7 +1935,7 @@ button .buttonIcon {
 .activeServerStrip .runtimeBadge.offline {
   border-color: color-mix(in srgb, var(--sentinel-danger) 42%, var(--border-row));
   background: color-mix(in srgb, var(--sentinel-danger) 11%, var(--surface-raised));
-  color: color-mix(in srgb, var(--sentinel-danger) 82%, var(--text));
+  color: var(--status-danger-foreground);
 }
 
 .activeServerStrip .serverStripMetaRow {
@@ -1947,7 +1967,7 @@ button .buttonIcon {
 }
 
 .activeServerStrip .serverStripHealth.error {
-  color: color-mix(in srgb, var(--sentinel-danger) 86%, var(--text));
+  color: var(--status-danger-foreground);
 }
 
 .activeServerStrip .serverStripMeta,

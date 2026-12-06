@@ -31,6 +31,8 @@ import { getServer } from "../servers/store.js";
 
 const importUploadChunkMaxBytes = 16 * 1024 * 1024;
 const activeImportUploads = new Set<string>();
+/** Uploads already handed to an import operation, which removes the archive once it settles. */
+const appliedImports = new Set<string>();
 
 /** Uploaded archives live here until an import operation consumes them. */
 function importStagingPath(importId: string) {
@@ -316,11 +318,23 @@ app.post<{ Body: { importId?: unknown; targetNodeId?: unknown } }>("/api/imports
 
 app.post<{ Body: { importId?: unknown; targetNodeId?: unknown } }>("/api/imports/apply", destructiveRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "servers.create");
-  const archivePath = await resolveUploadedArchive(validateImportId(request.body?.importId));
-  return startImportOperation({
-    archivePath,
-    targetNodeId: targetNodeIdFromBody(request.body?.targetNodeId)
-  }, user.id);
+  const importId = validateImportId(request.body?.importId);
+  // One upload feeds one restore. A second apply (a double click, a retried request) used to queue a
+  // second job against the same staged ZIP, restoring every server twice under fresh ids.
+  if (appliedImports.has(importId)) {
+    throwHttp(409, "This import has already been applied", { code: "IMPORT_ALREADY_APPLIED" });
+  }
+  appliedImports.add(importId);
+  try {
+    const archivePath = await resolveUploadedArchive(importId);
+    return await startImportOperation({
+      archivePath,
+      targetNodeId: targetNodeIdFromBody(request.body?.targetNodeId)
+    }, user.id);
+  } catch (error) {
+    appliedImports.delete(importId);
+    throw error;
+  }
 });
 
 app.delete<{ Params: { importId: string } }>("/api/imports/:importId", async (request) => {

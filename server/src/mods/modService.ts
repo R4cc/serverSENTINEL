@@ -9,7 +9,7 @@ import { runtimeForServer, services } from "../appServices.js";
 import { durationSince, errorLogFields, logError, logInfo, logOperationFailure, logWarn } from "../logging.js";
 import { operationInProgress } from "../http/errors.js";
 import { optionalReleaseChannel, optionalStrictBoolean, requireStrictBoolean, validateModrinthProjectId, validateModrinthVersionId } from "../http/validation.js";
-import { ensureInsideServer, ensureWritableInsideServer, openContainedReadStream, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, validateExistingResolvedInsideServer } from "../core.js";
+import { ensureInsideServer, ensureWritableInsideServer, openContainedReadStream, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, validateExistingResolvedInsideServer } from "../core.js";
 import { asObject, optionalString, requiredString } from "../storage/valueValidation.js";
 import { ModHashCache } from "../modHashCache.js";
 import { ModUpdatePlanRepository } from "../storage/modUpdatePlanRepository.js";
@@ -600,10 +600,16 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
     options.signal?.throwIfAborted();
     prepared.push(...await Promise.all(modEntries.slice(offset, offset + 4).map(prepare)));
   }
+  // Saved identity belongs to the bytes it was recorded for. A JAR replaced in place under the same
+  // name kept the previous project's identity, so the next update replaced it with that project.
+  const identityChanged = (name: string, sha1: string) => {
+    const recorded = prefs[name]?.modrinth?.hashes?.sha1;
+    return typeof recorded === "string" && recorded !== sha1;
+  };
   let identified = new Map<string, ModrinthVersion>();
   let projects = new Map<string, ModrinthProject>();
   if (options.forceRefresh) {
-    const missingHashes = [...new Set(prepared.filter(({ entry }) => !prefs[entry.name]?.modrinth).map(({ sha1 }) => sha1))];
+    const missingHashes = [...new Set(prepared.filter(({ entry, sha1 }) => !prefs[entry.name]?.modrinth || identityChanged(entry.name, sha1)).map(({ sha1 }) => sha1))];
     try {
       identified = await batchVersionsFromSha1(missingHashes);
       projects = await fetchProjects([...identified.values()].map((version) => version.project_id ?? ""));
@@ -616,6 +622,11 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
       .map(({ entry, modPath, modStat, sha1 }) => withProgress((async () => {
         const preferredChannel = normalizeReleaseChannel(prefs[entry.name]?.channel);
         let metadata = prefs[entry.name]?.modrinth;
+        if (metadata && options.forceRefresh && identityChanged(entry.name, sha1)) {
+          metadata = undefined;
+          prefs[entry.name] = { ...prefs[entry.name], modrinth: undefined };
+          prefsModified = true;
+        }
 
         if (!metadata && options.forceRefresh) {
           const current = identified.get(sha1);
@@ -733,7 +744,7 @@ export async function localToggleMod(server: ManagedServer, filenameInput: unkno
     return { ok: true, filename: targetName, enabled };
   }
   const target = await ensureWritableInsideServer(server, join(directory, safeInstalledModFilename(targetName)));
-  await rename(source, target);
+  await renameContentFileWithoutOverwrite(source, target);
   const prefs = await readModPreferences(server);
   if (prefs[sourceName]) {
     prefs[targetName] = {
@@ -930,10 +941,23 @@ export async function updateModrinthMod(server: ManagedServer, input: unknown) {
     // left only the disabled one — reported, including in batch updates, as a successful update.
     const existingTargetFilename = typeof existingTarget?.filename === "string" ? existingTarget.filename : "";
     const existingTargetEnabled = Boolean(existingTargetFilename) && !existingTargetFilename.endsWith(".disabled");
-    if (existingTarget && existingTargetFilename !== filename && existingTargetEnabled === currentEnabled) {
-      await runtime.removeMod(server, filename);
-      logInfo({ ...serverLogFields(server), filename, targetFilename, versionId: latest.id, action: "update_mod", status: "deduplicated", durationMs: durationSince(startedAt) }, "Mod update removed older duplicate");
-      return { ok: true, filename: existingTarget.filename, version: latest.version_number, channel: versionChannel(latest.version_type), replaced: filename };
+    if (existingTarget && existingTargetFilename !== filename) {
+      // A matching filename alone is not the update: another project can ship a JAR with the same
+      // name, and treating it as a duplicate deleted the mod being updated. Deduplicate only when the
+      // bytes already on disk are the target version's file.
+      const targetSha1 = file.hashes?.sha1;
+      const sameContent = typeof targetSha1 === "string" && existingTarget.sha1 === targetSha1;
+      if (sameContent && existingTargetEnabled === currentEnabled) {
+        await runtime.removeMod(server, filename);
+        logInfo({ ...serverLogFields(server), filename, targetFilename, versionId: latest.id, action: "update_mod", status: "deduplicated", durationMs: durationSince(startedAt) }, "Mod update removed older duplicate");
+        return { ok: true, filename: existingTarget.filename, version: latest.version_number, channel: versionChannel(latest.version_type), replaced: filename };
+      }
+      // Refused before anything moves: the upload would collide with it, and the rollback after a
+      // failed upload removes whatever sits at the target name -- including this unrelated file.
+      throw Object.assign(
+        new Error(`${existingTargetFilename} already exists and is not the update for ${filename}; remove or rename it first`),
+        { statusCode: 409, code: "CONFLICT" }
+      );
     }
 
     const content = await downloadModrinthJar(file);

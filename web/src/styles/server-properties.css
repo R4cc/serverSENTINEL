@@ -208,6 +208,9 @@
 }
 @media (max-width: 520px) {
   .propertiesSection .uiPanelHeaderCopy p { margin-left: 0; margin-top: var(--space-2); }
+  /* Header actions (runtime badge, Switch version) take their own row so the description keeps the full width. */
+  .propertiesSection .uiPanelHeaderCopy { flex: 1 1 100%; }
+  .propertiesSection .uiPanelHeaderActions { justify-content: flex-start; }
   .propertiesSaveDock { right: var(--space-3); bottom: var(--space-3); left: var(--space-3); width: auto; align-items: stretch; flex-direction: column; gap: var(--space-2); }
   .propertiesActionButtons { width: 100%; }
   .propertiesActionButtons .uiButton { flex: 1 1 0; min-width: 0; }

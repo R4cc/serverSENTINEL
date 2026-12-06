@@ -32,8 +32,16 @@ export function errorStatusCode(error: unknown, reply?: FastifyReply, expectedUs
   return expectedUserError ? 400 : 500;
 }
 
+/**
+ * Marks an error built deliberately by `httpError`, whose message and code are written for clients.
+ * Generic 5xx masking exists for unexpected failures; it also hid the recovery guidance a module
+ * returns with its intentional 503s ("switch it off and on again"), down to a bare INTERNAL_ERROR.
+ */
+const intentionalHttpError = Symbol("intentionalHttpError");
+
 export function publicApiError(error: unknown, statusCode: number): PublicApiError {
-  if (statusCode >= 500) {
+  const intentional = error instanceof Error && (error as HttpError & { [intentionalHttpError]?: boolean })[intentionalHttpError] === true;
+  if (statusCode >= 500 && !intentional) {
     return apiErrorResponse("INTERNAL_ERROR", "Internal server error");
   }
   const message = error instanceof Error ? error.message : "Request failed";
@@ -119,7 +127,8 @@ function redactPublicDetails(details: Record<string, unknown>): Record<string, u
  * silently changes the public API contract.
  */
 export function httpError(statusCode: number, message: string, options: { code?: string; details?: unknown } = {}): HttpError {
-  const error = new Error(message) as HttpError;
+  const error = new Error(message) as HttpError & { [intentionalHttpError]?: boolean };
+  error[intentionalHttpError] = true;
   error.statusCode = statusCode;
   if (options.code !== undefined) error.code = options.code;
   if (options.details !== undefined) error.details = options.details;

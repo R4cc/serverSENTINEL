@@ -287,6 +287,13 @@ export async function ensureDockerContainer(server: ManagedServer, preferredNetw
       return;
     }
     networkingConfig = minecraftContainerNetworkingConfig(existing) ?? networkingConfig;
+    // Removal is forced, which kills a live Minecraft process without its world save. A container
+    // still running when its configuration went stale (a restart after a settings change) is
+    // stopped the ordinary way first, with the same grace period a stop request gets.
+    if (existing.State?.Running) {
+      logInfo(serverLogFields(server), "Stopping running Docker container before replacing its stale runtime configuration");
+      await dockerRequest("POST", `/containers/${encodeURIComponent(dockerContainerName(server))}/stop${dockerStopQuery()}`, [204, 304], undefined, dockerStopRequestTimeoutMs());
+    }
     logWarn(serverLogFields(server), "Removing managed Docker container with stale runtime configuration");
     await removeDockerContainer(server);
   }
@@ -413,11 +420,29 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
     throw new Error("Docker integration is not configured for this managed server instance");
   }
   try {
-    if (action === "start" || action === "restart") {
+    if (action === "start") {
+      // Starting a server that is already running is a no-op for Docker (304). Reconciling a stale
+      // configuration here would turn it into a restart nobody asked for, so a live container is
+      // left alone and picks up its new configuration on the next stop and start.
+      const existing = await inspectDockerContainer(server);
+      if (existing?.State?.Running) {
+        const refusal = containerOwnershipRefusal(server, existing.Config?.Labels, "control");
+        if (refusal) throw new Error(refusal);
+      } else {
+        await ensureDockerContainer(server);
+      }
+    } else if (action === "restart") {
       await ensureDockerContainer(server);
     } else {
       const existing = await inspectDockerContainer(server);
-      const refusal = containerOwnershipRefusal(server, existing?.Config?.Labels, "control");
+      // No container means nothing is running: a server that was never started, or whose container
+      // was removed. The ownership check below read the missing labels as an unmanaged container.
+      if (!existing) {
+        const status = await dockerStatus(server);
+        logInfo({ ...serverLogFields(server), action, durationMs: durationSince(startedAt), status: status.state }, "Runtime container is absent; nothing to stop");
+        return status;
+      }
+      const refusal = containerOwnershipRefusal(server, existing.Config?.Labels, "control");
       if (refusal) {
         throw new Error(refusal);
       }

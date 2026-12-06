@@ -141,11 +141,12 @@ export function ModHistoryPage({ serverId, terminology, installedMods = [], lock
     <Toolbar primary={<Button variant="secondary" onClick={onBack} disabled={busy}>Back to {terminology.plural}</Button>}
       secondary={<Button variant="secondary" disabled={loading || busy} onClick={() => { setError(""); setRevision((value) => value + 1); }}>Refresh history</Button>} />
     <div className="modHistoryHeading"><h2 ref={heading} tabIndex={-1}>{terminology.singularTitle} update history</h2></div>
-    {(error || loadError) && <InlineState tone="error" title="History action failed" message={error || loadError} actionLabel="Retry" onAction={() => { setError(""); setRevision((value) => value + 1); }} busy={loading || busy} />}
+    {loadError && <InlineState tone="error" title="Could not load history" message={loadError} actionLabel="Retry" onAction={() => { setError(""); setRevision((value) => value + 1); }} busy={loading || busy} />}
+    {error && <InlineState tone="error" title="Revert failed" message={error} />}
     {notice && <InlineState title={notice} />}
     <Surface className="modHistorySurface">
       <PanelHeader title="Recent changes" help={<HelpTooltip label="recent changes">Installs, updates, removals and state changes. The latest 500 changes are retained with their saved jars. Revert restores the saved file, version and enabled state. Changes made before history was introduced are not included.</HelpTooltip>} />
-      {loading ? <InlineState tone="loading" title="Loading history…" /> : !data?.entries.length ? <InlineState tone="empty" title="No changes recorded" message={`New ${terminology.singular} changes will appear here.`} /> : <>
+      {loading ? <InlineState tone="loading" title="Loading history…" /> : loadError && !data ? null : !data?.entries.length ? <InlineState tone="empty" title="No changes recorded" message={`New ${terminology.singular} changes will appear here.`} /> : <>
         <SearchField label="Search history" value={query} onChange={(value) => { setQuery(value); setPage(0); }} />
         <div ref={tableScroll} className="modHistoryTableScroll" role="region" aria-label={`${terminology.singularTitle} history table`} tabIndex={0}>
           <table className="modHistoryTable uiDataTable" aria-label={`${terminology.singularTitle} update history`}><thead className="uiTableHeader"><tr>{table.getHeaderGroups()[0]?.headers.map((header) => <th key={header.id} scope="col" aria-sort={headerAriaSort(header)}><SortHeaderButton header={header}>{flexRender(header.column.columnDef.header, header.getContext())}</SortHeaderButton></th>)}<th scope="col">Revert</th></tr></thead>

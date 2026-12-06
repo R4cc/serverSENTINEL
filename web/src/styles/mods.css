@@ -22,6 +22,45 @@
 .modHistoryPagination { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 @media (max-width: 700px) {
   .modHistoryTable .uiSortHeaderButton, .modHistoryTable td:last-child .uiButton { min-height: 44px; }
+  /* Phones stack each change into a card so the change and its Revert action share one view
+     instead of sitting at opposite ends of a 900px table. The sort headers stay, as a wrapping
+     row of buttons above the cards. */
+  .modHistoryTable { min-width: 0; }
+  .modHistoryTable, .modHistoryTable tbody, .modHistoryTable thead { display: block; }
+  .modHistoryTable thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    padding-bottom: var(--space-2);
+    border-bottom: var(--border-subtle) solid var(--border-row);
+  }
+  .modHistoryTable thead th { display: block; min-width: 0; padding: 0; border-bottom: 0; }
+  .modHistoryTable thead th:last-child { display: none; }
+  .modHistoryTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "mod revert" "action details" "date user";
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: var(--border-subtle) solid var(--border-row);
+  }
+  .modHistoryTable tbody tr:last-child { border-bottom: 0; }
+  .modHistoryTable td { display: block; min-width: 0; padding: 0; border-bottom: 0; }
+  .modHistoryTable td:first-child { grid-area: mod; min-width: 0; }
+  .modHistoryTable td:last-child:not(:first-child) { grid-area: revert; justify-self: end; text-align: right; }
+  .modHistoryTable td[colspan] { grid-column: 1 / -1; }
+  .modHistoryTable td[data-label="Action"] { grid-area: action; }
+  .modHistoryTable td[data-label="Details"] { grid-area: details; }
+  .modHistoryTable td[data-label="Date"] { grid-area: date; }
+  .modHistoryTable td[data-label="User"] { grid-area: user; }
+  .modHistoryTable td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--type-badge-size);
+    font-weight: var(--weight-meta);
+    letter-spacing: var(--tracking-label);
+  }
 }
 .modsWorkspacePage { display: flex; flex-direction: column; gap: var(--space-4); height: max(560px, calc(100vh - 238px)); min-height: 0; max-width: none; }
 /* The metric tiles are the shared uiMetricTile--summary variant; this file only

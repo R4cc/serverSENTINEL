@@ -263,6 +263,11 @@ export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesCont
       throwHttp(403, "The demo user is managed by demo-mode startup and cannot be changed", { code: "VALIDATION_ERROR" });
     }
     const body = request.body ?? {};
+    // A blank string means "leave the password alone"; any other non-string was silently read the
+    // same way, so the admin saw a successful update while the old password stayed valid.
+    if (body.password !== undefined && body.password !== null && typeof body.password !== "string") {
+      throwHttp(400, "Password must be a string", { code: "VALIDATION_ERROR" });
+    }
     const passwordChanged = typeof body.password === "string" && Boolean(body.password.trim());
     const passwordData = passwordChanged ? await context.hashPassword(context.validatePassword(body.password)) : undefined;
     const actor = await recheckUserManagement(context, request);

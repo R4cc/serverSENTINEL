@@ -21,6 +21,7 @@ type Props = {
   installedMods: InstalledMod[];
   searching: boolean;
   loadingMore: boolean;
+  loadMoreError?: string;
   error: string;
   configured: boolean;
   versionsUnknown: boolean;
@@ -40,6 +41,7 @@ type Props = {
   onShowIncompatibleResultsChange: (value: boolean) => void;
   onChoose: (mod: ModrinthHit) => void;
   onRetrySearch: () => void;
+  onLoadMore?: () => void;
   onInstallClose: () => void;
   onChannelChange: (mod: ModrinthHit, channel: ReleaseChannel) => void;
   onSelectVersion: (version: ModrinthInstallVersion) => void;
@@ -131,6 +133,7 @@ export function AddModsWorkflow(props: Props) {
             );
           })}
           {props.loadingMore && <ModSearchResultSkeleton />}
+          {props.loadMoreError && !props.loadingMore && <InlineState tone="error" title="Could not load more results" message={props.loadMoreError} actionLabel="Retry loading more" onAction={props.onLoadMore} />}
           {props.results.length > 0 && props.results.length < props.total && <div ref={props.sentinelRef} className="modsSearchSentinel" />}
         </div>
       </div>

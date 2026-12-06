@@ -73,11 +73,16 @@ export function registerScheduleRoutes(app: FastifyInstance, context: ScheduleRo
       return reply.code(404).send(apiErrorResponse("SCHEDULE_NOT_FOUND", "Schedule not found"));
     }
     // Deleting the schedule takes away the only control that could have stopped its active run, so
-    // the run is cancelled first and the delete is refused outright when it cannot be.
-    if (!context.cancelActiveScheduleRunsForSchedule(server.id, scheduleId)) {
+    // the run is cancelled first and the delete is refused outright when it cannot be. Both happen
+    // inside the mutation guard so a mutation refused there (an export in progress) cancels nothing.
+    const deleted = await withServerMutation(server.id, async () => {
+      if (!context.cancelActiveScheduleRunsForSchedule(server.id, scheduleId)) return false;
+      context.deleteSchedule(server.id, scheduleId, new Date().toISOString());
+      return true;
+    });
+    if (!deleted) {
       return reply.code(409).send(apiErrorResponse("SCHEDULE_RUN_NOT_CANCELLABLE", "A lifecycle step has started and must finish before this schedule can be deleted"));
     }
-    await withServerMutation(server.id, async () => { context.deleteSchedule(server.id, scheduleId, new Date().toISOString()); });
     context.logInfo({ ...context.serverLogFields(server), scheduleId, action: "delete_schedule" }, "Schedule deleted");
     return { ok: true };
   });

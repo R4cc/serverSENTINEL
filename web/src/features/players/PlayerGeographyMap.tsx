@@ -334,7 +334,9 @@ export function PlayerGeographyMap({
         centerOnInit
         centerZoomedOut
         limitToBounds
-        wheel={{ step: 0.12, excluded: ["playerMapControlButton", "playerMapMarker", "playerMapClusterPopup"] }}
+        // A plain wheel scrolls the page past the full-width map; Ctrl + wheel and trackpad pinch
+        // (which browsers report as a ctrl wheel) still zoom, as do the zoom buttons.
+        wheel={{ step: 0.12, wheelDisabled: true, excluded: ["playerMapControlButton", "playerMapMarker", "playerMapClusterPopup"] }}
         panning={{ velocityDisabled: true, excluded: ["playerMapControlButton", "playerMapMarker", "playerMapClusterPopup"] }}
         pinch={{ step: 4, excluded: ["playerMapControlButton", "playerMapClusterPopup"] }}
         doubleClick={{ mode: "zoomIn", step: 0.7, excluded: ["playerMapControlButton", "playerMapMarker", "playerMapClusterPopup"] }}
@@ -352,7 +354,7 @@ export function PlayerGeographyMap({
                 contentStyle={{ width: "100%", height: "100%" }}
                 wrapperProps={{
                   role: "region",
-                  "aria-label": "Interactive player world map. Pinch or scroll to zoom and drag to move."
+                  "aria-label": "Interactive player world map. Pinch or Ctrl-scroll to zoom and drag to move."
                 }}
               >
                 <div className="playerMapScene">
@@ -540,7 +542,11 @@ export function PlayerGeographyMap({
                   >
                     <span className="playerMapClusterPopupHeader">
                       <strong>{mark.label}</strong>
-                      <Button variant="ghost" compact className="playerMapPanelClose" aria-label="Close region summary" onClick={closeMark}><X aria-hidden="true" /></Button>
+                      <Button variant="ghost" compact className="playerMapPanelClose" aria-label="Close region summary" onClick={() => {
+                        // Same return target as Escape: the marker, not <body> once this button unmounts.
+                        frameRef.current?.querySelector<HTMLButtonElement>(".playerMapMarkerWrap--active .playerMapMarker")?.focus();
+                        closeMark();
+                      }}><X aria-hidden="true" /></Button>
                       <span>{mark.entries.length} players · <b className={`playerMapPingValue playerMapPingValue--${latencyTone(mark.pingMs)}`}>{formatPing(mark.pingMs)} avg. ping</b></span>
                     </span>
                     <span className="playerMapClusterList">

@@ -858,6 +858,19 @@ button.overviewCardRow:focus-visible {
 }
 
 .serverTimelineMetricBand.is-compact .serverTimelineMetricBandSummary { top: 32px; }
+
+.serverTimelineMetricBandSeries::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--series-swatch, currentColor);
+  vertical-align: 1px;
+}
+.serverTimelineMetricBandSeries.series-networkRxBytesPerSecond { --series-swatch: var(--timeline-network-in); }
+.serverTimelineMetricBandSeries.series-networkTxBytesPerSecond { --series-swatch: var(--timeline-network-out); }
 .serverTimelineMetricBand.is-compact .serverTimelineMetricBandValue { font-size: var(--type-row-title-size); }
 
 /* The swatch carries the series colour so the name stays in text colour and reads at small size. */
@@ -874,6 +887,9 @@ button.overviewCardRow:focus-visible {
 .serverTimelineMetricBandLabel.tone-cpu { --band-swatch: var(--timeline-cpu); }
 .serverTimelineMetricBandLabel.tone-memory { --band-swatch: var(--timeline-memory); }
 .serverTimelineMetricBandLabel.tone-network { --band-swatch: var(--timeline-network-in); }
+.serverTimelineMetricBandLabel.tone-network-out { --band-swatch: var(--timeline-network-out); }
+/* Both directions: the per-series lines below carry the colors, so the heading has no single swatch. */
+.serverTimelineMetricBandLabel.tone-network-both::before { display: none; }
 .serverTimelineMetricBandLabel.tone-players { --band-swatch: var(--timeline-players); }
 
 .serverTimelineHoverTooltip {

@@ -233,7 +233,11 @@
   .actionMenuPopover,
   .modalBackdrop,
   .modalPanel,
-  .authPanel {
+  .authPanel,
+  .activeServerStrip.runtimeFeedback-start,
+  .activeServerStrip.runtimeFeedback-restart,
+  .activeServerStrip.runtimeFeedback-start .serverStripIcon,
+  .activeServerStrip.runtimeFeedback-restart .serverStripIcon {
     animation: none;
   }
 }

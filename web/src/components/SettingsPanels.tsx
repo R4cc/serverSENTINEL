@@ -21,7 +21,8 @@ export function MaxmindCredentialsForm({
   disabled = false,
   loading = false
 }: {
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  /** Resolves true once saved; the replacement editor stays open on failure so the fields can be corrected. */
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   configured: boolean;
   disabled?: boolean;
   loading?: boolean;
@@ -29,9 +30,8 @@ export function MaxmindCredentialsForm({
   const [editing, setEditing] = useState(false);
   const fieldId = useId();
 
-  function submitCredentials(event: FormEvent<HTMLFormElement>) {
-    onSubmit(event);
-    setEditing(false);
+  async function submitCredentials(event: FormEvent<HTMLFormElement>) {
+    if (await onSubmit(event)) setEditing(false);
   }
 
   if (loading) {
@@ -109,7 +109,8 @@ export function ModrinthKeyForm({
   disabled = false,
   loading = false
 }: {
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  /** Resolves true once saved; the replacement editor stays open on failure so the fields can be corrected. */
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   configured: boolean;
   disabled?: boolean;
   loading?: boolean;
@@ -117,9 +118,8 @@ export function ModrinthKeyForm({
   const [editing, setEditing] = useState(false);
   const fieldId = useId();
 
-  function submitKey(event: FormEvent<HTMLFormElement>) {
-    onSubmit(event);
-    setEditing(false);
+  async function submitKey(event: FormEvent<HTMLFormElement>) {
+    if (await onSubmit(event)) setEditing(false);
   }
 
   if (loading) {

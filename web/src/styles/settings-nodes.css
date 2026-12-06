@@ -1437,9 +1437,25 @@
 .additionalPortsHeader,
 .additionalPortRow {
   display: grid;
-  grid-template-columns: minmax(120px, 0.8fr) minmax(110px, 0.55fr) minmax(120px, 0.8fr) minmax(160px, 1fr) 44px;
+  grid-template-columns: minmax(120px, 1fr) minmax(110px, 0.7fr) minmax(120px, 1fr) 44px;
   gap: var(--space-3);
-  align-items: center;
+  align-items: end;
+}
+
+.additionalPortField {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Named by the column header on wide screens; shown once the header is hidden. */
+.additionalPortFieldLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .additionalPortsHeader {
@@ -1879,12 +1895,19 @@
     display: none;
   }
 
-  .additionalPortRow {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
+  .additionalPortFieldLabel {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--text-muted);
+    font-size: var(--type-meta-size);
+    font-weight: var(--weight-meta);
   }
 
-  .additionalPortRow input[aria-label="Description optional"] {
-    grid-column: 1 / 3;
+  .additionalPortRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
   }
 
   .additionalPortRemoveButton {
@@ -1958,7 +1981,6 @@
     display: none;
   }
 
-  .additionalPortRow input[aria-label="Description optional"],
   .additionalPortRemoveButton {
     grid-column: auto;
     grid-row: auto;
@@ -2399,7 +2421,7 @@
 }
 
 .nodeDrawerFacts dd.limited {
-  color: var(--sentinel-danger);
+  color: var(--status-danger-foreground);
 }
 
 .nodeDrawerFacts dd.neutral {

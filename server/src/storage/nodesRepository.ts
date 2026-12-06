@@ -3,6 +3,7 @@ import type { ManagedNode } from "../types.js";
 import { asArray, asObject, optionalString, requiredString } from "./valueValidation.js";
 import { throwHttp } from "../http/errors.js";
 import type { StorageDatabase } from "./database.js";
+import { deleteServerScopedMetadata } from "./serversRepository.js";
 
 type NodeRow = {
   id: string;
@@ -122,7 +123,11 @@ export class NodesRepository {
         "SELECT COUNT(*) AS count FROM servers WHERE node_id = ?"
       ).get(id)?.count ?? 0;
       if (serverCount > 0 && !deleteServers) throw new Error("Cannot delete a node while servers are assigned to it");
-      if (deleteServers) database.prepare("DELETE FROM servers WHERE node_id = ?").run(id);
+      if (deleteServers) {
+        const serverIds = database.prepare<[string], { id: string }>("SELECT id FROM servers WHERE node_id = ?").all(id).map((row) => row.id);
+        database.prepare("DELETE FROM servers WHERE node_id = ?").run(id);
+        for (const serverId of serverIds) deleteServerScopedMetadata(database, serverId);
+      }
       database.prepare("DELETE FROM nodes WHERE id = ?").run(id);
       return { node, deletedServers: deleteServers ? serverCount : 0 };
     }));

@@ -67,6 +67,7 @@ function testApp(options: {
   cancelResult?: ScheduledActiveRun | null | false;
   cancelRunsForScheduleResult?: boolean;
   allowedPermissions?: Permission[];
+  withServerMutation?: <T>(serverId: string, action: () => Promise<T>) => Promise<T>;
 } = {}) {
   const app = Fastify();
   const permissions: Permission[] = [];
@@ -108,7 +109,8 @@ function testApp(options: {
     cancelActiveScheduleRun,
     cancelActiveScheduleRunsForSchedule,
     serverLogFields: () => ({ serverId }),
-    logInfo
+    logInfo,
+    withServerMutation: options.withServerMutation
   });
 
   return {
@@ -221,6 +223,20 @@ describe("schedule routes", () => {
 
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe("SCHEDULE_RUN_NOT_CANCELLABLE");
+    expect(harness.deleteSchedule).not.toHaveBeenCalled();
+  });
+
+  // An export in progress refuses the mutation; the active run must survive that refusal rather
+  // than be cancelled for a delete that never happened.
+  it("leaves active runs alone when the delete mutation is refused", async () => {
+    const harness = testApp({
+      withServerMutation: async () => { throw Object.assign(new Error("Export in progress"), { statusCode: 409 }); }
+    });
+
+    const response = await harness.app.inject({ method: "DELETE", url: `/api/servers/${serverId}/schedules/${scheduleId}` });
+
+    expect(response.statusCode).toBe(409);
+    expect(harness.cancelActiveScheduleRunsForSchedule).not.toHaveBeenCalled();
     expect(harness.deleteSchedule).not.toHaveBeenCalled();
   });
 

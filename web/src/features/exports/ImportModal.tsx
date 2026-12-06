@@ -21,6 +21,9 @@ export function ImportModal({
   const fileId = useId();
   const nodeId = useId();
   const validation = workspace.importValidation;
+  // The panel writes imported files to its own servers directory, so a remote node is never a valid
+  // destination; offering one would only fail after the whole archive was uploaded.
+  const importNodes = nodes.filter((node) => node.isInternal);
   const canApply = Boolean(validation?.valid) && !workspace.importBusy;
   const portConflicts = validation?.warnings.filter((warning) => warning.code === "conflicting_port") ?? [];
   const otherWarnings = validation?.warnings.filter((warning) => warning.code !== "conflicting_port") ?? [];
@@ -59,7 +62,7 @@ export function ImportModal({
             id={fileId}
             type="file"
             accept=".zip,application/zip"
-            disabled={workspace.importBusy}
+            disabled={workspace.importBusy || importNodes.length === 0}
             onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               workspace.setImportFile(file);
@@ -76,17 +79,18 @@ export function ImportModal({
           <select
             id={nodeId}
             value={workspace.importTargetNodeId}
-            disabled={workspace.importBusy}
+            disabled={workspace.importBusy || importNodes.length <= 1}
             onChange={(event) => {
               workspace.setImportTargetNodeId(event.target.value);
               if (workspace.importFile) void workspace.uploadAndValidate(workspace.importFile, event.target.value);
             }}
           >
-            {nodes.map((node) => (
+            {importNodes.map((node) => (
               <option key={node.id} value={node.id}>{node.name}</option>
             ))}
           </select>
         </FormField>
+        {importNodes.length === 0 && <Banner tone="warning" title="No local node available" message="Imports are restored onto the panel's own node, which is not available right now." />}
 
         {workspace.importTask && (
           <div className="exportProgress" role="status">
@@ -136,7 +140,18 @@ export function ImportModal({
           />
         ) : null}
 
-        {workspace.importError && <Banner tone="error" title="Import failed" message={workspace.importError} />}
+        {workspace.importError && (
+          <Banner
+            tone="error"
+            title="Import failed"
+            message={workspace.importError}
+            // A failed import releases its upload; the selected file can be sent again without
+            // re-picking it (re-picking the same file does not fire a change event).
+            action={workspace.importFile && !validation && !workspace.importBusy
+              ? <Button variant="secondary" compact onClick={() => workspace.importFile && void workspace.uploadAndValidate(workspace.importFile, workspace.importTargetNodeId)}>Retry upload</Button>
+              : undefined}
+          />
+        )}
       </div>
 
       <footer className="modalFooter">

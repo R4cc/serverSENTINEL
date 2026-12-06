@@ -504,6 +504,8 @@
 }
 
 .scheduleRunModalBody {
+  /* Fills a full-screen dialog so the Close footer sits at the bottom, not under short content. */
+  flex: 1 1 auto;
   min-height: 0;
   display: grid;
   align-content: start;
@@ -546,7 +548,7 @@
 }
 
 .scheduleRunSummary strong.failed {
-  color: var(--sentinel-danger);
+  color: var(--status-danger-foreground);
 }
 
 .scheduleRunSummary strong.skipped,
@@ -627,7 +629,7 @@
 }
 
 .scheduleRunStepStatus.failed {
-  color: var(--sentinel-danger);
+  color: var(--status-danger-foreground);
 }
 
 .scheduleRunStep > code {
@@ -1683,6 +1685,10 @@
 
   .scheduleRunModalBody {
     padding: var(--space-3);
+  }
+
+  .scheduleRunLogs summary {
+    min-block-size: var(--control-input-height);
   }
 
   .scheduleRunSummary {

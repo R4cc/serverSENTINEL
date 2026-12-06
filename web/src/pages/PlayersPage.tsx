@@ -379,6 +379,7 @@ export function PlayersPage({
   error,
   busy,
   range,
+  displayedRange = range,
   onRangeChange,
   onReload,
   onSaveServerAddress,
@@ -397,6 +398,8 @@ export function PlayersPage({
   error: string;
   busy: boolean;
   range: PlayerInsightsRange;
+  /** The range the plotted data covers; trails `range` while a newly chosen range loads. */
+  displayedRange?: PlayerInsightsRange;
   onRangeChange: (range: PlayerInsightsRange) => void;
   onReload: () => void;
   onSaveServerAddress: (address: string) => void;
@@ -587,9 +590,11 @@ export function PlayersPage({
                 {playerInsightsRanges.map((option) => (
                   <Button
                     key={option.id}
-                    variant={option.id === range ? "secondary" : "ghost"}
+                    variant={option.id === displayedRange ? "secondary" : "ghost"}
                     compact
-                    aria-pressed={option.id === range}
+                    aria-pressed={option.id === displayedRange}
+                    aria-busy={option.id === range && range !== displayedRange ? true : undefined}
+                    title={option.id === range && range !== displayedRange ? `Loading ${option.label}…` : undefined}
                     onClick={() => onRangeChange(option.id)}
                   >
                     {option.label}

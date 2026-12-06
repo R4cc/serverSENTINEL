@@ -63,8 +63,8 @@ export type SettingsPageProps = {
   modrinthConfigured: boolean;
   geoIpConfigured: boolean;
   canManageIntegrations: boolean;
-  onSubmitModrinthKey(event: FormEvent<HTMLFormElement>): void;
-  onSubmitMaxmindCredentials(event: FormEvent<HTMLFormElement>): void;
+  onSubmitModrinthKey(event: FormEvent<HTMLFormElement>): Promise<boolean>;
+  onSubmitMaxmindCredentials(event: FormEvent<HTMLFormElement>): Promise<boolean>;
   playerHeads: PlayerHeadsState;
   playerHeadsBusy: boolean;
   onPlayerHeadsEnabledChange(value: boolean): void;
@@ -408,13 +408,14 @@ export function SettingsPage(props: SettingsPageProps) {
       <>
         <CategoryHeader category="users" actions={<Button onClick={props.userState.onOpenCreate} disabled={props.userState.busy || !props.userState.canManage} title={!props.userState.canManage ? "Manage users permission is required" : "Create user"}>New user</Button>} />
         <div className="settingsHubUsers">
-          {props.userState.error && <InlineState tone="error" title="Could not load users" message={`${props.userState.error} Check that your account can manage users, then try again.`} actionLabel="Retry" onAction={props.userState.onRetry} busy={props.userState.loading} />}
+          {props.userState.error && <InlineState tone="error" title="Could not load users" message={props.userState.error} actionLabel="Retry" onAction={props.userState.onRetry} busy={props.userState.loading} />}
           <UserManagement
             users={props.userState.users}
             currentUserId={props.userState.currentUserId}
             editingUser={props.userState.editingUser}
             busy={props.userState.busy}
             loading={props.userState.loading}
+            loadFailed={Boolean(props.userState.error)}
             canManageUsers={props.userState.canManage}
             onOpenEdit={props.userState.onOpenEdit}
             onCloseModal={props.userState.onCloseModal}

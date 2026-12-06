@@ -13,7 +13,7 @@ import { fileDisplayType, fileStatusLabel, isEditableFile, parentPath } from "..
 import { formatBytes } from "../../utils/format";
 import { hasFileManagerPermission } from "../../utils/permissions";
 import { simpleTableAriaSort } from "../../utils/table";
-import type { PublicUser } from "../../types";
+import type { FileEntry, PublicUser } from "../../types";
 import type { FileActionDialog, FilesWorkspace } from "./useFilesWorkspace";
 import { fileContextSelectionIntent, fileEntryPointerIntent } from "./fileSelection";
 
@@ -108,6 +108,8 @@ export function FilesPage({
   const draggedFilePathRef = useRef("");
   const dialogTriggerRef = useRef<HTMLElement | null>(null);
   const previousDialogOpenRef = useRef(false);
+  // Opening a folder from the keyboard unmounts the focused row; land on the new listing instead of <body>.
+  const focusListingAfterNavigationRef = useRef(false);
   const [fileContextMenu, setFileContextMenu] = useState<FileContextMenuState | null>(null);
   const [draggedFilePath, setDraggedFilePath] = useState("");
   const [fileDropTargetPath, setFileDropTargetPath] = useState("");
@@ -132,6 +134,19 @@ export function FilesPage({
     breadcrumbRef.current?.querySelector<HTMLElement>(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     setFileContextMenu(null);
   }, [listing.path]);
+
+  useEffect(() => {
+    if (!focusListingAfterNavigationRef.current || filesLoading) return;
+    focusListingAfterNavigationRef.current = false;
+    const firstEntry = sortedFileEntries[0];
+    const target = firstEntry ? rowButtonRefs.current.get(firstEntry.path) : breadcrumbRef.current?.querySelector<HTMLElement>(".active");
+    target?.focus({ preventScroll: true });
+  }, [listing, filesLoading]);
+
+  function openFolderKeepingFocus(entry: FileEntry) {
+    focusListingAfterNavigationRef.current = true;
+    actions.activateFileEntry(entry);
+  }
 
   useEffect(() => {
     const dialogOpen = Boolean(fileActionDialog);
@@ -164,7 +179,8 @@ export function FilesPage({
     if (event.key === "Enter") {
       event.preventDefault();
       const entry = listing.entries.find((candidate) => candidate.path === entryPath);
-      if (entry) actions.activateFileEntry(entry);
+      if (entry?.type === "directory") openFolderKeepingFocus(entry);
+      else if (entry) actions.activateFileEntry(entry);
       return;
     }
     if (event.key === " ") {
@@ -289,7 +305,7 @@ export function FilesPage({
       id: "open-folder",
       label: "Open",
       icon: <AppIcon name="chevronRight" />,
-      onSelect: () => actions.activateFileEntry(selectedEntry),
+      onSelect: () => openFolderKeepingFocus(selectedEntry),
       disabled: !canOpenFolder,
       title: fileReadActionBlockedReason || (canOpenFolder ? "Open folder" : "View files permission is required.")
     });

@@ -1,6 +1,6 @@
 {
   "name": "serversentinel",
-  "version": "26.12.3",
+  "version": "26.12.5",
   "private": true,
   "packageManager": "npm@12.2.1",
   "workspaces": [
@@ -37,7 +37,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/cascadia-code": "^5.3.0",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "playwright": "1.65.1"
   }
 }

@@ -58,6 +58,7 @@ export function ManagedServerForm({
   const [refreshingNodes, setRefreshingNodes] = useState(false);
   const usableNodes = useMemo(() => nodes.filter(isNodeRuntimeUsable), [nodes]);
   const [selectedNodeId, setSelectedNodeId] = useState("");
+  const nodePickedByUserRef = useRef(false);
   const [displayName, setDisplayName] = useState("");
   // A field nobody has typed in yet is not wrong; it is only reported once it has been left or
   // the visitor tries to continue past it.
@@ -164,16 +165,16 @@ export function ManagedServerForm({
                 : dockerContainerError || serverJarError || javaArgsError || "";
   const dockerPorts = wizardDockerPorts(serverPort, additionalPortBindings);
 
+  // The preferred node seeds the choice (also when it becomes usable after another node was
+  // pre-selected), but never overrides a node the user picked.
   useEffect(() => {
+    const selectionUsable = Boolean(selectedNodeId) && usableNodes.some((node) => node.id === selectedNodeId);
+    if (selectionUsable && nodePickedByUserRef.current) return;
     if (preferredNodeId && usableNodes.some((node) => node.id === preferredNodeId)) {
       setSelectedNodeId(preferredNodeId);
       return;
     }
-    if (usableNodes.length === 1) {
-      setSelectedNodeId(usableNodes[0].id);
-      return;
-    }
-    if (selectedNodeId && usableNodes.some((node) => node.id === selectedNodeId)) return;
+    if (selectionUsable) return;
     setSelectedNodeId(usableNodes[0]?.id ?? "");
   }, [preferredNodeId, selectedNodeId, usableNodes]);
 
@@ -348,7 +349,7 @@ export function ManagedServerForm({
                     id="create-node-select"
                     name="nodeId"
                     value={selectedNodeId}
-                    onChange={(event) => setSelectedNodeId(event.target.value)}
+                    onChange={(event) => { nodePickedByUserRef.current = true; setSelectedNodeId(event.target.value); }}
                     disabled={provisioning || nodes.length === 0}
                     required
                     aria-invalid={placementBlocked}
@@ -973,11 +974,6 @@ function ResourcesNetworkWizardStep({
               onChange={onQueryPortChange}
             />
           </div>
-          {!serverPortValid && <span className="fieldError">Use a server port from {minServerPort} to {maxServerPort}.</span>}
-          {!queryPortValid && <span className="fieldError">Use a Query port from {minServerPort} to {maxServerPort}.</span>}
-          {serverPortInUse && <span className="fieldError">Server port {serverPort}/tcp is already used on this node.</span>}
-          {queryPortInUse && <span className="fieldError">Query port {queryPort}/udp is already used on this node.</span>}
-          {portConflict && <span className="fieldError">Server port and Query port must be different.</span>}
 
           <AdditionalPortBindingsPanel
             open={additionalPortsOpen}
@@ -1166,51 +1162,50 @@ function AdditionalPortBindingsPanel({
               <span>Container port</span>
               <span>Protocol</span>
               <span>Host port</span>
-              <span>Description (optional)</span>
               <span />
             </div>
             {bindings.map((binding) => (
               <div className="additionalPortRow" key={binding.id}>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={minServerPort}
-                  max={maxServerPort}
-                  value={binding.containerPort}
-                  onChange={(event) => onUpdate(binding.id, { containerPort: event.target.value })}
-                  aria-label="Container port"
-                  aria-invalid={Boolean(binding.containerPort) && !isValidServerPort(binding.containerPort)}
-                  placeholder="8123"
-                  required
-                />
-                <select
-                  value={binding.protocol}
-                  onChange={(event) => onUpdate(binding.id, { protocol: event.target.value as "tcp" | "udp" })}
-                  aria-label="Protocol"
-                >
-                  <option value="tcp">TCP</option>
-                  <option value="udp">UDP</option>
-                </select>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={minServerPort}
-                  max={maxServerPort}
-                  value={binding.hostPort}
-                  onChange={(event) => onUpdate(binding.id, { hostPort: event.target.value })}
-                  aria-label="Host port"
-                  aria-invalid={Boolean(binding.hostPort) && !isValidServerPort(binding.hostPort)}
-                  placeholder="8123"
-                  required
-                />
-                <input
-                  type="text"
-                  value={binding.description}
-                  onChange={(event) => onUpdate(binding.id, { description: event.target.value })}
-                  aria-label="Description optional"
-                  placeholder="Web UI"
-                  maxLength={80}
-                />
+                {/* Each control carries its own label: the column header names them on wide screens and
+                    disappears once the row stacks, where the label becomes visible instead. */}
+                <label className="additionalPortField">
+                  <span className="additionalPortFieldLabel">Container port</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={minServerPort}
+                    max={maxServerPort}
+                    value={binding.containerPort}
+                    onChange={(event) => onUpdate(binding.id, { containerPort: event.target.value })}
+                    aria-invalid={Boolean(binding.containerPort) && !isValidServerPort(binding.containerPort)}
+                    placeholder="8123"
+                    required
+                  />
+                </label>
+                <label className="additionalPortField">
+                  <span className="additionalPortFieldLabel">Protocol</span>
+                  <select
+                    value={binding.protocol}
+                    onChange={(event) => onUpdate(binding.id, { protocol: event.target.value as "tcp" | "udp" })}
+                  >
+                    <option value="tcp">TCP</option>
+                    <option value="udp">UDP</option>
+                  </select>
+                </label>
+                <label className="additionalPortField">
+                  <span className="additionalPortFieldLabel">Host port</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={minServerPort}
+                    max={maxServerPort}
+                    value={binding.hostPort}
+                    onChange={(event) => onUpdate(binding.id, { hostPort: event.target.value })}
+                    aria-invalid={Boolean(binding.hostPort) && !isValidServerPort(binding.hostPort)}
+                    placeholder="8123"
+                    required
+                  />
+                </label>
                 <Button
                   variant="ghost"
                   iconOnly

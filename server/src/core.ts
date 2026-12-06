@@ -110,6 +110,21 @@ export async function validateExistingResolvedInsideServer(server: ServerPathSco
   return target;
 }
 
+/**
+ * Toggling `example.jar` to `example.jar.disabled` used a plain rename, which silently replaces a
+ * different JAR already sitting at the destination. Refuse instead of destroying it.
+ */
+export async function renameContentFileWithoutOverwrite(source: string, target: string) {
+  const existing = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (existing) {
+    throw Object.assign(new Error(`${basename(target)} already exists; remove or rename it first`), { statusCode: 409, code: "CONFLICT" });
+  }
+  await rename(source, target);
+}
+
 export async function ensureWritableInsideServer(server: ServerPathScope, userPath = ".") {
   const target = ensureInsideServer(server, userPath);
   return ensureWritableTargetInsideServer(server, target);

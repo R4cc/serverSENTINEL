@@ -35,13 +35,16 @@ export function UserManagement({
   onResetPassword,
   onDelete,
   busy = false,
-  loading = false
+  loading = false,
+  loadFailed = false
 }: {
   users: PublicUser[];
   currentUserId?: string;
   editingUser: "create" | PublicUser | null;
   busy?: boolean;
   loading?: boolean;
+  /** The list request failed: an empty list is unknown, not "no users", so the empty row is withheld. */
+  loadFailed?: boolean;
   canManageUsers?: boolean;
   onOpenEdit: (user: PublicUser) => void;
   onCloseModal: () => void;
@@ -137,7 +140,7 @@ export function UserManagement({
               </td>
             </tr>
           ))}
-          {!initialLoading && visibleUsers.length === 0 && (
+          {!initialLoading && !(loadFailed && users.length === 0) && visibleUsers.length === 0 && (
             <tr>
               <td colSpan={3}>
                 <EmptyState compact className="emptyInline noBorder" title={users.length ? "No matching users" : "No users yet"} message={users.length ? "Try a different name or role, or clear the search." : "Create a user to give someone access to this serverSENTINEL panel."} />

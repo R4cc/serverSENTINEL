@@ -148,7 +148,7 @@
   background-color: var(--surface-muted);
   border: var(--border-strong) solid var(--control-off-edge);
   border-radius: 999px;
-  transition: all 200ms ease;
+  transition: background-color var(--control-transition), border-color var(--control-transition);
 }
 
 .switch .slider::before {
@@ -160,7 +160,17 @@
   bottom: 3px;
   background-color: var(--control-off-edge);
   border-radius: 50%;
-  transition: all 200ms ease;
+  transition: background-color var(--control-transition), transform var(--control-transition);
+}
+
+/* The 38x20 track is too small to hit with a finger. An invisible extension of the label grows the
+   touch target to 44px without changing the row layout around the switch. */
+@media (pointer: coarse) {
+  .switch::after {
+    content: "";
+    position: absolute;
+    inset: -12px -3px;
+  }
 }
 
 .switch input:checked + .slider {
@@ -588,7 +598,7 @@ button:disabled {
 
   .workspaceServerPage > .activeServerStrip .runtimeBadge {
     padding: 3px 7px;
-    font-size: 10px;
+    font-size: var(--type-badge-size);
   }
 
   .workspaceServerPage > .activeServerStrip .serverStripRight {

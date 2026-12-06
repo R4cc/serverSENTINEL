@@ -1,5 +1,5 @@
 import { FormEvent } from 'react';
-import { Banner, Button, FormField } from './UiPrimitives';
+import { Banner, Button, FormField, formFieldErrorId } from './UiPrimitives';
 import { BrandLogo } from './BrandLogo';
 import { usernameInputPattern } from '../utils/inputPatterns';
 import type { AuthField } from '../utils/authValidation';
@@ -78,6 +78,7 @@ export function AuthPanel({
                   placeholder="Token from the panel log"
                   spellCheck={false}
                   aria-invalid={Boolean(fieldErrors.setupToken)}
+                  aria-describedby={fieldErrors.setupToken ? formFieldErrorId("auth-setup-token") : undefined}
                   onInput={() => onFieldChange?.("setupToken")}
                 />
               </FormField>
@@ -96,6 +97,7 @@ export function AuthPanel({
                 autoCapitalize="none"
                 spellCheck={false}
                 aria-invalid={Boolean(fieldErrors.username)}
+                aria-describedby={fieldErrors.username ? formFieldErrorId("auth-username") : undefined}
                 onInput={() => onFieldChange?.("username")}
               />
             </FormField>
@@ -110,6 +112,7 @@ export function AuthPanel({
                 maxLength={256}
                 placeholder={setupRequired ? "At least 8 characters" : "Password"}
                 aria-invalid={Boolean(fieldErrors.password)}
+                aria-describedby={fieldErrors.password ? formFieldErrorId("auth-password") : undefined}
                 onInput={() => onFieldChange?.("password")}
               />
             </FormField>
@@ -125,6 +128,7 @@ export function AuthPanel({
                   maxLength={256}
                   placeholder="Repeat password"
                   aria-invalid={Boolean(fieldErrors.confirmPassword)}
+                  aria-describedby={fieldErrors.confirmPassword ? formFieldErrorId("auth-confirm-password") : undefined}
                   onInput={() => onFieldChange?.("confirmPassword")}
                 />
               </FormField>

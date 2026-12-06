@@ -86,7 +86,7 @@ export function OnboardingFlow({
   onImportServer(nodeId: string): void;
   onOpenServer(serverId: string): void;
   onStartServer(): Promise<void> | void;
-  onOpenSettings(): void;
+  onOpenSettings(category: "appearance" | "integrations"): void;
   onFinish(playerHeadsEnabled: boolean): Promise<void> | void;
 }) {
   const readyNodes = useMemo(() => nodes.filter(isNodeRuntimeUsable), [nodes]);
@@ -268,11 +268,11 @@ export function OnboardingFlow({
               </Surface>
               <Surface as="article" className="onboardingFinishCard">
                 <div><strong>Modrinth</strong><StatusBadge tone={modrinthConfigured ? "success" : "neutral"}>{modrinthConfigured ? "Configured" : "Optional"}</StatusBadge></div>
-                <Button variant="secondary" compact onClick={onOpenSettings}>Open integrations</Button>
+                <Button variant="secondary" compact onClick={() => onOpenSettings("integrations")}>Open integrations</Button>
               </Surface>
               <Surface as="article" className="onboardingFinishCard">
                 <div><strong>Scheduling time zone</strong><HelpTooltip label="scheduling time zone">Schedules use the panel time zone. Display formatting can be customized independently.</HelpTooltip><StatusBadge tone="accent">{panelTimeZone}</StatusBadge></div>
-                <Button variant="secondary" compact onClick={onOpenSettings}>Open appearance</Button>
+                <Button variant="secondary" compact onClick={() => onOpenSettings("appearance")}>Open appearance</Button>
               </Surface>
               <Surface as="article" className="onboardingFinishCard">
                 <div><strong>Nodes</strong><StatusBadge tone="neutral">Optional</StatusBadge></div>

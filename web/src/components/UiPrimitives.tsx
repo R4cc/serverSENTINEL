@@ -340,6 +340,10 @@ export function Toolbar({
   );
 }
 
+export function formFieldErrorId(controlId: string) {
+  return `${controlId}-error`;
+}
+
 export function FormField({
   label,
   description,
@@ -372,7 +376,8 @@ export function FormField({
       {description && descriptionPlacement === "before" && <span className="uiFormFieldDescription">{description}</span>}
       <div className="uiFormFieldControl">{children}</div>
       {description && descriptionPlacement === "after" && <span className="uiFormFieldDescription">{description}</span>}
-      {error && <span className="uiFormFieldError" role="alert">{error}</span>}
+      {/* Stable id so a control can point at its error with aria-describedby={formFieldErrorId(htmlFor)}. */}
+      {error && <span className="uiFormFieldError" id={htmlFor ? formFieldErrorId(htmlFor) : undefined} role="alert">{error}</span>}
     </div>
   );
 }

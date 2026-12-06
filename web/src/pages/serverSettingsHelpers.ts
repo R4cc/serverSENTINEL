@@ -19,7 +19,6 @@ export type CreateWizardPortBinding = {
   containerPort: string;
   protocol: "tcp" | "udp";
   hostPort: string;
-  description: string;
 };
 
 export type CreateWizardMinecraftVersion = {
@@ -190,8 +189,7 @@ export function makeCreatePortBinding(partial: Partial<CreateWizardPortBinding> 
     id: portBindingId(),
     containerPort: partial.containerPort ?? "",
     protocol: partial.protocol ?? "tcp",
-    hostPort: partial.hostPort ?? "",
-    description: partial.description ?? ""
+    hostPort: partial.hostPort ?? ""
   };
 }
 
