@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.6 - 2026-12-07
+
+- Quieter, plainer interface. The sidebar's node-update dot no longer pulses, banners, loading states and the danger zone use flat tints instead of gradients and stripes, the sign-in panel is a solid surface, and player map markers only glow when hovered or selected.
+- Removed labels that repeated the heading under them (sign-in setup, onboarding, mod details, Add mods, node details). Mod search no longer marks every result **Compatible**; only results that need attention get a badge. Settings says where Appearance, Console and Modules choices are saved in the section description instead of a pill.
+- Plainer wording: the file editor talks about locking a file and editing sessions instead of edit leases, error logs open with **Show error details**, and the Players page, the Query port and onboarding describe what to do rather than how the panel works inside.
+
 ## 26.12.5 - 2026-12-06
 
 - Interface polish and consistency pass across every page. Highlights:

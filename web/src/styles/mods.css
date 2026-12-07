@@ -149,7 +149,7 @@
 .modsDetailsDrawer .modsDrawerBody { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--mods-details-padding); }
 .modsDetailsDrawer .modsDrawerBody > * { flex-shrink: 0; margin: 0; min-width: 0; }
 .modsDetailsDrawer .modsDetailsTitle { gap: var(--space-4); }
-.modsDetailsDrawer .modsDetailsTitle h2 { margin: var(--space-2) 0; font-size: var(--type-page-title-size); }
+.modsDetailsDrawer .modsDetailsTitle h2 { margin: 0 0 var(--space-2); font-size: var(--type-page-title-size); }
 .modsDetailsDrawer .modsDetailsTitle img,
 .modsDetailsDrawer .modsDetailsTitle > .modsWorkspaceFallback { width: 56px; height: 56px; flex-shrink: 0; border-radius: var(--radius-md); }
 .modsVersionComparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); }
@@ -495,17 +495,11 @@
 }
 
 .modsDrawerHeader p,
-.modsDrawerHeader small,
 .modsSearchActivity {
   color: var(--text-muted);
   font-size: var(--type-meta-size);
   font-weight: var(--weight-meta);
   line-height: 1.4;
-}
-
-.modsDrawerHeader small {
-  color: var(--accent);
-  letter-spacing: var(--tracking-badge);
 }
 
 

@@ -21,6 +21,6 @@ describe("ServerCreateTab", () => {
 
     expect(html).toContain("resolve the reported problem");
     expect(html).not.toContain("adjust the form");
-    expect(html).toContain("Show full API failure log");
+    expect(html).toContain("Show error details");
   });
 });

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG SS_VERSION=26.12.5
+ARG SS_VERSION=26.12.6
 FROM node:26-bookworm-slim AS dependency-base
 
 WORKDIR /app

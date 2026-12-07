@@ -299,9 +299,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   border: var(--border-subtle) solid color-mix(in srgb, var(--ui-banner-tone) 42%, var(--surface-border));
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--ui-banner-tone) 14%, transparent), color-mix(in srgb, var(--ui-banner-tone) 5%, transparent)),
-    var(--fill-subtle);
+  background: color-mix(in srgb, var(--ui-banner-tone) 9%, var(--fill-subtle));
   box-shadow: var(--shadow-xs);
 }
 .uiBanner:has(> .uiBannerAction) { grid-template-columns: var(--ui-banner-icon-size) minmax(0, 1fr) auto; }

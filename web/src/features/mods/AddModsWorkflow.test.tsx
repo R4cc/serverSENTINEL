@@ -125,6 +125,19 @@ describe("AddModsWorkflow", () => {
     expect(html).toContain('aria-label="Review risk: Clumps"');
   });
 
+  it("leaves compatible results unbadged, because compatible is the normal state", () => {
+    const safe: ModrinthHit = {
+      project_id: "lithium",
+      title: "Lithium",
+      description: "Server optimisations.",
+      downloads: 42,
+      compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", serverSide: "required", clientSide: "optional" }
+    };
+    const html = renderAddWorkflow({ results: [safe], total: 1 });
+    expect(html).toContain("Review and install");
+    expect(html).not.toContain(">Compatible<");
+  });
+
   it("names installed-result actions for the result they belong to", () => {
     const installed: ModrinthHit = {
       project_id: "clumps",

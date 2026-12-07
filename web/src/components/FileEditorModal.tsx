@@ -214,7 +214,7 @@ export function FileEditorModal({
                 {fileSaving ? "Saving" : "Save"}
               </Button>
             ) : (
-              <Button onClick={onEnterEdit} disabled={editDisabled || editBusy || fileOpening || fileOpenFailed} title={editDisabled ? editDisabledReason || "Edit permission is required." : "Acquire an exclusive edit lease"} reserveLabel="Requesting…">
+              <Button onClick={onEnterEdit} disabled={editDisabled || editBusy || fileOpening || fileOpenFailed} title={editDisabled ? editDisabledReason || "Edit permission is required." : "Lock this file so only you can edit it"} reserveLabel="Requesting…">
                 {/* The button keeps room for its longest label; a long one made "Edit file" much wider
                     than Close, and wider than the Save that replaces it. */}
                 {editBusy ? "Requesting…" : "Edit file"}

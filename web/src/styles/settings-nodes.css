@@ -2599,7 +2599,6 @@
   }
 }
 
-.nodeDrawerEyebrow { color: var(--accent); font-size: var(--type-meta-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-badge); }
 .nodeVersionComparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin: 0; }
 .nodeVersionComparison > div { min-width: 0; padding: var(--space-2) 0; }
 .nodeVersionComparison > div:nth-child(2) { border-left: 1px solid var(--border-row); padding-left: var(--space-4); }

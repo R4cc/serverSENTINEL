@@ -68,7 +68,7 @@ export function AddModsWorkflow(props: Props) {
   return (
     <div className="modsAddWorkflow">
       <div className="modsDrawerHeader">
-        <div><small>Add {terminology.plural}</small><h2>Find a {terminology.runtimeName} {terminology.singular}</h2></div>
+        <div><h2>Find a {terminology.runtimeName} {terminology.singular}</h2></div>
         <Button variant="secondary" iconOnly className="iconButton" onClick={props.onClose} aria-label={`Close add ${terminology.plural}`} title={`Close add ${terminology.plural}`}><AppIcon name="x" /></Button>
       </div>
       <div className="modsDrawerBody">
@@ -115,7 +115,7 @@ export function AddModsWorkflow(props: Props) {
             return (
               <article key={mod.project_id} className="modsResultCard">
                 <ModIconImage src={icon} fallback={terminology.iconFallback} />
-                <div className="modsResultContent"><div><strong title={mod.title}>{mod.title}</strong><ModStatusBadge tone={health.tone}>{health.label}</ModStatusBadge></div><p title={mod.description}>{mod.description}</p><small>{props.formatNumber(mod.downloads)} downloads{mod.date_modified ? ` · Updated ${props.formatDate(mod.date_modified)}` : ""}</small></div>
+                <div className="modsResultContent"><div><strong title={mod.title}>{mod.title}</strong>{health.tone !== "ready" && <ModStatusBadge tone={health.tone}>{health.label}</ModStatusBadge>}</div><p title={mod.description}>{mod.description}</p><small>{props.formatNumber(mod.downloads)} downloads{mod.date_modified ? ` · Updated ${props.formatDate(mod.date_modified)}` : ""}</small></div>
                 {riskNote && <span className="modsResultRiskNote">{riskNote}</span>}
                 <Button
                   variant={health.safeToRunDirectly ? "primary" : "secondary"}

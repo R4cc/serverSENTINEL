@@ -135,8 +135,8 @@ export function useFileEditorSession({
       } catch (error) {
         if (!ownsHeartbeat() || handleStaleSession(error)) return;
         const message = error instanceof ApiError && error.code === "FILE_EDIT_LEASE_LOST"
-          ? "Your edit lease expired or was lost. Your text is preserved read-only; reload the file before editing again."
-          : "The edit lease could not be refreshed. Editing was stopped to protect this file.";
+          ? "Your editing session ended. Your text is kept read-only; reload the file before editing again."
+          : "Your editing session could not be kept open. Editing was stopped to protect this file.";
         releaseFileLease(fileEditLease);
         setFileEditMode(false);
         setFileEditLease(null);
@@ -217,7 +217,7 @@ export function useFileEditorSession({
   async function openFile(path: string, discardConfirmed = false) {
     if (isProvisioning || !activeServer) return;
     if (dockerOperationalLock) {
-      const message = runtimeControlsDisabledReason || "Server files are unavailable until the runtime reconnects.";
+      const message = runtimeControlsDisabledReason || "Server files are unavailable until the server's node is reachable again.";
       setNotice(message);
       notify("warning", message);
       return;

@@ -29,7 +29,7 @@ export function AuthPanel({
 }) {
   return (
     <main className="authShell">
-      <section className={`authPanel uiGlassSurface uiGlassSurface--modal ${setupRequired ? "authPanel--setup" : ""}`.trim()}>
+      <section className={`authPanel ${setupRequired ? "authPanel--setup" : ""}`.trim()}>
         <div className="brandLockup">
           <BrandLogo />
           <div>
@@ -38,7 +38,6 @@ export function AuthPanel({
         </div>
         {setupRequired && (
           <div className="authSetupIntro">
-            <span>Initial setup · Account</span>
             <h2>Create your administrator account</h2>
             <p>This account owns the first-run setup and receives full access to servers, nodes, integrations, and users.</p>
           </div>
