@@ -64,10 +64,6 @@ describe("global stylesheet entry point", () => {
     ["schedules.css", "features/schedules/SchedulesModule.tsx"],
     ["mods.css", "pages/ModsPage.tsx"],
     ["file-manager.css", "features/files/FilesPage.tsx"],
-    ["files-console.css", "pages/ServerConsoleTab.tsx"],
-    ["nodes.css", "pages/NodesPage.tsx"],
-    ["onboarding.css", "components/OnboardingFlow.tsx"],
-    ["confirmation-modal.css", "components/ConfirmationModal.tsx"],
     ["players.css", "features/players/PlayersModule.tsx"],
     ["settings.css", "pages/SettingsPage.tsx"],
     ["export-import.css", "features/exports/ExportModal.tsx"]

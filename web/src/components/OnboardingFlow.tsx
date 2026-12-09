@@ -1,4 +1,3 @@
-import "../styles/onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isNodeRuntimeUsable, nodeBlockReason } from "../utils/nodes";
 import type { ContextNode, ManagedServer } from "../types";

@@ -1,4 +1,3 @@
-import "../styles/onboarding.css";
 import { Banner, Button } from "./UiPrimitives";
 
 export { onboardingRecommendedStep } from "./onboardingStep";

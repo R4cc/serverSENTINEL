@@ -179,7 +179,7 @@ const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
 function wallClockFormatter(timeZone: string) {
   let formatter = wallClockFormatters.get(timeZone);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-CA", {
+    formatter = new Intl.DateTimeFormat("en-US", {
       timeZone,
       year: "numeric",
       month: "2-digit",
