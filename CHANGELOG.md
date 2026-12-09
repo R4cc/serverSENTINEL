@@ -5,6 +5,7 @@
 - Lower container memory usage for both node and panel/frontend modes: enabled `--optimize-for-size` and bounded V8 young-generation semi-spaces (`NODE_OPTIONS=--max-semi-space-size=4`) in the Docker runtime image, bounded SQLite page cache/WAL/mmap/temp memory with periodic `PRAGMA shrink_memory`, and bounded HTTP Brotli/zlib compression encoder windows.
 - Smaller startup module footprints: detached panel-only services from `nodeAgent`, lazy-loaded archive (`yauzl`/`yazl`), GeoLite2 (`@maxmind/geoip2-node`), Modrinth, JAR provider, and local all-in-one runtime modules on demand, and trimmed large console log tail reads before decoding.
 - Tighter steady-state caches: compacted cached Modrinth project and version payloads (dropping unused markdown bodies, galleries, and changelogs), bounded runtime provider and Modrinth search/version caches with expired-entry pruning, cleared trimmed console ring slots and expired overview file caches, and pruned deleted-server tracking state across coordinators.
+- Smaller Docker image: switched the distroless runtime stage from Debian glibc/upstream Node to a `scratch` rootfs built from Alpine 3.24's dynamically linked Node 26 (`nodejs-current`) with `icu-data-en`, pruned `tzdata`, `ca-certificates-bundle`, and `better-sqlite3`'s native musl prebuild, stripped unused ESM dual-builds and comments from shipped server output, omitted `package-lock.json` and declaration files from the runtime image, and consolidated runtime layers.
 
 ## 26.12.7 - 2026-12-09
 
