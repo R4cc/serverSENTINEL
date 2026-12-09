@@ -184,8 +184,11 @@ try {
       await nodesButton.focus();
       const descriptionId = await nodesButton.getAttribute("aria-describedby");
       assert.equal(await page.locator(`[id="${descriptionId}"]`).innerText(), "Update available for node: Alpha");
-      assert.equal(await dot.evaluate(element => getComputedStyle(element, "::after").animationIterationCount), "infinite");
-      assert(await dot.evaluate(element => parseFloat(getComputedStyle(element, "::after").animationDuration) > 0.1));
+      // The dot marks the update without pulsing; motion would be decoration.
+      assert(await dot.evaluate(element => [element, "::after"].every(pseudo => {
+        const style = pseudo === element ? getComputedStyle(element) : getComputedStyle(element, pseudo);
+        return style.animationName === "none";
+      })), "Node update dot animates");
       const assertToastFits = async () => {
         // Sonner mounts the toast before its entrance transition has settled.
         await page.waitForFunction(() => [...document.querySelectorAll('.nodeUpdateToast button')].every(element => {
