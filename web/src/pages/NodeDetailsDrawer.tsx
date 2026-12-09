@@ -258,7 +258,6 @@ export function NodeDetailsDrawer({
         <div className="nodeDrawerTitle">
           <NodeGlyph />
           <div>
-            <small className="nodeDrawerEyebrow">Node details</small>
             <div className="nodeDrawerTitleLine">
               <h2 id="node-details-title" title={node.name}>{node.name}</h2>
               <StatusBadge tone={operation?.phase === "waiting" ? "accent" : operation?.phase === "timed-out" ? "danger" : node.status === "online" ? "success" : node.status === "offline" ? "danger" : "neutral"}>

@@ -960,7 +960,7 @@ function ResourcesNetworkWizardStep({
               id="create-query-port"
               name="queryPort"
               label="Query port"
-            helper="Used by serverSENTINEL for player metrics."
+            helper="Lets Overview show who is online."
             protocol="UDP"
             value={queryPort}
               invalid={!queryPortValid || portConflict || queryPortInUse}

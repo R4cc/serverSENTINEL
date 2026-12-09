@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { crc32 } from "node:zlib";
-import yauzl, { type Entry, type ZipFile } from "yauzl";
+import type { Entry, Options as YauzlOptions, ZipFile } from "yauzl";
 import { httpError } from "./http/errors.js";
 
 type ZipArchiveLimits = {
@@ -102,7 +102,8 @@ function unsafeLink(entry: Entry) {
   return (unixMode(entry) & 0o170000) === 0o120000;
 }
 
-function openZip(path: string, options: yauzl.Options = { lazyEntries: true, autoClose: false }) {
+async function openZip(path: string, options: YauzlOptions = { lazyEntries: true, autoClose: false }) {
+  const { default: yauzl } = await import("yauzl");
   return new Promise<ZipFile>((resolvePromise, reject) => {
     yauzl.open(path, options, (error, zip) => error || !zip ? reject(error ?? zipError("Could not open ZIP archive")) : resolvePromise(zip));
   });

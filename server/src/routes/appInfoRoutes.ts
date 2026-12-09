@@ -79,19 +79,26 @@ app.get("/api/app", async (request) => {
       totalMemory: 0
     };
   }
-  const servers = await listScheduleServers();
-  const nodes = await readNodes();
-  const dockerSocketMounted = await dockerReachable();
-  const totalMemory = await detectedTotalMemory();
+  const [servers, nodes, dockerSocketMounted, totalMemory, apiKey] = await Promise.all([
+    listScheduleServers(),
+    readNodes(),
+    dockerReachable(),
+    detectedTotalMemory(),
+    modrinthApiKey()
+  ]);
+  const [publicServers, publicNodeList] = await Promise.all([
+    Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))),
+    publicNodes(nodes, totalMemory)
+  ]);
+  const visibleSchedules = schedulesVisibleTo(user);
   return {
-    servers: (await Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))))
-      .map((server) => withVisibleSchedules(server, schedulesVisibleTo(user))),
-    nodes: await publicNodes(nodes, totalMemory),
+    servers: publicServers.map((server) => withVisibleSchedules(server, visibleSchedules)),
+    nodes: publicNodeList,
     appVersion,
     buildId: appBuildId,
     runtimeMode: config.runtimeMode,
     timeZone: config.timeZone,
-    modrinthApiConfigured: Boolean(await modrinthApiKey()),
+    modrinthApiConfigured: Boolean(apiKey),
     geoIpConfigured: maxmindConfigured(),
     playerHeads: publicPlayerHeadsState(),
     modules: services.moduleRegistry.states(user),
@@ -104,11 +111,13 @@ app.get("/api/app", async (request) => {
 
 app.get("/api/context", async (request) => {
   const user = await requireRequestPermission(request, "servers.view");
-  const servers = await listScheduleServers();
-  const nodes = await readNodes();
-  const publicServers = (await Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))))
-    .map((server) => withVisibleSchedules(server, schedulesVisibleTo(user)));
-  const publicNodeList = await publicNodes(nodes);
+  const [servers, nodes] = await Promise.all([listScheduleServers(), readNodes()]);
+  const visibleSchedules = schedulesVisibleTo(user);
+  const [publicServersRaw, publicNodeList] = await Promise.all([
+    Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))),
+    publicNodes(nodes)
+  ]);
+  const publicServers = publicServersRaw.map((server) => withVisibleSchedules(server, visibleSchedules));
   return {
     nodes: publicNodeList.map((node) => ({
       ...node,

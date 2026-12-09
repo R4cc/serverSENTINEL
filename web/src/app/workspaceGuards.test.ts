@@ -236,7 +236,7 @@ describe("resolveServerSettingsGuards", () => {
 
   it("falls back to its own wording when the runtime gives no reason", () => {
     expect(resolveServerSettingsGuards({ ...settingsDefaults, dockerOperationalLock: true }).serverSettingsLockedReason)
-      .toBe("Server settings are unavailable until the runtime reconnects.");
+      .toBe("Server settings are unavailable until the server's node is reachable again.");
   });
 
   it("blocks deletion while the container is running", () => {

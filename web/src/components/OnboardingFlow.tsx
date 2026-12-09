@@ -149,7 +149,6 @@ export function OnboardingFlow({
       <header className="onboardingHeader">
         <div className="onboardingBrandMark" aria-hidden="true"><AppIcon name="shield" /></div>
         <div className="onboardingHeaderCopy">
-          <span className="onboardingEyebrow">Initial setup</span>
           <h2 id="onboarding-title">Bring your first server online</h2>
         </div>
         <Button variant="ghost" iconOnly onClick={onClose} aria-label="Continue setup later" title="Continue setup later"><AppIcon name="x" /></Button>
@@ -184,7 +183,7 @@ export function OnboardingFlow({
                     <div><strong>This machine</strong><span>Run Minecraft beside the panel.</span></div>
                     <StatusBadge tone="warning">Unavailable</StatusBadge>
                   </div>
-                  <p>{runtimeMode === "panel" ? "Panel mode intentionally uses connected nodes for runtime work." : "Docker is not reachable from the panel container."}</p>
+                  <p>{runtimeMode === "panel" ? "Servers run on connected nodes. Add a node to host one." : "Docker is not reachable from the panel container."}</p>
                   <Button variant="secondary" disabled>Local hosting unavailable</Button>
                 </Surface>
               )}

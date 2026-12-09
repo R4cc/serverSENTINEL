@@ -68,7 +68,7 @@ export function ServerCreateTab({
         >
           {provisioningErrorDetails && (
             <details className="failureDetails">
-              <summary>Show full API failure log</summary>
+              <summary>Show error details</summary>
               <pre>{provisioningErrorDetails}</pre>
             </details>
           )}

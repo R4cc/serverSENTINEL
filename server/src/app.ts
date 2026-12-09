@@ -29,7 +29,6 @@ import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance } from "./docker/do
 import { configureModrinthApiKeyProvider } from "./modrinth/modrinthClient.js";
 import { ModUpdatePlanCoordinator } from "./modrinth/updatePlanCoordinator.js";
 import { registerShutdownHandlers } from "./shutdown.js";
-import { LocalNodeRuntime } from "./nodes/localNodeRuntime.js";
 import { nodeProtocolControlMessageMaxBytes } from "./nodes/protocol.js";
 import { NodeRuntimeRegistry } from "./nodes/registry.js";
 import { RemoteNodeRuntime } from "./nodes/remoteNodeRuntime.js";
@@ -86,6 +85,7 @@ import { ExportArtifactMaintenance } from "./exportArtifactMaintenance.js";
 import { ExportCoordinator } from "./exportCoordinator.js";
 import { errorStatusCode, publicApiError, throwHttp } from "./http/errors.js";
 import { authRateLimit, destructiveRateLimit, globalRateLimit } from "./http/rateLimits.js";
+import { registerConditionalApiGet } from "./http/conditionalGet.js";
 import { registerResponseCompression } from "./http/responseCompression.js";
 import { ensureWritableResolvedInsideServer } from "./core.js";
 import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, runtimeResultRunning, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "./servers/lifecycle.js";
@@ -93,7 +93,6 @@ import { activeModMutations } from "./mods/managedContent.js";
 import { readLocalPlayerObservation, resourceStatsHistoryWindow, serverOverviewData, timelineHistoryWindow } from "./servers/overview.js";
 import { localServerStorage } from "./servers/storageSpace.js";
 import { createManagedServer } from "./servers/provisioning.js";
-import { localCreateFolder, localDeleteFile, localDeleteServer, localDownloadArchive, localDownloadFile, localDuplicateFile, localExtractArchive, localListFiles, localMoveFile, localPlanArchiveExtraction, localPreviewFile, localReadEditableFile, localRenameFile, localSendConsoleCommand, localServerLogs, localServerStatus, localStreamConsole, localUpdateServer, localUploadFile, localWriteEditableFile } from "./servers/localRuntimeAdapter.js";
 import { resumableScheduleWaitOperations, resumeWaitingScheduleExecutions, scheduleFromBody, startScheduleExecution, stopScheduleExecutions, tickSchedules } from "./schedules/engine.js";
 
 const resourceStatsPollMs = 5_000;
@@ -252,6 +251,7 @@ const maintainExports = async () => {
     for (const failure of result.failures) {
       logWarn(failure, "Export artifact maintenance could not remove an artifact");
     }
+    services.storageDatabase.shrinkMemory();
   } catch (error) {
     logWarn({ errorDetails: detailedErrorMessage(error) }, "Export artifact maintenance failed; the next scheduled run will retry");
   }
@@ -295,7 +295,23 @@ await app.register(helmet, {
 });
 await app.register(rateLimit, globalRateLimit);
 await app.register(multipart, { limits: { files: 1, fields: 4 } });
-await app.register(websocket, { options: { perMessageDeflate: false, maxPayload: nodeProtocolControlMessageMaxBytes } });
+await app.register(websocket, {
+  options: {
+    // Console backlogs and bursts are highly repetitive JSON and shrink ~85% under deflate.
+    // Remote node agents disable permessage-deflate on connect, so binary file transfers over
+    // /api/nodes/connect remain uncompressed. Disabling context takeover bounds per-socket memory.
+    perMessageDeflate: {
+      threshold: 1024,
+      zlibDeflateOptions: { level: 3, memLevel: 4 },
+      zlibInflateOptions: { chunkSize: 16 * 1024 },
+      clientNoContextTakeover: true,
+      serverNoContextTakeover: true,
+      concurrencyLimit: 10
+    },
+    maxPayload: nodeProtocolControlMessageMaxBytes
+  }
+});
+registerConditionalApiGet(app);
 await registerResponseCompression(app);
 
 app.addHook("onRequest", async (request, reply) => {
@@ -558,49 +574,59 @@ await services.moduleRegistry.registerRoutes(app, "playerInsights", (scope) => r
   logInfo
 }));
 
-const localRuntime = config.runtimeMode === "all-in-one" ? new LocalNodeRuntime({
-  publicServer,
-  createServer: createManagedServer,
-  updateServer: localUpdateServer,
-  deleteServer: localDeleteServer,
-  serverStatus: localServerStatus,
-  lifecycle: dockerAction,
-  sendConsoleCommand: localSendConsoleCommand,
-  streamConsole: localStreamConsole,
-  serverLogs: localServerLogs,
-  readPlayerObservation: readLocalPlayerObservation,
-  readPlayerConnections: readDockerPlayerConnections,
-  serverStats: dockerResourceStats,
-  serverStorage: localServerStorage,
-  serverOverview: serverOverviewData,
-  resolveExistingPath: localResolveExistingPath,
-  resolveWritablePath: localResolveWritablePath,
-  resolveWritableResolvedPath: ensureWritableResolvedInsideServer,
-  publicPath: toPublicPath,
-  isModsPath,
-  isServerSettingsFile,
-  fileRenamePermission,
-  listFiles: localListFiles,
-  previewFile: localPreviewFile,
-  downloadFile: localDownloadFile,
-  downloadArchive: localDownloadArchive,
-  planArchiveExtraction: localPlanArchiveExtraction,
-  extractArchive: localExtractArchive,
-  readFile: localReadEditableFile,
-  writeFile: localWriteEditableFile,
-  createFolder: localCreateFolder,
-  uploadFile: localUploadFile,
-  renameFile: localRenameFile,
-  moveFile: localMoveFile,
-  duplicateFile: localDuplicateFile,
-  deleteFile: localDeleteFile,
-  listMods: localListMods,
-  modIcon: localModIcon,
-  toggleMod: localToggleMod,
-  removeMod: localRemoveMod,
-  uploadMod: localUploadMod,
-  installMod: localInstallMod
-}) : undefined;
+// Load the local runtime adapter and archive/Docker handlers only in all-in-one mode so
+// panel-only frontend containers keep those modules out of V8 heap.
+const localRuntime = config.runtimeMode === "all-in-one"
+  ? await (async () => {
+      const [{ LocalNodeRuntime }, adapter] = await Promise.all([
+        import("./nodes/localNodeRuntime.js"),
+        import("./servers/localRuntimeAdapter.js")
+      ]);
+      return new LocalNodeRuntime({
+        publicServer,
+        createServer: createManagedServer,
+        updateServer: adapter.localUpdateServer,
+        deleteServer: adapter.localDeleteServer,
+        serverStatus: adapter.localServerStatus,
+        lifecycle: dockerAction,
+        sendConsoleCommand: adapter.localSendConsoleCommand,
+        streamConsole: adapter.localStreamConsole,
+        serverLogs: adapter.localServerLogs,
+        readPlayerObservation: readLocalPlayerObservation,
+        readPlayerConnections: readDockerPlayerConnections,
+        serverStats: dockerResourceStats,
+        serverStorage: localServerStorage,
+        serverOverview: serverOverviewData,
+        resolveExistingPath: localResolveExistingPath,
+        resolveWritablePath: localResolveWritablePath,
+        resolveWritableResolvedPath: ensureWritableResolvedInsideServer,
+        publicPath: toPublicPath,
+        isModsPath,
+        isServerSettingsFile,
+        fileRenamePermission,
+        listFiles: adapter.localListFiles,
+        previewFile: adapter.localPreviewFile,
+        downloadFile: adapter.localDownloadFile,
+        downloadArchive: adapter.localDownloadArchive,
+        planArchiveExtraction: adapter.localPlanArchiveExtraction,
+        extractArchive: adapter.localExtractArchive,
+        readFile: adapter.localReadEditableFile,
+        writeFile: adapter.localWriteEditableFile,
+        createFolder: adapter.localCreateFolder,
+        uploadFile: adapter.localUploadFile,
+        renameFile: adapter.localRenameFile,
+        moveFile: adapter.localMoveFile,
+        duplicateFile: adapter.localDuplicateFile,
+        deleteFile: adapter.localDeleteFile,
+        listMods: localListMods,
+        modIcon: localModIcon,
+        toggleMod: localToggleMod,
+        removeMod: localRemoveMod,
+        uploadMod: localUploadMod,
+        installMod: localInstallMod
+      });
+    })()
+  : undefined;
 services.remoteObservationCoordinator = new RemoteObservationCoordinator({
   readServers: listRuntimeServers,
   isServerActive: (serverId) => services.serversRepository.exists(serverId),

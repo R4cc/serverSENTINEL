@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ConsoleFontSize } from "../features/settings/settingsPreferences";
 import { recallNextCommand, recallPreviousCommand, type TerminalHistoryState } from "../utils/minecraftTerminal";
 
@@ -22,7 +22,7 @@ type ConsolePromptProps = {
  * the line on every keystroke and every batch of arriving output. The browser does all of it, and a
  * caret it owns cannot be caught mid-redraw by a frame that lands at the wrong moment.
  */
-export function ConsolePrompt({ canSendCommands, sending = false, disabledReason, commandHistory, fontSize, onCommand }: ConsolePromptProps) {
+export const ConsolePrompt = memo(function ConsolePrompt({ canSendCommands, sending = false, disabledReason, commandHistory, fontSize, onCommand }: ConsolePromptProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState("");
   // Where arrow-key recall currently sits, and what was typed before it started.
@@ -117,4 +117,4 @@ export function ConsolePrompt({ canSendCommands, sending = false, disabledReason
       <span className="consolePromptSending" role="status">{sending ? "Sending command…" : ""}</span>
     </form>
   );
-}
+});

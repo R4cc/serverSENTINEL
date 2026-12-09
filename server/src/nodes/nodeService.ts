@@ -13,8 +13,9 @@ import { normalizeNode } from "../storage/nodesRepository.js";
 import type { ManagedNode, ManagedServer, PublicNode } from "../types.js";
 import { nodeUpdateNotificationsEnabled } from "./nodeUpdateNotifications.js";
 import { readNodeUpdateFailure } from "./nodeUpdateStatus.js";
+import { localNodeId } from "./localNodeId.js";
 
-export const localNodeId = "local";
+export { localNodeId };
 const nodeImageRepository = "nl2109/serversentinel";
 const nodeImage = config.nodeImage || `${nodeImageRepository}:${appVersion}`;
 

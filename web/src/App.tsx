@@ -21,6 +21,7 @@ import { lazyPage } from "./app/lazyPage";
 import { isPageAvailable, moduleAccessSignature, moduleForPage, ModsModule, PlayersModule, resolveAvailablePage, SchedulesModule } from "./app/moduleRegistry";
 import { useServerContext } from "./app/serverContext";
 import { copyToClipboard } from "./utils/clipboard";
+import { sameJsonValue } from "./utils/deepEqual";
 import { errorMessage, readCommandHistory, serverConfigValidation, setValidationNotice } from "./utils/appHelpers";
 import { appendCommandHistory } from "./utils/minecraftTerminal";
 import { operationToProvisionActiveJob, serverFromOperation } from "./utils/provisioning";
@@ -35,10 +36,10 @@ import { AuthPanel, type AuthNotice } from "./components/AuthPanel";
 import { AuthLoadingSkeleton, FeaturePageLoadingSkeleton } from "./components/LoadingSkeletons";
 import { Button, EmptyState } from "./components/UiPrimitives";
 import { useConfirmationController } from "./components/useConfirmationController";
-import { OnboardingResumeBanner, onboardingRecommendedStep } from "./components/OnboardingResumeBanner";
+import { onboardingRecommendedStep } from "./components/onboardingStep";
+import { preloadTerminalResources } from "./components/terminalResources";
 import { useMobileViewport, useOverviewTimelineVisibility } from "./components/useMobileViewport";
 import { loadServerTimeline, ServerOverviewTab } from "./pages/ServerOverviewTab";
-import { loadMinecraftTerminal, ServerConsoleTab } from "./pages/ServerConsoleTab";
 import { loadServerCreatePage, ServerCreateTab } from "./pages/ServerCreateTab";
 import { clearStoredCommandHistory, persistCommandHistory, readConsoleHistoryEnabled } from "./features/settings/settingsPreferences";
 import { resolvedThemeClassName, resolveDarkTheme } from "./features/settings/themePreferences";
@@ -58,8 +59,10 @@ import { useExportWorkspace } from "./features/exports/useExportWorkspace";
 const { Component: ConfirmationModal } = lazyPage(() => import("./components/ConfirmationModal"), (module) => module.ConfirmationModal);
 const { Component: PlayerHeadsOnboarding } = lazyPage(() => import("./components/PlayerHeadsOnboarding"), (module) => module.PlayerHeadsOnboarding);
 const { Component: OnboardingFlow } = lazyPage(() => import("./components/OnboardingFlow"), (module) => module.OnboardingFlow);
+const { Component: OnboardingResumeBanner } = lazyPage(() => import("./components/OnboardingResumeBanner"), (module) => module.OnboardingResumeBanner);
 const { Component: ExportModal } = lazyPage(() => import("./features/exports/ExportModal"), (module) => module.ExportModal);
 const { Component: ImportModal } = lazyPage(() => import("./features/exports/ImportModal"), (module) => module.ImportModal);
+const { Component: ServerConsoleTab, preload: loadServerConsoleTab } = lazyPage(() => import("./pages/ServerConsoleTab"), (module) => module.ServerConsoleTab);
 
 const importServerEditPage = () => import("./pages/ServerEditPage");
 
@@ -84,7 +87,7 @@ const { Component: SettingsPage, preload: loadSettingsPage } = lazyPage(() => im
 function preloadActivePage(page: ActivePage, modules: ModuleAccessState[] | undefined) {
   const moduleOwner = moduleForPage(page);
   if (moduleOwner) return isPageAvailable(modules, page) ? moduleOwner.preload() : Promise.resolve();
-  if (page === "console") return loadMinecraftTerminal();
+  if (page === "console") return Promise.all([loadServerConsoleTab(), preloadTerminalResources()]).then(() => {});
   if (page === "overview") return loadServerTimeline();
   if (page === "files") return loadFilesPage();
   if (page === "nodes") return loadNodesPage();
@@ -286,7 +289,7 @@ export default function App() {
       const data = await api<ServerOverviewData>(`/api/servers/${serverId}/events`, { timeoutMs: 15_000, signal });
       if (signal.aborted) return;
       if (activeServerIdRef.current === serverId) {
-        setOverviewData(data);
+        setOverviewData((current) => sameJsonValue(current, data) ? current : data);
         setOverviewError("");
       }
     } catch (error) {
@@ -373,7 +376,7 @@ export default function App() {
   // complete snapshot so gated cards do not appear after its first paint.
   const applicationReady = appStateLoaded;
   const permissionUser = appState.currentUser ?? authSession?.user ?? null;
-  const permissionScope = JSON.stringify([demoMode, permissionUser]);
+  const permissionScope = useMemo(() => JSON.stringify([demoMode, permissionUser]), [demoMode, permissionUser]);
   const canBasic = activeServerIsDemo || hasPermission(permissionUser, "servers.control");
   const canExpanded = activeServerIsDemo || hasPermission(permissionUser, "console.command");
   const canEditServerSettings = activeServerIsDemo || hasPermission(permissionUser, "servers.editSettings");
@@ -482,7 +485,7 @@ export default function App() {
       : serverCommandTone === "stopped" || serverCommandTone === "exited"
         ? "Offline"
         : "Unavailable";
-  const { alert: serverStripAlert, health: serverStripHealth } = resolveServerStripStatus({
+  const { alert: serverStripAlert, health: serverStripHealth } = useMemo(() => resolveServerStripStatus({
     activeNodeRuntimeBlocked,
     activeNodeStatus: activeNode.status,
     activeNodeBlockReason,
@@ -494,7 +497,19 @@ export default function App() {
     consoleLoading,
     activeStatus,
     runtimeIssue: activeRuntimeIssue
-  });
+  }), [
+    activeNodeRuntimeBlocked,
+    activeNode.status,
+    activeNodeBlockReason,
+    activeNodeBlockMessage,
+    statusError,
+    activePage,
+    consoleConnectionState,
+    consoleError,
+    consoleLoading,
+    activeStatus,
+    activeRuntimeIssue
+  ]);
   const { runtimeControlsDisabledReason, serverRequiresStoppedForMutableConfig } = resolveRuntimeGuards({
     authOperationalLock,
     canBasic,
@@ -800,7 +815,7 @@ export default function App() {
       try {
         const data = await api<PlayerSnapshotsResponse>("/api/player-snapshots", { timeoutMs: 15_000, signal: requestController.signal });
         if (cancelled) return;
-        setPlayerSnapshots(data.snapshots);
+        setPlayerSnapshots((current) => sameJsonValue(current, data.snapshots) ? current : data.snapshots);
       } catch (error) {
         if (requestController.signal.aborted) return;
         if (handleStaleSession(error)) return;
@@ -1493,7 +1508,7 @@ export default function App() {
       const currentServer = effectiveAppState.servers.find((server) => server.id === activeServerIdRef.current);
       const currentNode = currentServer ? contextNodes.find((node) => node.id === currentServer.nodeId) : undefined;
       const nextNode = currentServer ? result.nodes.find((node) => node.id === currentServer.nodeId) : undefined;
-      setAppState((current) => ({ ...current, nodes: result.nodes }));
+      setAppState((current) => sameJsonValue(current.nodes, result.nodes) ? current : { ...current, nodes: result.nodes });
 
       // The console reporting the node offline is what the panel shows a node-offline badge for,
       // and nothing else revisits it: a console stream that ended while the node stayed reachable
@@ -1545,7 +1560,7 @@ export default function App() {
     try {
       const nextStatus = await api<ServerStatus>(`/api/servers/${serverId}/status`, { timeoutMs: 15_000, signal: controller.signal });
       if (activeServerIdRef.current === serverId) {
-        setStatus(nextStatus);
+        setStatus((current) => sameJsonValue(current, nextStatus) ? current : nextStatus);
         setStatusError("");
       }
     } catch (error) {
@@ -2005,11 +2020,16 @@ export default function App() {
       setCommandHistory((current) => appendCommandHistory(current, command));
       if (consoleCommandRefreshTimeoutRef.current !== null) {
         window.clearTimeout(consoleCommandRefreshTimeoutRef.current);
-      }
-      consoleCommandRefreshTimeoutRef.current = window.setTimeout(() => {
         consoleCommandRefreshTimeoutRef.current = null;
-        void pollConsoleBacklog(activeServer.id);
-      }, 1_500);
+      }
+      // When the WebSocket stream is live, command output arrives directly on the socket without
+      // an extra HTTP backlog round trip; keep the delayed poll only as a fallback when not live.
+      if (consoleConnectionStateRef.current !== "live") {
+        consoleCommandRefreshTimeoutRef.current = window.setTimeout(() => {
+          consoleCommandRefreshTimeoutRef.current = null;
+          void pollConsoleBacklog(activeServer.id);
+        }, 1_500);
+      }
     } catch (error) {
       const message = errorMessage(error, "Could not send the console command. Refresh server status and try again.");
       setNotice(message);
@@ -2055,6 +2075,55 @@ export default function App() {
       setServerSettingsSaving(false);
     }
   }
+
+  // Compact navigation hides the sidebar on every choice. When the choice came from the keyboard
+  // the focused item disappears with it, so focus moves to the destination's heading instead of <body>.
+  function closeCompactNavigation() {
+    if (!window.matchMedia("(max-width: 1100px)").matches) return;
+    const focusWasInSidebar = Boolean(document.activeElement?.closest("#application-sidebar"));
+    setSidebarCollapsed(true);
+    if (focusWasInSidebar) window.requestAnimationFrame(() => workspaceHeadingRef.current?.focus({ preventScroll: true }));
+  }
+
+  // Keep shell and console action callbacks stable across high-frequency console log flushes so
+  // memoized chrome (AppSidebar, ActiveServerStrip, WorkspaceNotices, ConsolePrompt) skips renders.
+  const latestShellActionsRef = useRef({
+    logout,
+    refreshApp,
+    runContainerAction,
+    retryActiveConnection,
+    sendCommand,
+    openServerFromNode
+  });
+  latestShellActionsRef.current = {
+    logout,
+    refreshApp,
+    runContainerAction,
+    retryActiveConnection,
+    sendCommand,
+    openServerFromNode
+  };
+  const toggleSidebarCollapsed = useCallback(() => setSidebarCollapsed((value) => !value), []);
+  const openSidebarPage = useCallback((page: ActivePage) => {
+    setActivePage(page);
+    closeCompactNavigation();
+  }, []);
+  const openServerFromSidebar = useCallback((serverId: string) => {
+    latestShellActionsRef.current.openServerFromNode(serverId);
+    closeCompactNavigation();
+  }, []);
+  const prefetchNavPage = useCallback((page: ActivePage) => {
+    void preloadActivePage(page, modulesRef.current).catch(() => undefined);
+  }, []);
+  const isNavPageAvailable = useCallback((page: ActivePage) => isPageAvailable(activeModules, page), [activeModules]);
+  const handleLogout = useCallback(() => { void latestShellActionsRef.current.logout(); }, []);
+  const handleRetryAppLoad = useCallback(() => { void latestShellActionsRef.current.refreshApp(); }, []);
+  const handleRuntimeAction = useCallback((action: "start" | "stop" | "restart") => {
+    void latestShellActionsRef.current.runContainerAction(action);
+  }, []);
+  const handleRetryConnection = useCallback(() => { void latestShellActionsRef.current.retryActiveConnection(); }, []);
+  const handleResolveRuntimeIssue = useCallback(() => setActivePage("properties"), []);
+  const handleConsoleCommand = useCallback((command: string) => { void latestShellActionsRef.current.sendCommand(command); }, []);
 
   // A visitor who was signed in last time gets the workspace shell straight away, so the
   // resolved session fills skeletons that are already the right shape instead of replacing
@@ -2157,37 +2226,18 @@ export default function App() {
     Object.keys(overviewData.activity).length
   );
 
-  // Compact navigation hides the sidebar on every choice. When the choice came from the keyboard
-  // the focused item disappears with it, so focus moves to the destination's heading instead of <body>.
-  function closeCompactNavigation() {
-    if (!window.matchMedia("(max-width: 1100px)").matches) return;
-    const focusWasInSidebar = Boolean(document.activeElement?.closest("#application-sidebar"));
-    setSidebarCollapsed(true);
-    if (focusWasInSidebar) window.requestAnimationFrame(() => workspaceHeadingRef.current?.focus({ preventScroll: true }));
-  }
-
-  function openSidebarPage(page: ActivePage) {
-    setActivePage(page);
-    closeCompactNavigation();
-  }
-
-  function openServerFromSidebar(serverId: string) {
-    openServerFromNode(serverId);
-    closeCompactNavigation();
-  }
-
   return (
     <>
       <AppToaster darkMode={darkMode} />
       <main className={`appShell ${sidebarCollapsed ? "sidebarCollapsed" : ""} ${phoneLayout && !sidebarCollapsed ? "mobileNavigationOpen" : ""} ${themeClassName}`.replace(/\s+/g, " ").trim()}>
         <AppSidebar
           sidebarCollapsed={sidebarCollapsed}
-          onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+          onToggleCollapsed={toggleSidebarCollapsed}
           sidebarToggleRef={sidebarToggleRef}
           activePage={activePage}
           onNavigate={openSidebarPage}
-          onPrefetch={(page) => { void preloadActivePage(page, activeModules).catch(() => undefined); }}
-          isPageAvailable={(page) => isPageAvailable(activeModules, page)}
+          onPrefetch={prefetchNavPage}
+          isPageAvailable={isNavPageAvailable}
           servers={effectiveAppState.servers}
           activeServer={activeServer}
           onSelectServer={openServerFromSidebar}
@@ -2201,7 +2251,7 @@ export default function App() {
           panelVersion={panelVersion}
           nodeUpdateNames={nodeUpdateNames}
           accountName={authSession?.user?.username}
-          onLogout={logout}
+          onLogout={handleLogout}
         />
 
       <section inert={phoneLayout && !sidebarCollapsed ? true : undefined} className={`workspace workspacePage-${activePage} ${isServerWorkspacePage(activePage) && (activeServer || (!applicationReady && shellVisible)) ? "workspaceServerPage" : ""}`.trim()}>
@@ -2223,11 +2273,13 @@ export default function App() {
           showApplicationLoading={(!applicationReady || activePageModuleAccessPending) && shellVisible && !appLoadError}
           appLoadError={appLoadError}
           appRefreshing={appRefreshing}
-          onRetryAppLoad={() => void refreshApp()}
+          onRetryAppLoad={handleRetryAppLoad}
         />
 
         {onboardingPending && !onboardingOpen && activePage !== "create" ? (
-          <OnboardingResumeBanner step={onboardingStep} onResume={() => setOnboardingOpen(true)} />
+          <Suspense fallback={null}>
+            <OnboardingResumeBanner step={onboardingStep} onResume={() => setOnboardingOpen(true)} />
+          </Suspense>
         ) : null}
 
         {applicationReady && activePage === "create" && (
@@ -2384,9 +2436,9 @@ export default function App() {
               controlsDisabled={isProvisioning || !canBasic || dockerOperationalLock || exportMutationLocked}
               controlsDisabledReason={runtimeControlsDisabledReason}
               startupDisabledReason={activeRuntimeIssue ? runtimeControlsDisabledReason : undefined}
-              onRuntimeAction={runContainerAction}
-              onRetryConnection={() => { void retryActiveConnection(); }}
-              onResolveRuntimeIssue={() => setActivePage("properties")}
+              onRuntimeAction={handleRuntimeAction}
+              onRetryConnection={handleRetryConnection}
+              onResolveRuntimeIssue={handleResolveRuntimeIssue}
               refreshDisabled={isProvisioning}
               refreshDisabledReason={provisioningNavigationReason}
             />
@@ -2430,23 +2482,23 @@ export default function App() {
             )}
 
             {consoleTabMounted && (
-              <ServerConsoleTab
-                key={activeServer.id}
-                active={activePage === "console"}
-                serverName={activeServer.displayName}
-                snapshotReady={consoleSnapshotReadyServerId === activeServer.id}
-                generation={consoleGeneration}
-                entries={logs}
-                canSendCommands={canSendConsoleCommands}
-                commandSending={commandSending}
-                disabledReason={consoleCommandDisabledReason}
-                commandHistory={commandHistory}
-                fontSize={consoleFontSize}
-                scrollback={consoleScrollback}
-                onCommand={(command) => {
-                  void sendCommand(command);
-                }}
-              />
+              <Suspense fallback={activePage === "console" ? <FeaturePageLoadingSkeleton label="Loading console" page="console" /> : null}>
+                <ServerConsoleTab
+                  key={activeServer.id}
+                  active={activePage === "console"}
+                  serverName={activeServer.displayName}
+                  snapshotReady={consoleSnapshotReadyServerId === activeServer.id}
+                  generation={consoleGeneration}
+                  entries={logs}
+                  canSendCommands={canSendConsoleCommands}
+                  commandSending={commandSending}
+                  disabledReason={consoleCommandDisabledReason}
+                  commandHistory={commandHistory}
+                  fontSize={consoleFontSize}
+                  scrollback={consoleScrollback}
+                  onCommand={handleConsoleCommand}
+                />
+              </Suspense>
             )}
 
             {activePage === "files" && (

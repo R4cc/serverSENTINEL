@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, type RefObject } from "react";
+import { memo, useId, useMemo, useRef, type RefObject } from "react";
 import { ChevronsUpDown, LogOut } from "lucide-react";
 import { demoServerId } from "../demoRuntime";
 import type { ActivePage, ManagedServer } from "../types";
@@ -9,7 +9,7 @@ import { BrandLogo } from "./BrandLogo";
 import { SidebarIcon, SidebarToggleIcon } from "./FileTypeIcon";
 import { Button } from "./UiPrimitives";
 
-export function AppSidebar({
+export const AppSidebar = memo(function AppSidebar({
   sidebarCollapsed,
   onToggleCollapsed,
   sidebarToggleRef,
@@ -218,4 +218,4 @@ export function AppSidebar({
       </nav>
     </aside>
   );
-}
+});

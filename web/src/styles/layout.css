@@ -304,14 +304,6 @@ button .buttonIcon {
   transform: translateY(-50%);
 }
 
-.sidebarNodeUpdateDot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1px solid currentColor;
-  border-radius: inherit;
-}
-
 /* Server group: a label, the server switcher and that server's pages. */
 .serverNavigationGroup {
   display: grid;
@@ -954,9 +946,7 @@ button .buttonIcon {
 
 .inlineState-loading {
   border-color: var(--accent);
-  background:
-    repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 8%, transparent) 0 1px, transparent 1px 10px),
-    var(--surface);
+  background: var(--surface);
 }
 
 .failureDetails {
@@ -1647,9 +1637,7 @@ button .buttonIcon {
 
 .dangerPanel {
   border-color: var(--sentinel-danger);
-  background:
-    repeating-linear-gradient(45deg, color-mix(in srgb, var(--sentinel-danger) 12%, transparent) 0 1px, transparent 1px 10px),
-    var(--surface);
+  background: color-mix(in srgb, var(--sentinel-danger) 4%, var(--surface));
 }
 
 .dangerPanel h2,

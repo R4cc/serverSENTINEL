@@ -1,4 +1,3 @@
-import { ensureDockerImage } from "../docker/dockerImages.js";
 import { minecraftContainerCreateSettings, reconcileContainerRestartPolicy } from "../runtime/containerPolicy.js";
 import { NodeServerUpdateRecovery } from "./serverUpdateRecovery.js";
 import { serverMutations } from "../servers/mutationCoordinator.js";
@@ -25,18 +24,9 @@ import { dockerAvailable, dockerBufferRequest, dockerErrorMessage, dockerJsonReq
 import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
 import { DockerLogTextDecoder, stripDockerLogHeaders } from "../docker/dockerLogs.js";
 import { javaArgsToArgv, requireStrictBoolean, validateDockerContainerName, validateDockerImageName, validateJavaArgs, validateModrinthProjectId, validateModrinthVersionId, validateRuntimeJarFilename } from "../http/validation.js";
-import { fetchProject, fetchProjectVersions, resolveModrinthProjectCompatibility, resolveSelectedProjectVersion, versionChannel } from "../modrinth/compatibility.js";
-import {
-  assertDownloadableModrinthFile,
-  assertVersionInstallable,
-  compatibilityFromSelectedVersion,
-  managedContentNaming
-} from "../modrinth/installPolicy.js";
-import { downloadModrinthJarStream } from "../modrinth/jarDownload.js";
 import { ModHashCache } from "../modHashCache.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { registerShutdownHandlers } from "../shutdown.js";
-import { defaultServerJarProvider } from "../runtime/serverJarProvider.js";
 import { assertRuntimeArtifactUrl, maxRuntimeArtifactBytes, readRuntimeArtifact, verifyRuntimeArtifact } from "../runtime/artifact.js";
 import {
   copyServerFile,
@@ -72,12 +62,12 @@ import type { NodeCancelMessage, NodeHello, NodeRequestMessage, NodeResponseMess
 import { openStorageDatabase, type StorageDatabase } from "../storage/database.js";
 import { initializeRuntimeDataRoot } from "../storage/runtimePaths.js";
 import { defaultServerContainerName, newServerId, serverDirectory, serverStorageName } from "../storage/serverIdentity.js";
-import { extractZipArchive, planZipExtraction, type ZipExtractionPlan } from "../zipArchive.js";
-import { createZipArchiveStream, safeArchiveFilename, type FileArchiveEntry } from "../downloadArchive.js";
+import type { ZipExtractionPlan } from "../zipArchive.js";
+import type { FileArchiveEntry } from "../downloadArchive.js";
 import { exportArchiveCompressionLevel } from "../exportCompression.js";
 
 type NodeIdentity = { nodeId: string; nodeSecret: string };
-const modHashCache = new ModHashCache();
+const modHashCache = new ModHashCache(1_000);
 type NodeUpdateRequest = {
   image?: string;
 };
@@ -354,6 +344,7 @@ async function writeVersionMetadata(server: ManagedServer) {
 async function createContainer(server: ManagedServer, networkingConfig?: NodeNetworkingConfig) {
   const targetRuntime = runtimeTarget(server);
   const image = validateDockerImageName(server.dockerImage || defaultDockerImageForMinecraftVersion(targetRuntime.minecraftVersion));
+  const { ensureDockerImage } = await import("../docker/dockerImages.js");
   await ensureDockerImage(image);
   const root = await dockerServerRoot(server);
   const binds = [`${root}:/data`];
@@ -526,6 +517,7 @@ async function createServer(input: CreateInput, signal?: AbortSignal) {
   if (!displayName || displayName.length > 80 || !selectedRuntime.minecraftVersion) throw new Error("Display name and Minecraft version are required");
   if (input.acceptEula !== true) throw new Error("Minecraft EULA acceptance is required");
   validateJavaArgs(input.javaArgs?.trim() || "-Xms2G -Xmx4G");
+  const { defaultServerJarProvider } = await import("../runtime/serverJarProvider.js");
   const resolvedRuntime = await defaultServerJarProvider.resolveServerJar({
     runtimeType: selectedRuntime.runtimeType,
     minecraftVersion: selectedRuntime.minecraftVersion,
@@ -553,6 +545,7 @@ async function updateServer(server: ManagedServer, input: UpdateInput, signal?: 
   await requireStoppedForMutableConfiguration(server);
   const running = (status as { docker?: { running?: boolean } }).docker?.running === true;
 
+  const { defaultServerJarProvider } = await import("../runtime/serverJarProvider.js");
   const plan = await planServerUpdate(server, input, {
     resolveServerJar: (request) => defaultServerJarProvider.resolveServerJar(request),
     provisioningUnavailableMessage: (displayName) => `${displayName} version changes are not available on this node yet`
@@ -1431,6 +1424,7 @@ async function archivePlan(server: ManagedServer, path: unknown, destinationPath
   const root = await serverRoot(server);
   const archive = await inside(server, path);
   const destination = await writableInside(server, destinationPath);
+  const { planZipExtraction } = await import("../zipArchive.js");
   const plan = await planZipExtraction(archive, destination, zipLimits);
   if (plan.outputPaths.some((entry) => isMutableConfigurationPath(publicPath(root, entry.path).replace(/^\//, "")))) {
     await requireStoppedForMutableConfiguration(server);
@@ -1451,6 +1445,7 @@ function startArchiveExtractionStream(server: ManagedServer, payload: Record<str
     const destination = await writableInside(server, payload.destinationPath);
     const conflictPolicy = payload.conflictPolicy;
     if (conflictPolicy !== "replace" && conflictPolicy !== "skip") throw new Error("conflictPolicy must be replace or skip");
+    const { extractZipArchive, planZipExtraction } = await import("../zipArchive.js");
     const plan = await planZipExtraction(archive, destination, zipLimits);
     if (plan.outputPaths.some((entry) => isMutableConfigurationPath(publicPath(root, entry.path).replace(/^\//, "")))) {
       await requireStoppedForMutableConfiguration(server);
@@ -1514,6 +1509,10 @@ async function modsList(server: ManagedServer) {
 }
 
 async function downloadManagedContent(server: ManagedServer, metadata: { url: string; filename: string; hashes?: Record<string, string> }, signal?: AbortSignal) {
+  const [{ managedContentNaming }, { downloadModrinthJarStream }] = await Promise.all([
+    import("../modrinth/installPolicy.js"),
+    import("../modrinth/jarDownload.js")
+  ]);
   const { directory, singular, Singular } = managedContentNaming(runtimeTarget(server).runtimeType);
   const name = safeModFilename(safeInstalledModFilename(metadata.filename));
   if (!name.endsWith(".jar")) throw new Error(`${Singular} downloads must be .jar files`);
@@ -1559,6 +1558,7 @@ async function prepareBinaryUpload(message: NodeTransferStartMessage): Promise<P
     const runtime = serverRuntimeDefinition(runtimeType);
     const expectedPrefix = runtime.contentKind === "mods" ? "mods" : "content";
     if (!runtime.managedContent || !message.command.startsWith(`${expectedPrefix}.`)) throw new Error(`${runtime.displayName} does not support this managed-content upload`);
+    const { managedContentNaming } = await import("../modrinth/installPolicy.js");
     const { directory, singular, Singular } = managedContentNaming(runtimeType);
     const name = safeModFilename(safeInstalledModFilename(payload.filename as string | undefined));
     if (!name.endsWith(".jar")) throw new Error(`${Singular} uploads must be .jar files`);
@@ -1626,6 +1626,7 @@ async function prepareBinaryDownload(message: NodeTransferStartMessage) {
     }
     const manifestBuffer = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
     entries.unshift({ sourcePath: EXPORT_MANIFEST_ENTRY, archivePath: EXPORT_MANIFEST_ENTRY, type: "file", size: manifestBuffer.byteLength });
+    const { createZipArchiveStream, safeArchiveFilename } = await import("../downloadArchive.js");
     const stream = createZipArchiveStream(entries, async (entry) => {
       if (entry.archivePath === EXPORT_MANIFEST_ENTRY) return Readable.from([manifestBuffer]);
       return (await openContainedReadStream(await inside(server, entry.sourcePath))).stream;
@@ -1647,6 +1648,13 @@ async function modInstall(server: ManagedServer, input: unknown, signal?: AbortS
   const overrideMinecraftVersion = payload.overrideMinecraftVersion === true;
   const channel: ReleaseChannel = payload.channel === "alpha" || payload.channel === "beta" ? payload.channel : "release";
   const targetRuntime = runtimeTarget(server);
+  const [
+    { fetchProject, fetchProjectVersions, resolveModrinthProjectCompatibility, resolveSelectedProjectVersion, versionChannel },
+    { assertDownloadableModrinthFile, assertVersionInstallable, compatibilityFromSelectedVersion, managedContentNaming }
+  ] = await Promise.all([
+    import("../modrinth/compatibility.js"),
+    import("../modrinth/installPolicy.js")
+  ]);
   const naming = managedContentNaming(targetRuntime.runtimeType);
   const { singular } = naming;
   if (!targetRuntime.minecraftVersion) throw new Error(`A resolved ${naming.displayName} runtime profile is required before installing compatible ${naming.plural}`);
@@ -2086,6 +2094,7 @@ export async function startNodeAgent() {
         } else {
           console.info(`Node session accepted for ${message.nodeId}.`);
         }
+        nodeStorageDatabase?.shrinkMemory();
         return;
       }
       if (!accepted) {

@@ -97,9 +97,12 @@ export function shouldCopyTerminalSelection(event: ConsoleCopyKeystroke, selecte
   return Boolean(selected.terminal) && !selected.input && !selected.document;
 }
 
+const minecraftFormatPattern = /[§&]([0-9a-fl-or]|#[0-9a-f]{6})/gi;
+
 export function minecraftFormattingToAnsi(text: string) {
+  if (!text.includes("§") && !text.includes("&")) return text;
   // Copy ordinary text in spans instead of allocating a string for every character of a backlog.
-  return text.replace(/[§&]([0-9a-fl-or]|#[0-9a-f]{6})/gi, (_token, code: string) => {
+  return text.replace(minecraftFormatPattern, (_token, code: string) => {
     const normalized = code.toLowerCase();
     if (minecraftAnsiColors[normalized]) return minecraftAnsiColors[normalized];
     if (normalized[0] === "#") {
@@ -116,20 +119,77 @@ const minecraftAnsiStyles: Record<string, string> = {
   l: "\x1b[1m", o: "\x1b[3m", n: "\x1b[4m", m: "\x1b[9m", r: "\x1b[0m"
 };
 
+function isAsciiDigit(code: number) {
+  return code >= 48 && code <= 57;
+}
+
+/** Returns the index of the closing `]` if `text` at `start..end` begins with `[HH:MM:SS(.fff)]`, else -1. */
+function timestampEndIndex(text: string, start: number, end: number) {
+  // Minimum `[00:00:00]` is 10 characters.
+  if (end - start < 10) return -1;
+  if (
+    text.charCodeAt(start) !== 91 // '['
+    || !isAsciiDigit(text.charCodeAt(start + 1))
+    || !isAsciiDigit(text.charCodeAt(start + 2))
+    || text.charCodeAt(start + 3) !== 58 // ':'
+    || !isAsciiDigit(text.charCodeAt(start + 4))
+    || !isAsciiDigit(text.charCodeAt(start + 5))
+    || text.charCodeAt(start + 6) !== 58 // ':'
+    || !isAsciiDigit(text.charCodeAt(start + 7))
+    || !isAsciiDigit(text.charCodeAt(start + 8))
+  ) {
+    return -1;
+  }
+  let cursor = start + 9;
+  if (cursor < end && text.charCodeAt(cursor) === 46) { // '.'
+    cursor += 1;
+    const digitsStart = cursor;
+    while (cursor < end && isAsciiDigit(text.charCodeAt(cursor))) cursor += 1;
+    if (cursor === digitsStart) return -1;
+  }
+  return cursor < end && text.charCodeAt(cursor) === 93 ? cursor : -1; // ']'
+}
+
+const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
+
 /**
- * Turns console lines into what xterm should draw: Minecraft's section codes become ANSI, and bare
- * line feeds become the carriage-return pair a terminal needs to start the next row at column 0.
+ * Turns console lines into what xterm should draw: Minecraft's section codes become ANSI,
+ * timestamps and severity levels are styled, and bare line feeds become the carriage-return pair
+ * a terminal needs to start the next row at column 0 — all in a single scan over the formatted text.
  *
  * This used to buffer partial lines as well, because it was handed raw stream chunks that could
  * stop mid-line. Lines are framed once now, where the panel numbers them, so everything arriving
  * here is already whole.
  */
 export function minecraftLogToTerminalText(text: string) {
-  return minecraftLogLevelsToAnsi(minecraftFormattingToAnsi(text)).replace(/\r?\n/g, "\r\n");
+  if (!text) return "";
+  const formatted = minecraftFormattingToAnsi(text);
+  const parts: string[] = [];
+  let pos = 0;
+  const len = formatted.length;
+  while (pos < len) {
+    const nl = formatted.indexOf("\n", pos);
+    const hasNl = nl !== -1;
+    const lineEnd = hasNl ? nl : len;
+    const hadCr = lineEnd > pos && formatted.charCodeAt(lineEnd - 1) === 13;
+    const contentEnd = hadCr ? lineEnd - 1 : lineEnd;
+    const stampEnd = timestampEndIndex(formatted, pos, contentEnd);
+    if (stampEnd !== -1) {
+      const stamp = formatted.slice(pos, stampEnd + 1);
+      const rest = formatted.slice(stampEnd + 1, contentEnd);
+      const level = logLevel.exec(rest)?.[1];
+      const colour = level ? (level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m") : "";
+      parts.push(`\x1b[2m${stamp}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`);
+    } else {
+      parts.push(formatted.slice(pos, contentEnd));
+    }
+    if (hasNl) parts.push("\r\n");
+    pos = hasNl ? nl + 1 : len;
+  }
+  return parts.length === 1 ? parts[0] : parts.join("");
 }
 
 const timestampedLine = /^(\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\])([^\n]*)$/gm;
-const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
 
 /**
  * Gives a log line the reading cues every server console has: the leading timestamp is dimmed,
@@ -139,6 +199,7 @@ const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
  * Colours a plugin printed itself still win, because they come later in the line.
  */
 export function minecraftLogLevelsToAnsi(text: string) {
+  if (!text.includes("[")) return text;
   return text.replace(timestampedLine, (_line, stamp: string, rest: string) => {
     const level = logLevel.exec(rest)?.[1];
     const colour = level ? (level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m") : "";
@@ -148,5 +209,9 @@ export function minecraftLogLevelsToAnsi(text: string) {
 
 /** Console lines as a reader would copy or save them: formatting codes removed, one line per row. */
 export function minecraftLogToPlainText(lines: readonly { text: string }[]) {
-  return lines.map((line) => line.text.replace(/[§&]([0-9a-fl-or]|#[0-9a-f]{6})/gi, "")).join("\n");
+  return lines.map((line) => (
+    line.text.includes("§") || line.text.includes("&")
+      ? line.text.replace(minecraftFormatPattern, "")
+      : line.text
+  )).join("\n");
 }

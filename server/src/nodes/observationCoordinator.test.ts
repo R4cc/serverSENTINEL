@@ -362,4 +362,42 @@ describe("RemoteObservationCoordinator", () => {
     await expect(coordinator.read(observedServer, "status", 0)).rejects.toMatchObject({ code: "invalid_observation_response" });
     coordinator.stop();
   });
+
+  it("evicts cached overviewFiles once overview interest expires", async () => {
+    vi.useFakeTimers();
+    const observedServer = server(0);
+    const overviewRequests: string[][] = [];
+    const connections = {
+      isConnected: () => true,
+      request: async (_nodeId: string, _command: string, payload: { items: Array<{ sections: string[] }> }) => {
+        const sections = payload.items[0]?.sections ?? [];
+        if (sections.includes("overviewFiles")) overviewRequests.push(sections);
+        return {
+          observedAt: new Date().toISOString(),
+          items: [{
+            serverId: observedServer.id,
+            ...(sections.includes("status") ? { status: { docker: { running: true } } } : {}),
+            ...(sections.includes("overviewFiles") ? { overviewFiles: { serverProperties: "motd=hi\n" } } : {})
+          }]
+        };
+      }
+    } as unknown as PanelNodeConnections;
+    const coordinator = new RemoteObservationCoordinator({ readServers: async () => [observedServer], lookupNode: async () => node(), connections, pollMs: 10_000 });
+    try {
+      await expect(coordinator.read(observedServer, "overviewFiles", 60_000)).resolves.toEqual({ serverProperties: "motd=hi\n" });
+      expect(overviewRequests).toHaveLength(1);
+
+      coordinator.start();
+      // Advance past the 2-minute overviewInterest TTL so the poll cycle evicts cached overviewFiles.
+      await vi.advanceTimersByTimeAsync(130_000);
+      const countAfterExpiry = overviewRequests.length;
+
+      // Reading with an unbounded maxAgeMs must re-fetch because the cached entry was released.
+      await expect(coordinator.read(observedServer, "overviewFiles", Number.MAX_SAFE_INTEGER)).resolves.toEqual({ serverProperties: "motd=hi\n" });
+      expect(overviewRequests.length).toBe(countAfterExpiry + 1);
+    } finally {
+      coordinator.stop();
+      vi.useRealTimers();
+    }
+  });
 });

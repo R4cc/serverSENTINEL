@@ -5,13 +5,17 @@ type ModrinthSearchBody = { hits?: ModrinthProject[]; total_hits?: number; offse
 
 const cacheTtlMs = 30_000;
 const staleTtlMs = 5 * 60_000;
-const maxEntries = 200;
+const maxEntries = 64;
 const cache = new Map<string, { value: ModrinthSearchBody; cachedAt: number }>();
 const requests = new Map<string, Promise<{ body: ModrinthSearchBody; cacheStatus: "miss" | "stale" }>>();
 
 function setCached(key: string, value: ModrinthSearchBody) {
+  const now = Date.now();
   cache.delete(key);
-  cache.set(key, { value, cachedAt: Date.now() });
+  cache.set(key, { value, cachedAt: now });
+  for (const [entryKey, entry] of cache) {
+    if (now - entry.cachedAt > staleTtlMs) cache.delete(entryKey);
+  }
   while (cache.size > maxEntries) {
     const oldest = cache.keys().next().value as string | undefined;
     if (oldest === undefined) break;

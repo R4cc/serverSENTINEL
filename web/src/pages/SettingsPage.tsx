@@ -179,13 +179,14 @@ function PercentSlider({ label, value, defaultValue, onChange }: { label: string
   );
 }
 
-function CategoryHeader({ category, actions }: { category: SettingsCategory; actions?: ReactNode }) {
+function CategoryHeader({ category, description, actions }: { category: SettingsCategory; description?: ReactNode; actions?: ReactNode }) {
   const details = categoryDetails[category];
   return (
     <PanelHeader
       className="settingsHubSectionHeader"
       headingLevel={3}
       title={<><span className="settingsHubSectionIcon" aria-hidden="true"><SettingsGlyph name={category} /></span>{details.label}</>}
+      description={description}
       actions={actions}
     />
   );
@@ -244,7 +245,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const categoryContent: Record<SettingsCategory, ReactNode> = {
     appearance: (
       <>
-        <CategoryHeader category="appearance" actions={<StatusBadge tone="neutral">This browser</StatusBadge>} />
+        <CategoryHeader category="appearance" description="Saved in this browser only." />
         <div className="settingsHubRows">
           <PreferenceRow title="Theme">
             <select aria-label="Theme" value={props.themePreference} onChange={(event) => props.onThemeChange(event.target.value as ThemePreference)}>
@@ -281,7 +282,7 @@ export function SettingsPage(props: SettingsPageProps) {
     ),
     console: (
       <>
-        <CategoryHeader category="console" actions={<StatusBadge tone="neutral">This browser</StatusBadge>} />
+        <CategoryHeader category="console" description="Saved in this browser only." />
         <div className="settingsHubRows">
           <PreferenceRow title="Remember command history">
             <Toggle checked={props.rememberConsoleHistory} onChange={props.onRememberConsoleHistoryChange} label="Remember console command history" stateLabel={props.rememberConsoleHistory ? "Remembering" : "Session only"} />
@@ -359,7 +360,7 @@ export function SettingsPage(props: SettingsPageProps) {
     ),
     modules: (
       <>
-        <CategoryHeader category="modules" actions={<StatusBadge tone="neutral">Whole installation</StatusBadge>} />
+        <CategoryHeader category="modules" description="Applies to every user of this panel." />
         {props.systemInfo.demoMode && (
           <div className="settingsHubDemoCallout settingsModuleDemoCallout" role="status">
             <div>

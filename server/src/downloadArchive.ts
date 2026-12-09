@@ -1,7 +1,10 @@
+import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { Readable } from "node:stream";
-import { ZipFile } from "yazl";
+import type * as Yazl from "yazl";
 import { openContainedReadStream } from "./core.js";
+
+const requireArchive = createRequire(import.meta.url);
 
 export type FileArchiveEntry = {
   sourcePath: string;
@@ -58,6 +61,7 @@ export function createZipArchiveStream(
   openStream: (entry: FileArchiveEntry) => Promise<Readable> = async (entry) => (await openContainedReadStream(entry.sourcePath)).stream,
   options: ZipArchiveStreamOptions = {}
 ) {
+  const { ZipFile } = requireArchive("yazl") as typeof Yazl;
   const zip = new ZipFile();
   const output = zip.outputStream as Readable;
   // yazl reports a failed member on the ZipFile itself and pipes member streams with `pipe`, which

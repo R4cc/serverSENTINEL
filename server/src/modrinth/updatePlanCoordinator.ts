@@ -71,6 +71,10 @@ export class ModUpdatePlanCoordinator {
     this.progress.clear();
     this.scans.clear();
     this.scanModes.clear();
+    this.plans.clear();
+    this.installed.clear();
+    this.retries.clear();
+    this.primed.clear();
     clearTimeout(this.interval);
     this.interval = undefined;
   }
@@ -162,6 +166,11 @@ export class ModUpdatePlanCoordinator {
     try {
       const servers = await this.options.readServers();
       if (!this.running || generation !== this.generation) return;
+      const activeIds = new Set(servers.map((server) => server.id));
+      for (const store of [this.plans, this.installed, this.retries]) {
+        for (const serverId of store.keys()) if (!activeIds.has(serverId)) store.delete(serverId);
+      }
+      for (const serverId of this.primed) if (!activeIds.has(serverId)) this.primed.delete(serverId);
       // Warm missing inventories without a Modrinth burst, independently of the staggered checks.
       // Persisted snapshots make subsequent boots and all browser visits simple cache reads.
       if (this.options.cache?.getInstalled) {

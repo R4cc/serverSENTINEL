@@ -162,8 +162,10 @@ export async function localDeleteServer(server: ManagedServer, input: unknown) {
 }
 
 export async function localServerStatus(server: ManagedServer) {
-  const latestLogPath = await validateExistingInsideServer(server, "logs/latest.log").catch(() => "");
-  const docker = await dockerStatus(server);
+  const [latestLogPath, docker] = await Promise.all([
+    validateExistingInsideServer(server, "logs/latest.log").catch(() => ""),
+    dockerStatus(server)
+  ]);
   const commandInput = await dockerCommandInputCapability(server, docker);
   return publicServerStatus({
     server,

@@ -15,7 +15,7 @@ export function unsupportedEditorMessage(entry: FileEntry) {
 
 export function fileLeaseConflictMessage(error: unknown, formatDisplayDate: (value: string | number | Date) => string) {
   if (!(error instanceof ApiError) || (error.code !== "FILE_EDIT_LEASE_CONFLICT" && error.status !== 409)) {
-    return errorMessage(error, "Could not acquire an edit lease for this file.");
+    return errorMessage(error, "Could not start editing this file.");
   }
   const details = error.details as { lease?: FileEditLease } | undefined;
   if (details?.lease) {
@@ -34,7 +34,7 @@ export function fileSaveError(error: unknown) {
   if (error instanceof ApiError && error.code === "FILE_EDIT_LEASE_LOST") {
     return {
       conflict: true,
-      message: "Your edit lease expired or was lost. Your changes were not saved. Reload the file before editing again."
+      message: "Your editing session ended. Your changes were not saved. Reload the file before editing again."
     };
   }
   return {

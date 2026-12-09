@@ -12,13 +12,11 @@
   box-sizing: border-box;
   border: var(--border-subtle) solid var(--surface-border);
   border-radius: var(--radius-lg);
-  background: var(--glass-surface);
+  background: var(--surface);
   padding: var(--space-5);
   display: grid;
   gap: var(--space-4);
   box-shadow: var(--shadow-elevated);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
 }
 
 .authPanel--setup {
@@ -86,13 +84,6 @@
 .authSetupIntro {
   display: grid;
   gap: var(--space-1);
-}
-
-.authSetupIntro > span {
-  color: var(--sentinel-accent-strong);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0.08em;
 }
 
 .authSetupIntro h2,

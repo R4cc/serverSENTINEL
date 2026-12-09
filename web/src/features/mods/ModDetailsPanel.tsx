@@ -113,7 +113,7 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
       <div className="modsDrawerHeader">
         <div className="modsDetailsTitle">
           <ModIconImage src={icon} fallback="JAR" />
-          <div><small>{terminology.singularTitle} details</small><h2 id="mod-details-title" ref={titleRef} tabIndex={-1}>{mod.displayName}</h2><StatusBadge tone={mod.enabled ? "success" : "neutral"}>{mod.enabled ? "Enabled" : "Disabled"}</StatusBadge></div>
+          <div><h2 id="mod-details-title" ref={titleRef} tabIndex={-1}>{mod.displayName}</h2><StatusBadge tone={mod.enabled ? "success" : "neutral"}>{mod.enabled ? "Enabled" : "Disabled"}</StatusBadge></div>
         </div>
         <Button variant="secondary" iconOnly className="iconButton" onClick={onClose} aria-label={`Close ${terminology.singular} details`} title={`Close ${terminology.singular} details`}><AppIcon name="x" /></Button>
       </div>

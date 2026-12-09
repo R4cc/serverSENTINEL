@@ -96,7 +96,7 @@ describe("SettingsPage", () => {
     expect(html).toContain('id="settings-tab-appearance"');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain("Relative timestamps");
-    expect(html).toContain("This browser");
+    expect(html).toContain("Saved in this browser only.");
     expect(html).toContain(">System</option>");
     expect(html).toContain(">Light</option>");
     expect(html).toContain(">Dark</option>");
@@ -190,7 +190,7 @@ describe("SettingsPage", () => {
     expect(html).toContain('id="settings-tab-modules"');
     expect(html).toContain("Schedules");
     expect(html).toContain("schedules.view");
-    expect(html).toContain("Whole installation");
+    expect(html).toContain("Applies to every user of this panel.");
     expect(html).toContain('class="settingsModuleGrid"');
     expect(html).toContain('role="switch"');
     expect(html).toContain('aria-checked="true"');

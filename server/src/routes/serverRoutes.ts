@@ -307,10 +307,12 @@ app.get("/ws/console", { websocket: true }, async (socket, request) => {
     logDebug({ ...serverLogFields(server), source: "console_websocket" }, "Console stream connected");
 
     // Per viewer, not per buffer: a viewer that cannot keep up drops its own frames and resumes
-    // from its cursor, rather than slowing the output everyone else is reading.
-    const sender = createConsoleSender(client);
+    // from its cursor, rather than slowing the output everyone else is reading. Coalescing live
+    // lines over one display frame turns bursty output into a single compressed WebSocket frame.
+    const sender = createConsoleSender(client, undefined, { logBatchMs: 16 });
+    socket.on("close", sender.dispose);
     const session = await consoleHub.attach(server, {
-      lines: (lines, epoch) => { if (authorization.allow()) sender.send({ type: "log", epoch, lines }); },
+      lines: (lines, epoch) => { if (authorization.allow()) sender.sendLog(epoch, lines); },
       unavailable: (message, options) => { if (authorization.allow()) sender.send({ type: "unavailable", message, ...options }); },
       empty: (message) => { if (authorization.allow()) sender.send({ type: "empty", message }); }
     }, consoleCursor(url.searchParams));
@@ -318,6 +320,7 @@ app.get("/ws/console", { websocket: true }, async (socket, request) => {
     detachSession = () => {
       if (detached) return;
       detached = true;
+      sender.dispose();
       session.detach();
     };
     socket.on("close", detachSession);
@@ -414,8 +417,17 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
   const rawSamples = services.resourceStatsRepository.listRange(server.id, from, to, true);
   const latestRaw = services.resourceStatsRepository.latest(server.id);
   const samples = timelineResourcePoints(rawSamples, from, to, maxPoints, latestRaw?.cpuCapacityCores);
+  const latestFromRange = latestRaw && rawSamples.at(-1)?.sampledAt === latestRaw.sampledAt
+    ? rawSamples.slice(-2)
+    : undefined;
   const latest = latestRaw
-    ? timelineResourcePoints(services.resourceStatsRepository.listRange(server.id, latestRaw.sampledAt, latestRaw.sampledAt, true), latestRaw.sampledAt, latestRaw.sampledAt, 2, latestRaw.cpuCapacityCores).at(-1)
+    ? timelineResourcePoints(
+        latestFromRange ?? services.resourceStatsRepository.listRange(server.id, latestRaw.sampledAt, latestRaw.sampledAt, true),
+        latestRaw.sampledAt,
+        latestRaw.sampledAt,
+        2,
+        latestRaw.cpuCapacityCores
+      ).at(-1)
     : undefined;
   const scheduleAnnotationsAvailable = hasPermission(user, "schedules.view");
   const scheduleResult = scheduleAnnotationsAvailable

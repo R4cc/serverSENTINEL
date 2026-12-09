@@ -227,7 +227,7 @@ export function useFilesWorkspace({
   const fileActionBlockedReason = isProvisioning
     ? "Server setup is still running."
     : dockerOperationalLock
-      ? runtimeControlsDisabledReason || "Server files are unavailable until the runtime reconnects."
+      ? runtimeControlsDisabledReason || "Server files are unavailable until the server's node is reachable again."
       : serverMutationLocked
         ? serverMutationBlockedReason
       : serverRequiresStoppedForMutableConfig && selectedTouchesServerSettings
@@ -242,7 +242,7 @@ export function useFilesWorkspace({
   const fileReadActionBlockedReason = isProvisioning
     ? "Server setup is still running."
     : dockerOperationalLock
-      ? runtimeControlsDisabledReason || "Server files are unavailable until the runtime reconnects."
+      ? runtimeControlsDisabledReason || "Server files are unavailable until the server's node is reachable again."
       : fileOperationBusy
         ? "A file operation is already running."
         : "";

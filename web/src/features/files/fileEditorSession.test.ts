@@ -35,7 +35,7 @@ describe("file editor session helpers", () => {
 
   it("classifies revision and lease-loss save conflicts", () => {
     expect(fileSaveError(new ApiError("Changed", 409, "FILE_REVISION_CONFLICT"))).toMatchObject({ conflict: true, message: expect.stringContaining("changed outside") });
-    expect(fileSaveError(new ApiError("Lost", 409, "FILE_EDIT_LEASE_LOST"))).toMatchObject({ conflict: true, message: expect.stringContaining("lease expired") });
+    expect(fileSaveError(new ApiError("Lost", 409, "FILE_EDIT_LEASE_LOST"))).toMatchObject({ conflict: true, message: expect.stringContaining("editing session ended") });
     expect(fileSaveError(new Error("Disk unavailable"))).toEqual({ conflict: false, message: "Disk unavailable" });
   });
 });

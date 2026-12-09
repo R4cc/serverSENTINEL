@@ -332,7 +332,7 @@ function ServerLocationForm({
       <FormField
         label="Server address"
         htmlFor="player-insights-server-address"
-        help={<HelpTooltip label="server address">Use the public hostname or IP players connect to. It is resolved locally through GeoLite2 and provides the starting point for distance estimates.</HelpTooltip>}
+        help={<HelpTooltip label="server address">Use the public hostname or IP players connect to. Distances to players are measured from this address.</HelpTooltip>}
         error={error}
       >
         <input
@@ -470,11 +470,11 @@ export function PlayersPage({
       {geoDatabase && !geoDatabase.available && (
         <Banner
           tone={geoDatabase.configured ? "warning" : "info"}
-          title={geoDatabase.configured ? "No GeoLite2 database is loaded yet" : "Player geography is not configured"}
+          title={geoDatabase.configured ? "Player locations are not available yet" : "Player geography is not configured"}
           message={geoDatabase.error
             ?? (geoDatabase.configured
-              ? "The panel is downloading the GeoLite2 City database. Player names and activity are shown meanwhile."
-              : "Add a MaxMind account ID and license key in Settings → Integrations. The panel downloads the GeoLite2 City database and looks addresses up against its own copy, so no player address is sent to MaxMind or any other geolocation service, and none is stored.")}
+              ? "The location database is still downloading. Player names and activity are shown meanwhile."
+              : "Add a MaxMind account ID and license key in Settings → Integrations to see where players connect from. Player addresses are never sent to MaxMind or any other geolocation service.")}
           action={canManage && geoDatabase.configured
             ? <Button variant="secondary" compact disabled={busy} onClick={onRefreshGeoDatabase}>Check now</Button>
             : undefined}
@@ -534,7 +534,7 @@ export function PlayersPage({
                   : serverLocation?.address
                     ? `${serverLocation.address} could not be placed; distances are unavailable.`
                     : "Set the server address for distance estimates."}
-                help={<HelpTooltip label="player geography">Locations are approximate. Player heads mark locations, stacked heads are clusters, the server badge marks the host, and rings show GeoLite2 accuracy. Zooming separates nearby clusters.</HelpTooltip>}
+                help={<HelpTooltip label="player geography">Locations are approximate. Player heads mark locations, stacked heads are clusters, the server badge marks the host, and rings show how accurate each location is. Zooming separates nearby clusters.</HelpTooltip>}
                 actions={(
                   <div className="playerMapScopeSwitch" role="group" aria-label="Players shown on map">
                     <Button
@@ -584,7 +584,7 @@ export function PlayersPage({
         <section className="playerCard playerLatencyCard">
           <PanelHeader
             title={<PlayerSectionTitle icon={Wifi}>Connection quality</PlayerSectionTitle>}
-            help={<HelpTooltip label="connection quality">Ping is the Linux TCP round-trip time measured on the server host for directly matched, currently connected players. {pingMeasurement?.status === "unsupported" ? "This server node does not support measurement." : pingMeasurement?.status === "unavailable" ? "Measurement is temporarily unavailable." : "Hover or focus the chart to inspect a moment."}</HelpTooltip>}
+            help={<HelpTooltip label="connection quality">Ping is the round-trip time between the server and each connected player. {pingMeasurement?.status === "unsupported" ? "This server node does not support measurement." : pingMeasurement?.status === "unavailable" ? "Measurement is temporarily unavailable." : "Hover or focus the chart to inspect a moment."}</HelpTooltip>}
             actions={(
               <div className="playerRangeSwitch" role="group" aria-label="Latency history range">
                 {playerInsightsRanges.map((option) => (

@@ -73,4 +73,36 @@ describe("console backpressure", () => {
     expect(sender.send({ type: "log", text: "a" })).toBe(true);
     expect(sent).toHaveLength(1);
   });
+
+  it("coalesces rapid live log bursts into one frame and preserves ordering before control frames", () => {
+    const { client, sent } = recordingClient();
+    const sender = createConsoleSender(client, 1024 * 1024, { logBatchMs: 50, logBatchMaxBytes: 1024 });
+
+    sender.sendLog("epoch-1", [{ seq: 1, text: "first\n" }]);
+    sender.sendLog("epoch-1", [{ seq: 2, text: "second\n" }]);
+    expect(sent).toEqual([]);
+
+    // Sending a control frame flushes queued logs first so order is preserved.
+    sender.send({ type: "status" });
+    expect(sent).toEqual([
+      { type: "log", epoch: "epoch-1", lines: [{ seq: 1, text: "first\n" }, { seq: 2, text: "second\n" }] },
+      { type: "status" }
+    ]);
+
+    // Reaching the byte budget flushes immediately without waiting for the batch timer.
+    sender.sendLog("epoch-1", [{ seq: 3, text: "a".repeat(1024) }]);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toEqual({ type: "log", epoch: "epoch-1", lines: [{ seq: 3, text: "a".repeat(1024) }] });
+    sender.dispose();
+  });
+
+  it("cancels queued log batches on dispose", async () => {
+    const { client, sent } = recordingClient();
+    const sender = createConsoleSender(client, 1024 * 1024, { logBatchMs: 10 });
+
+    sender.sendLog("epoch-1", [{ seq: 1, text: "pending\n" }]);
+    sender.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(sent).toEqual([]);
+  });
 });

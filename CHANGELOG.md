@@ -1,5 +1,29 @@
 # Changelog
 
+## 26.12.9 - 2026-12-09
+
+- Dependency updates: the Docker runtime image now builds from Alpine 3.25, and Fastify plugins (`@fastify/compress`, `@fastify/helmet`, `@fastify/websocket`), `ws`, Vite, the CodeMirror editor packages, `lucide-react`, and the Cascadia Code font received minor and patch updates.
+
+## 26.12.8 - 2026-12-09
+
+- Lower container memory usage for both node and panel/frontend modes: enabled `--optimize-for-size` and bounded V8 young-generation semi-spaces (`NODE_OPTIONS=--max-semi-space-size=4`) in the Docker runtime image, bounded SQLite page cache/WAL/mmap/temp memory with periodic `PRAGMA shrink_memory`, and bounded HTTP Brotli/zlib compression encoder windows.
+- Smaller startup module footprints: detached panel-only services from `nodeAgent`, lazy-loaded archive (`yauzl`/`yazl`), GeoLite2 (`@maxmind/geoip2-node`), Modrinth, JAR provider, and local all-in-one runtime modules on demand, and trimmed large console log tail reads before decoding.
+- Tighter steady-state caches: compacted cached Modrinth project and version payloads (dropping unused markdown bodies, galleries, and changelogs), bounded runtime provider and Modrinth search/version caches with expired-entry pruning, cleared trimmed console ring slots and expired overview file caches, and pruned deleted-server tracking state across coordinators.
+- Smaller Docker image: switched the distroless runtime stage from Debian glibc/upstream Node to a `scratch` rootfs built from Alpine 3.24's dynamically linked Node 26 (`nodejs-current`) with `icu-data-en`, pruned `tzdata`, `ca-certificates-bundle`, and `better-sqlite3`'s native musl prebuild, stripped unused ESM dual-builds and comments from shipped server output, omitted `package-lock.json` and declaration files from the runtime image, and consolidated runtime layers.
+- Fixed the Mods page on phones leaving a blank gap above the mod list, and restored layout rules that pages outside the console, files and nodes views relied on, by loading shared styles with the initial stylesheet again.
+
+## 26.12.7 - 2026-12-09
+
+- Faster web interface and smaller transfers: added weak ETags and `304 Not Modified` handling for polled JSON API endpoints, enabled Zstandard compression for dynamic API responses on supported Node runtimes, and raised static Brotli precompression to quality 11.
+- Faster console streaming and rendering: enabled bounded WebSocket deflate compression and 16 ms live log frame coalescing for `/ws/console`, switched the panel console buffer to amortized O(1) trimming and O(1) cursor lookups, batched Docker log resume chunks without redundant hash copies, streamlined terminal ANSI formatting into a single pass, and memoized the app shell and command prompt so streaming output no longer re-renders surrounding chrome.
+- Parallelized independent I/O in `/api/app`, `/api/context`, and local server status reads, skipped redundant latest-sample queries in timeline responses, and avoided unnecessary UI re-renders when periodic polls return unchanged data.
+
+## 26.12.6 - 2026-12-07
+
+- Quieter, plainer interface. The sidebar's node-update dot no longer pulses, banners, loading states and the danger zone use flat tints instead of gradients and stripes, the sign-in panel is a solid surface, and player map markers only glow when hovered or selected.
+- Removed labels that repeated the heading under them (sign-in setup, onboarding, mod details, Add mods, node details). Mod search no longer marks every result **Compatible**; only results that need attention get a badge. Settings says where Appearance, Console and Modules choices are saved in the section description instead of a pill.
+- Plainer wording: the file editor talks about locking a file and editing sessions instead of edit leases, error logs open with **Show error details**, and the Players page, the Query port and onboarding describe what to do rather than how the panel works inside.
+
 ## 26.12.5 - 2026-12-06
 
 - Interface polish and consistency pass across every page. Highlights:

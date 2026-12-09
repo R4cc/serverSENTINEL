@@ -150,7 +150,7 @@ export function resolveServerSettingsGuards(input: {
     serverSettingsLockedReason: isProvisioning
       ? "Server setup is still running."
       : dockerOperationalLock
-        ? runtimeControlsDisabledReason || "Server settings are unavailable until the runtime reconnects."
+        ? runtimeControlsDisabledReason || "Server settings are unavailable until the server's node is reachable again."
         : exportMutationLocked
           ? exportMutationBlockedReason
         : serverRequiresStoppedForMutableConfig

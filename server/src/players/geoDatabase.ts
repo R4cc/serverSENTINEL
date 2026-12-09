@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { Reader } from "@maxmind/geoip2-node";
 import type { PlayerGeoDatabaseState } from "@serversentinel/contracts";
 import type { GeoCityReader } from "./geoLocation.js";
 import { extractFirstTarMember } from "./tarEntries.js";
@@ -278,6 +277,9 @@ export class GeoDatabase {
   private async open(path: string): Promise<OpenedGeoDatabase | undefined> {
     if (this.options.openDatabase) return this.options.openDatabase(path).catch(() => undefined);
     try {
+      // Load the MaxMind reader lazily so installations without a GeoLite2 database (or with
+      // Player Insights disabled) never pull the parser and IP-math packages into V8 heap.
+      const { Reader } = await import("@maxmind/geoip2-node");
       const reader = await Reader.open(path);
       return { reader: reader as unknown as GeoCityReader, metadata: metadataOf(reader) };
     } catch {
