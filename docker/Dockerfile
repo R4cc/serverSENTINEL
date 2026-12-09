@@ -5,14 +5,14 @@ FROM node:26-bookworm-slim AS dependency-base
 
 WORKDIR /app
 
-FROM alpine:3.24 AS tcp-rtt-probe-build
+FROM alpine:3.25 AS tcp-rtt-probe-build
 
 RUN apk add --no-cache build-base linux-headers
 COPY server/native/tcp-rtt-probe.c /src/tcp-rtt-probe.c
 RUN cc -static -Os -s -Wall -Wextra -Werror -o /tcp-rtt-probe /src/tcp-rtt-probe.c \
   && /tcp-rtt-probe --self-test
 
-FROM alpine:3.24 AS runtime-rootfs
+FROM alpine:3.25 AS runtime-rootfs
 
 # Build a distroless-style Node 26 rootfs from Alpine's dynamically linked `nodejs-current`
 # package rather than shipping the much larger upstream glibc static binary + full ICU bundle.
