@@ -1,4 +1,3 @@
-import "../styles/files-console.css";
 import { memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyPage } from "../app/lazyPage";
 import type { ConsoleFontSize, ConsoleScrollback } from "../features/settings/settingsPreferences";
