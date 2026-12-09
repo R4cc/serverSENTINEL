@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.7 - 2026-12-09
+
+- Faster web interface and smaller transfers: added weak ETags and `304 Not Modified` handling for polled JSON API endpoints, enabled Zstandard compression for dynamic API responses on supported Node runtimes, raised static Brotli precompression to quality 11, and moved console, files, nodes, onboarding, and confirmation-modal styles off the initial CSS bundle.
+- Faster console streaming and rendering: enabled bounded WebSocket deflate compression and 16 ms live log frame coalescing for `/ws/console`, switched the panel console buffer to amortized O(1) trimming and O(1) cursor lookups, batched Docker log resume chunks without redundant hash copies, streamlined terminal ANSI formatting into a single pass, and memoized the app shell and command prompt so streaming output no longer re-renders surrounding chrome.
+- Parallelized independent I/O in `/api/app`, `/api/context`, and local server status reads, skipped redundant latest-sample queries in timeline responses, and avoided unnecessary UI re-renders when periodic polls return unchanged data.
+
 ## 26.12.6 - 2026-12-07
 
 - Quieter, plainer interface. The sidebar's node-update dot no longer pulses, banners, loading states and the danger zone use flat tints instead of gradients and stripes, the sign-in panel is a solid surface, and player map markers only glow when hovered or selected.

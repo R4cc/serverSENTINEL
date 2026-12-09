@@ -1,3 +1,4 @@
+import "../styles/confirmation-modal.css";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { AppIcon } from "./FileTypeIcon";
 import { Banner, Button } from "./UiPrimitives";

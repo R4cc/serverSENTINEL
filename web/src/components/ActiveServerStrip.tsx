@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import type { ManagedServer, PlayerSnapshot, ServerStatus } from "../types";
 import { Box, UserRound } from "lucide-react";
 import { AppIcon } from "./FileTypeIcon";
@@ -15,7 +15,7 @@ function playerCountLabel(snapshot: PlayerSnapshot | undefined) {
   return snapshot.maxPlayers ? `${snapshot.online} / ${snapshot.maxPlayers}` : String(snapshot.online);
 }
 
-export function ActiveServerStrip({
+export const ActiveServerStrip = memo(function ActiveServerStrip({
   server,
   pageTitle,
   runtimeAction,
@@ -166,4 +166,4 @@ export function ActiveServerStrip({
       />}
     </div>
   );
-}
+});

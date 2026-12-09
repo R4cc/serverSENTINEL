@@ -1,9 +1,10 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import "../styles/files-console.css";
+import { memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyPage } from "../app/lazyPage";
 import type { ConsoleFontSize, ConsoleScrollback } from "../features/settings/settingsPreferences";
 import type { ConsoleLine } from "../types";
 import type { TerminalSelection } from "../components/MinecraftTerminal";
-import { loadTerminalFonts, loadTerminalRenderer } from "../components/terminalResources";
+import { loadMinecraftTerminalModule, loadTerminalFonts, loadTerminalRenderer } from "../components/terminalResources";
 import { ConsolePrompt } from "../components/ConsolePrompt";
 import { TerminalLoadingSkeleton } from "../components/LoadingSkeletons";
 import { Button, PanelHeader, Surface } from "../components/UiPrimitives";
@@ -14,7 +15,7 @@ import { copyToClipboard } from "../utils/clipboard";
 import { minecraftLogToPlainText, shouldCopyTerminalSelection } from "../utils/minecraftTerminal";
 
 const { Component: MinecraftTerminal, preload: loadTerminalComponent } = lazyPage(
-  () => import("../components/MinecraftTerminal"),
+  loadMinecraftTerminalModule,
   (module) => module.MinecraftTerminal
 );
 export function loadMinecraftTerminal() {
@@ -31,7 +32,7 @@ export function loadMinecraftTerminal() {
  * another page is showing, because rebuilding the terminal costs a full re-parse of the
  * scrollback before it can paint anything.
  */
-export function ServerConsoleTab({
+export const ServerConsoleTab = memo(function ServerConsoleTab({
   active,
   serverName,
   snapshotReady,
@@ -181,4 +182,4 @@ export function ServerConsoleTab({
       </Surface>
     </section>
   );
-}
+});

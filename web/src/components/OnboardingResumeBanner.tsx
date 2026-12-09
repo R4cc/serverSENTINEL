@@ -1,14 +1,9 @@
+import "../styles/onboarding.css";
 import { Banner, Button } from "./UiPrimitives";
 
-const onboardingSteps = ["Host", "Server", "Start", "Finish"] as const;
+export { onboardingRecommendedStep } from "./onboardingStep";
 
-export function onboardingRecommendedStep(input: {
-  serverCount: number;
-  serverRunning: boolean;
-}): 1 | 2 | 3 | 4 {
-  if (input.serverCount === 0) return 1;
-  return input.serverRunning ? 4 : 3;
-}
+const onboardingSteps = ["Host", "Server", "Start", "Finish"] as const;
 
 function stepDescription(step: number) {
   if (step === 1) return "Choose the computer that will run your first Minecraft server.";

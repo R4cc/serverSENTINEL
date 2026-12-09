@@ -63,6 +63,8 @@ export class ConsoleChannel {
   private readonly maxLines: number;
   private readonly maxBytes: number;
   private lines: ConsoleLine[] = [];
+  /** Logical start of `this.lines` so trimming advances in O(1) and compacts in amortized batches. */
+  private head = 0;
   private bufferedBytes = 0;
   private nextSeq = 1;
   /** Lowest sequence still retained. A viewer asking for anything older gets told it was truncated. */
@@ -97,7 +99,7 @@ export class ConsoleChannel {
    */
   private ingest(chunk: string) {
     if (!chunk) return;
-    const text = this.pending + chunk;
+    const text = this.pending ? this.pending + chunk : chunk;
     const lastLineFeed = text.lastIndexOf("\n");
     if (lastLineFeed === -1) {
       if (text.length >= consoleChannelMaxPendingBytes) {
@@ -109,8 +111,14 @@ export class ConsoleChannel {
       return;
     }
     this.pending = text.slice(lastLineFeed + 1);
-    const complete = text.slice(0, lastLineFeed + 1);
-    const framed = complete.split(/\r?\n/).slice(0, -1).map((line) => `${line}\n`);
+    const framed: string[] = [];
+    let start = 0;
+    while (start <= lastLineFeed) {
+      const nl = text.indexOf("\n", start);
+      const hasCr = nl > start && text.charCodeAt(nl - 1) === 13;
+      framed.push(hasCr ? `${text.slice(start, nl - 1)}\n` : text.slice(start, nl + 1));
+      start = nl + 1;
+    }
     this.append(framed);
   }
 
@@ -119,31 +127,38 @@ export class ConsoleChannel {
     // Output means the producer is feeding the channel again, so whatever it last failed with no
     // longer describes this console and must not be replayed to a viewer that arrives later.
     this.lastUnavailable = undefined;
-    const appended: ConsoleLine[] = [];
-    for (const text of texts) {
+    const appended: ConsoleLine[] = new Array(texts.length);
+    for (let index = 0; index < texts.length; index++) {
+      const text = texts[index];
       const line = { seq: this.nextSeq, text };
       this.nextSeq += 1;
       this.lines.push(line);
       this.bufferedBytes += text.length;
-      appended.push(line);
+      appended[index] = line;
     }
     this.trim();
     this.subscribers.forEach((subscriber) => subscriber.lines(appended, this.epoch));
   }
 
   private trim() {
-    let removed = 0;
-    while (this.lines.length - removed > this.maxLines) {
-      this.bufferedBytes -= this.lines[removed].text.length;
-      removed += 1;
+    let head = this.head;
+    const total = this.lines.length;
+    while (total - head > this.maxLines) {
+      this.bufferedBytes -= this.lines[head].text.length;
+      head += 1;
     }
-    while (this.bufferedBytes > this.maxBytes && removed < this.lines.length - 1) {
-      this.bufferedBytes -= this.lines[removed].text.length;
-      removed += 1;
+    while (this.bufferedBytes > this.maxBytes && head < total - 1) {
+      this.bufferedBytes -= this.lines[head].text.length;
+      head += 1;
     }
-    if (!removed) return;
-    this.lines = this.lines.slice(removed);
-    this.oldestSeq = this.lines[0]?.seq ?? this.nextSeq;
+    if (head === this.head) return;
+    this.head = head;
+    this.oldestSeq = this.lines[head]?.seq ?? this.nextSeq;
+    // Compact periodically so dead prefix references are released without copying the full buffer on every line.
+    if (head >= 2048 && head * 2 >= total) {
+      this.lines = this.lines.slice(head);
+      this.head = 0;
+    }
   }
 
   private publishUnavailable(message: string, options?: { code?: string; retryable?: boolean }) {
@@ -165,10 +180,12 @@ export class ConsoleChannel {
     const resumable = cursor !== undefined && cursor.epoch === this.epoch;
     const requested = resumable ? cursor.since + 1 : this.oldestSeq;
     const from = Math.max(requested, this.oldestSeq);
-    const startIndex = this.lines.findIndex((line) => line.seq >= from);
+    // Sequence numbers are contiguous from `oldestSeq` through `nextSeq - 1`, so the slice offset is O(1).
+    const offset = Math.max(0, from - this.oldestSeq);
+    const startIndex = this.head + offset;
     return {
       epoch: this.epoch,
-      lines: startIndex === -1 ? [] : this.lines.slice(startIndex),
+      lines: startIndex >= this.lines.length ? [] : this.lines.slice(startIndex),
       nextSeq: this.nextSeq,
       truncated: resumable && requested < this.oldestSeq
     };

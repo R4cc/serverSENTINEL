@@ -1,3 +1,5 @@
+import "../styles/confirmation-modal.css";
+import "../styles/files-console.css";
 import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { EditorCursor } from "./CodeEditor";
 import { editorLanguageLabel } from "./editorLanguage";

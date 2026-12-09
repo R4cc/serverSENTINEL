@@ -1,4 +1,5 @@
 import "../../styles/file-manager.css";
+import "../../styles/files-console.css";
 import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { AppIcon, FileTypeIcon } from "../../components/FileTypeIcon";
 import { FileEditorModal } from "../../components/FileEditorModal";

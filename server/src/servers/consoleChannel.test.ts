@@ -93,6 +93,25 @@ describe("ConsoleChannel", () => {
     ]);
   });
 
+  it("retains exact cursor slices across repeated head compaction", () => {
+    const channel = new ConsoleChannel({ maxLines: 500 });
+    const upstream = channel.upstream();
+    for (let i = 1; i <= 5_000; i += 1) upstream.write(`line-${i}\n`);
+    const full = channel.backlog();
+    expect(full.lines).toHaveLength(500);
+    expect(full.lines[0]).toEqual({ seq: 4501, text: "line-4501\n" });
+    expect(full.lines.at(-1)).toEqual({ seq: 5000, text: "line-5000\n" });
+
+    const resumed = channel.backlog({ since: 4998, epoch: channel.epoch });
+    expect(resumed.truncated).toBe(false);
+    expect(resumed.lines).toEqual([
+      { seq: 4999, text: "line-4999\n" },
+      { seq: 5000, text: "line-5000\n" }
+    ]);
+    expect(channel.backlog({ since: 5000, epoch: channel.epoch }).lines).toEqual([]);
+    expect(channel.backlog({ since: 10, epoch: channel.epoch }).truncated).toBe(true);
+  });
+
   it("trims to the byte ceiling as well as the line ceiling", () => {
     const channel = new ConsoleChannel({ maxBytes: 20 });
     channel.upstream().write(`${"x".repeat(15)}\n${"y".repeat(15)}\n`);

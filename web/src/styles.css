@@ -7,13 +7,7 @@
 @import "./styles/layout.css";
 @import "./styles/mod-icons.css";
 @import "./styles/auth.css";
-@import "./styles/onboarding.css";
 @import "./styles/overview.css";
 @import "./styles/settings-nodes.css";
-@import "./styles/files-console.css";
-@import "./styles/confirmation-modal.css";
 @import "./styles/responsive.css";
-/* The Nodes list owns its layout end to end, so it loads after the shared
-   responsive layer instead of competing with it. */
-@import "./styles/nodes.css";
 @import "./styles/motion.css";

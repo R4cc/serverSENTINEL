@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import type { ActivePage } from "../types";
 import { isServerWorkspacePage, shouldShowApplicationLoadingSkeleton } from "../app/appConfig";
 import { InlineState } from "./InlineState";
@@ -9,7 +9,7 @@ import { Banner } from "./UiPrimitives";
  * The stack of banners, skeletons, and load errors rendered above whichever page
  * is active. Each entry is independent — several can be visible at once.
  */
-export function WorkspaceNotices({
+export const WorkspaceNotices = memo(function WorkspaceNotices({
   activePage,
   dockerDisconnected,
   provisioningError,
@@ -76,4 +76,4 @@ export function WorkspaceNotices({
       )}
     </>
   );
-}
+});

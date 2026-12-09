@@ -86,6 +86,7 @@ import { ExportArtifactMaintenance } from "./exportArtifactMaintenance.js";
 import { ExportCoordinator } from "./exportCoordinator.js";
 import { errorStatusCode, publicApiError, throwHttp } from "./http/errors.js";
 import { authRateLimit, destructiveRateLimit, globalRateLimit } from "./http/rateLimits.js";
+import { registerConditionalApiGet } from "./http/conditionalGet.js";
 import { registerResponseCompression } from "./http/responseCompression.js";
 import { ensureWritableResolvedInsideServer } from "./core.js";
 import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, runtimeResultRunning, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "./servers/lifecycle.js";
@@ -295,7 +296,23 @@ await app.register(helmet, {
 });
 await app.register(rateLimit, globalRateLimit);
 await app.register(multipart, { limits: { files: 1, fields: 4 } });
-await app.register(websocket, { options: { perMessageDeflate: false, maxPayload: nodeProtocolControlMessageMaxBytes } });
+await app.register(websocket, {
+  options: {
+    // Console backlogs and bursts are highly repetitive JSON and shrink ~85% under deflate.
+    // Remote node agents disable permessage-deflate on connect, so binary file transfers over
+    // /api/nodes/connect remain uncompressed. Disabling context takeover bounds per-socket memory.
+    perMessageDeflate: {
+      threshold: 1024,
+      zlibDeflateOptions: { level: 3, memLevel: 4 },
+      zlibInflateOptions: { chunkSize: 16 * 1024 },
+      clientNoContextTakeover: true,
+      serverNoContextTakeover: true,
+      concurrencyLimit: 10
+    },
+    maxPayload: nodeProtocolControlMessageMaxBytes
+  }
+});
+registerConditionalApiGet(app);
 await registerResponseCompression(app);
 
 app.addHook("onRequest", async (request, reply) => {

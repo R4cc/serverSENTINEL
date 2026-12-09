@@ -1,3 +1,4 @@
+import "../styles/nodes.css";
 import { FormEvent, useMemo, useState } from "react";
 import { ArrowRight, Box, Check, Network, Plus, Server, Users } from "lucide-react";
 import { SearchField } from "../components/SearchField";
