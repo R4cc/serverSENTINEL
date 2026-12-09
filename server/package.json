@@ -1,6 +1,6 @@
 {
   "name": "@serversentinel/server",
-  "version": "26.12.8",
+  "version": "26.12.9",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,17 +15,17 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@fastify/compress": "^9.3.0",
-    "@fastify/helmet": "^13.2.0",
+    "@fastify/compress": "^9.3.1",
+    "@fastify/helmet": "^13.2.1",
     "@fastify/multipart": "^10.1.9",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
-    "@fastify/websocket": "^11.3.7",
+    "@fastify/websocket": "^11.3.8",
     "@maxmind/geoip2-node": "^7.1.0",
-    "@serversentinel/contracts": "26.12.8",
+    "@serversentinel/contracts": "26.12.9",
     "better-sqlite3": "^13.2.0",
     "fastify": "^5.12.8",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   },

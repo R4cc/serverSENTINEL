@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.12.9 - 2026-12-09
+
+- Dependency updates: the Docker runtime image now builds from Alpine 3.25, and Fastify plugins (`@fastify/compress`, `@fastify/helmet`, `@fastify/websocket`), `ws`, Vite, the CodeMirror editor packages, `lucide-react`, and the Cascadia Code font received minor and patch updates.
+
 ## 26.12.8 - 2026-12-09
 
 - Lower container memory usage for both node and panel/frontend modes: enabled `--optimize-for-size` and bounded V8 young-generation semi-spaces (`NODE_OPTIONS=--max-semi-space-size=4`) in the Docker runtime image, bounded SQLite page cache/WAL/mmap/temp memory with periodic `PRAGMA shrink_memory`, and bounded HTTP Brotli/zlib compression encoder windows.
