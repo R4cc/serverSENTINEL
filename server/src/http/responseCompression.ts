@@ -46,10 +46,16 @@ export async function registerResponseCompression(app: FastifyInstance) {
     brotliOptions: {
       params: {
         // Shallow merge in @fastify/compress replaces the default `params` object, so keep quality 4
-        // explicit alongside TEXT mode for fast dynamic JSON/text compression.
+        // explicit alongside TEXT mode for fast dynamic JSON/text compression. Capping the sliding
+        // window at 2^18 (256 KiB) keeps per-response native encoder memory small without hurting
+        // API payload ratios.
         [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
-        [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT
+        [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+        [zlib.constants.BROTLI_PARAM_LGWIN]: 18
       }
+    },
+    zlibOptions: {
+      memLevel: 6
     }
   });
 }

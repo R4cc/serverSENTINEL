@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG SS_VERSION=26.12.7
+ARG SS_VERSION=26.12.8
 FROM node:26-bookworm-slim AS dependency-base
 
 WORKDIR /app
@@ -65,6 +65,10 @@ WORKDIR /app
 ARG SS_BUILD_ID
 ARG SS_VERSION
 ENV NODE_ENV=production
+# Cap V8 young-generation semi-spaces to 4 MiB each (8 MiB total vs 32 MiB default) so both
+# panel and node containers keep steady-state heap and RSS low while still letting operators
+# override NODE_OPTIONS at runtime.
+ENV NODE_OPTIONS=--max-semi-space-size=4
 ENV SS_MODE=all-in-one
 ENV SERVERSENTINEL_BUILD_ID=${SS_BUILD_ID}
 ENV SERVERSENTINEL_DATA_DIR=/data
@@ -86,4 +90,4 @@ COPY --from=tcp-rtt-probe-build /tcp-rtt-probe server/native/tcp-rtt-probe
 RUN ["/nodejs/bin/node", "-e", "const fs = require('node:fs'); const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.exec('SELECT 1'); db.close(); new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Vienna' }).format(new Date()); if (typeof fetch !== 'function' || !fs.existsSync(process.env.SSL_CERT_FILE)) process.exit(1)"]
 
 EXPOSE 8080
-CMD ["server/dist/index.js"]
+CMD ["--optimize-for-size", "server/dist/index.js"]

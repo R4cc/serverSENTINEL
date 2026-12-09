@@ -145,16 +145,19 @@ export class ConsoleChannel {
     const total = this.lines.length;
     while (total - head > this.maxLines) {
       this.bufferedBytes -= this.lines[head].text.length;
+      // Release trimmed line strings immediately instead of pinning them until prefix compaction.
+      this.lines[head] = undefined as unknown as ConsoleLine;
       head += 1;
     }
     while (this.bufferedBytes > this.maxBytes && head < total - 1) {
       this.bufferedBytes -= this.lines[head].text.length;
+      this.lines[head] = undefined as unknown as ConsoleLine;
       head += 1;
     }
     if (head === this.head) return;
     this.head = head;
     this.oldestSeq = this.lines[head]?.seq ?? this.nextSeq;
-    // Compact periodically so dead prefix references are released without copying the full buffer on every line.
+    // Compact periodically so dead prefix slots are released without copying the full buffer on every line.
     if (head >= 2048 && head * 2 >= total) {
       this.lines = this.lines.slice(head);
       this.head = 0;

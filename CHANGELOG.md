@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.8 - 2026-12-09
+
+- Lower container memory usage for both node and panel/frontend modes: enabled `--optimize-for-size` and bounded V8 young-generation semi-spaces (`NODE_OPTIONS=--max-semi-space-size=4`) in the Docker runtime image, bounded SQLite page cache/WAL/mmap/temp memory with periodic `PRAGMA shrink_memory`, and bounded HTTP Brotli/zlib compression encoder windows.
+- Smaller startup module footprints: detached panel-only services from `nodeAgent`, lazy-loaded archive (`yauzl`/`yazl`), GeoLite2 (`@maxmind/geoip2-node`), Modrinth, JAR provider, and local all-in-one runtime modules on demand, and trimmed large console log tail reads before decoding.
+- Tighter steady-state caches: compacted cached Modrinth project and version payloads (dropping unused markdown bodies, galleries, and changelogs), bounded runtime provider and Modrinth search/version caches with expired-entry pruning, cleared trimmed console ring slots and expired overview file caches, and pruned deleted-server tracking state across coordinators.
+
 ## 26.12.7 - 2026-12-09
 
 - Faster web interface and smaller transfers: added weak ETags and `304 Not Modified` handling for polled JSON API endpoints, enabled Zstandard compression for dynamic API responses on supported Node runtimes, raised static Brotli precompression to quality 11, and moved console, files, nodes, onboarding, and confirmation-modal styles off the initial CSS bundle.

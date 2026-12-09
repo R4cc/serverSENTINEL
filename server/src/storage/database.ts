@@ -528,8 +528,20 @@ export class StorageDatabase {
     try {
       this.connection.pragma("foreign_keys = ON");
       this.connection.pragma("busy_timeout = 5000");
+      // Keep SQLite's native footprint bounded in low-memory containers: spill temporary B-trees
+      // to disk, disable mmap page-cache inflation, and cap the page cache (512 KiB for node
+      // agents that only store metadata rows, 1 MiB for panel/all-in-one).
+      this.connection.pragma("temp_store = FILE");
+      this.connection.pragma("mmap_size = 0");
+      if (config.runtimeMode === "node") {
+        this.connection.pragma("cache_size = -512");
+      } else {
+        this.connection.pragma("cache_size = -1024");
+      }
       initializeSchema(this.connection);
       this.connection.pragma("journal_mode = WAL");
+      this.connection.pragma("journal_size_limit = 4194304");
+      this.connection.pragma("shrink_memory");
     } catch (error) {
       this.connection.close();
       throw error;
@@ -561,6 +573,12 @@ export class StorageDatabase {
       INSERT INTO storage_metadata (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `).run(key, value);
+  }
+
+  shrinkMemory() {
+    if (this.connection.open) {
+      this.connection.pragma("shrink_memory");
+    }
   }
 
   close() {

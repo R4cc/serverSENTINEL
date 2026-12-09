@@ -68,4 +68,32 @@ describe("Modrinth metadata caches", () => {
 
     await expect(fetchProjectVersions("project-a")).resolves.toEqual([version]);
   });
+
+  it("strips unused large markdown and changelog fields before caching Modrinth metadata", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: "dep-a",
+        slug: "dep-a",
+        title: "Dep A",
+        description: "Short summary",
+        body: "x".repeat(50_000),
+        gallery: [{ url: "https://example.invalid/image.png" }]
+      }]), { status: 200 }) as never)
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        ...version,
+        id: "v-large",
+        project_id: "dep-a",
+        changelog: "y".repeat(25_000)
+      }]), { status: 200 }) as never);
+
+    const projects = await fetchProjects(["dep-a"]);
+    const project = projects.get("dep-a") as Record<string, unknown> | undefined;
+    expect(project?.title).toBe("Dep A");
+    expect(project).not.toHaveProperty("body");
+    expect(project).not.toHaveProperty("gallery");
+
+    const versions = await fetchProjectVersions("dep-a");
+    expect(versions[0]?.id).toBe("v-large");
+    expect(versions[0]).not.toHaveProperty("changelog");
+  });
 });

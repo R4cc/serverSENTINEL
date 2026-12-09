@@ -34,4 +34,29 @@ describe("console log history", () => {
     expect(lines[0]).toBe("line-01000-payload");
     expect(lines.at(-1)).toBe("line-05999-payload");
   });
+
+  it("slices multi-chunk log tails accurately with and without a final newline", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "serversentinel-console-log-chunks-"));
+    temporaryDirectories.push(directory);
+    const payload = "a".repeat(80);
+    const body = Array.from({ length: 3_000 }, (_, index) => `chunk-${String(index).padStart(4, "0")}-${payload}`).join("\n");
+
+    const withNewline = join(directory, "with-newline.log");
+    await writeFile(withNewline, `${body}\n`, "utf8");
+    const tailWithNewline = await readConsoleLogTail(withNewline, 1_200);
+    expect(tailWithNewline.endsWith("\n")).toBe(true);
+    const linesWithNewline = tailWithNewline.trimEnd().split("\n");
+    expect(linesWithNewline).toHaveLength(1_200);
+    expect(linesWithNewline[0]).toBe(`chunk-1800-${payload}`);
+    expect(linesWithNewline.at(-1)).toBe(`chunk-2999-${payload}`);
+
+    const withoutNewline = join(directory, "without-newline.log");
+    await writeFile(withoutNewline, body, "utf8");
+    const tailWithoutNewline = await readConsoleLogTail(withoutNewline, 1_200);
+    expect(tailWithoutNewline.endsWith("\n")).toBe(false);
+    const linesWithoutNewline = tailWithoutNewline.split("\n");
+    expect(linesWithoutNewline).toHaveLength(1_200);
+    expect(linesWithoutNewline[0]).toBe(`chunk-1800-${payload}`);
+    expect(linesWithoutNewline.at(-1)).toBe(`chunk-2999-${payload}`);
+  });
 });

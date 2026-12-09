@@ -7,6 +7,7 @@ type CacheEntry = {
 
 const successTtlMs = 15 * 60_000;
 const failureTtlMs = 30_000;
+const maxCacheEntries = 64;
 
 export class RuntimeProviderCache {
   private readonly entries = new Map<string, CacheEntry>();
@@ -17,7 +18,18 @@ export class RuntimeProviderCache {
     if (!forceRefresh && cached && cached.expiresAt > now) return cached.value as T;
     try {
       const value = await load();
+      this.entries.delete(key);
       this.entries.set(key, { value, expiresAt: now + successTtlMs });
+      if (this.entries.size > maxCacheEntries) {
+        for (const [entryKey, entry] of this.entries) {
+          if (entry.expiresAt <= now) this.entries.delete(entryKey);
+        }
+        while (this.entries.size > maxCacheEntries) {
+          const oldest = this.entries.keys().next().value as string | undefined;
+          if (oldest === undefined) break;
+          this.entries.delete(oldest);
+        }
+      }
       return value;
     } catch (error) {
       if (!cached) throw error;

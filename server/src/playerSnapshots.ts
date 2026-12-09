@@ -150,7 +150,13 @@ export class PlayerSnapshotCoordinator {
     if (this.closed) return;
     const serverIds = new Set(servers.map((server) => server.id));
     for (const serverId of this.snapshotsByServer.keys()) {
-      if (!serverIds.has(serverId)) this.invalidate(serverId);
+      if (!serverIds.has(serverId)) {
+        this.invalidate(serverId);
+        this.generations.delete(serverId);
+      }
+    }
+    for (const serverId of this.generations.keys()) {
+      if (!serverIds.has(serverId)) this.generations.delete(serverId);
     }
     await Promise.allSettled(servers.map((server) => this.collect(server)));
   }

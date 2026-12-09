@@ -139,9 +139,15 @@ export class RemoteObservationCoordinator {
     if (this.closed) return;
     const active = new Set(servers.map((server) => server.id));
     for (const serverId of this.cache.keys()) if (!active.has(serverId)) this.cache.delete(serverId);
+    for (const serverId of this.generations.keys()) if (!active.has(serverId)) this.generations.delete(serverId);
     const now = Date.now();
     for (const [serverId, expiresAt] of this.overviewInterest) {
-      if (!active.has(serverId) || expiresAt <= now) this.overviewInterest.delete(serverId);
+      if (!active.has(serverId) || expiresAt <= now) {
+        this.overviewInterest.delete(serverId);
+        // Release cached server.properties/eula payloads once no overview viewer is active.
+        const cached = this.cache.get(serverId);
+        if (cached) delete cached.overviewFiles;
+      }
     }
     const sections: ServerObservationSection[] = this.tick % 2 === 0 ? ["status", "stats", "players", "logs"] : ["status", "stats"];
     const slowTick = this.tick % 2 === 0;
@@ -268,7 +274,10 @@ export class RemoteObservationCoordinator {
       // The delta belongs to the cursor sent with this request. Another in-flight observation
       // may already have appended overlapping bytes to the cache before this response arrives.
       const combined = item.logs.reset ? item.logs.text : `${logBase}${item.logs.text}`;
-      cached.logText = combined.length > recentLogCacheBytes ? combined.slice(-recentLogCacheBytes) : combined;
+      // Flatten trimmed slices so V8 SlicedString does not retain the discarded parent log buffer.
+      cached.logText = combined.length > recentLogCacheBytes
+        ? Buffer.from(combined.slice(-recentLogCacheBytes), "utf8").toString("utf8")
+        : combined;
       cached.logCursor = item.logs.cursor;
       cached.logs = entry({ text: cached.logText, source: item.logs.source });
       if (cached.failures) delete cached.failures.logs;

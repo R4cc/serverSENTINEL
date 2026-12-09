@@ -1,7 +1,7 @@
 import { maxServerPort, minServerPort } from "../config.js";
 
 import { dockerHostPortBindings, parseDockerPorts, type DockerHostPortBinding } from "../core.js";
-import { localNodeId } from "../nodes/nodeService.js";
+import { localNodeId } from "../nodes/localNodeId.js";
 import type { ManagedServer, ManagedServerPort, ServerRuntimeIssue } from "../types.js";
 
 export type CreateServerInput = {

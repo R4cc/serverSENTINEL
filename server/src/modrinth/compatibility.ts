@@ -50,12 +50,43 @@ const projectVersionsCacheTtlMs = 5 * 60 * 1000;
 // A refresh after each mutation must not refetch the same catalog for every installed mod.
 const projectVersionsRefreshReuseMs = 60_000;
 const modrinthMetadataCacheMaxEntries = 500;
+const modrinthProjectVersionsCacheMaxEntries = 150;
 
 const projectCache = new Map<string, TimedCacheEntry<ModrinthProject>>();
 const projectRequestCache = new Map<string, Promise<ModrinthProject>>();
 const versionCache = new Map<string, TimedCacheEntry<ModrinthVersion>>();
 const projectVersionsCache = new Map<string, TimedCacheEntry<ModrinthVersion[]>>();
 const projectVersionsRequestCache = new Map<string, Promise<ModrinthVersion[]>>();
+
+/**
+ * Strips Modrinth's large unused markdown `body`, screenshot `gallery`, and extra metadata before
+ * caching so project entries stay ~1 KiB instead of tens of kilobytes each.
+ */
+function compactModrinthProject(project: ModrinthProject): ModrinthProject {
+  const compacted: ModrinthProject = {};
+  if (project.project_id !== undefined) compacted.project_id = project.project_id;
+  if (project.id !== undefined) compacted.id = project.id;
+  if (project.project_type !== undefined) compacted.project_type = project.project_type;
+  if (project.all_project_types !== undefined) compacted.all_project_types = project.all_project_types;
+  if (project.slug !== undefined) compacted.slug = project.slug;
+  if (project.title !== undefined) compacted.title = project.title;
+  if (project.description !== undefined) compacted.description = project.description;
+  if (project.downloads !== undefined) compacted.downloads = project.downloads;
+  if (project.icon_url !== undefined) compacted.icon_url = project.icon_url;
+  if (project.date_modified !== undefined) compacted.date_modified = project.date_modified;
+  if (project.categories !== undefined) compacted.categories = project.categories;
+  if (project.versions !== undefined) compacted.versions = project.versions;
+  if (project.client_side !== undefined) compacted.client_side = project.client_side;
+  if (project.server_side !== undefined) compacted.server_side = project.server_side;
+  return compacted;
+}
+
+/** Strips large markdown changelogs from cached Modrinth version objects. */
+function compactModrinthVersion(version: ModrinthVersion): ModrinthVersion {
+  if (!("changelog" in version) || (version as { changelog?: unknown }).changelog === undefined) return version;
+  const { changelog: _changelog, ...rest } = version as ModrinthVersion & { changelog?: unknown };
+  return rest;
+}
 
 export function resetModrinthMetadataCachesForTests() {
   projectCache.clear();
@@ -65,10 +96,22 @@ export function resetModrinthMetadataCachesForTests() {
   projectVersionsRequestCache.clear();
 }
 
-function setBoundedCache<T>(cache: Map<string, TimedCacheEntry<T>>, key: string, value: TimedCacheEntry<T>) {
+function setBoundedCache<T>(
+  cache: Map<string, TimedCacheEntry<T>>,
+  key: string,
+  value: TimedCacheEntry<T>,
+  maxEntries = modrinthMetadataCacheMaxEntries
+) {
+  const now = Date.now();
   cache.delete(key);
   cache.set(key, value);
-  while (cache.size > modrinthMetadataCacheMaxEntries) {
+  if (cache.size > maxEntries) {
+    // Drop expired entries first so stale bursts do not keep heap inflated.
+    for (const [entryKey, entry] of cache) {
+      if (entry.expiresAt <= now) cache.delete(entryKey);
+    }
+  }
+  while (cache.size > maxEntries) {
     const oldest = cache.keys().next().value as string | undefined;
     if (oldest === undefined) break;
     cache.delete(oldest);
@@ -84,7 +127,7 @@ export async function fetchProject(projectId: string): Promise<ModrinthProject> 
   const request = (async () => {
     try {
       const response = await modrinthFetch(url);
-      const data = await response.json() as ModrinthProject;
+      const data = compactModrinthProject(await response.json() as ModrinthProject);
       setBoundedCache(projectCache, projectId, { value: data, expiresAt: Date.now() + projectCacheTtlMs });
       return data;
     } catch (error) {
@@ -119,7 +162,8 @@ export async function fetchProjects(projectIds: string[]): Promise<Map<string, M
       url.searchParams.set("ids", JSON.stringify(chunk));
       const response = await modrinthFetch(url.toString());
       const projects = await response.json() as ModrinthProject[];
-      for (const project of projects) {
+      for (const rawProject of projects) {
+        const project = compactModrinthProject(rawProject);
         const id = project.id || project.project_id;
         if (!id) continue;
         resolved.set(id, project);
@@ -167,7 +211,8 @@ export async function fetchVersions(
       url.searchParams.set("ids", JSON.stringify(chunk));
       const response = await modrinthFetch(url.toString());
       const versions = await response.json() as ModrinthVersion[];
-      for (const version of versions) {
+      for (const rawVersion of versions) {
+        const version = compactModrinthVersion(rawVersion);
         if (!version.id) continue;
         resolved.set(version.id, version);
         setBoundedCache(versionCache, version.id, { value: version, expiresAt: Date.now() + projectVersionsCacheTtlMs });
@@ -398,11 +443,11 @@ export async function fetchProjectVersions(projectId: string, filters?: { loader
   const request = (async () => {
     try {
       const response = await modrinthFetch(url.toString());
-      const versions = await response.json() as ModrinthVersion[];
+      const versions = (await response.json() as ModrinthVersion[]).map(compactModrinthVersion);
       for (const version of versions) {
         if (version.id) setBoundedCache(versionCache, version.id, { value: version, expiresAt: Date.now() + projectVersionsCacheTtlMs });
       }
-      setBoundedCache(projectVersionsCache, cacheKey, { value: versions, expiresAt: Date.now() + projectVersionsCacheTtlMs });
+      setBoundedCache(projectVersionsCache, cacheKey, { value: versions, expiresAt: Date.now() + projectVersionsCacheTtlMs }, modrinthProjectVersionsCacheMaxEntries);
       return versions;
     } catch (error) {
       if (cached && !options.forceRefresh) return cached.value;
