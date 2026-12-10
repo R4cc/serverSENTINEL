@@ -19,10 +19,31 @@ function configuredMaxPlayers(props: Record<string, string>) {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
+const preferredEndpointByInstance = new Map<string, string>();
+const maxPreferredEndpointEntries = 512;
+
+function endpointKey(endpoint: MinecraftQueryEndpoint) {
+  return `${endpoint.host}:${endpoint.port}`;
+}
+
+function rememberPreferredEndpoint(instanceId: string, endpoint: MinecraftQueryEndpoint) {
+  preferredEndpointByInstance.delete(instanceId);
+  preferredEndpointByInstance.set(instanceId, endpointKey(endpoint));
+  if (preferredEndpointByInstance.size > maxPreferredEndpointEntries) {
+    const oldest = preferredEndpointByInstance.keys().next().value;
+    if (oldest !== undefined) preferredEndpointByInstance.delete(oldest);
+  }
+}
+
+export function clearPreferredQueryEndpoints() {
+  preferredEndpointByInstance.clear();
+}
+
 export async function readMinecraftPlayerObservation(input: ObservationInput): Promise<PlayerObservation> {
   const sampledAt = (input.now?.() ?? new Date()).toISOString();
   const maxPlayers = configuredMaxPlayers(input.props);
   if (!input.running) {
+    if (input.instanceId) preferredEndpointByInstance.delete(input.instanceId.trim());
     return { state: "stopped", instanceId: input.instanceId, maxPlayers, sampledAt };
   }
   const instanceId = input.instanceId?.trim();
@@ -57,12 +78,20 @@ export async function readMinecraftPlayerObservation(input: ObservationInput): P
   }
   const queryServer = input.queryServer ?? queryMinecraftServer;
   let lastError: unknown;
-  const endpoints = [input.endpoint, ...(input.fallbackEndpoints ?? [])]
+  const deduplicated = [input.endpoint, ...(input.fallbackEndpoints ?? [])]
     .filter((endpoint, index, candidates): endpoint is MinecraftQueryEndpoint => Boolean(endpoint)
       && candidates.findIndex((candidate) => candidate?.host === endpoint?.host && candidate?.port === endpoint?.port) === index);
+  const preferredKey = preferredEndpointByInstance.get(instanceId);
+  const endpoints = preferredKey
+    ? [
+        ...deduplicated.filter((endpoint) => endpointKey(endpoint) === preferredKey),
+        ...deduplicated.filter((endpoint) => endpointKey(endpoint) !== preferredKey)
+      ]
+    : deduplicated;
   for (const endpoint of endpoints) {
     try {
       const result = await queryServer(endpoint.host, endpoint.port);
+      rememberPreferredEndpoint(instanceId, endpoint);
       return {
         state: "live",
         instanceId,
@@ -75,6 +104,7 @@ export async function readMinecraftPlayerObservation(input: ObservationInput): P
       lastError = error;
     }
   }
+  preferredEndpointByInstance.delete(instanceId);
   const code = lastError instanceof MinecraftQueryError ? lastError.code : "QUERY_TIMEOUT";
   return {
     state: "unavailable",

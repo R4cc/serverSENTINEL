@@ -155,13 +155,12 @@ export function validateRuntimeActionReason(reason: unknown, options: { required
 
 export function validateJavaArgs(args: unknown) {
   const value = typeof args === "string" ? args.trim() : "";
-  if (!value) return "-Xms2G -Xmx4G";
-  if (value.length > 512 || /[\r\n;&|`$<>\\]/.test(value)) {
+  if (!value) return "-Xms4G -Xmx4G";
+  if (value.length > 2048 || /[\r\n;&|`$<>\\]/.test(value)) {
     badRequest("Java arguments contain unsafe shell characters");
   }
-  // Quotes are legitimate inside an argument, but the local runtime interpolates this string into
-  // an `sh -lc` command. An unbalanced quote is not an injection — the chaining characters above are
-  // already refused — but it makes the container exit on a shell parse error the operator cannot see.
+  // Quotes are legitimate inside an argument, and argv tokenization below parses them directly.
+  // An unbalanced quote is rejected early so the container never fails on a malformed argument.
   if (unbalancedQuote(value)) {
     badRequest("Java arguments contain an unterminated quote");
   }

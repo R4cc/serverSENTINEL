@@ -88,8 +88,9 @@ export function ManagedServerForm({
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
   const nodeMemoryTotal = selectedNode?.totalMemory || totalMemory;
   const memoryBounds = useMemo(() => memoryBoundsForNode(nodeMemoryTotal), [nodeMemoryTotal]);
+  const defaultHeapGb = Math.min(4, memoryBounds.max);
   const { minimumHeapGb, maximumHeapGb, javaArgs, updateMinimumHeap, updateMaximumHeap, updateJavaArgs } = useJavaMemory(
-    memoryBounds, { min: 2, max: 8, args: wizardJavaArgs(2, 8) }, true
+    memoryBounds, { min: defaultHeapGb, max: defaultHeapGb, args: wizardJavaArgs(defaultHeapGb, defaultHeapGb) }, true
   );
   const placementBlocked = nodes.length === 0 || usableNodes.length === 0 || !selectedNode || !isNodeRuntimeUsable(selectedNode);
   const placementBlockedReason = nodes.length === 0

@@ -2,6 +2,7 @@ import { defaultDockerImageForMinecraftVersion } from "@serversentinel/contracts
 import { maxServerPort, minServerPort } from "../config.js";
 import { optionalStrictBoolean, validateDockerContainerName, validateDockerImageName, validateJavaArgs } from "../http/validation.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";
+import { DEFAULT_MINECRAFT_JAVA_ARGS } from "../runtime/minecraftRuntime.js";
 import { runtimeSelection, runtimeUpdatePlan } from "../runtime/selection.js";
 import { defaultServerContainerName } from "../storage/serverIdentity.js";
 import { isValidServerPort } from "./ports.js";
@@ -107,7 +108,7 @@ export async function planServerUpdate(
   );
   const dockerImage = validateDockerImageName(input.dockerImage?.trim() || followedDockerImage(current, runtimeProfile.minecraftVersion).image);
   const requestedDockerPorts = input.dockerPorts?.trim() || (serverPort ? `${serverPort}:${serverPort}/tcp` : current.dockerPorts);
-  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || current.javaArgs || "-Xms2G -Xmx4G");
+  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || current.javaArgs || DEFAULT_MINECRAFT_JAVA_ARGS);
   const startOnNodeStart = optionalStrictBoolean(input.startOnNodeStart, "startOnNodeStart", current.startOnNodeStart ?? false);
 
   const jarChanged = currentRuntime.minecraftVersion !== minecraftVersion

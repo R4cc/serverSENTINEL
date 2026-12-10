@@ -15,6 +15,11 @@ export type DockerStatsSample = {
   networks?: Record<string, { rx_bytes?: number; tx_bytes?: number }>;
 };
 
+export type ContainerCpuSnapshot = {
+  totalUsage: number;
+  systemUsage: number;
+};
+
 type ContainerResourceSample = {
   cpuPercent: number;
   cpuCapacityCores: number;
@@ -25,9 +30,25 @@ type ContainerResourceSample = {
   readAt: string;
 };
 
-export function computeContainerResourceSample(stats: DockerStatsSample): ContainerResourceSample {
-  const cpuDelta = (stats.cpu_stats?.cpu_usage?.total_usage ?? 0) - (stats.precpu_stats?.cpu_usage?.total_usage ?? 0);
-  const systemDelta = (stats.cpu_stats?.system_cpu_usage ?? 0) - (stats.precpu_stats?.system_cpu_usage ?? 0);
+export function extractContainerCpuSnapshot(stats: DockerStatsSample): ContainerCpuSnapshot | undefined {
+  const totalUsage = stats.cpu_stats?.cpu_usage?.total_usage;
+  const systemUsage = stats.cpu_stats?.system_cpu_usage;
+  if (typeof totalUsage !== "number" || typeof systemUsage !== "number" || !Number.isFinite(totalUsage) || !Number.isFinite(systemUsage) || systemUsage <= 0) {
+    return undefined;
+  }
+  return { totalUsage, systemUsage };
+}
+
+export function computeContainerResourceSample(stats: DockerStatsSample, previousCpu?: ContainerCpuSnapshot): ContainerResourceSample {
+  const hasDockerPrecpu = (stats.precpu_stats?.system_cpu_usage ?? 0) > 0;
+  const previousTotal = hasDockerPrecpu
+    ? (stats.precpu_stats?.cpu_usage?.total_usage ?? 0)
+    : (previousCpu?.totalUsage ?? 0);
+  const previousSystem = hasDockerPrecpu
+    ? (stats.precpu_stats?.system_cpu_usage ?? 0)
+    : (previousCpu?.systemUsage ?? 0);
+  const cpuDelta = previousSystem > 0 ? (stats.cpu_stats?.cpu_usage?.total_usage ?? 0) - previousTotal : 0;
+  const systemDelta = previousSystem > 0 ? (stats.cpu_stats?.system_cpu_usage ?? 0) - previousSystem : 0;
   const cpuCapacityCores = stats.cpu_stats?.online_cpus || 1;
   // Both deltas must be positive: a container restart resets the counters and would otherwise yield
   // a negative percentage.
@@ -54,4 +75,33 @@ export function computeContainerResourceSample(stats: DockerStatsSample): Contai
     networkTxBytes: networkTotals.tx,
     readAt: stats.read ?? new Date().toISOString()
   };
+}
+
+/**
+ * Retains the previous cgroup CPU reading per running container so callers can query Docker's
+ * `/stats?stream=false&one-shot=true` without paying Docker's 1-second blocking double-sample on
+ * every poll. Falls back transparently when Docker already populates `precpu_stats`.
+ */
+export class ContainerStatsTracker {
+  private readonly previousByContainer = new Map<string, ContainerCpuSnapshot>();
+
+  constructor(private readonly maxEntries = 512) {}
+
+  sample(containerKey: string, stats: DockerStatsSample): ContainerResourceSample {
+    const previous = this.previousByContainer.get(containerKey);
+    const current = extractContainerCpuSnapshot(stats);
+    if (current) {
+      this.previousByContainer.delete(containerKey);
+      this.previousByContainer.set(containerKey, current);
+      if (this.previousByContainer.size > this.maxEntries) {
+        const oldest = this.previousByContainer.keys().next().value;
+        if (oldest !== undefined) this.previousByContainer.delete(oldest);
+      }
+    }
+    return computeContainerResourceSample(stats, previous);
+  }
+
+  clear(containerKey: string) {
+    this.previousByContainer.delete(containerKey);
+  }
 }

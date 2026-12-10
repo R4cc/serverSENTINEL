@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.12.10 - 2026-12-10
+
+- Optimized Minecraft server runtime performance, startup speed, connectivity, and latency sensitivity across both local and remote nodes:
+  - Added heap-adaptive Aikar G1GC defaults, matched `-Xms4G -Xmx4G` initial memory defaults, `-XX:+PerfDisableSharedMem` Docker safepoint I/O protection, `-XX:+DisableExplicitGC`, `-XX:+UseStringDeduplication`, `-XX:+UseNUMA`, `-Djava.net.preferIPv4Addresses=true`, and JDK 19+ Dynamic AppCDS caching (`cache/.serversentinel-cds.jsa`) while preserving all operator JVM overrides and raising the Java arguments limit to 2048 characters.
+  - Applied container-level Linux network sysctl tuning (`somaxconn`, TCP keepalive, fast FIN cleanup, `tcp_slow_start_after_idle=0`) and raised `nofile` limits to 65536 with automatic fallback on restricted Docker daemons.
+  - Provisioned new Minecraft servers with `use-native-transport=true`, `sync-chunk-writes=false`, `network-compression-threshold=256`, and `region-file-compression=lz4` on Minecraft 1.20.5+.
+  - Reduced container startup, restart, and monitoring overhead by switching Docker stats polling to non-blocking `one-shot=true` with per-container CPU delta tracking, removing duplicate container inspects, shortening start/restart stability polling, caching the TCP RTT probe archive, and adding dual-stack IPv4/IPv6 Minecraft Query with fail-fast route errors and per-instance preferred-endpoint caching.
+
 ## 26.12.9 - 2026-12-09
 
 - Dependency updates: the Docker runtime image now builds from Alpine 3.25, and Fastify plugins (`@fastify/compress`, `@fastify/helmet`, `@fastify/websocket`), `ws`, Vite, the CodeMirror editor packages, `lucide-react`, and the Cascadia Code font received minor and patch updates.

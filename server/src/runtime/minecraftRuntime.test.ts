@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import type { ManagedServer } from "../types.js";
+import {
+  DEFAULT_MINECRAFT_JAVA_ARGS,
+  buildOptimizedMinecraftJavaArgv,
+  defaultMinecraftServerProperties,
+  detectJavaMajorVersion,
+  isUnsupportedHostTuningError,
+  minecraftContainerCommand,
+  parseMaxHeapMb
+} from "./minecraftRuntime.js";
+
+function testServer(overrides: Partial<ManagedServer> = {}): ManagedServer {
+  return {
+    id: "00000000-0000-4000-8000-000000000001",
+    nodeId: "local",
+    displayName: "Survival",
+    serverDir: "/data/servers/survival",
+    dockerContainer: "serversentinel-survival",
+    dockerImage: "eclipse-temurin:21-jre",
+    dockerPorts: "25565:25565/tcp,25566:25566/udp",
+    javaArgs: DEFAULT_MINECRAFT_JAVA_ARGS,
+    runtimeProfile: {
+      minecraftVersion: "1.21.4",
+      runtimeType: "paper",
+      runtimeVersion: "132",
+      javaMajorVersion: 21,
+      jarProvider: "papermc",
+      jarArtifact: { filename: "paper.jar" },
+      compatibilityStatus: "compatible",
+      resolvedAt: "2026-01-01T00:00:00.000Z"
+    },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
+
+describe("minecraftRuntime optimizations", () => {
+  it("parses effective maximum heap from the last -Xmx argument", () => {
+    expect(parseMaxHeapMb(["-Xms2G", "-Xmx4G"])).toBe(4096);
+    expect(parseMaxHeapMb(["-Xmx4G", "-Xmx16384M"])).toBe(16384);
+    expect(parseMaxHeapMb(["-Xmx524288k"])).toBe(512);
+    expect(parseMaxHeapMb(["-Xms2G"])).toBeNull();
+  });
+
+  it("detects Java major version from standard runtime images without guessing unknown custom images", () => {
+    expect(detectJavaMajorVersion("eclipse-temurin:21-jre", 17)).toBe(21);
+    expect(detectJavaMajorVersion("eclipse-temurin:17-jre", 21)).toBe(17);
+    expect(detectJavaMajorVersion("eclipse-temurin:25-jre", 21)).toBe(25);
+    expect(detectJavaMajorVersion("registry.example/my-custom-java:latest", 21)).toBeUndefined();
+    expect(detectJavaMajorVersion(undefined, 21)).toBe(21);
+  });
+
+  it("injects Aikar G1GC tuning, Docker safepoint protection, IPv4 DNS preference, and JDK 21 AppCDS", () => {
+    const argv = buildOptimizedMinecraftJavaArgv(testServer());
+
+    expect(argv).toContain("-XX:+UseG1GC");
+    expect(argv).toContain("-XX:+ParallelRefProcEnabled");
+    expect(argv).toContain("-XX:+DisableExplicitGC");
+    expect(argv).toContain("-XX:+AlwaysPreTouch");
+    expect(argv).toContain("-XX:G1NewSizePercent=30");
+    expect(argv).toContain("-XX:G1MaxNewSizePercent=40");
+    expect(argv).toContain("-XX:G1HeapRegionSize=8M");
+    expect(argv).toContain("-XX:+PerfDisableSharedMem");
+    expect(argv).toContain("-XX:+UseStringDeduplication");
+    expect(argv).toContain("-XX:+UseNUMA");
+    expect(argv).toContain("-Djava.net.preferIPv4Addresses=true");
+    expect(argv).toContain("-XX:+AutoCreateSharedArchive");
+    expect(argv).toContain("-XX:SharedArchiveFile=cache/.serversentinel-cds.jsa");
+    // Operator args always land last so HotSpot honors explicit overrides.
+    expect(argv.slice(-2)).toEqual(["-Xms4G", "-Xmx4G"]);
+  });
+
+  it("switches G1GC parameters to Aikar's large-heap profile at 12 GiB and above", () => {
+    const argv = buildOptimizedMinecraftJavaArgv(testServer({ javaArgs: "-Xms12G -Xmx12G" }));
+
+    expect(argv).toContain("-XX:G1NewSizePercent=40");
+    expect(argv).toContain("-XX:G1MaxNewSizePercent=50");
+    expect(argv).toContain("-XX:G1HeapRegionSize=16M");
+    expect(argv).toContain("-XX:G1ReservePercent=15");
+    expect(argv).toContain("-XX:InitiatingHeapOccupancyPercent=20");
+  });
+
+  it("omits JDK 19+ AppCDS flags on Java 17 and unrecognized custom images", () => {
+    const java17 = buildOptimizedMinecraftJavaArgv(testServer({ dockerImage: "eclipse-temurin:17-jre" }));
+    const customImage = buildOptimizedMinecraftJavaArgv(testServer({ dockerImage: "registry.example/custom:latest" }));
+
+    expect(java17).not.toContain("-XX:+AutoCreateSharedArchive");
+    expect(customImage).not.toContain("-XX:+AutoCreateSharedArchive");
+  });
+
+  it("respects operator GC selection and individual flag overrides", () => {
+    const zgcArgv = buildOptimizedMinecraftJavaArgv(testServer({
+      javaArgs: "-Xms8G -Xmx8G -XX:+UseZGC -XX:+ZGenerational -XX:-PerfDisableSharedMem -Djava.net.preferIPv4Addresses=false"
+    }));
+
+    expect(zgcArgv).not.toContain("-XX:+UseG1GC");
+    expect(zgcArgv).not.toContain("-XX:+AlwaysPreTouch");
+    expect(zgcArgv).not.toContain("-XX:+AutoCreateSharedArchive");
+    expect(zgcArgv).not.toContain("-XX:+PerfDisableSharedMem");
+    expect(zgcArgv).toContain("-XX:-PerfDisableSharedMem");
+    expect(zgcArgv).toContain("-XX:+DisableExplicitGC");
+    expect(zgcArgv).not.toContain("-Djava.net.preferIPv4Addresses=true");
+    expect(zgcArgv).toContain("-Djava.net.preferIPv4Addresses=false");
+
+    const customG1 = buildOptimizedMinecraftJavaArgv(testServer({
+      javaArgs: "-Xms4G -Xmx4G -XX:MaxGCPauseMillis=75 -Xshare:off"
+    }));
+    expect(customG1).not.toContain("-XX:MaxGCPauseMillis=200");
+    expect(customG1).toContain("-XX:MaxGCPauseMillis=75");
+    expect(customG1).not.toContain("-XX:+AutoCreateSharedArchive");
+  });
+
+  it("builds a non-login sh -c entrypoint that prepares cache/ and forwards argv", () => {
+    const cmd = minecraftContainerCommand(testServer());
+
+    expect(cmd[0]).toBe("sh");
+    expect(cmd[1]).toBe("-c");
+    expect(cmd[2]).toContain("mkdir -p cache");
+    expect(cmd[3]).toBe("serversentinel-entrypoint");
+    expect(cmd[4]).toBe("paper.jar");
+    expect(cmd).toContain("-XX:+UseG1GC");
+  });
+
+  it("produces optimized server.properties defaults and gates LZ4 region compression on MC 1.20.5+", () => {
+    expect(defaultMinecraftServerProperties("25565", 25566, "1.21.4")).toEqual({
+      "server-port": "25565",
+      "enable-query": "true",
+      "query.port": "25566",
+      "use-native-transport": "true",
+      "sync-chunk-writes": "false",
+      "network-compression-threshold": "256",
+      "region-file-compression": "lz4"
+    });
+
+    expect(defaultMinecraftServerProperties("25565", 25566, "1.20.4")).toEqual({
+      "server-port": "25565",
+      "enable-query": "true",
+      "query.port": "25566",
+      "use-native-transport": "true",
+      "sync-chunk-writes": "false",
+      "network-compression-threshold": "256"
+    });
+  });
+
+  it("classifies unsupported sysctl/ulimit daemon rejections narrowly", () => {
+    expect(isUnsupportedHostTuningError(new Error("invalid sysctl 'net.ipv4.tcp_slow_start_after_idle'"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("conflicting options: host network mode cannot set sysctls"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("error setting rlimit nofile: operation not permitted"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("Bind for 0.0.0.0:25565 failed: port is already allocated"))).toBe(false);
+    expect(isUnsupportedHostTuningError(new Error("No such image: eclipse-temurin:21-jre"))).toBe(false);
+  });
+});

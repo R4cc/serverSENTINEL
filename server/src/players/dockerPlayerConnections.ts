@@ -82,9 +82,22 @@ function internalMinecraftPort(server: ManagedServer) {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 65_535 ? parsed : 25_565;
 }
 
+let cachedProbeArchive: Promise<Buffer> | undefined;
+
+function loadProbeArchive() {
+  if (!cachedProbeArchive) {
+    cachedProbeArchive = readFile(probeHostPath)
+      .then((binary) => executableTarArchive(probeContainerPath.slice("/tmp/".length), binary))
+      .catch((error) => {
+        cachedProbeArchive = undefined;
+        throw error;
+      });
+  }
+  return cachedProbeArchive;
+}
+
 async function installProbe(containerId: string) {
-  const binary = await readFile(probeHostPath);
-  const archive = executableTarArchive(probeContainerPath.slice("/tmp/".length), binary);
+  const archive = await loadProbeArchive();
   await dockerBufferBodyRequest(
     "PUT",
     `/containers/${encodeURIComponent(containerId)}/archive?path=${encodeURIComponent("/tmp")}`,

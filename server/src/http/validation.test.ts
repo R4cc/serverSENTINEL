@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionalBoundedInteger, validateRuntimeActionReason } from "./validation.js";
+import { optionalBoundedInteger, validateJavaArgs, validateRuntimeActionReason } from "./validation.js";
 
 describe("optionalBoundedInteger", () => {
   it("accepts an omitted or bounded whole-number query value", () => {
@@ -34,5 +34,15 @@ describe("validateRuntimeActionReason", () => {
     expect(validateRuntimeActionReason("x".repeat(500))).toHaveLength(500);
     expect(() => validateRuntimeActionReason("x".repeat(501))).toThrow("cannot exceed 500 characters");
     expect(() => validateRuntimeActionReason("maintenance\u0000window")).toThrow("unsupported control characters");
+  });
+});
+
+describe("validateJavaArgs", () => {
+  it("defaults empty arguments to matched heap bounds and allows full GC tuning flag sets up to 2048 chars", () => {
+    expect(validateJavaArgs("")).toBe("-Xms4G -Xmx4G");
+    const fullAikar = "-Xms8G -Xmx8G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -Dusing.aikars.flags=https://mcflags.emc.gs -Daikars.new.flags=true";
+    expect(fullAikar.length).toBeGreaterThan(512);
+    expect(validateJavaArgs(fullAikar)).toBe(fullAikar);
+    expect(() => validateJavaArgs(`-Xmx4G ${"a".repeat(2045)}`)).toThrow("unsafe shell characters");
   });
 });

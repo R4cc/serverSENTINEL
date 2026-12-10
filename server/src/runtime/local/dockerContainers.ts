@@ -8,18 +8,24 @@ import { config } from "../../config.js";
 import { dockerHostPortBindings, openContainedFile, parseDockerPorts, validateExistingInsideServer } from "../../core.js";
 import { readServerConfiguration, writeServerConfiguration } from "./configurationFiles.js";
 import { consoleLogLineLimit, readConsoleLogTail } from "../../consoleLogs.js";
-import { validateDockerImageName, validateJavaArgs } from "../../http/validation.js";
+import { validateDockerImageName } from "../../http/validation.js";
 import { dockerContainerName } from "../../storage/serverIdentity.js";
 import { serverLogFields } from "../../servers/serverLogFields.js";
 import { summarizeRuntimeExit } from "../../runtimeErrors.js";
 import { containerConfigHash, isManagedContainer, isManagedContainerFor, managedContainerLabels, type ContainerLabels } from "../containerLabels.js";
-import { computeContainerResourceSample } from "../containerStats.js";
+import { ContainerStatsTracker } from "../containerStats.js";
 import { defaultDockerImageForMinecraftVersion } from "@serversentinel/contracts";
 import { runtimeProfileForServer, runtimeTarget } from "../profile.js";
 import { dockerAvailable, dockerBufferRequest, dockerJsonRequest, dockerLogTailMaxBytes, dockerRequest, isMissingDockerNetworkError, sendDockerContainerStdinLine } from "../../docker/dockerClient.js";
 import { dockerStopQuery, dockerStopRequestTimeoutMs } from "../../docker/dockerDaemon.js";
 import { stripDockerLogHeaders } from "../../docker/dockerLogs.js";
-import { shellQuote } from "../../docker/shell.js";
+import {
+  DEFAULT_MINECRAFT_JAVA_ARGS,
+  MINECRAFT_RUNTIME_OPTIMIZATION_VERSION,
+  isUnsupportedHostTuningError,
+  minecraftContainerCommand,
+  minecraftContainerHostTuning
+} from "../minecraftRuntime.js";
 import { durationSince, errorLogFields, logError, logInfo, logWarn } from "../../logging.js";
 import { minecraftTerminalConfigFingerprint } from "../terminal.js";
 import { updateServerPropertiesText } from "./../serverProperties.js";
@@ -187,6 +193,10 @@ export async function inspectDockerContainer(server: ManagedServer) {
   }
 }
 
+const localContainerStatsTracker = new ContainerStatsTracker();
+const currentContainerInspectCacheTtlMs = 30_000;
+let cachedCurrentContainerInspect: { key: string; value: DockerContainerInspect | null; expiresAt: number } | undefined;
+
 function dockerRuntimeConfigHashInput(server: ManagedServer, options: { includeTerminal: boolean; restartPolicy: "no" | "unless-stopped" }) {
   const targetRuntime = runtimeTarget(server);
   return {
@@ -196,12 +206,13 @@ function dockerRuntimeConfigHashInput(server: ManagedServer, options: { includeT
     ...(serverDockerVolumeSubpath(server) ? { volumeSubpath: serverDockerVolumeSubpath(server) } : {}),
     ports: server.dockerPorts || "25565:25565/tcp",
     serverJar: targetRuntime.serverJar,
-    javaArgs: server.javaArgs || "-Xms2G -Xmx4G",
+    javaArgs: server.javaArgs || DEFAULT_MINECRAFT_JAVA_ARGS,
     ...(options.includeTerminal ? { terminal: minecraftTerminalConfigFingerprint() } : {}),
     restartPolicy: options.restartPolicy,
     // Docker only accepts a stop timeout at create time, so it belongs in the hash: a container
     // built with the old grace period has to be replaced before the new one takes effect.
-    stopTimeoutSeconds: config.minecraftStopTimeoutSeconds
+    stopTimeoutSeconds: config.minecraftStopTimeoutSeconds,
+    optimizationVersion: MINECRAFT_RUNTIME_OPTIMIZATION_VERSION
   };
 }
 
@@ -232,10 +243,17 @@ function currentContainerId() {
   return process.env.HOSTNAME || "";
 }
 
-export async function currentContainerInspect() {
+export async function currentContainerInspect(options: { bypassCache?: boolean } = {}) {
   const id = currentContainerId();
   if (!id) return null;
-  return dockerRequest<DockerContainerInspect>("GET", `/containers/${encodeURIComponent(id)}/json`, 200);
+  const cacheKey = `${config.dockerSocket}:${id}`;
+  const now = Date.now();
+  if (!options.bypassCache && cachedCurrentContainerInspect?.key === cacheKey && cachedCurrentContainerInspect.expiresAt > now) {
+    return cachedCurrentContainerInspect.value;
+  }
+  const value = await dockerRequest<DockerContainerInspect>("GET", `/containers/${encodeURIComponent(id)}/json`, 200);
+  cachedCurrentContainerInspect = { key: cacheKey, value, expiresAt: now + currentContainerInspectCacheTtlMs };
+  return value;
 }
 
 export function dockerNetworkingConfigFromInspect(inspect?: Pick<DockerContainerInspect, "NetworkSettings"> | null): DockerNetworkingConfig | undefined {
@@ -258,7 +276,11 @@ async function currentContainerNetworkingConfig() {
   return dockerNetworkingConfigFromInspect(await currentContainerInspect().catch(() => null));
 }
 
-export async function ensureDockerContainer(server: ManagedServer, preferredNetworkingConfig?: DockerNetworkingConfig) {
+export async function ensureDockerContainer(
+  server: ManagedServer,
+  preferredNetworkingConfig?: DockerNetworkingConfig,
+  prefetchedExisting?: DockerContainerInspect | null
+) {
   // Old daemons can ignore unknown mount options. Refuse before changing any
   // existing container rather than exposing the volume root as a fallback.
   await requireVolumeSubpathSupport(server);
@@ -272,7 +294,7 @@ export async function ensureDockerContainer(server: ManagedServer, preferredNetw
     dockerRuntimeConfigHash(server, { includeTerminal: false, restartPolicy: "unless-stopped" }),
     dockerRuntimeConfigHash(server, { includeTerminal: true, restartPolicy: "unless-stopped" })
   ]);
-  const existing = await inspectDockerContainer(server);
+  const existing = prefetchedExisting === undefined ? await inspectDockerContainer(server) : prefetchedExisting;
   let networkingConfig = preferredNetworkingConfig;
   if (existing) {
     const refusal = containerOwnershipRefusal(server, existing.Config?.Labels, "control");
@@ -306,44 +328,47 @@ export async function ensureDockerContainer(server: ManagedServer, preferredNetw
   const image = validateDockerImageName(server.dockerImage || defaultDockerImageForMinecraftVersion(runtimeTarget(server).minecraftVersion));
   await ensureDockerImage(image);
   const { exposedPorts, portBindings } = parseDockerPorts(server.dockerPorts || "25565:25565/tcp");
-  const javaArgs = validateJavaArgs(server.javaArgs || "-Xms2G -Xmx4G");
-  const quotedServerJar = shellQuote(runtime.serverJar);
-  const command = `test -f ${quotedServerJar} || { echo "serverSENTINEL could not find ${runtime.serverJar} in $(pwd)" >&2; ls -la >&2; exit 66; }; exec java ${javaArgs} -jar ${quotedServerJar} nogui`;
+  const command = minecraftContainerCommand(server);
   const workingDir = serverDockerWorkingDir(server);
   const bindTarget = serverDockerBindTarget(server);
+  const baseHostConfig = {
+    Privileged: false,
+    PortBindings: portBindings,
+    RestartPolicy: { Name: "no" },
+    Mounts: [
+      {
+        Type: serverDockerMountSource(server) === config.serversDockerVolume ? "volume" : "bind",
+        Source: serverDockerMountSource(server),
+        Target: bindTarget,
+        ...(serverDockerVolumeSubpath(server) ? { VolumeOptions: { Subpath: serverDockerVolumeSubpath(server), NoCopy: true } } : {})
+      }
+    ]
+  };
+  const resolvedNetworkingConfig = networkingConfig ?? await currentContainerNetworkingConfig();
+  const createPayload = (withHostTuning: boolean) => ({
+    Image: image,
+    WorkingDir: workingDir,
+    Cmd: command,
+    StdinOnce: false,
+    AttachStdout: true,
+    AttachStderr: true,
+    ...minecraftContainerCreateSettings(),
+    ExposedPorts: exposedPorts,
+    HostConfig: withHostTuning ? { ...baseHostConfig, ...minecraftContainerHostTuning() } : baseHostConfig,
+    NetworkingConfig: resolvedNetworkingConfig,
+    Labels: managedContainerLabels(server.id, expectedConfigHash)
+  });
 
   logInfo({ ...serverLogFields(server), image, workingDir, action: "create_container" }, "Creating Minecraft runtime container");
+  const createPath = `/containers/create?name=${encodeURIComponent(dockerContainerName(server))}`;
   try {
-    await dockerJsonRequest(
-      "POST",
-      `/containers/create?name=${encodeURIComponent(dockerContainerName(server))}`,
-      {
-        Image: image,
-        WorkingDir: workingDir,
-        Cmd: ["sh", "-lc", command],
-        StdinOnce: false,
-        AttachStdout: true,
-        AttachStderr: true,
-        ...minecraftContainerCreateSettings(),
-        ExposedPorts: exposedPorts,
-        HostConfig: {
-          Privileged: false,
-          PortBindings: portBindings,
-          RestartPolicy: { Name: "no" },
-          Mounts: [
-            {
-              Type: serverDockerMountSource(server) === config.serversDockerVolume ? "volume" : "bind",
-              Source: serverDockerMountSource(server),
-              Target: bindTarget,
-              ...(serverDockerVolumeSubpath(server) ? { VolumeOptions: { Subpath: serverDockerVolumeSubpath(server), NoCopy: true } } : {})
-            }
-          ]
-        },
-        NetworkingConfig: networkingConfig ?? await currentContainerNetworkingConfig(),
-        Labels: managedContainerLabels(server.id, expectedConfigHash)
-      },
-      [201]
-    );
+    try {
+      await dockerJsonRequest("POST", createPath, createPayload(true), [201]);
+    } catch (error) {
+      if (!isUnsupportedHostTuningError(error)) throw error;
+      logWarn({ ...serverLogFields(server), action: "create_container", ...errorLogFields(error) }, "Docker daemon rejected container network/ulimit tuning; retrying without host tuning");
+      await dockerJsonRequest("POST", createPath, createPayload(false), [201]);
+    }
     logInfo({ ...serverLogFields(server), action: "create_container", durationMs: durationSince(startedAt), status: "succeeded" }, "Minecraft runtime container created");
   } catch (error) {
     logError({ ...serverLogFields(server), action: "create_container", durationMs: durationSince(startedAt), status: "failed", ...errorLogFields(error) }, "Docker container creation failed");
@@ -351,25 +376,31 @@ export async function ensureDockerContainer(server: ManagedServer, preferredNetw
   }
 }
 
-export async function dockerStatus(server: ManagedServer) {
+export async function dockerStatusWithInspect(server: ManagedServer) {
   if (!dockerControlConfigured(server)) {
     return {
-      configured: false,
-      available: dockerAvailable(),
-      controllable: false,
-      state: "unknown" as DockerState,
-      message: "No Docker integration is configured for this managed server instance"
+      details: null as DockerContainerInspect | null,
+      status: {
+        configured: false,
+        available: dockerAvailable(),
+        controllable: false,
+        state: "unknown" as DockerState,
+        message: "No Docker integration is configured for this managed server instance"
+      }
     };
   }
 
   if (!dockerAvailable()) {
     return {
-      configured: true,
-      available: false,
-      controllable: false,
-      state: "unknown" as DockerState,
-      container: dockerContainerName(server),
-      message: "Docker socket is not mounted"
+      details: null as DockerContainerInspect | null,
+      status: {
+        configured: true,
+        available: false,
+        controllable: false,
+        state: "unknown" as DockerState,
+        container: dockerContainerName(server),
+        message: "Docker socket is not mounted"
+      }
     };
   }
 
@@ -380,36 +411,46 @@ export async function dockerStatus(server: ManagedServer) {
     // A managed container is only created on the first start, so a server that was just imported or
     // created lands here, and reporting it as unknown blocked mod changes until someone started it.
     return {
-      configured: true,
-      available: true,
-      controllable: Boolean(server.dockerMountSource && runtimeTarget(server).serverJar),
-      state: "unknown" as DockerState,
-      running: false,
-      container: dockerContainerName(server),
-      message: server.dockerMountSource && runtimeTarget(server).serverJar
-        ? "Managed container will be created on start"
-        : "Configured container does not exist"
+      details: null as DockerContainerInspect | null,
+      status: {
+        configured: true,
+        available: true,
+        controllable: Boolean(server.dockerMountSource && runtimeTarget(server).serverJar),
+        state: "unknown" as DockerState,
+        running: false,
+        container: dockerContainerName(server),
+        message: server.dockerMountSource && runtimeTarget(server).serverJar
+          ? "Managed container will be created on start"
+          : "Configured container does not exist"
+      }
     };
   }
   const owned = isManagedContainerFor(details.Config?.Labels, server.id);
   if (owned) await reconcileDockerRestartPolicy(server, details);
   const mountValid = dockerContainerMountValid(server, details);
   return {
-    configured: true,
-    available: true,
-    controllable: owned && mountValid,
-    state: details.State?.Status ?? "unknown",
-    running: Boolean(details.State?.Running),
-    container: dockerContainerName(server),
-    name: details.Name?.replace(/^\//, ""),
-    message: !owned
-      ? isManagedContainer(details.Config?.Labels)
-        ? "A same-named Docker container belongs to a different managed server"
-        : "A same-named Docker container exists but is not managed by serverSENTINEL"
-      : !mountValid
-        ? "Managed container has an incompatible server volume mount"
-        : undefined
+    details,
+    status: {
+      configured: true,
+      available: true,
+      controllable: owned && mountValid,
+      state: details.State?.Status ?? "unknown",
+      running: Boolean(details.State?.Running),
+      container: dockerContainerName(server),
+      name: details.Name?.replace(/^\//, ""),
+      message: !owned
+        ? isManagedContainer(details.Config?.Labels)
+          ? "A same-named Docker container belongs to a different managed server"
+          : "A same-named Docker container exists but is not managed by serverSENTINEL"
+        : !mountValid
+          ? "Managed container has an incompatible server volume mount"
+          : undefined
+    }
   };
+}
+
+export async function dockerStatus(server: ManagedServer) {
+  return (await dockerStatusWithInspect(server)).status;
 }
 
 export async function dockerAction(server: ManagedServer, action: "start" | "stop" | "restart") {
@@ -429,7 +470,7 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
         const refusal = containerOwnershipRefusal(server, existing.Config?.Labels, "control");
         if (refusal) throw new Error(refusal);
       } else {
-        await ensureDockerContainer(server);
+        await ensureDockerContainer(server, undefined, existing);
       }
     } else if (action === "restart") {
       await ensureDockerContainer(server);
@@ -458,19 +499,24 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
     } catch (error) {
       if ((action !== "start" && action !== "restart") || !isMissingDockerNetworkError(error)) throw error;
       const existing = await inspectDockerContainer(server);
-      const networkingConfig = minecraftContainerNetworkingConfig(existing, await currentContainerInspect().catch(() => null));
+      const networkingConfig = minecraftContainerNetworkingConfig(existing, await currentContainerInspect({ bypassCache: true }).catch(() => null));
       logWarn({ ...serverLogFields(server), action }, "Recreating managed Docker container after its network attachment became stale");
       await removeManagedDockerContainer(server);
-      await ensureDockerContainer(server, networkingConfig);
+      await ensureDockerContainer(server, networkingConfig, null);
       await requestAction();
     }
     if (action === "start" || action === "restart") {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      const status = await dockerStatus(server);
-      if (!status.running) {
-        logWarn({ ...serverLogFields(server), action, durationMs: durationSince(startedAt), status: status.state }, "Runtime container exited unexpectedly after action");
-        const logs = await dockerRecentLogs(server).catch(() => "");
-        throw new Error(summarizeRuntimeExit(action, logs));
+      // Two short checks catch rapid startup exits (bad JVM flags, missing jar) in ~250ms while
+      // cutting healthy start response latency from 1.5s to 0.5s.
+      let status = await dockerStatus(server);
+      for (const delayMs of [250, 250]) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        status = await dockerStatus(server);
+        if (!status.running) {
+          logWarn({ ...serverLogFields(server), action, durationMs: durationSince(startedAt), status: status.state }, "Runtime container exited unexpectedly after action");
+          const logs = await dockerRecentLogs(server).catch(() => "");
+          throw new Error(summarizeRuntimeExit(action, logs));
+        }
       }
       logInfo({ ...serverLogFields(server), action, durationMs: durationSince(startedAt), status: status.state }, "Runtime container action completed");
       return status;
@@ -484,7 +530,11 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
   }
 }
 
-export async function dockerCommandInputCapability(server: ManagedServer, currentStatus?: Awaited<ReturnType<typeof dockerStatus>>) {
+export async function dockerCommandInputCapability(
+  server: ManagedServer,
+  currentStatus?: Awaited<ReturnType<typeof dockerStatus>>,
+  prefetchedDetails?: DockerContainerInspect | null
+) {
   if (!dockerControlConfigured(server) || !dockerAvailable()) {
     return {
       available: false,
@@ -500,7 +550,7 @@ export async function dockerCommandInputCapability(server: ManagedServer, curren
     };
   }
 
-  const details = await inspectDockerContainer(server);
+  const details = prefetchedDetails === undefined ? await inspectDockerContainer(server) : prefetchedDetails;
   if (!details) {
     return {
       available: false,
@@ -538,11 +588,11 @@ export async function sendDockerStdinCommand(server: ManagedServer, command: str
     throw new Error("Docker integration is not configured; mount /var/run/docker.sock to enable console input");
   }
 
-  const status = await dockerStatus(server);
+  const { status, details } = await dockerStatusWithInspect(server);
   if (!status.running) {
     throw new Error("The Minecraft runtime container must be running before commands can be sent");
   }
-  const capability = await dockerCommandInputCapability(server, status);
+  const capability = await dockerCommandInputCapability(server, status, details);
   if (!capability.available) {
     throw new Error(capability.message);
   }
@@ -590,8 +640,10 @@ export async function dockerResourceStats(server: ManagedServer) {
       message: "Docker container stats are not configured for this server"
     };
   }
-  const status = await dockerStatus(server);
+  const { status, details } = await dockerStatusWithInspect(server);
+  const statsKey = details?.Id || dockerContainerName(server);
   if (!status.running) {
+    localContainerStatsTracker.clear(statsKey);
     return {
       available: false,
       running: false,
@@ -608,7 +660,7 @@ export async function dockerResourceStats(server: ManagedServer) {
   try {
     stats = await dockerRequest<DockerStats>(
       "GET",
-      `/containers/${encodeURIComponent(dockerContainerName(server))}/stats?stream=false`,
+      `/containers/${encodeURIComponent(dockerContainerName(server))}/stats?stream=false&one-shot=true`,
       200
     );
   } catch (error) {
@@ -626,7 +678,7 @@ export async function dockerResourceStats(server: ManagedServer) {
   return {
     available: true,
     running: true,
-    ...computeContainerResourceSample(stats),
+    ...localContainerStatsTracker.sample(statsKey, stats),
     container: dockerContainerName(server)
   };
 }

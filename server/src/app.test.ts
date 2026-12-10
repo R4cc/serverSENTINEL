@@ -1130,6 +1130,20 @@ describe("Minecraft Query endpoint resolution", () => {
       expect.objectContaining({ host: "172.20.0.1", port: 32566, source: "published-host" })
     ]);
   });
+
+  it("includes IPv6 container and gateway endpoints for IPv6-enabled Docker networks", async () => {
+    const { resolveMinecraftQueryEndpoints } = await import("./queryEndpoint.js");
+    const endpoints = resolveMinecraftQueryEndpoints(server(), {}, {
+      NetworkSettings: { Networks: { app: { NetworkID: "net1", GlobalIPv6Address: "fd00::5", IPv6Gateway: "fd00::1" } } }
+    }, {
+      NetworkSettings: { Networks: { app: { NetworkID: "net1", GlobalIPv6Address: "fd00::2", IPv6Gateway: "fd00::1" } } }
+    });
+
+    expect(endpoints).toEqual([
+      expect.objectContaining({ host: "fd00::5", port: 25566, source: "container-network" }),
+      expect.objectContaining({ host: "fd00::1", port: 32566, source: "published-host" })
+    ]);
+  });
 });
 
 describe("Minecraft Docker network preservation", () => {

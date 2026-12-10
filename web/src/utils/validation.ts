@@ -75,7 +75,7 @@ export function validateDockerPorts(value: string): string | null {
 export function validateJavaArgs(value: string): string | null {
   const args = value.trim();
   if (!args) return null;
-  if (args.length > 512) return "Java arguments must be 512 characters or fewer.";
+  if (args.length > 2048) return "Java arguments must be 2048 characters or fewer.";
   if (/[\r\n;&|`$<>\\]/.test(args)) return "Java arguments cannot contain shell metacharacters.";
   return null;
 }

@@ -7,7 +7,7 @@ import { durationSince, logInfo, logOperationFailure, logWarn } from "../logging
 import { optionalStrictBoolean } from "../http/validation.js";
 import { ensureManagedServerDirectory, readServers } from "./store.js";
 import { allocateQueryPort, assertUniqueDockerHostPorts, dockerPortsWithManagedEntries, findExistingServerPortConflict, findProvisionPortConflict, normalizeManagedPorts, portConflictMessage, queryPortEntry, type CreateServerInput } from "./ports.js";
-import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, ensureDockerContainer, inspectDockerContainer, minecraftContainerNetworkingConfig, readLatestServerLog, removeManagedDockerContainer, sendDockerStdinCommand, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, inspectDockerContainer, minecraftContainerNetworkingConfig, readLatestServerLog, removeManagedDockerContainer, sendDockerStdinCommand, updateServerProperties } from "../runtime/local/dockerContainers.js";
 import { serverLogFields } from "./serverLogFields.js";
 import { dockerAvailable } from "../docker/dockerClient.js";
 import { publicServerStatus } from "./publicViews.js";
@@ -162,11 +162,12 @@ export async function localDeleteServer(server: ManagedServer, input: unknown) {
 }
 
 export async function localServerStatus(server: ManagedServer) {
-  const [latestLogPath, docker] = await Promise.all([
+  const [latestLogPath, dockerResult] = await Promise.all([
     validateExistingInsideServer(server, "logs/latest.log").catch(() => ""),
-    dockerStatus(server)
+    dockerStatusWithInspect(server)
   ]);
-  const commandInput = await dockerCommandInputCapability(server, docker);
+  const { status: docker, details } = dockerResult;
+  const commandInput = await dockerCommandInputCapability(server, docker, details);
   return publicServerStatus({
     server,
     docker,

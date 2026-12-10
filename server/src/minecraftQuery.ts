@@ -1,5 +1,6 @@
 import dgram from "node:dgram";
 import { randomBytes } from "node:crypto";
+import { isIPv6 } from "node:net";
 
 type MinecraftQueryMetrics = {
   responding: true;
@@ -249,8 +250,15 @@ async function receiveFullStat(socket: dgram.Socket, sessionId: Buffer, deadline
   }
 }
 
+const nonRetryableNetworkErrors = new Set(["ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "EAFNOSUPPORT"]);
+
+function isNonRetryableNetworkError(error: unknown) {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === "string" && nonRetryableNetworkErrors.has(code);
+}
+
 async function queryAttempt(host: string, port: number, timeoutMs: number) {
-  const socket = dgram.createSocket("udp4");
+  const socket = dgram.createSocket(isIPv6(host) ? "udp6" : "udp4");
   const sessionId = randomBytes(4);
   const deadline = Date.now() + timeoutMs;
   try {
@@ -267,13 +275,14 @@ async function queryAttempt(host: string, port: number, timeoutMs: number) {
   }
 }
 
-export async function queryMinecraftServer(host: string, port: number, timeoutMs = 1500, attempts = 3): Promise<MinecraftQueryMetrics> {
+export async function queryMinecraftServer(host: string, port: number, timeoutMs = 1_000, attempts = 2): Promise<MinecraftQueryMetrics> {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       return await queryAttempt(host, port, timeoutMs);
     } catch (error) {
       lastError = error;
+      if (isNonRetryableNetworkError(error)) break;
     }
   }
   if (lastError instanceof MinecraftQueryError) throw lastError;

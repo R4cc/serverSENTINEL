@@ -246,7 +246,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
     const commandConfirmedRunning = Boolean((result as { running?: boolean; docker?: { running?: boolean } } | undefined)?.running
       || (result as { docker?: { running?: boolean } } | undefined)?.docker?.running);
 
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     let status: { docker?: { running?: boolean } };
     try {
       status = await this.serverStatus(server) as { docker?: { running?: boolean } };

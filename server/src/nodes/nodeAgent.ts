@@ -11,7 +11,15 @@ import WebSocket from "ws";
 import { defaultDockerImageForMinecraftVersion, EXPORT_ARTIFACT_TYPE, EXPORT_MANIFEST_ENTRY, EXPORT_SCHEMA_VERSION, serverRuntimeDefinition, type NodeUpdateFailure, type NodeUpdateFailureStage } from "@serversentinel/contracts";
 import { config, maxServerPort, minServerPort } from "../config.js";
 import { containerConfigHash, isManagedContainerFor, managedContainerLabels } from "../runtime/containerLabels.js";
-import { computeContainerResourceSample, type DockerStatsSample } from "../runtime/containerStats.js";
+import { ContainerStatsTracker, type DockerStatsSample } from "../runtime/containerStats.js";
+import {
+  DEFAULT_MINECRAFT_JAVA_ARGS,
+  MINECRAFT_RUNTIME_OPTIMIZATION_VERSION,
+  defaultMinecraftServerProperties,
+  isUnsupportedHostTuningError,
+  minecraftContainerCommand,
+  minecraftContainerHostTuning
+} from "../runtime/minecraftRuntime.js";
 import { isValidServerPort, queryPortEntry } from "../servers/ports.js";
 import { planServerUpdate } from "../servers/serverUpdatePlan.js";
 import { storageSpaceForPath } from "../servers/storageSpace.js";
@@ -23,7 +31,7 @@ import { readServerConfiguration, writeServerConfiguration } from "../runtime/lo
 import { dockerAvailable, dockerBufferRequest, dockerErrorMessage, dockerJsonRequest, dockerLogTailMaxBytes, dockerReachable, dockerRequest, isMissingDockerNetworkError, sendDockerContainerStdinLine } from "../docker/dockerClient.js";
 import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
 import { DockerLogTextDecoder, stripDockerLogHeaders } from "../docker/dockerLogs.js";
-import { javaArgsToArgv, requireStrictBoolean, validateDockerContainerName, validateDockerImageName, validateJavaArgs, validateModrinthProjectId, validateModrinthVersionId, validateRuntimeJarFilename } from "../http/validation.js";
+import { requireStrictBoolean, validateDockerContainerName, validateDockerImageName, validateJavaArgs, validateModrinthProjectId, validateModrinthVersionId, validateRuntimeJarFilename } from "../http/validation.js";
 import { ModHashCache } from "../modHashCache.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { registerShutdownHandlers } from "../shutdown.js";
@@ -68,6 +76,9 @@ import { exportArchiveCompressionLevel } from "../exportCompression.js";
 
 type NodeIdentity = { nodeId: string; nodeSecret: string };
 const modHashCache = new ModHashCache(1_000);
+const nodeContainerStatsTracker = new ContainerStatsTracker();
+const currentContainerInspectCacheTtlMs = 30_000;
+let cachedCurrentContainerInspect: { key: string; value: NodeContainerInspect; expiresAt: number } | undefined;
 type NodeUpdateRequest = {
   image?: string;
 };
@@ -280,13 +291,14 @@ function runtimeConfigHashInput(server: ManagedServer, options: { includeTermina
     image: validateDockerImageName(server.dockerImage || defaultDockerImageForMinecraftVersion(targetRuntime.minecraftVersion)),
     ports: server.dockerPorts || "25565:25565/tcp",
     serverJar: validateRuntimeJarFilename(targetRuntime.serverJar || serverRuntimeDefinition(targetRuntime.runtimeType).serverJarFilename),
-    javaArgs: validateJavaArgs(server.javaArgs || "-Xms2G -Xmx4G"),
+    javaArgs: validateJavaArgs(server.javaArgs || DEFAULT_MINECRAFT_JAVA_ARGS),
     timeZone: config.timeZone,
     ...(options.includeTerminal ? { terminal: minecraftTerminalConfigFingerprint() } : {}),
     ...(options.includeRestartPolicy ? { restartPolicy: "no" } : {}),
     // Docker only accepts a stop timeout at create time, so it belongs in the hash: a container
     // built with the old grace period has to be replaced before the new one takes effect.
-    stopTimeoutSeconds: config.minecraftStopTimeoutSeconds
+    stopTimeoutSeconds: config.minecraftStopTimeoutSeconds,
+    optimizationVersion: MINECRAFT_RUNTIME_OPTIMIZATION_VERSION
   };
 }
 
@@ -350,29 +362,26 @@ async function createContainer(server: ManagedServer, networkingConfig?: NodeNet
   const binds = [`${root}:/data`];
   const { exposedPorts, portBindings } = parseDockerPorts(server.dockerPorts ?? "25565:25565/tcp");
   const command = minecraftContainerCommand(server);
-  await dockerJsonRequest("POST", `/containers/create?name=${encodeURIComponent(validateDockerContainerName(containerName(server)))}`, {
+  const resolvedNetworkingConfig = networkingConfig ?? minecraftContainerNetworkingConfig(await inspectCurrentContainer().catch(() => null));
+  const baseHostConfig = { Binds: binds, PortBindings: portBindings, RestartPolicy: { Name: "no" } };
+  const createPayload = (withHostTuning: boolean) => ({
     Image: image,
     WorkingDir: "/data",
     Cmd: command,
     ...minecraftContainerCreateSettings(config.timeZone),
     ExposedPorts: exposedPorts,
-    HostConfig: { Binds: binds, PortBindings: portBindings, RestartPolicy: { Name: "no" } },
-    NetworkingConfig: networkingConfig ?? minecraftContainerNetworkingConfig(await inspectCurrentContainer().catch(() => null)),
+    HostConfig: withHostTuning ? { ...baseHostConfig, ...minecraftContainerHostTuning() } : baseHostConfig,
+    NetworkingConfig: resolvedNetworkingConfig,
     Labels: managedContainerLabels(server.id, runtimeConfigHash(server))
-  }, 201);
-}
-
-function minecraftContainerCommand(server: ManagedServer) {
-  const targetRuntime = runtimeTarget(server);
-  const serverJar = validateRuntimeJarFilename(targetRuntime.serverJar ?? serverRuntimeDefinition(targetRuntime.runtimeType).serverJarFilename);
-  return [
-    "sh",
-    "-c",
-    "server_jar=$1; shift; if [ ! -f \"$server_jar\" ]; then printf '%s\\n' \"serverSENTINEL could not find $server_jar in $(pwd)\" >&2; ls -la >&2; exit 66; fi; exec java \"$@\" -jar \"$server_jar\" nogui",
-    "serversentinel-entrypoint",
-    serverJar,
-    ...javaArgsToArgv(server.javaArgs ?? "-Xms2G -Xmx4G")
-  ];
+  });
+  const createPath = `/containers/create?name=${encodeURIComponent(validateDockerContainerName(containerName(server)))}`;
+  try {
+    await dockerJsonRequest("POST", createPath, createPayload(true), 201);
+  } catch (error) {
+    if (!isUnsupportedHostTuningError(error)) throw error;
+    console.warn(`Docker daemon rejected container network/ulimit tuning for ${containerName(server)}; retrying without host tuning: ${error instanceof Error ? error.message : String(error)}`);
+    await dockerJsonRequest("POST", createPath, createPayload(false), 201);
+  }
 }
 
 async function removeManagedContainer(server: ManagedServer) {
@@ -415,7 +424,7 @@ async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?
 
 async function recreateContainerAfterMissingNetwork(server: ManagedServer) {
   const details = await inspectOrMissing(server);
-  const networkingConfig = minecraftContainerNetworkingConfig(details, await inspectCurrentContainer().catch(() => null));
+  const networkingConfig = minecraftContainerNetworkingConfig(details, await inspectCurrentContainer({ bypassCache: true }).catch(() => null));
   await removeManagedContainer(server);
   await createContainer(server, networkingConfig);
 }
@@ -490,7 +499,7 @@ function createdServerRecord(input: CreateInput, resolvedRuntime: ServerRuntimeP
   parseDockerPorts(dockerPorts);
   const dockerContainer = validateDockerContainerName(input.dockerContainer?.trim() || defaultServerContainerName(id));
   const dockerImageName = validateDockerImageName(input.dockerImage?.trim() || defaultDockerImageForMinecraftVersion(runtimeProfile.minecraftVersion));
-  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || "-Xms2G -Xmx4G");
+  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || DEFAULT_MINECRAFT_JAVA_ARGS);
   const server: ManagedServer = {
     id,
     nodeId: input.nodeId || "",
@@ -516,7 +525,7 @@ async function createServer(input: CreateInput, signal?: AbortSignal) {
   if (!runtimeDefinition.managedProvisioning) throw new Error(`${runtimeDefinition.displayName} provisioning is not available on this node yet`);
   if (!displayName || displayName.length > 80 || !selectedRuntime.minecraftVersion) throw new Error("Display name and Minecraft version are required");
   if (input.acceptEula !== true) throw new Error("Minecraft EULA acceptance is required");
-  validateJavaArgs(input.javaArgs?.trim() || "-Xms2G -Xmx4G");
+  validateJavaArgs(input.javaArgs?.trim() || DEFAULT_MINECRAFT_JAVA_ARGS);
   const { defaultServerJarProvider } = await import("../runtime/serverJarProvider.js");
   const resolvedRuntime = await defaultServerJarProvider.resolveServerJar({
     runtimeType: selectedRuntime.runtimeType,
@@ -528,11 +537,9 @@ async function createServer(input: CreateInput, signal?: AbortSignal) {
   await mkdir(await serverRoot(server), { recursive: true });
   await mkdir(await inside(server, runtimeDefinition.contentDirectory, false), { recursive: true });
   await mkdir(await inside(server, "logs", false), { recursive: true });
-  await writeFile(await writableInside(server, "server.properties"), serializeServerProperties({
-    "server-port": serverPort,
-    "enable-query": "true",
-    "query.port": String(queryPort)
-  }), { flag: "wx" }).catch((e: any) => { if (e.code !== "EEXIST") throw e; });
+  await writeFile(await writableInside(server, "server.properties"), serializeServerProperties(
+    defaultMinecraftServerProperties(serverPort, queryPort, server.runtimeProfile.minecraftVersion)
+  ), { flag: "wx" }).catch((e: any) => { if (e.code !== "EEXIST") throw e; });
   await writeFile(await writableInside(server, "eula.txt"), `eula=${input.acceptEula ? "true" : "false"}\n`, "utf8");
   await writeFile(await writableInside(server, "logs/latest.log"), "", { flag: "a" });
   await downloadServerJar(server, signal);
@@ -683,11 +690,15 @@ async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeCont
 async function resourceStats(server: ManagedServer, details?: NodeContainerInspect | null) {
   const inspected = assertContainerOwnership(server, details === undefined ? await inspectOrMissing(server) : details);
   const running = inspected?.State?.Running === true;
-  if (!running) return { available: true, running: false, cpuPercent: 0, memoryUsageBytes: 0, memoryLimitBytes: 0, networkRxBytes: 0, networkTxBytes: 0, sampledAt: new Date().toISOString() };
+  const statsKey = inspected?.Id || containerName(server);
+  if (!running) {
+    nodeContainerStatsTracker.clear(statsKey);
+    return { available: true, running: false, cpuPercent: 0, memoryUsageBytes: 0, memoryLimitBytes: 0, networkRxBytes: 0, networkTxBytes: 0, sampledAt: new Date().toISOString() };
+  }
   const name = encodeURIComponent(containerName(server));
-  const stats = await dockerRequest<DockerStatsSample>("GET", `/containers/${name}/stats?stream=false`);
+  const stats = await dockerRequest<DockerStatsSample>("GET", `/containers/${name}/stats?stream=false&one-shot=true`);
   // `readAt` is dropped deliberately: the node protocol reports its own `sampledAt` wall-clock stamp.
-  const { readAt: _readAt, ...sample } = computeContainerResourceSample(stats);
+  const { readAt: _readAt, ...sample } = nodeContainerStatsTracker.sample(statsKey, stats);
   return {
     available: true,
     running: true,
@@ -836,10 +847,17 @@ function currentContainerId() {
   return process.env.HOSTNAME || "";
 }
 
-async function inspectCurrentContainer() {
+async function inspectCurrentContainer(options: { bypassCache?: boolean } = {}) {
   const id = currentContainerId();
   if (!id) return {} as NodeContainerInspect;
-  return dockerRequest<NodeContainerInspect>("GET", `/containers/${encodeURIComponent(id)}/json`, 200);
+  const cacheKey = `${config.dockerSocket}:${id}`;
+  const now = Date.now();
+  if (!options.bypassCache && cachedCurrentContainerInspect?.key === cacheKey && cachedCurrentContainerInspect.expiresAt > now) {
+    return cachedCurrentContainerInspect.value;
+  }
+  const value = await dockerRequest<NodeContainerInspect>("GET", `/containers/${encodeURIComponent(id)}/json`, 200);
+  cachedCurrentContainerInspect = { key: cacheKey, value, expiresAt: now + currentContainerInspectCacheTtlMs };
+  return value;
 }
 
 function cleanContainerName(name?: string) {

@@ -77,10 +77,14 @@ async function withLifecycleLock<T>(server: ManagedServer, operation: () => Prom
 
 async function waitForRuntimeState(server: ManagedServer, running: boolean, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs;
+  const delays = [150, 250, 500];
+  let attempt = 0;
   while (Date.now() <= deadline) {
     const observed = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
     if (observed === running) return true;
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const delayMs = delays[Math.min(attempt, delays.length - 1)];
+    attempt += 1;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   return false;
 }

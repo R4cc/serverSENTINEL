@@ -41,6 +41,15 @@ Existing whole-volume containers are replaced with isolated mounts when next sta
 
 Artifact download, content-directory creation, metadata writing, Docker/container configuration, start, stop, restart, recovery, console, files, schedules, and query handling consume the canonical profile. Both the panel-local and remote-node paths use the same runtime-neutral terminology and capability checks.
 
+#### Performance, startup, and connectivity defaults
+
+Local and remote nodes build managed Minecraft containers through the same launch profile (`server/src/runtime/minecraftRuntime.ts`):
+
+- **JVM tuning**: New servers default to matched heap bounds (`-Xms4G -Xmx4G`) to avoid stop-the-world heap expansion pauses. Unless an operator selects a different garbage collector or overrides individual flags, the launcher injects heap-adaptive Aikar G1GC flags (`>= 12 GiB` vs `< 12 GiB`), `-XX:+PerfDisableSharedMem` (eliminating Docker `/tmp/hsperfdata` safepoint stalls), `-XX:+DisableExplicitGC`, `-XX:+UseStringDeduplication`, `-XX:+UseNUMA`, and `-Djava.net.preferIPv4Addresses=true` (avoiding outbound IPv6 DNS timeouts inside IPv4 Docker bridges while keeping dual-stack inbound sockets). On Java 19+ images (`eclipse-temurin:21-jre`, `25-jre`), Dynamic AppCDS (`-XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=cache/.serversentinel-cds.jsa`) caches parsed classes inside `cache/` (already excluded from exports) to speed up repeated startups.
+- **Container network and FD tuning**: Managed containers apply namespaced Linux socket tuning (`net.core.somaxconn=4096`, TCP keepalive `60/10/6`, `net.ipv4.tcp_fin_timeout=15`, `net.ipv4.tcp_slow_start_after_idle=0`) and raise `nofile` to `65536`. If a host daemon rejects sysctls or ulimits (such as host networking or rootless setups), container creation logs a warning and retries cleanly without them.
+- **Provisioning `server.properties` defaults**: Newly provisioned servers enable `use-native-transport=true`, disable synchronous chunk `fsync()` stalls (`sync-chunk-writes=false`), keep `network-compression-threshold=256`, and enable `region-file-compression=lz4` on Minecraft 1.20.5+.
+- **Low-overhead observations**: Docker resource collection uses `/stats?stream=false&one-shot=true` with per-container CPU delta tracking instead of blocking Docker Engine for 1 second per poll. Minecraft Query supports dual-stack IPv4/IPv6 endpoints, fails fast on unreachable-route errors, and remembers the last working endpoint per container instance.
+
 #### Shutdown
 
 A serverSENTINEL restart sends the Minecraft `stop` command and only falls back to `docker stop` if the console route fails, so the world is saved by Minecraft itself. Every other way a container can be stopped bypasses that: a plain stop from the panel, a `docker stop` from the shell, and the stop the daemon issues to all of its containers when Docker is restarted or upgraded. Those deliver SIGTERM to the JVM, whose shutdown hook saves and closes the world, and Docker kills it if it has not exited within the container's stop timeout.

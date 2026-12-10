@@ -12,6 +12,7 @@ import { assertRuntimeArtifactUrl, maxRuntimeArtifactBytes, readRuntimeArtifact,
 import { runtimeProfileForServer, type ServerJarProvider } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
 import { ensureDockerContainer, removeManagedDockerContainer, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { DEFAULT_MINECRAFT_JAVA_ARGS, defaultMinecraftServerProperties } from "../runtime/minecraftRuntime.js";
 import { serverLogFields } from "./serverLogFields.js";
 
 import { ensureInsideServer, writeContainedFile } from "../core.js";
@@ -108,11 +109,7 @@ async function createServerFiles(
   report?.(45, `Downloading ${runtime.displayName} server runtime`);
   await downloadServerJar(server);
   report?.(65, "Writing Minecraft configuration");
-  await updateServerProperties(server, {
-    "server-port": serverPort,
-    "enable-query": "true",
-    "query.port": String(queryPort)
-  });
+  await updateServerProperties(server, defaultMinecraftServerProperties(serverPort, queryPort, server.runtimeProfile.minecraftVersion));
   await writeContainedFile(server, "eula.txt", `# Managed by serverSENTINEL\n# Only set true if you accept the Minecraft EULA.\neula=${acceptEula ? "true" : "false"}\n`);
   await writeVersionMetadataFile(server);
   await writeFile(ensureInsideServer(server, "logs/latest.log"), "", { flag: "a" });
@@ -170,7 +167,7 @@ export async function createManagedServer(input: CreateServerInput, report?: (pr
   assertNodePortsAvailable(existingServers, localNodeId, dockerPorts, { ignoreJobId: jobId });
   const dockerContainer = validateDockerContainerName(input.dockerContainer?.trim() || defaultServerContainerName(id));
   const dockerImage = validateDockerImageName(input.dockerImage?.trim() || defaultDockerImageForMinecraftVersion(runtimeProfileForRecord.minecraftVersion));
-  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || "-Xms2G -Xmx4G");
+  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || DEFAULT_MINECRAFT_JAVA_ARGS);
 
   const now = new Date().toISOString();
   const server: ManagedServer = {
