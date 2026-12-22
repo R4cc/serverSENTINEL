@@ -669,6 +669,44 @@ describe("remote node Docker container recreation", () => {
     );
   });
 
+  it("recreates the container without host tuning when the host rejects it at start", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    let created = 0;
+    let running = false;
+    let startAttempts = 0;
+    mockDockerJsonRequest.mockImplementation(async () => { created += 1; return {}; });
+    mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/containers/serversentinel-survival/json") {
+        if (!created) throw new Error("No such container");
+        return {
+          Id: `container-${created}`,
+          State: { Status: running ? "running" : "created", Running: running },
+          Config: { Labels: managedContainerLabels(server.id, "hash"), OpenStdin: true, AttachStdin: true },
+          HostConfig: { RestartPolicy: { Name: "no" } }
+        };
+      }
+      if (method === "POST" && path === "/containers/serversentinel-survival/start") {
+        startAttempts += 1;
+        if (startAttempts === 1) throw new Error("OCI runtime create failed: error setting rlimit type 7: operation not permitted");
+        running = true;
+      }
+      return {};
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const status = await hooks.handleCommand("server.start", { server }) as { docker: { running: boolean } };
+
+    expect(status.docker.running).toBe(true);
+    expect(startAttempts).toBe(2);
+    const hostConfigs = mockDockerJsonRequest.mock.calls.map((call: unknown[]) => (call[2] as { HostConfig: Record<string, unknown> }).HostConfig);
+    expect(hostConfigs).toHaveLength(2);
+    expect(hostConfigs[0].Ulimits).toBeDefined();
+    expect(hostConfigs[1].Ulimits).toBeUndefined();
+    expect(hostConfigs[1].Sysctls).toBeUndefined();
+    expect(hostConfigs[1].Binds).toEqual(hostConfigs[0].Binds);
+  });
+
   it("carries custom networks across a stopped port-edit recreate", async () => {
     mockDockerAvailable = true;
     mockDockerJsonRequest.mockResolvedValue({});

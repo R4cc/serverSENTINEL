@@ -156,7 +156,10 @@ export function validateRuntimeActionReason(reason: unknown, options: { required
 export function validateJavaArgs(args: unknown) {
   const value = typeof args === "string" ? args.trim() : "";
   if (!value) return "-Xms4G -Xmx4G";
-  if (value.length > 2048 || /[\r\n;&|`$<>\\]/.test(value)) {
+  if (value.length > 2048) {
+    badRequest("Java arguments must be 2048 characters or fewer");
+  }
+  if (/[\r\n;&|`$<>\\]/.test(value)) {
     badRequest("Java arguments contain unsafe shell characters");
   }
   // Quotes are legitimate inside an argument, and argv tokenization below parses them directly.
