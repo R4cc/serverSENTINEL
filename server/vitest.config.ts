@@ -1,6 +1,10 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
-  // Preserve mock history behavior from Vitest 4.
-  test: { clearMocks: false }
+  test: {
+    // Preserve mock history behavior from Vitest 4.
+    clearMocks: false,
+    // Compiled tests left behind by an older build are stale copies, not part of the suite.
+    exclude: [...configDefaults.exclude, "dist/**"]
+  }
 });

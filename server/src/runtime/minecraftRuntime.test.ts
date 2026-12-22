@@ -50,9 +50,18 @@ describe("minecraftRuntime optimizations", () => {
     expect(detectJavaMajorVersion("eclipse-temurin:25-jre", 21)).toBe(25);
     expect(detectJavaMajorVersion("registry.example/my-custom-java:latest", 21)).toBeUndefined();
     expect(detectJavaMajorVersion(undefined, 21)).toBe(21);
+    expect(detectJavaMajorVersion("localhost:5000/azul/zulu-openjdk:21.0.5-jre", 17)).toBe(21);
+    expect(detectJavaMajorVersion("itzg/minecraft-server:2024.1.0-java17", 21)).toBe(17);
   });
 
-  it("injects Aikar G1GC tuning, Docker safepoint protection, IPv4 DNS preference, and JDK 21 AppCDS", () => {
+  it("does not mistake another image's version tag for a Java version", () => {
+    for (const image of ["ubuntu:22.04", "itzg/minecraft-server:2024.1.0", "registry.example/survival:26.1", "ghcr.io/graalvm/graalvm-ce:22.3.3"]) {
+      expect(detectJavaMajorVersion(image, 21), image).toBeUndefined();
+      expect(buildOptimizedMinecraftJavaArgv(testServer({ dockerImage: image }))).not.toContain("-XX:+AutoCreateSharedArchive");
+    }
+  });
+
+  it("injects Aikar G1GC tuning, Docker safepoint protection, and JDK 21 AppCDS", () => {
     const argv = buildOptimizedMinecraftJavaArgv(testServer());
 
     expect(argv).toContain("-XX:+UseG1GC");
@@ -65,7 +74,6 @@ describe("minecraftRuntime optimizations", () => {
     expect(argv).toContain("-XX:+PerfDisableSharedMem");
     expect(argv).toContain("-XX:+UseStringDeduplication");
     expect(argv).toContain("-XX:+UseNUMA");
-    expect(argv).toContain("-Djava.net.preferIPv4Addresses=true");
     expect(argv).toContain("-XX:+AutoCreateSharedArchive");
     expect(argv).toContain("-XX:SharedArchiveFile=cache/.serversentinel-cds.jsa");
     // Operator args always land last so HotSpot honors explicit overrides.
@@ -92,7 +100,7 @@ describe("minecraftRuntime optimizations", () => {
 
   it("respects operator GC selection and individual flag overrides", () => {
     const zgcArgv = buildOptimizedMinecraftJavaArgv(testServer({
-      javaArgs: "-Xms8G -Xmx8G -XX:+UseZGC -XX:+ZGenerational -XX:-PerfDisableSharedMem -Djava.net.preferIPv4Addresses=false"
+      javaArgs: "-Xms8G -Xmx8G -XX:+UseZGC -XX:+ZGenerational -XX:-PerfDisableSharedMem"
     }));
 
     expect(zgcArgv).not.toContain("-XX:+UseG1GC");
@@ -101,8 +109,6 @@ describe("minecraftRuntime optimizations", () => {
     expect(zgcArgv).not.toContain("-XX:+PerfDisableSharedMem");
     expect(zgcArgv).toContain("-XX:-PerfDisableSharedMem");
     expect(zgcArgv).toContain("-XX:+DisableExplicitGC");
-    expect(zgcArgv).not.toContain("-Djava.net.preferIPv4Addresses=true");
-    expect(zgcArgv).toContain("-Djava.net.preferIPv4Addresses=false");
 
     const customG1 = buildOptimizedMinecraftJavaArgv(testServer({
       javaArgs: "-Xms4G -Xmx4G -XX:MaxGCPauseMillis=75 -Xshare:off"
@@ -148,6 +154,7 @@ describe("minecraftRuntime optimizations", () => {
     expect(isUnsupportedHostTuningError(new Error("invalid sysctl 'net.ipv4.tcp_slow_start_after_idle'"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("conflicting options: host network mode cannot set sysctls"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("error setting rlimit nofile: operation not permitted"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("runc create failed: open sysctl net.ipv4.tcp_slow_start_after_idle file: no such file or directory"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("Bind for 0.0.0.0:25565 failed: port is already allocated"))).toBe(false);
     expect(isUnsupportedHostTuningError(new Error("No such image: eclipse-temurin:21-jre"))).toBe(false);
   });

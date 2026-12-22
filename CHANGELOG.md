@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.11 - 2026-12-22
+
+- Fixed servers that could not start on hosts that refuse the network and open-file tuning added in 26.12.10, such as rootless Docker or older kernels. Docker often reports this only when the container starts, so the panel and nodes now recreate the container without the tuning at that point too.
+- Fixed custom Docker images being mistaken for a recent Java version because of a number in their tag, such as `ubuntu:22.04`. An older Java in such an image was given a startup flag it does not know and refused to start.
+- Java arguments that are too long now say so instead of reporting unsafe shell characters, and a launch option that Java ignores is no longer added.
+
 ## 26.12.10 - 2026-12-10
 
 - Optimized Minecraft server runtime performance, startup speed, connectivity, and latency sensitivity across both local and remote nodes:

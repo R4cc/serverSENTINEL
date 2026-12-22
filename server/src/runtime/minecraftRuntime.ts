@@ -49,7 +49,7 @@ export function minecraftContainerHostTuning() {
 /**
  * Detects Docker daemon rejections caused by host-restricted sysctls or ulimits
  * (for example host networking, rootless Docker, or older kernels) so container
- * creation can gracefully fall back without masking real errors such as port conflicts.
+ * creation and startup can gracefully fall back without masking real errors such as port conflicts.
  */
 export function isUnsupportedHostTuningError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
@@ -113,14 +113,19 @@ export function parseMaxHeapMb(argv: readonly string[]): number | null {
   return result;
 }
 
+/** Images whose leading tag number is the Java major version, such as `eclipse-temurin:21-jre`. */
+const javaDistributionTag = /(?:temurin|openjdk|jdk|jre|corretto|zulu|liberica|sapmachine)[^/:]*:(\d+)(?:[.\-_]|$)/i;
+
 /**
  * Determines the Java major version for a server container. Returns `undefined` for
- * unrecognized custom images so JDK-version-specific flags are never emitted blindly.
+ * unrecognized custom images so JDK-version-specific flags are never emitted blindly: a number in
+ * any other image's tag (`ubuntu:22.04`, `itzg/minecraft-server:2024.1.0`) is that image's own
+ * version, and an older JVM refuses to start when handed a flag it does not know.
  */
 export function detectJavaMajorVersion(dockerImage?: string, profileJavaMajorVersion?: number): number | undefined {
   const image = dockerImage?.trim();
   if (!image) return profileJavaMajorVersion;
-  const tagMatch = /:(\d+)(?:[.\-_]|$)/.exec(image);
+  const tagMatch = javaDistributionTag.exec(image);
   if (tagMatch) return Number(tagMatch[1]);
   const namedMatch = /(?:java|jdk|jre)[-_]?(\d+)(?:\D|$)/i.exec(image);
   if (namedMatch) return Number(namedMatch[1]);
@@ -130,7 +135,7 @@ export function detectJavaMajorVersion(dockerImage?: string, profileJavaMajorVer
 /**
  * Builds the effective JVM argument vector for a Minecraft server container.
  * Injects Aikar's heap-adaptive G1GC tuning, Docker safepoint I/O protection,
- * low-latency networking defaults, and JDK 19+ Dynamic AppCDS startup caching,
+ * and JDK 19+ Dynamic AppCDS startup caching,
  * while strictly respecting any flag the operator explicitly provided.
  */
 export function buildOptimizedMinecraftJavaArgv(
@@ -189,9 +194,6 @@ export function buildOptimizedMinecraftJavaArgv(
 
   // Multi-socket locality (auto-ignored on single-NUMA Linux hosts).
   addXX("UseNUMA", "-XX:+UseNUMA");
-  // Prefer IPv4 DNS answers for outbound auth/session traffic inside IPv4 Docker bridge networks
-  // without disabling dual-stack inbound IPv6 sockets.
-  addProp("java.net.preferIPv4Addresses", "-Djava.net.preferIPv4Addresses=true");
 
   // Dynamic AppCDS (JDK 19+) caches parsed JDK/library classes in `cache/` (already excluded from
   // exports) and auto-rebuilds when the jar or flags change, accelerating subsequent startups.

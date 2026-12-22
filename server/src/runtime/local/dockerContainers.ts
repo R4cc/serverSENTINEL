@@ -279,7 +279,8 @@ async function currentContainerNetworkingConfig() {
 export async function ensureDockerContainer(
   server: ManagedServer,
   preferredNetworkingConfig?: DockerNetworkingConfig,
-  prefetchedExisting?: DockerContainerInspect | null
+  prefetchedExisting?: DockerContainerInspect | null,
+  options: { hostTuning?: boolean } = {}
 ) {
   // Old daemons can ignore unknown mount options. Refuse before changing any
   // existing container rather than exposing the volume root as a fallback.
@@ -361,11 +362,12 @@ export async function ensureDockerContainer(
 
   logInfo({ ...serverLogFields(server), image, workingDir, action: "create_container" }, "Creating Minecraft runtime container");
   const createPath = `/containers/create?name=${encodeURIComponent(dockerContainerName(server))}`;
+  const hostTuning = options.hostTuning ?? true;
   try {
     try {
-      await dockerJsonRequest("POST", createPath, createPayload(true), [201]);
+      await dockerJsonRequest("POST", createPath, createPayload(hostTuning), [201]);
     } catch (error) {
-      if (!isUnsupportedHostTuningError(error)) throw error;
+      if (!hostTuning || !isUnsupportedHostTuningError(error)) throw error;
       logWarn({ ...serverLogFields(server), action: "create_container", ...errorLogFields(error) }, "Docker daemon rejected container network/ulimit tuning; retrying without host tuning");
       await dockerJsonRequest("POST", createPath, createPayload(false), [201]);
     }
@@ -497,12 +499,20 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
     try {
       await requestAction();
     } catch (error) {
-      if ((action !== "start" && action !== "restart") || !isMissingDockerNetworkError(error)) throw error;
+      // Docker accepts sysctls and ulimits at create time and only applies them when the container
+      // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
+      const unsupportedHostTuning = isUnsupportedHostTuningError(error);
+      if ((action !== "start" && action !== "restart") || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
       const existing = await inspectDockerContainer(server);
       const networkingConfig = minecraftContainerNetworkingConfig(existing, await currentContainerInspect({ bypassCache: true }).catch(() => null));
-      logWarn({ ...serverLogFields(server), action }, "Recreating managed Docker container after its network attachment became stale");
+      logWarn(
+        { ...serverLogFields(server), action, ...errorLogFields(error) },
+        unsupportedHostTuning
+          ? "Recreating managed Docker container without network/ulimit tuning because the host rejected it"
+          : "Recreating managed Docker container after its network attachment became stale"
+      );
       await removeManagedDockerContainer(server);
-      await ensureDockerContainer(server, networkingConfig, null);
+      await ensureDockerContainer(server, networkingConfig, null, { hostTuning: !unsupportedHostTuning });
       await requestAction();
     }
     if (action === "start" || action === "restart") {

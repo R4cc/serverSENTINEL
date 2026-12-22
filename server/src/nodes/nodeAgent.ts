@@ -353,7 +353,7 @@ async function writeVersionMetadata(server: ManagedServer) {
   }, null, 2)}\n`);
 }
 
-async function createContainer(server: ManagedServer, networkingConfig?: NodeNetworkingConfig) {
+async function createContainer(server: ManagedServer, networkingConfig?: NodeNetworkingConfig, hostTuning = true) {
   const targetRuntime = runtimeTarget(server);
   const image = validateDockerImageName(server.dockerImage || defaultDockerImageForMinecraftVersion(targetRuntime.minecraftVersion));
   const { ensureDockerImage } = await import("../docker/dockerImages.js");
@@ -376,9 +376,9 @@ async function createContainer(server: ManagedServer, networkingConfig?: NodeNet
   });
   const createPath = `/containers/create?name=${encodeURIComponent(validateDockerContainerName(containerName(server)))}`;
   try {
-    await dockerJsonRequest("POST", createPath, createPayload(true), 201);
+    await dockerJsonRequest("POST", createPath, createPayload(hostTuning), 201);
   } catch (error) {
-    if (!isUnsupportedHostTuningError(error)) throw error;
+    if (!hostTuning || !isUnsupportedHostTuningError(error)) throw error;
     console.warn(`Docker daemon rejected container network/ulimit tuning for ${containerName(server)}; retrying without host tuning: ${error instanceof Error ? error.message : String(error)}`);
     await dockerJsonRequest("POST", createPath, createPayload(false), 201);
   }
@@ -422,11 +422,11 @@ async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?
   }
 }
 
-async function recreateContainerAfterMissingNetwork(server: ManagedServer) {
+async function recreateContainerAfterFailedStart(server: ManagedServer, hostTuning: boolean) {
   const details = await inspectOrMissing(server);
   const networkingConfig = minecraftContainerNetworkingConfig(details, await inspectCurrentContainer({ bypassCache: true }).catch(() => null));
   await removeManagedContainer(server);
-  await createContainer(server, networkingConfig);
+  await createContainer(server, networkingConfig, hostTuning);
 }
 
 async function requestContainerLifecycleAction(server: ManagedServer, action: "start" | "restart", signal?: AbortSignal) {
@@ -439,9 +439,15 @@ async function requestContainerLifecycleAction(server: ManagedServer, action: "s
   try {
     await request();
   } catch (error) {
-    if (!isMissingDockerNetworkError(error)) throw error;
+    // Docker accepts sysctls and ulimits at create time and only applies them when the container
+    // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
+    const unsupportedHostTuning = isUnsupportedHostTuningError(error);
+    if (!unsupportedHostTuning && !isMissingDockerNetworkError(error)) throw error;
     signal?.throwIfAborted();
-    await recreateContainerAfterMissingNetwork(server);
+    if (unsupportedHostTuning) {
+      console.warn(`Docker host rejected container network/ulimit tuning for ${containerName(server)}; recreating without host tuning: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    await recreateContainerAfterFailedStart(server, !unsupportedHostTuning);
     signal?.throwIfAborted();
     await request();
   }

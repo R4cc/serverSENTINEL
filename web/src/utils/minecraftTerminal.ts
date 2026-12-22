@@ -157,6 +157,11 @@ const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
  * timestamps and severity levels are styled, and bare line feeds become the carriage-return pair
  * a terminal needs to start the next row at column 0 — all in a single scan over the formatted text.
  *
+ * The leading timestamp is dimmed, a WARN line is amber and an ERROR, FATAL or SEVERE line red. Only
+ * lines that open with a `[HH:MM:SS]` stamp are touched, the colours are the terminal theme's own (so
+ * they follow light and dark), and the foreground is restored at the end of the line so nothing bleeds
+ * onward. Colours a plugin printed itself still win, because they come later in the line.
+ *
  * This used to buffer partial lines as well, because it was handed raw stream chunks that could
  * stop mid-line. Lines are framed once now, where the panel numbers them, so everything arriving
  * here is already whole.
@@ -187,24 +192,6 @@ export function minecraftLogToTerminalText(text: string) {
     pos = hasNl ? nl + 1 : len;
   }
   return parts.length === 1 ? parts[0] : parts.join("");
-}
-
-const timestampedLine = /^(\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\])([^\n]*)$/gm;
-
-/**
- * Gives a log line the reading cues every server console has: the leading timestamp is dimmed,
- * and a WARN line is amber and an ERROR, FATAL or SEVERE line red. Only lines that open with a
- * `[HH:MM:SS]` stamp are touched, the colours are the terminal theme's own (so they follow light
- * and dark), and the foreground is restored at the end of the line so nothing bleeds onward.
- * Colours a plugin printed itself still win, because they come later in the line.
- */
-export function minecraftLogLevelsToAnsi(text: string) {
-  if (!text.includes("[")) return text;
-  return text.replace(timestampedLine, (_line, stamp: string, rest: string) => {
-    const level = logLevel.exec(rest)?.[1];
-    const colour = level ? (level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m") : "";
-    return `\x1b[2m${stamp}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`;
-  });
 }
 
 /** Console lines as a reader would copy or save them: formatting codes removed, one line per row. */

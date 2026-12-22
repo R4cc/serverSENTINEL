@@ -90,6 +90,44 @@ describe("Minecraft container host tuning and one-shot stats", () => {
     expect(createCalls[1][2].HostConfig.Ulimits).toBeUndefined();
   });
 
+  it.each(["start", "restart"] as const)("recreates the container without host tuning when the host rejects it on %s", async (action) => {
+    let created = 0;
+    let running = false;
+    let attempts = 0;
+    dockerJsonRequestMock.mockImplementation(async () => { created += 1; return {}; });
+    dockerRequestMock.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path.startsWith("/containers/serversentinel-optimized/json")) {
+        if (!created) throw new Error("No such container");
+        return {
+          Id: `container-${created}`,
+          State: { Status: running ? "running" : "created", Running: running },
+          Config: { Labels: managedContainerLabels(server.id, "hash"), OpenStdin: true, AttachStdin: true },
+          HostConfig: { RestartPolicy: { Name: "no" } },
+          Mounts: [{ Type: "bind", Source: "/data/servers/optimized", Destination: "/data/server" }],
+          NetworkSettings: { Networks: { app: { Aliases: ["survival"] } } }
+        };
+      }
+      if (method === "POST" && path.startsWith(`/containers/serversentinel-optimized/${action}`)) {
+        attempts += 1;
+        if (attempts === 1) throw new Error("OCI runtime create failed: error setting rlimit type 7: operation not permitted");
+        running = true;
+      }
+      return {};
+    });
+    const { dockerAction } = await import("./dockerContainers.js");
+
+    await expect(dockerAction(server, action)).resolves.toMatchObject({ running: true });
+
+    const bodies = dockerJsonRequestMock.mock.calls.map(([, , body]) => body);
+    expect(attempts).toBe(2);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].HostConfig.Ulimits).toBeDefined();
+    expect(bodies[1].HostConfig.Ulimits).toBeUndefined();
+    expect(bodies[1].HostConfig.Sysctls).toBeUndefined();
+    expect(bodies[1].HostConfig.Mounts).toEqual(bodies[0].HostConfig.Mounts);
+    expect(bodies[1].NetworkingConfig.EndpointsConfig).toHaveProperty("app");
+  });
+
   it("uses one-shot Docker stats and computes CPU percent across consecutive polls", async () => {
     const inspect = {
       Id: "container-stats-1",

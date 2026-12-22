@@ -4,7 +4,6 @@ import {
   consumeTerminalTouchScroll,
   minecraftFormattingToAnsi,
   minecraftLogToPlainText,
-  minecraftLogLevelsToAnsi,
   minecraftLogToTerminalText,
   recallNextCommand,
   recallPreviousCommand,
@@ -94,17 +93,17 @@ describe("Minecraft terminal helpers", () => {
   });
 });
 
-describe("minecraftLogLevelsToAnsi", () => {
+describe("minecraftLogToTerminalText log levels", () => {
   it("dims the timestamp and colours warning and error lines, restoring the foreground", () => {
-    expect(minecraftLogLevelsToAnsi("[12:00:01] [Server thread/INFO]: Done"))
+    expect(minecraftLogToTerminalText("[12:00:01] [Server thread/INFO]: Done"))
       .toBe("\x1b[2m[12:00:01]\x1b[22m [Server thread/INFO]: Done");
-    expect(minecraftLogLevelsToAnsi("[12:00:02] [Server thread/WARN]: Can't keep up!"))
+    expect(minecraftLogToTerminalText("[12:00:02] [Server thread/WARN]: Can't keep up!"))
       .toBe("\x1b[2m[12:00:02]\x1b[22m\x1b[33m [Server thread/WARN]: Can't keep up!\x1b[39m");
-    expect(minecraftLogLevelsToAnsi("[12:00:03] [Server thread/ERROR]: Crash"))
+    expect(minecraftLogToTerminalText("[12:00:03] [Server thread/ERROR]: Crash"))
       .toBe("\x1b[2m[12:00:03]\x1b[22m\x1b[31m [Server thread/ERROR]: Crash\x1b[39m");
   });
 
   it("leaves lines without a leading timestamp untouched", () => {
-    expect(minecraftLogLevelsToAnsi("[demo] Starting minecraft server\nplain")).toBe("[demo] Starting minecraft server\nplain");
+    expect(minecraftLogToTerminalText("[demo] Starting minecraft server\nplain")).toBe("[demo] Starting minecraft server\r\nplain");
   });
 });
