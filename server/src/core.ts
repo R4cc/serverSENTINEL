@@ -100,7 +100,18 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function realServerDir(server: ServerPathScope) {
+// Only lookups still in flight are shared, so a root swapped afterwards is always seen.
+const realServerDirLookups = new Map<string, Promise<string>>();
+
+function realServerDir(server: ServerPathScope) {
+  const pending = realServerDirLookups.get(server.serverDir);
+  if (pending) return pending;
+  const lookup = resolveRealServerDir(server).finally(() => realServerDirLookups.delete(server.serverDir));
+  realServerDirLookups.set(server.serverDir, lookup);
+  return lookup;
+}
+
+async function resolveRealServerDir(server: ServerPathScope) {
   const [linkResult, realResult] = await Promise.allSettled([
     lstat(server.serverDir),
     realpath(server.serverDir)

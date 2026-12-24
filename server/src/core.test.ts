@@ -67,6 +67,23 @@ describe("path safety", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it("sees a server root replaced by a symlink right after a shared lookup", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "ss-root-swap-"));
+    try {
+      const serverDir = join(parent, "server");
+      const outsideDir = join(parent, "outside");
+      await expect(Promise.all([1, 2].map(() => validateExistingInsideServer({ serverDir })))).rejects.toThrow();
+      await mkdir(serverDir);
+      await mkdir(outsideDir);
+      await expect(Promise.all([1, 2].map(() => validateExistingInsideServer({ serverDir })))).resolves.toEqual([serverDir, serverDir]);
+      await rm(serverDir, { recursive: true });
+      await symlink(outsideDir, serverDir, process.platform === "win32" ? "junction" : "dir");
+      await expect(validateExistingInsideServer({ serverDir })).rejects.toThrow("symbolic link");
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
   it("rejects writes through a symlinked parent directory", async () => {
     const root = await mkdtemp(join(tmpdir(), "serversentinel-write-"));
     try {
