@@ -46,9 +46,14 @@ function affectsLoadedMods(before: RestartRequiredModSnapshot | undefined, after
   return before?.enabled === true || after?.enabled === true;
 }
 
+/** A project can be present both enabled and disabled; only the enabled copy is loaded. */
+function byIdentity(mods: RestartRequiredModSnapshot[]) {
+  return new Map([...mods].sort((left, right) => Number(left.enabled) - Number(right.enabled)).map((mod) => [mod.identity, mod]));
+}
+
 export function diffModSnapshots(baseline: RestartRequiredModSnapshot[], current: RestartRequiredModSnapshot[]): RestartRequiredChange[] {
-  const before = new Map(baseline.map((mod) => [mod.identity, mod]));
-  const after = new Map(current.map((mod) => [mod.identity, mod]));
+  const before = byIdentity(baseline);
+  const after = byIdentity(current);
   const changes: RestartRequiredChange[] = [];
 
   for (const [identity, original] of before) {
