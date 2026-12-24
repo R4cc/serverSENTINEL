@@ -30,6 +30,7 @@ import { planServerContent } from "./servers/exportContent.js";
 import { config } from "./config.js";
 import { sanitizeScheduleSteps } from "./schedules/steps.js";
 import type { NodeRuntime } from "./nodes/types.js";
+import { localNodeId } from "./nodes/localNodeId.js";
 import { exportArchiveCompressionLevel } from "./exportCompression.js";
 import type { BinaryDownloadResult } from "./nodes/panelConnections.js";
 
@@ -84,6 +85,8 @@ export type ExportPlan = {
    * protocol instead of silently reading whatever happens to sit at that path on the panel.
    */
   openers: Map<string, (sourcePath: string) => Promise<Readable>>;
+  /** The prefixes whose server lives on this host. */
+  localPrefixes?: Set<string>;
   totalBytes: number;
 };
 
@@ -242,6 +245,7 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
     return { key, server, runtime, lockfile, files, serverBytes, serverWarnings };
   });
 
+  const localPrefixes = new Set<string>();
   for (const item of serverPlans) {
     throwIfExportAborted(input.signal);
     for (const warning of item.serverWarnings) warnings.push(warning);
@@ -250,6 +254,7 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
       throw new Error(`Export exceeds the ${Math.floor(config.exportMaxBytes / 1024 / 1024 / 1024)} GiB limit. Deselect the world or export fewer servers.`);
     }
     entries.push(...archiveEntriesForFiles(`servers/${item.key}`, item.files));
+    if (item.server.nodeId === localNodeId) localPrefixes.add(`servers/${item.key}`);
     openers.set(`servers/${item.key}`, async (sourcePath) => {
       throwIfExportAborted(input.signal);
       const downloaded = await item.runtime.downloadFile(item.server, sourcePath);
@@ -294,7 +299,7 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
     type: "file",
     size: manifestBuffer.byteLength
   });
-  return { manifest, entries, synthetic, openers, totalBytes };
+  return { manifest, entries, synthetic, openers, localPrefixes, totalBytes };
 }
 
 function filesForServer(
@@ -324,6 +329,10 @@ function filesForServer(
     }
   }
   return files.sort((left, right) => compareNames(left.relativePath, right.relativePath));
+}
+
+function serverPrefix(entry: FileArchiveEntry) {
+  return entry.archivePath.split("/").slice(0, 2).join("/");
 }
 
 export async function writeExportArchive(path: string, plan: ExportPlan, report?: (progress: number, task: string) => void, signal?: AbortSignal) {
@@ -370,13 +379,13 @@ export async function writeExportArchive(path: string, plan: ExportPlan, report?
       async (entry) => {
         const generated = plan.synthetic.get(entry.archivePath);
         if (generated) return Readable.from([generated]);
-        const prefix = entry.archivePath.split("/").slice(0, 2).join("/");
-        const open = plan.openers.get(prefix);
+        const open = plan.openers.get(serverPrefix(entry));
         if (!open) throw new Error(`No reader is registered for archive member ${entry.archivePath}`);
         return open(entry.sourcePath);
       },
       {
         compressionLevel: exportArchiveCompressionLevel,
+        readAhead: (entry) => plan.localPrefixes?.has(serverPrefix(entry)) === true,
         onInputBytes: (bytes) => {
           processedBytes += bytes;
           reportArchiveProgress();

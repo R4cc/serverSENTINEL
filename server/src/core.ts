@@ -2,7 +2,7 @@ import { type Stats, constants as fsConstants } from "node:fs";
 import { lstat, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 
 export type ServerPathScope = {
   serverDir: string;
@@ -53,6 +53,8 @@ function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string)
 }
 
 export const bulkStreamHighWaterMark = 256 * 1024;
+/** Up to this size, reading a file in one call is cheaper than setting up a stream for it. */
+export const wholeFileReadBytes = 64 * 1024;
 
 const nameCollator = new Intl.Collator();
 
@@ -316,6 +318,14 @@ export async function openContainedReadStream(target: string): Promise<{ stream:
   try {
     stats = await handle.stat();
     if (!stats.isFile()) notRegularFileRefusal();
+    if (stats.size > 0 && stats.size <= wholeFileReadBytes) {
+      const buffer = Buffer.allocUnsafe(stats.size);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead === buffer.length) {
+        await handle.close();
+        return { stream: Readable.from(buffer, { objectMode: false }), size: stats.size, mtime: stats.mtime };
+      }
+    }
   } catch (error) {
     await handle.close();
     throw error;

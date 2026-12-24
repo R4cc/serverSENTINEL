@@ -228,7 +228,7 @@ export async function localDownloadArchive(_server: ManagedServer, entries: File
   return {
     filename,
     size,
-    stream: createZipArchiveStream(entries, undefined, { sizesMayChange: true })
+    stream: createZipArchiveStream(entries, undefined, { sizesMayChange: true, readAhead: () => true })
   };
 }
 
