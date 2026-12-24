@@ -15,15 +15,13 @@ const newlinePattern = /[\r\n]/;
  * Unix socket handshake/teardown overhead across frequent inspect, stats, and log polls while
  * keeping Docker sockets bounded and isolated from outbound HTTP traffic.
  */
-const dockerHttpAgent = typeof http.Agent === "function"
-  ? new http.Agent({
-      keepAlive: true,
-      keepAliveMsecs: 15_000,
-      maxSockets: 64,
-      maxFreeSockets: 16,
-      scheduling: "lifo"
-    })
-  : undefined;
+const dockerHttpAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 64,
+  maxFreeSockets: 16,
+  scheduling: "lifo"
+});
 
 export function dockerAvailable() {
   return existsSync(config.dockerSocket);
@@ -89,11 +87,12 @@ async function dockerSocketRequest(
   const payload = options.payload;
   const statuses = okStatuses(expectedStatus);
   const maxBytes = options.maxBytes ?? config.dockerResponseMaxBytes;
-  return new Promise<Buffer>((resolveRequest, rejectRequest) => {
+  // Only reads share the pool: a reused socket can die as it is written to, and repeating a mutation is unsafe.
+  const send = (agent: http.Agent | false) => new Promise<Buffer>((resolveRequest, rejectRequest) => {
     const request = http.request(
       {
         socketPath: config.dockerSocket,
-        agent: dockerHttpAgent,
+        agent,
         path,
         method,
         timeout: options.timeoutMs ?? 15000,
@@ -106,6 +105,7 @@ async function dockerSocketRequest(
       (response) => {
         const chunks: Buffer[] = [];
         let received = 0;
+        response.on("error", rejectRequest);
         response.on("data", (chunk: Buffer) => {
           received += chunk.byteLength;
           if (received > maxBytes) {
@@ -133,10 +133,15 @@ async function dockerSocketRequest(
     request.on("timeout", () => {
       request.destroy(new Error("Docker socket request timed out"));
     });
-    request.on("error", rejectRequest);
+    request.on("error", (error: NodeJS.ErrnoException) => {
+      const staleSocket = request.reusedSocket && (error.code === "ECONNRESET" || error.code === "EPIPE");
+      if (agent && staleSocket) resolveRequest(send(false));
+      else rejectRequest(error);
+    });
     if (payload !== undefined) request.write(payload);
     request.end();
   });
+  return send(method === "GET" ? dockerHttpAgent : false);
 }
 
 /**
