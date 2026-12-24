@@ -1,5 +1,20 @@
 # Changelog
 
+## 26.12.13 - 2026-12-24
+
+A bug-fix release. Stopped Minecraft containers are recreated on their next start to pick up corrected Java options; world files are not touched.
+
+- **Starting and stopping:** Fixed Java options added in 26.12.10 that kept some servers from starting, mainly with small heaps, custom G1 or experimental flags, or Java agents. A node no longer kills a running server without saving when it replaces its container, servers whose container was deleted start again, and remote starts, large copies and deletes are no longer reported as failed after 15 seconds. Docker start and stop requests no longer fail on a reused connection.
+- **Networking:** New and recreated Minecraft containers no longer copy the panel's or node's own network names and static address.
+- **Nodes:** Failed node updates and server creations are reported and cleaned up. A late connection no longer uses up the join token, and deleting a node removes the data it left behind.
+- **Schedules:** Predicted runs are right across clock changes, malformed cron fields are rejected, and player checks work for stopped servers and after a restart inside a run. The nightly restart template restarts at 04:00 instead of 04:05.
+- **Import, export and files:** Servers with edited settings or Start and Stop schedules can be imported again, and an import restores the exact server JAR that was exported. Downloads survive files that grow meanwhile, and extracting a ZIP replaces each file in one step.
+- **Mods:** Large JARs are no longer cut off after 15 seconds. Fixed required dependencies being skipped or installed twice, wrong restart notices, mod checks that never finished after a Modrinth outage, and more than 100 safe updates failing at once.
+- **Players and timeline:** The player list survives servers above their player limit and brief Docker errors, ping and location fill in on quiet servers, and chat messages or old log lines no longer create timeline events.
+- **Editing files:** Unsaved edits and the open folder survive a short node outage or missed heartbeat, the browser asks before closing a page with unsaved edits, and finished uploads no longer pull you back to another folder.
+- **Web interface:** Reloading keeps the selected server, status is fresh after every action, background jobs survive a failed status check, and a failed sign-out says so. Errors show their real reason instead of "Internal server error". Heap sizes can be typed normally, the ping chart labels no longer overlap, and labels, spacing and small-screen layouts are more consistent.
+- **Security:** Request checks can no longer be bypassed with an encoded path, sign-in is checked before a request body is read, and reverse proxies that forward `ws` or an explicit default port are accepted.
+
 ## 26.12.12 - 2026-12-24
 
 - Broad speed and throughput improvements across storage, streaming, archives, mods, players, schedules, and the web interface:
