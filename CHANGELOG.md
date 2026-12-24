@@ -1,5 +1,17 @@
 # Changelog
 
+## 26.12.15 - 2026-12-24
+
+A console release. Update your nodes too: the fixes for remote servers restarting need the new version on both sides.
+
+- **Live output:** The console of a server on another node keeps following it through stops and restarts, without repeating or losing lines. A slow connection catches up instead of skipping output, and one broken viewer no longer stops the others.
+- **History:** A newly opened console starts with up to 5,000 lines instead of 200.
+- **Reconnecting:** Lost connections are noticed within about 25 seconds, and the console reconnects as soon as your device wakes up or is back online. When Docker or a node is unavailable, it retries at growing intervals and no longer flickers between states.
+- **Commands:** A failed command comes back to the prompt with the real reason. A short interruption no longer clears what you are typing, Enter while another command is sending queues the next one, and two commands in quick succession no longer block each other. Control characters are rejected, because Ctrl+C would have stopped the server.
+- **Display:** Colors no longer run into the following lines, text such as `R&D` and links with `&` stay intact, dark colors are readable, and copied or downloaded output is free of color codes. An empty console says so instead of staying black.
+- **Phones:** Scrolling keeps its momentum, and the prompt no longer triggers zoom in landscape.
+- **Speed:** The page freezes about half as long while loading 25,000 lines, and the panel needs about a quarter of the processor time for large bursts of output.
+
 ## 26.12.14 - 2026-12-24
 
 A second performance release, which also corrects problems introduced by the first one in 26.12.12.
