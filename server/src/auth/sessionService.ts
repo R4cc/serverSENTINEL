@@ -27,6 +27,7 @@ export function normalizeRolePreset(rolePreset?: unknown): RolePreset | undefine
 
 export function buildUserPermissions(input: { rolePreset?: RolePreset; permissions?: unknown[] }, fallback?: StoredUser) {
   if (input.permissions !== undefined) {
+    if (!Array.isArray(input.permissions)) badRequest("Permissions must be a list", { code: "VALIDATION_ERROR" });
     const permissions = normalizePermissions(input.permissions);
     return {
       permissions,
@@ -57,8 +58,8 @@ export function buildUserPermissions(input: { rolePreset?: RolePreset; permissio
   };
 }
 
-export function validatePassword(password?: string) {
-  if (!password || password.length < 8 || password.length > 256) {
+export function validatePassword(password?: unknown) {
+  if (typeof password !== "string" || password.length < 8 || password.length > 256) {
     badRequest("Password must be 8-256 characters", { code: "VALIDATION_ERROR" });
   }
   return password;

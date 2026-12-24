@@ -5,7 +5,8 @@ import { services } from "../appServices.js";
 import { appBuildId, appVersion } from "../buildInfo.js";
 import { dockerReachable } from "../docker/dockerClient.js";
 import { destructiveRateLimit } from "../http/rateLimits.js";
-import { throwHttp } from "../http/errors.js";
+import { badRequest, throwHttp } from "../http/errors.js";
+import { optionalString } from "../storage/valueValidation.js";
 import { isDemoModeRequest, publicUser, requireRequestPermission } from "../auth/sessionService.js";
 
 import { publicNodes, readNodes } from "../nodes/nodeService.js";
@@ -128,10 +129,8 @@ app.get("/api/context", async (request) => {
 
 app.put<{ Body: { modrinthApiKey?: string } }>("/api/settings/modrinth", async (request) => {
   await requireRequestPermission(request, "integrations.manage");
-  const key = request.body.modrinthApiKey?.trim();
-  if (!key) {
-    throw new Error("Modrinth API key is required");
-  }
+  const key = optionalString(request.body.modrinthApiKey, "modrinthApiKey")?.trim();
+  if (!key) badRequest("Modrinth API key is required", { code: "VALIDATION_ERROR" });
   services.settingsRepository.setModrinthApiKey(key);
   logInfo({ action: "configure_modrinth", status: "succeeded" }, "Modrinth API configuration updated");
   return { ok: true, modrinthApiConfigured: true };
@@ -145,8 +144,8 @@ app.put<{ Body: { modrinthApiKey?: string } }>("/api/settings/modrinth", async (
  */
 app.put<{ Body: { accountId?: string; licenseKey?: string } }>("/api/settings/maxmind", async (request) => {
   await requireRequestPermission(request, "integrations.manage");
-  const accountId = request.body?.accountId?.trim() ?? "";
-  const licenseKey = request.body?.licenseKey?.trim() ?? "";
+  const accountId = optionalString(request.body.accountId, "accountId")?.trim() ?? "";
+  const licenseKey = optionalString(request.body.licenseKey, "licenseKey")?.trim() ?? "";
   if (Boolean(accountId) !== Boolean(licenseKey)) {
     throwHttp(400, "MaxMind needs both an account ID and a license key, or neither to clear them.");
   }

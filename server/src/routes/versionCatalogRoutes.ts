@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { requireRequestPermission, requireVersionCatalogAccess } from "../auth/sessionService.js";
+import { badRequest } from "../http/errors.js";
+import { optionalString } from "../storage/valueValidation.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { parseServerRuntimeType, serverJarProvider } from "../servers/provisioning.js";
 
@@ -19,10 +21,8 @@ app.get<{ Params: { runtimeType: string } }>("/api/runtime/:runtimeType/minecraf
 
 app.get<{ Params: { runtimeType: string }; Querystring: { minecraftVersion?: string; refresh?: string } }>("/api/runtime/:runtimeType/versions", async (request) => {
   await requireVersionCatalogAccess(request);
-  const minecraftVersion = request.query.minecraftVersion?.trim();
-  if (!minecraftVersion) {
-    throw new Error("minecraftVersion is required");
-  }
+  const minecraftVersion = optionalString(request.query.minecraftVersion, "minecraftVersion")?.trim();
+  if (!minecraftVersion) badRequest("minecraftVersion is required", { code: "VALIDATION_ERROR" });
   const runtimeType = parseServerRuntimeType(request.params.runtimeType);
   return {
     runtimeType,
@@ -33,15 +33,13 @@ app.get<{ Params: { runtimeType: string }; Querystring: { minecraftVersion?: str
 
 app.post<{ Params: { runtimeType: string }; Body: { minecraftVersion?: string; runtimeVersion?: string; preferStable?: boolean; refresh?: boolean } }>("/api/runtime/:runtimeType/resolve", async (request) => {
   await requireRequestPermission(request, "servers.create");
-  const minecraftVersion = request.body.minecraftVersion?.trim();
-  if (!minecraftVersion) {
-    throw new Error("minecraftVersion is required");
-  }
+  const minecraftVersion = optionalString(request.body.minecraftVersion, "minecraftVersion")?.trim();
+  if (!minecraftVersion) badRequest("minecraftVersion is required", { code: "VALIDATION_ERROR" });
   const runtimeType = parseServerRuntimeType(request.params.runtimeType);
   const runtimeProfile = await serverJarProvider.resolveServerJar({
     runtimeType,
     minecraftVersion,
-    runtimeVersion: request.body.runtimeVersion?.trim() || "latest",
+    runtimeVersion: optionalString(request.body.runtimeVersion, "runtimeVersion")?.trim() || "latest",
     preferStable: request.body.preferStable !== false,
     forceRefresh: request.body.refresh === true
   });
