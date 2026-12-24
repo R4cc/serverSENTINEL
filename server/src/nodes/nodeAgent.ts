@@ -404,7 +404,7 @@ async function removeManagedContainer(server: ManagedServer) {
   return true;
 }
 
-async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?: NodeNetworkingConfig) {
+async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?: NodeNetworkingConfig, signal?: AbortSignal) {
   const details = await inspectOrMissing(server);
   if (!details) {
     await createContainer(server, preferredNetworkingConfig);
@@ -420,6 +420,8 @@ async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?
     || configHash === runtimeConfigHash(server, { includeTerminal: true, includeRestartPolicy: false });
   if (!compatibleConfigHash || !details.Config?.OpenStdin || !details.Config?.AttachStdin) {
     const networkingConfig = minecraftContainerNetworkingConfig(details) ?? preferredNetworkingConfig;
+    // Removal is forced and would kill a live server without its world save.
+    if (details.State?.Running) await stopContainer(server, signal);
     await removeManagedContainer(server);
     await createContainer(server, networkingConfig);
   }
@@ -432,27 +434,34 @@ async function recreateContainerAfterFailedStart(server: ManagedServer, hostTuni
   await createContainer(server, networkingConfig, hostTuning);
 }
 
+async function stopContainer(server: ManagedServer, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  await dockerRequest("POST", `/containers/${encodeURIComponent(containerName(server))}/stop${dockerStopQuery()}`, [204, 304], signal, dockerStopRequestTimeoutMs());
+}
+
 async function requestContainerLifecycleAction(server: ManagedServer, action: "start" | "restart", signal?: AbortSignal) {
   const name = encodeURIComponent(containerName(server));
   const path = action === "start" ? `/containers/${name}/start` : `/containers/${name}/restart${dockerStopQuery()}`;
   const expectedStatus = action === "start" ? [204, 304] : 204;
   const timeoutMs = action === "start" ? undefined : dockerStopRequestTimeoutMs();
   const request = () => dockerRequest("POST", path, expectedStatus, signal, timeoutMs);
-  signal?.throwIfAborted();
-  try {
-    await request();
-  } catch (error) {
+  let hostTuning = true;
+  // One recreation can uncover the other failure, so allow one recovery from each.
+  for (let recoveries = 0; ; recoveries += 1) {
+    signal?.throwIfAborted();
+    const failure = await request().then(() => undefined, (error: unknown) => ({ error }));
+    if (!failure) return;
+    const { error } = failure;
     // Docker accepts sysctls and ulimits at create time and only applies them when the container
     // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
-    const unsupportedHostTuning = isUnsupportedHostTuningError(error);
-    if (!unsupportedHostTuning && !isMissingDockerNetworkError(error)) throw error;
+    const unsupportedHostTuning = hostTuning && isUnsupportedHostTuningError(error);
+    if (recoveries >= 2 || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
     signal?.throwIfAborted();
+    if (unsupportedHostTuning) hostTuning = false;
     if (unsupportedHostTuning) {
       console.warn(`Docker host rejected container network/ulimit tuning for ${containerName(server)}; recreating without host tuning: ${error instanceof Error ? error.message : String(error)}`);
     }
-    await recreateContainerAfterFailedStart(server, !unsupportedHostTuning);
-    signal?.throwIfAborted();
-    await request();
+    await recreateContainerAfterFailedStart(server, hostTuning);
   }
 }
 
@@ -1869,7 +1878,9 @@ async function handleCommandImpl(command: string, payload: any, signal?: AbortSi
   if (command === "server.players.read") return playerObservation(server);
   if (command === "server.connections.read") return readDockerPlayerConnections(server);
   if (command === "server.start") {
-    await ensureContainer(server);
+    // Starting a live server is a no-op; a stale configuration waits for the next stop and start.
+    const details = assertContainerOwnership(server, await inspectOrMissing(server));
+    if (!details?.State?.Running) await ensureContainer(server);
     await requestContainerLifecycleAction(server, "start", signal);
     return runtimeStatus(server);
   }
@@ -1877,11 +1888,11 @@ async function handleCommandImpl(command: string, payload: any, signal?: AbortSi
     signal?.throwIfAborted();
     const details = assertContainerOwnership(server, await inspectOrMissing(server));
     if (!details) return runtimeStatus(server, null);
-    await dockerRequest("POST", `/containers/${name}/stop${dockerStopQuery()}`, [204, 304], signal, dockerStopRequestTimeoutMs());
+    await stopContainer(server, signal);
     return runtimeStatus(server);
   }
   if (command === "server.restart") {
-    await ensureContainer(server);
+    await ensureContainer(server, undefined, signal);
     await requestContainerLifecycleAction(server, "restart", signal);
     return runtimeStatus(server);
   }

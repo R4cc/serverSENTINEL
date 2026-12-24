@@ -189,6 +189,8 @@ describe("minecraftRuntime optimizations", () => {
     expect(isUnsupportedHostTuningError(new Error("conflicting options: host network mode cannot set sysctls"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("error setting rlimit nofile: operation not permitted"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("runc create failed: open sysctl net.ipv4.tcp_slow_start_after_idle file: no such file or directory"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("crun: open `/proc/sys/net/core/somaxconn`: Permission denied: OCI permission denied"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("crun: setrlimit `RLIMIT_NOFILE`: Operation not permitted: OCI permission denied"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("Bind for 0.0.0.0:25565 failed: port is already allocated"))).toBe(false);
     expect(isUnsupportedHostTuningError(new Error("No such image: eclipse-temurin:21-jre"))).toBe(false);
   });

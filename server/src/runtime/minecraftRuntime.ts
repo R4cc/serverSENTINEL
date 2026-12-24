@@ -53,7 +53,7 @@ export function minecraftContainerHostTuning() {
  */
 export function isUnsupportedHostTuningError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /\b(?:sysctl|sysctls|ulimit|ulimits|rlimit|nofile)\b|host network mode|not namespaced/i.test(message);
+  return /\b(?:sysctls?|ulimits?|(?:set)?rlimits?|nofile)\b|RLIMIT_|\/proc\/sys\/|host network mode|not namespaced/i.test(message);
 }
 
 const nonG1GcFlags = new Set([

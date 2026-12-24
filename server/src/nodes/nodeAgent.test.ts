@@ -761,6 +761,71 @@ describe("remote node Docker container recreation", () => {
     expect(hostConfigs[1].Binds).toEqual(hostConfigs[0].Binds);
   });
 
+  function runningStaleContainer(server: ManagedServer) {
+    const calls: string[] = [];
+    const container = { id: "stale", running: true };
+    mockDockerJsonRequest.mockImplementation(async () => { calls.push("create"); container.id = "fresh"; container.running = false; return {}; });
+    mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/containers/serversentinel-survival/json") {
+        return {
+          Id: container.id,
+          State: { Status: container.running ? "running" : "exited", Running: container.running },
+          Config: { Labels: managedContainerLabels(server.id, container.id === "stale" ? "stale" : hooks.runtimeConfigHash(server)), OpenStdin: true, AttachStdin: true },
+          HostConfig: { RestartPolicy: { Name: "no" } }
+        };
+      }
+      if (method === "GET") return {};
+      const action = method === "DELETE" ? "delete" : path.replace(/^.*\/(\w+)(?:\?.*)?$/, "$1");
+      calls.push(action);
+      if (action === "stop") container.running = false;
+      if (action === "start" || action === "restart") container.running = true;
+      return {};
+    });
+    return calls;
+  }
+
+  it("leaves a running server alone when it is started with a stale container configuration", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    const calls = runningStaleContainer(server);
+
+    await expect(hooks.handleCommand("server.start", { server })).resolves.toMatchObject({ docker: { running: true } });
+
+    expect(calls).toEqual(["start"]);
+  });
+
+  it("stops a running server gracefully before a restart replaces its stale container", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    const calls = runningStaleContainer(server);
+
+    await expect(hooks.handleCommand("server.restart", { server })).resolves.toMatchObject({ docker: { running: true } });
+
+    expect(calls).toEqual(["stop", "delete", "create", "restart"]);
+    const stop = mockDockerRequest.mock.calls.find(([method, path]) => method === "POST" && String(path).includes("/stop"));
+    expect(stop?.[1]).toBe(`/containers/serversentinel-survival/stop?t=${config.minecraftStopTimeoutSeconds}`);
+    expect(stop?.[4]).toBeGreaterThan(config.minecraftStopTimeoutSeconds * 1_000);
+  });
+
+  it("recovers from a stale network on a host that also rejects tuning", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    const calls = runningStaleContainer(server);
+    const respond = mockDockerRequest.getMockImplementation()!;
+    const failures = ["network 9c7a2a2e5e03dca3d89e9bac010850b4658bcfde2e91fd46877cca771984972c not found", "error setting rlimit type 7: operation not permitted"];
+    mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (path.includes("/restart") && failures.length) throw new Error(failures.shift());
+      return respond(method, path);
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await expect(hooks.handleCommand("server.restart", { server })).resolves.toMatchObject({ docker: { running: true } });
+
+    expect(calls.at(-1)).toBe("restart");
+    const hostConfigs = mockDockerJsonRequest.mock.calls.map((call: unknown[]) => (call[2] as { HostConfig: Record<string, unknown> }).HostConfig);
+    expect(hostConfigs.map((hostConfig) => Boolean(hostConfig.Ulimits))).toEqual([true, true, false]);
+  });
+
   it("carries custom networks across a stopped port-edit recreate", async () => {
     mockDockerAvailable = true;
     mockDockerJsonRequest.mockResolvedValue({});

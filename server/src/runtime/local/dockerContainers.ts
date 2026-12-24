@@ -496,13 +496,17 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
     const query = action === "start" ? "" : dockerStopQuery();
     const timeoutMs = action === "start" ? undefined : dockerStopRequestTimeoutMs();
     const requestAction = () => dockerRequest("POST", `/containers/${encodeURIComponent(dockerContainerName(server))}/${action}${query}`, [200, 204, 304], undefined, timeoutMs);
-    try {
-      await requestAction();
-    } catch (error) {
+    let hostTuning = true;
+    // One recreation can uncover the other failure, so allow one recovery from each.
+    for (let recoveries = 0; ; recoveries += 1) {
+      const failure = await requestAction().then(() => undefined, (error: unknown) => ({ error }));
+      if (!failure) break;
+      const { error } = failure;
       // Docker accepts sysctls and ulimits at create time and only applies them when the container
       // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
-      const unsupportedHostTuning = isUnsupportedHostTuningError(error);
-      if ((action !== "start" && action !== "restart") || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
+      const unsupportedHostTuning = hostTuning && isUnsupportedHostTuningError(error);
+      if (action === "stop" || recoveries >= 2 || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
+      if (unsupportedHostTuning) hostTuning = false;
       const existing = await inspectDockerContainer(server);
       const networkingConfig = minecraftContainerNetworkingConfig(existing, await currentContainerInspect({ bypassCache: true }).catch(() => null));
       logWarn(
@@ -512,8 +516,7 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
           : "Recreating managed Docker container after its network attachment became stale"
       );
       await removeManagedDockerContainer(server);
-      await ensureDockerContainer(server, networkingConfig, null, { hostTuning: !unsupportedHostTuning });
-      await requestAction();
+      await ensureDockerContainer(server, networkingConfig, null, { hostTuning });
     }
     if (action === "start" || action === "restart") {
       // Two short checks catch rapid startup exits (bad JVM flags, missing jar) in ~250ms while
