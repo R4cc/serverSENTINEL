@@ -20,6 +20,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isTransientFailure(error: unknown) {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
 export const exportConflictEvent = "serversentinel:export-conflict";
 
 function payloadError(payload: ApiPayload) {

@@ -6,7 +6,7 @@ import { isEditableFile } from "../../utils/files";
 import { hasFileManagerPermission } from "../../utils/permissions";
 import { validateSafePath } from "../../utils/validation";
 import { errorMessage } from "../../utils/appHelpers";
-import { fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, unsupportedEditorMessage } from "./fileEditorSession";
+import { fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, heartbeatFailureEndsEditing, unsupportedEditorMessage } from "./fileEditorSession";
 
 type DiscardEditorRequest = { action: "close" } | { action: "switch"; path: string };
 
@@ -120,6 +120,7 @@ export function useFileEditorSession({
     const owner = requestOwnerRef.current;
     let cancelled = false;
     let pending = false;
+    let renewedAt = Date.now();
     const ownsHeartbeat = () => !cancelled && ownsRequest(owner)
       && !pendingSaveRef.current && fileEditLeaseRef.current?.leaseId === fileEditLease.leaseId;
     const heartbeat = async () => {
@@ -128,12 +129,14 @@ export function useFileEditorSession({
       try {
         const result = await api<{ lease: FileEditLease }>(
           `/api/servers/${encodeURIComponent(fileEditLease.serverId)}/file/lease/${encodeURIComponent(fileEditLease.leaseId)}/heartbeat`,
-          { method: "POST" }
+          { method: "POST", timeoutMs: 15_000 }
         );
         if (!ownsHeartbeat()) return;
+        renewedAt = Date.now();
         setFileEditLease(result.lease);
       } catch (error) {
         if (!ownsHeartbeat() || handleStaleSession(error)) return;
+        if (!heartbeatFailureEndsEditing(error, Date.now() - renewedAt)) return;
         const message = error instanceof ApiError && error.code === "FILE_EDIT_LEASE_LOST"
           ? "Your editing session ended. Your text is kept read-only; reload the file before editing again."
           : "Your editing session could not be kept open. Editing was stopped to protect this file.";

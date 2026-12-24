@@ -395,7 +395,6 @@ export function useFilesWorkspace({
     }
   }
 
-  /** Resolves to whether that folder is still the one on screen, so a result can be selected in it. */
   async function reloadShownFolder(serverId: string, path = shownPathRef.current) {
     const stillShown = () => activeServerIdRef.current === serverId && shownPathRef.current === path
       && (!listingRequestRef.current || loadingPathRef.current === path);
@@ -404,7 +403,6 @@ export function useFilesWorkspace({
     return stillShown();
   }
 
-  /** For changes made elsewhere: refreshes the listing only when it shows the changed folder. */
   async function refreshFolder(serverId: string, folder: string) {
     if (publicPathContains(folder, shownPathRef.current)) await reloadShownFolder(serverId);
   }

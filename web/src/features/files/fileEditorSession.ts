@@ -1,7 +1,14 @@
-import { ApiError } from "../../api";
+import { ApiError, isTransientFailure } from "../../api";
 import type { FileEditLease, FileEntry } from "../../types";
 import { errorMessage } from "../../utils/appHelpers";
 import { isServerPropertiesPath } from "../../utils/permissions";
+
+/** The panel drops a lease after 60 s without a heartbeat; stop short of that. */
+const leaseSafeForMs = 50_000;
+
+export function heartbeatFailureEndsEditing(error: unknown, sinceRenewedMs: number) {
+  return !isTransientFailure(error) || sinceRenewedMs >= leaseSafeForMs;
+}
 
 export function fileEditBlockedReason(path: string, serverRequiresStoppedForMutableConfig: boolean, stoppedServerMutationMessage: string) {
   return serverRequiresStoppedForMutableConfig && isServerPropertiesPath(path) ? stoppedServerMutationMessage : "";

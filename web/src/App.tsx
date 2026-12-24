@@ -215,7 +215,6 @@ export default function App() {
   const displaySeqRef = useRef(0);
   const consoleScrollbackRef = useRef(consoleScrollback);
   const fileWorkspaceServerIdRef = useRef("");
-  /** Which server the overview last loaded for; the effect that loads it still sees the previous server's data. */
   const overviewDataServerIdRef = useRef("");
   const refreshModsAfterFileMutationRef = useRef<() => Promise<unknown> | unknown>(() => undefined);
   const activeServerIdRef = useRef("");
@@ -235,7 +234,6 @@ export default function App() {
   const consoleConnectionStateRef = useRef<ConsoleConnectionState>("connecting");
   /** Guards the console retry below to one attempt per offline report, so a console that really cannot attach is not reconnected every poll. */
   const consoleOfflineRecheckedRef = useRef(false);
-  /** The nodes the same poller last saw, so a recovery counts once instead of on every later poll. */
   const latestContextNodesRef = useRef<ContextNode[]>([]);
   const latestServersRef = useRef<ManagedServer[]>([]);
   const runtimeFeedbackTimeoutRef = useRef<number | null>(null);
@@ -848,8 +846,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", closeMobileNavigation);
   }, [phoneLayout, sidebarCollapsed]);
 
-  // The permissions every guard reads come from the app state, so any change to the signed-in
-  // account has to reload it: moving a custom permission set does not change the role preset.
   const sessionUserSignature = JSON.stringify(authSession?.user ?? null);
   useEffect(() => {
     if (!authSession || (!authSession.authenticated && !demoMode)) return;
@@ -907,8 +903,7 @@ export default function App() {
       return;
     }
     if (activeNodeRuntimeBlocked) {
-      // A node that drops out for a moment must not take unsaved edits or the open folder with it:
-      // the same server's workspace is only emptied, and picks up where it was once the node is back.
+      // A node that drops out for a moment must not take unsaved edits or the open folder with it.
       if (fileWorkspaceServerIdRef.current === `${permissionScope}:${activeServer.id}`) {
         filesWorkspace.actions.setListing((current) => ({ ...current, entries: [] }));
       } else {
@@ -968,7 +963,6 @@ export default function App() {
             consoleReconnectNoticeTimeoutRef.current = null;
           }
           setConsoleConnectionState("polling");
-          // An error from an earlier attempt would otherwise outlive the recovery it describes.
           setConsoleError("");
         }
       } finally {
@@ -1426,13 +1420,11 @@ export default function App() {
     setAuthNotice((current) => current?.tone === "error" ? null : current);
   }
 
-  /** Resolves to false when the panel kept the session, so the workspace stays open with it. */
   async function logout(): Promise<boolean> {
     try {
       await api("/api/auth/logout", { method: "POST" });
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) {
-        // Showing the sign-in page here would hide a session that a reload brings straight back.
         notify("error", `Sign-out was not confirmed, so this session may still be open. ${errorMessage(error, "Try again.")}`);
         return false;
       }
@@ -1487,8 +1479,6 @@ export default function App() {
       } else if (activeServerIdRef.current && !next.servers.some((server) => server.id === activeServerIdRef.current)) {
         setActiveServerId(next.servers[0]?.id ?? "");
       }
-      // With nothing active yet, the choice is left to useServerContext: it honours the server the
-      // last visit stored and falls back to the first one. Picking here would discard that restore.
       return true;
     } catch (error) {
       if (epoch !== sessionRequestEpochRef.current) return false;
@@ -1644,10 +1634,8 @@ export default function App() {
     return `&epoch=${encodeURIComponent(epoch)}&since=${since}`;
   }
 
-  /** Takes a buffer snapshot from either transport, which both answer a resume the same way. */
   function applyConsoleBacklog(serverId: string, backlog: ConsoleBacklog) {
-    // A different epoch means the panel's buffer was rebuilt, so what this viewer holds
-    // describes a console that no longer exists and has to be replaced rather than extended.
+    // A new epoch means the panel's buffer was rebuilt, so the held lines are replaced, not extended.
     if (backlog.epoch !== consoleCursorRef.current.epoch) resetConsoleBuffer(backlog.epoch);
     if (backlog.truncated) {
       queueConsoleLines(toDisplayLines(["[serverSENTINEL] Older console output was dropped while this viewer was away."]));
