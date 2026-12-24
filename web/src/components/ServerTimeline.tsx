@@ -1391,7 +1391,7 @@ export function ServerTimeline({
           <Button variant="secondary" compact onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}>›</Button>
         </div>
       </div>
-      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error}. Previously loaded data is still shown.`} />}
+      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error.replace(/\.$/, "")}. Previously loaded data is still shown.`} />}
       {data?.truncated.schedules && <Banner tone="warning" compact title="Schedule markers were limited" message="Some high-frequency markers were omitted because this window exceeds the annotation limit." />}
       {!loading && resourceState === "unavailable" && <Banner tone="warning" compact title="Resource history is unavailable" message="Event and schedule annotations are still shown for this window." />}
       <div
