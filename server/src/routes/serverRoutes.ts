@@ -28,7 +28,7 @@ import { persistentServerEvents } from "../servers/serverEvents.js";
 import { createConsoleSender } from "../servers/consoleBackpressure.js";
 import { consoleHub, type ConsoleCursor } from "../servers/consoleService.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
-import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineScheduleMarkers } from "../serverTimeline.js";
+import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineResourcePointsPaged, timelineScheduleMarkers } from "../serverTimeline.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { ManagedServer, ServerActivity, ServerEvent, ServerRuntimeProfile } from "../types.js";
@@ -414,9 +414,11 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
   const maxPoints = Math.min(1_200, requestedMaxPoints);
   const contextFrom = generatedAt.getTime() - timelineHistoryWindowMs;
   const timelineEvents = services.timelineEventsRepository.list(server.id, contextFrom, to);
-  const rawSamples = services.resourceStatsRepository.listRange(server.id, from, to, true);
+  // Read with the events: a later snapshot could name a player whose join event is missing here.
+  const playerSnapshot = services.playerSnapshotCoordinator?.latest(server.id);
+  const rawSamples = await services.resourceStatsRepository.listRangePaged(server.id, from, to, true);
   const latestRaw = services.resourceStatsRepository.latest(server.id);
-  const samples = timelineResourcePoints(rawSamples, from, to, maxPoints, latestRaw?.cpuCapacityCores);
+  const samples = await timelineResourcePointsPaged(rawSamples, from, to, maxPoints, latestRaw?.cpuCapacityCores);
   const latestFromRange = latestRaw && rawSamples.at(-1)?.sampledAt === latestRaw.sampledAt
     ? rawSamples.slice(-2)
     : undefined;
@@ -449,7 +451,7 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
     schedules: scheduleResult.markers,
     playerActivity: timelinePlayerActivity({
       events: timelineEvents,
-      snapshot: services.playerSnapshotCoordinator?.latest(server.id),
+      snapshot: playerSnapshot,
       contextFrom,
       from,
       to,

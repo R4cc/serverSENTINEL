@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ResourceStatsSample } from "./resourceStatsCollector.js";
 import type { ServerTimelineEvent } from "./types.js";
-import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineScheduleMarkers } from "./serverTimeline.js";
+import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineResourcePointsPaged, timelineScheduleMarkers } from "./serverTimeline.js";
 
 function sample(sampledAt: number, rx: number, tx: number, overrides: Partial<ResourceStatsSample> = {}): ResourceStatsSample {
   return {
@@ -21,6 +21,13 @@ function sample(sampledAt: number, rx: number, tx: number, overrides: Partial<Re
 }
 
 describe("server timeline resource points", () => {
+  it("builds the same points when it yields between slices", async () => {
+    const samples = Array.from({ length: 12_000 }, (_, index) =>
+      sample(index * 5_000 + (index > 7_000 ? 60_000 : 0), index * 10, index * 20, index % 997 === 0 ? { running: false } : {}));
+    const to = samples.at(-1)!.sampledAt;
+    expect(await timelineResourcePointsPaged(samples, 5_000, to, 700)).toEqual(timelineResourcePoints(samples, 5_000, to, 700));
+  });
+
   it("derives separate receive and transmit rates", () => {
     const points = timelineResourcePoints([sample(0, 100, 200), sample(5_000, 600, 1_200)], 5_000, 5_000, 100);
     expect(points).toHaveLength(1);

@@ -1,7 +1,9 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type Database from "better-sqlite3";
 import type { ResourceStatsSample } from "../resourceStatsCollector.js";
 import type { StorageDatabase } from "./database.js";
 
+const rangePageSize = 2_000;
 const parseSample = (json: string) => JSON.parse(json) as ResourceStatsSample;
 
 export class ResourceStatsRepository {
@@ -9,6 +11,7 @@ export class ResourceStatsRepository {
   private upsertStmt?: Database.Statement<[string, number, string]>;
   private pruneServerStmt?: Database.Statement<[string, number]>;
   private listRangeStmt?: Database.Statement<[string, number, number], string>;
+  private rangePageStmt?: Database.Statement<[string, number, number, number], string>;
   private previousStmt?: Database.Statement<[string, number], string>;
   private latestStmt?: Database.Statement<[string], string>;
   private activitySamplesStmt?: Database.Statement<[string, number, number], { sampledAt: number; playersOnline: number }>;
@@ -59,6 +62,24 @@ export class ResourceStatsRepository {
     const previous = this.previousStmt.get(serverId, from);
     if (previous) rows.unshift(parseSample(previous));
     return rows;
+  }
+
+  /** `listRange` for wide windows: seven days takes about 400 ms to decode, so other work runs between pages. */
+  async listRangePaged(serverId: string, from: number, to: number, includePrevious = false): Promise<ResourceStatsSample[]> {
+    this.rangePageStmt ??= this.storage.connection.prepare<[string, number, number, number], string>(`
+      SELECT sample_json FROM resource_stats
+      WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
+      ORDER BY sampled_at LIMIT ?
+    `).pluck(true);
+    const samples = includePrevious ? this.listRange(serverId, from, from, true).filter((sample) => sample.sampledAt < from) : [];
+    let pageFrom = from;
+    for (;;) {
+      const page = this.rangePageStmt.all(serverId, pageFrom, to, rangePageSize);
+      for (const json of page) samples.push(parseSample(json));
+      if (page.length < rangePageSize) return samples;
+      pageFrom = samples[samples.length - 1].sampledAt + 1;
+      await nextTurn();
+    }
   }
 
   latest(serverId: string) {
