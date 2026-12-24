@@ -9,6 +9,7 @@ import { config } from "../../config.js";
 import { dockerHostPortBindings, openContainedFile, parseDockerPorts, validateExistingInsideServer } from "../../core.js";
 import { readServerConfiguration, writeServerConfiguration } from "./configurationFiles.js";
 import { consoleLogLineLimit, readConsoleLogTail } from "../../consoleLogs.js";
+import { conflict, throwHttp } from "../../http/errors.js";
 import { validateDockerImageName } from "../../http/validation.js";
 import { dockerContainerName } from "../../storage/serverIdentity.js";
 import { serverLogFields } from "../../servers/serverLogFields.js";
@@ -28,7 +29,7 @@ import {
   minecraftContainerHostTuning
 } from "../minecraftRuntime.js";
 import { durationSince, errorLogFields, logError, logInfo, logWarn } from "../../logging.js";
-import { minecraftTerminalConfigFingerprint } from "../terminal.js";
+import { consoleCommandLine, minecraftTerminalConfigFingerprint } from "../terminal.js";
 import { updateServerPropertiesText } from "./../serverProperties.js";
 import type { DockerState, ManagedServer } from "../../types.js";
 
@@ -580,32 +581,16 @@ export async function dockerCommandInputCapability(
   };
 }
 
-export async function sendDockerStdinCommand(server: ManagedServer, command: string) {
-  if (!dockerControlConfigured(server)) {
-    throw new Error("Command input is not configured for this server");
-  }
-  if (!dockerAvailable()) {
-    throw new Error("Docker integration is not configured; mount /var/run/docker.sock to enable console input");
-  }
-
-  const { status, details } = await dockerStatusWithInspect(server);
-  if (!status.running) {
-    throw new Error("The Minecraft runtime container must be running before commands can be sent");
-  }
+export async function sendDockerStdinCommand(server: ManagedServer, command: unknown) {
+  const line = consoleCommandLine(command);
+  const { status, details } = dockerControlConfigured(server) ? await dockerStatusWithInspect(server) : {};
   const capability = await dockerCommandInputCapability(server, status, details);
-  if (!capability.available) {
-    throw new Error(capability.message);
+  if (!capability.available) conflict(capability.message, { code: "COMMAND_INPUT_UNAVAILABLE" });
+  try {
+    await sendDockerContainerStdinLine(dockerContainerName(server), line);
+  } catch (error) {
+    throwHttp(502, `The command could not be delivered: ${(error as Error).message}`, { code: "COMMAND_DELIVERY_FAILED" });
   }
-
-  const line = command.trim();
-  if (!line) {
-    throw new Error("Command is required");
-  }
-  if (/\r|\n/.test(line)) {
-    throw new Error("Only one console command can be sent at a time");
-  }
-
-  await sendDockerContainerStdinLine(dockerContainerName(server), line, { timeoutMs: 5000 });
   return { ok: true };
 }
 

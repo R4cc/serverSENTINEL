@@ -1,14 +1,12 @@
 import { existsSync } from "node:fs";
 import http from "node:http";
 import { config } from "../config.js";
+import { consoleCommandLine } from "../runtime/terminal.js";
 
 type DockerMethod = "GET" | "POST" | "PUT" | "DELETE";
 
-type DockerStdinOptions = { timeoutMs?: number };
-
 const emptyBuffer = Buffer.alloc(0);
 const missingDockerNetworkPattern = /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i;
-const newlinePattern = /[\r\n]/;
 
 const dockerHttpAgent = new http.Agent({
   keepAlive: true,
@@ -188,17 +186,15 @@ export async function dockerJsonRequest<T>(
   return dockerJsonBody<T>((await dockerSocketRequest(method, path, expectedStatus, { payload, signal })).toString("utf8"));
 }
 
-export async function sendDockerContainerStdinLine(containerName: string, line: string, options: DockerStdinOptions = {}) {
+export async function sendDockerContainerStdinLine(containerName: string, line: string) {
   if (!dockerAvailable()) {
     throw new Error("Docker integration is not configured; mount /var/run/docker.sock to enable it");
   }
   if (!containerName.trim()) throw new Error("Docker container name is required");
-  if (!line.trim()) throw new Error("Command is required");
-  if (newlinePattern.test(line)) throw new Error("Only one console command can be sent at a time");
 
-  const payload = Buffer.from(`${line.trim()}\n`, "utf8");
+  const payload = Buffer.from(`${consoleCommandLine(line)}\n`, "utf8");
   const path = `/containers/${encodeURIComponent(containerName)}/attach?stream=1&stdin=1&stdout=0&stderr=0`;
-  const timeoutMs = options.timeoutMs ?? 5000;
+  const timeoutMs = 5000;
 
   await new Promise<void>((resolveAttach, rejectAttach) => {
     let settled = false;

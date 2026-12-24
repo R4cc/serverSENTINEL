@@ -58,7 +58,7 @@ import { detectedTotalMemory, isMissingContainerError, minecraftContainerNetwork
 import { detailedError, detailedErrorMessage } from "../logging.js";
 import { runtimeProfileForServer, runtimeTarget } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
-import { minecraftTerminalConfigFingerprint } from "../runtime/terminal.js";
+import { consoleCommandLine, minecraftTerminalConfigFingerprint } from "../runtime/terminal.js";
 import { parseServerProperties, serializeServerProperties, updateServerPropertiesText } from "../runtime/serverProperties.js";
 import type { ManagedServer, ReleaseChannel, ServerRuntimeProfile } from "../types.js";
 import { resolveMinecraftQueryEndpoints } from "../queryEndpoint.js";
@@ -1865,14 +1865,12 @@ async function handleCommandImpl(command: string, payload: any, signal?: AbortSi
     return readRecentServerLogs(server, lineLimit);
   }
   if (command === "server.console.send") {
-    const commandText = typeof payload?.command === "string" ? payload.command.trim() : "";
-    if (!commandText) throw new Error("Console command is required");
-    if (/\r|\n/.test(commandText)) throw new Error("Only one console command can be sent at a time");
+    const line = consoleCommandLine(payload?.command);
     const status = await runtimeStatus(server);
     if (!(status as any).commandInputAvailable) {
       throw new Error((status as any).commandInputMessage || "Console command input is unavailable");
     }
-    await sendDockerContainerStdinLine(name, commandText, { timeoutMs: 5000 });
+    await sendDockerContainerStdinLine(name, line);
     return { ok: true };
   }
   if (command === "files.list") return fileList(server, payload?.path);

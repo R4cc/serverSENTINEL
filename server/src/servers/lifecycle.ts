@@ -7,6 +7,7 @@ import { serverLogFields } from "./serverLogFields.js";
 import { absentContainerMessage, blockingRuntimeOperationTypes, mutableServerConfigurationBlockedReason } from "./mutableConfigurationGate.js";
 import { unresolvedServerPortIssues } from "./ports.js";
 import { conflict as requestConflict } from "../http/errors.js";
+import { consoleCommandLine } from "../runtime/terminal.js";
 import { serverMutations } from "./mutationCoordinator.js";
 import { activeModMutations } from "../mods/managedContent.js";
 
@@ -216,14 +217,17 @@ export function isMinecraftStopCommand(command: unknown) {
 }
 
 export async function sendConsoleCommandWithIntent(server: ManagedServer, command: unknown) {
+  const line = consoleCommandLine(command);
+  const stopsServer = isMinecraftStopCommand(line);
+  // Ordinary commands share the reservation: two of them, or one and a file save, may overlap.
   return serverMutations.run(server.id, () => services.exportCoordinator.withMutation(server.id, async () => {
-    if (!isMinecraftStopCommand(command)) return runtimeForServer(server).sendConsoleCommand(server, command);
-    if (activeLifecycleActions.has(server.id)) throw new Error("A lifecycle action is already running for this server");
+    if (!stopsServer) return runtimeForServer(server).sendConsoleCommand(server, line);
+    if (activeLifecycleActions.has(server.id)) requestConflict("A lifecycle action is already running for this server");
     const previous = server.runtimeIntent ?? "running";
     setRuntimeLifecycle(server, { runtimeIntent: "stopped", restartPhase: undefined, crashAttemptTimestamps: [], crashNextRetryAt: undefined, crashLoopSince: undefined, crashStableSince: undefined });
     services.runtimeStateCoordinator?.noteStopped(server.id);
     try {
-      return await runtimeForServer(server).sendConsoleCommand(server, command);
+      return await runtimeForServer(server).sendConsoleCommand(server, line);
     } catch (error) {
       const observed = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
       const fallback = observed === true ? "running" : observed === false ? "stopped" : previous;
@@ -231,5 +235,5 @@ export async function sendConsoleCommandWithIntent(server: ManagedServer, comman
       if (fallback !== "stopped") services.runtimeStateCoordinator?.noteRunning(server.id);
       throw error;
     }
-  }));
+  }), !stopsServer);
 }
