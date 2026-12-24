@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayerLatencyPoint } from "../../types";
 import {
   buildConnectionQualityChartOption,
-  connectionQualityCeiling,
+  connectionQualityLatencyAxis,
   connectionQualityTimeFormatters,
   connectionQualityTooltipHtml,
   defaultConnectionQualityPalette
@@ -15,14 +15,20 @@ const points: PlayerLatencyPoint[] = [
 ];
 
 describe("connection quality chart", () => {
-  it("adds useful headroom and formats multi-day axes as dates", () => {
-    expect(connectionQualityCeiling(points)).toBe(175);
+  it("formats multi-day axes as dates", () => {
     const formatters = connectionQualityTimeFormatters("UTC", points[0].at, points.at(-1)!.at);
     expect(formatters.axis(points[0].at)).toContain("12:00");
     expect(formatters.axis(points[0].at)).toContain("15 Aug");
     expect(formatters.axis(points.at(-1)!.at)).toContain("16 Aug");
     expect(formatters.tooltip(points.at(-1)!.at)).toContain("16 Aug");
     expect(formatters.tooltip(points.at(-1)!.at)).toContain("12:00");
+  });
+
+  it.each([undefined, 0, 46, 100, 116, 150, 172, 460, 2300, 9000])("ends the latency axis on a whole step above a %s ms peak", (p95PingMs) => {
+    const { max, interval } = connectionQualityLatencyAxis([{ ...points[0], medianPingMs: p95PingMs, p95PingMs }]);
+    expect(max).toBeGreaterThan(p95PingMs ?? 0);
+    expect(max % interval).toBe(0);
+    expect(max / interval).toBeLessThanOrEqual(4);
   });
 
   it("uses the shared time axis, preserves unknown gaps, and exposes both series", () => {
