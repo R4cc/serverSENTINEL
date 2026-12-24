@@ -1,6 +1,7 @@
 import type { PlayerSnapshot, PlayerSnapshotErrorCode } from "./types.js";
 import type { ManagedServer } from "./types.js";
 import type { NodeRuntime } from "./nodes/types.js";
+import { forEachSettled } from "./core.js";
 
 export type PlayerObservation =
   | {
@@ -54,26 +55,6 @@ function validTimestamp(value: unknown) {
 }
 
 const pollConcurrency = 8;
-
-async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<unknown>) {
-  if (items.length === 0) return;
-  if (items.length <= limit) {
-    await Promise.allSettled(items.map(work));
-    return;
-  }
-  let nextIndex = 0;
-  await Promise.all(Array.from({ length: limit }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      try {
-        await work(items[index]);
-      } catch {
-        // Individual player snapshot failures are isolated.
-      }
-    }
-  }));
-}
 
 const allowedUnavailableCodes = new Set<PlayerSnapshotErrorCode>([
   "NODE_UNAVAILABLE",
@@ -134,7 +115,6 @@ function normalizeObservation(value: unknown): PlayerObservation {
   const maxPlayers = observation.maxPlayers === null || Number.isSafeInteger(observation.maxPlayers)
     ? observation.maxPlayers as number | null
     : null;
-  if (maxPlayers !== null && maxPlayers < observation.online) throw new Error("Node returned an invalid maximum player count");
   return {
     state: "live",
     instanceId: observation.instanceId,
@@ -189,7 +169,7 @@ export class PlayerSnapshotCoordinator {
     for (const serverId of this.generations.keys()) {
       if (!serverIds.has(serverId)) this.generations.delete(serverId);
     }
-    await mapBounded(servers, pollConcurrency, (server) => this.collect(server));
+    await forEachSettled(servers, pollConcurrency, (server) => this.collect(server));
   }
 
   collect(server: ManagedServer) {
@@ -206,7 +186,7 @@ export class PlayerSnapshotCoordinator {
 
   async snapshots(servers: ManagedServer[]) {
     const missing = servers.filter((server) => !this.snapshotsByServer.has(server.id));
-    await mapBounded(missing, pollConcurrency, (server) => this.collect(server));
+    await forEachSettled(missing, pollConcurrency, (server) => this.collect(server));
     return Object.fromEntries(servers.map((server) => [server.id, this.snapshotsByServer.get(server.id)
       ?? unavailable("NODE_UNAVAILABLE", "Player data has not been collected yet")]));
   }

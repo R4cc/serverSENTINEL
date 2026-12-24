@@ -177,6 +177,11 @@ export async function removeManagedDockerContainer(server: ManagedServer) {
   return true;
 }
 
+export function isMissingContainerError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /No such container|Docker API (?:request )?(?:returned|failed with) 404|status(?:Code)? 404/i.test(message);
+}
+
 export async function inspectDockerContainer(server: ManagedServer) {
   try {
     return await dockerRequest<DockerContainerInspect>(
@@ -185,10 +190,7 @@ export async function inspectDockerContainer(server: ManagedServer) {
       200
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (message.includes("No such container") || message.includes("404")) {
-      return null;
-    }
+    if (isMissingContainerError(error)) return null;
     throw error;
   }
 }

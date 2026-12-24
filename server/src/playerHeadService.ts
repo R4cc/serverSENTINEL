@@ -173,7 +173,9 @@ export class PlayerHeadService {
       if (cached.refreshAfter <= now) void this.enqueue(name, cached, "background");
       return cached.bytes;
     }
-    const fetched = await this.enqueue(name, undefined, "foreground");
+    const request = this.enqueue(name, undefined, "foreground");
+    if (this.cooldownUntil > now) return undefined;
+    const fetched = await request;
     if (!this.enabled()) return undefined;
     return fetched;
   }
@@ -355,7 +357,7 @@ export class PlayerHeadService {
       const now = this.now();
       if (response.status === 429) {
         await discardBody(response);
-        this.cooldownUntil = Math.max(this.cooldownUntil, now + retryAfterMs(response.headers.get("retry-after"), now));
+        this.startCooldown(now + retryAfterMs(response.headers.get("retry-after"), now));
         return undefined;
       }
       if (response.status === 304 && item.cached) {
@@ -415,6 +417,14 @@ export class PlayerHeadService {
   private markFailure(now: number) {
     this.consecutiveFailures += 1;
     const index = Math.min(this.consecutiveFailures - 1, failureCooldownsMs.length - 1);
-    this.cooldownUntil = Math.max(this.cooldownUntil, now + failureCooldownsMs[index]);
+    this.startCooldown(now + failureCooldownsMs[index]);
+  }
+
+  /** Queued fetches still run afterwards, but nobody's page load is held open for them. */
+  private startCooldown(until: number) {
+    this.cooldownUntil = Math.max(this.cooldownUntil, until);
+    for (let index = this.foregroundHead; index < this.foregroundQueue.length; index += 1) {
+      this.foregroundQueue[index].resolve(undefined);
+    }
   }
 }

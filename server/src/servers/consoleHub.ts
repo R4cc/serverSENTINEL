@@ -123,7 +123,7 @@ export class ConsoleHub {
         // A producer that already reported itself finished — a node that was offline when the
         // stream was requested resolves with a no-op stop — must not be recorded either, or the
         // next viewer would never get a new one.
-        if (!this.entries.has(server.id) || ended) {
+        if (this.entries.get(server.id) !== entry || ended) {
           stop();
           return;
         }

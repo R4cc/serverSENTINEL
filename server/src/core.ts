@@ -60,6 +60,17 @@ export function compareNames(left: string, right: string) {
   return nameCollator.compare(left, right);
 }
 
+/** Runs `work` over every item, at most `limit` at a time. A failing item never stops the others. */
+export async function forEachSettled<T>(items: readonly T[], limit: number, work: (item: T) => Promise<unknown>) {
+  await mapWithConcurrency(items, limit, async (item) => {
+    try {
+      await work(item);
+    } catch {
+      return;
+    }
+  });
+}
+
 /**
  * Runs `worker` over `items` with at most `concurrency` in-flight promises.
  * On the first rejection, no further items are started; all already in-flight

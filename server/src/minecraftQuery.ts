@@ -105,9 +105,6 @@ export function parseMinecraftQueryPayload(payload: Buffer): MinecraftQueryMetri
       `Minecraft Query returned ${playersOnline} online players but ${playerNames.length} player names`
     );
   }
-  if (maxPlayers !== null && maxPlayers < playersOnline) {
-    throw new MinecraftQueryError("QUERY_RESPONSE_INVALID", "Minecraft Query returned a maximum below the online player count");
-  }
   return { responding: true, playersOnline, maxPlayers, playerNames };
 }
 

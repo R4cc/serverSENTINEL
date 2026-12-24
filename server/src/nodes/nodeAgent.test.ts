@@ -611,6 +611,7 @@ describe("remote node Docker container recreation", () => {
           HostConfig: { RestartPolicy: { Name: "no" } }
         };
       }
+      if (method === "GET" && path.startsWith("/images/")) return {};
       if (method === "GET" && path.startsWith("/containers/") && path.endsWith("/json")) {
         throw new Error("No such container");
       }
@@ -723,6 +724,7 @@ describe("remote node Docker container recreation", () => {
       throw new Error(`Unexpected Docker JSON request ${path}`);
     });
     mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path.startsWith("/images/")) return {};
       if (method === "GET" && path === "/containers/serversentinel-survival/json") return inspect();
       if (method === "DELETE" && path === "/containers/serversentinel-survival?force=1") return {};
       if (method === "POST" && path === "/containers/serversentinel-survival/start") {

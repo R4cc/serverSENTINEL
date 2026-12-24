@@ -267,4 +267,28 @@ describe("PlayerHeadService", () => {
     }
     expect(starts.at(-1)).toBeGreaterThanOrEqual(299_000);
   });
+
+  it("answers waiting page loads as soon as the provider asks for a pause", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const responses = [
+      new Response(null, { status: 429, headers: { "retry-after": "900" } }),
+      ...Array.from({ length: 2 }, () => new Response(png, { status: 200, headers: { "content-type": "image/png" } }))
+    ];
+    const test = await harness(vi.fn(async () => responses.shift()!) as unknown as typeof globalThis.fetch);
+    const service = new PlayerHeadService({ settings: test.settings, cache: test.cache, fetch: test.fetch, requestIntervalMs: 1_000 });
+    services.push(service);
+    service.setEnabled(true);
+    const settled: string[] = [];
+    void service.head("Alex").then(() => settled.push("Alex"));
+    void service.head("Steve").then(() => settled.push("Steve"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    void service.head("Jeb").then(() => settled.push("Jeb"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled.sort()).toEqual(["Alex", "Jeb", "Steve"]);
+
+    await vi.advanceTimersByTimeAsync(902_000);
+    await expect(service.head("Steve")).resolves.toEqual(png);
+    await expect(service.head("Jeb")).resolves.toEqual(png);
+  });
 });

@@ -1,5 +1,6 @@
 import type { ManagedServer } from "./types.js";
 import { absentContainerMessage } from "./servers/mutableConfigurationGate.js";
+import { forEachSettled } from "./core.js";
 
 type RuntimeStatus = {
   docker?: {
@@ -44,26 +45,6 @@ const stoppedStates = new Set(["created", "dead", "exited"]);
 const crashRetryDelaysMs = [5_000, 15_000, 30_000] as const;
 const crashRetryWindowMs = 10 * 60_000;
 const pollConcurrency = 8;
-
-async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>) {
-  if (items.length === 0) return;
-  if (items.length <= limit) {
-    await Promise.allSettled(items.map(work));
-    return;
-  }
-  let nextIndex = 0;
-  await Promise.all(Array.from({ length: limit }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      try {
-        await work(items[index]);
-      } catch {
-        // Errors are handled inside the per-item worker.
-      }
-    }
-  }));
-}
 
 function runningFromStatus(value: unknown) {
   if (!value || typeof value !== "object") return false;
@@ -156,7 +137,7 @@ export class RuntimeStateCoordinator {
     for (const id of this.observations.keys()) {
       if (!activeIds.has(id)) this.observations.delete(id);
     }
-    await mapBounded(servers, pollConcurrency, (server) => this.reconcileLocked(server));
+    await forEachSettled(servers, pollConcurrency, (server) => this.reconcileLocked(server));
   }
 
   private observation(serverId: string) {

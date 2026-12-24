@@ -23,6 +23,11 @@ describe("shared Docker image preparation", () => {
     await ensureDockerImage(image);
     expect(dockerBufferRequest).toHaveBeenCalledWith("POST", `/images/create?fromImage=${encodeURIComponent(fromImage)}&tag=${encodeURIComponent(tag)}`, 200, 600_000);
   });
+  it("does not pull when the daemon could not say whether the image exists", async () => {
+    vi.mocked(dockerRequest).mockRejectedValue(new Error("Docker socket request timed out"));
+    await expect(ensureDockerImage("local/minecraft:21")).rejects.toThrow("timed out");
+    expect(dockerBufferRequest).not.toHaveBeenCalled();
+  });
   it("surfaces registry failures embedded in a successful HTTP response", async () => {
     vi.mocked(dockerBufferRequest).mockResolvedValue(Buffer.from('{"status":"Pulling"}\n{"errorDetail":{"message":"unauthorized"}}\n'));
     await expect(ensureDockerImage("minecraft:21")).rejects.toThrow("Could not pull Docker image minecraft:21: unauthorized");

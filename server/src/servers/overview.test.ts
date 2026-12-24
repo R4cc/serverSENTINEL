@@ -9,7 +9,7 @@ vi.mock("../runtime/local/dockerContainers.js", async (importOriginal) => ({
   inspectDockerContainer: mockInspect
 }));
 
-vi.mock("node:http", () => ({ default: { request: mockHttpRequest } }));
+vi.mock("node:http", () => ({ default: { request: mockHttpRequest, Agent: class {} } }));
 vi.mock("../docker/dockerClient.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../docker/dockerClient.js")>(),
   dockerAvailable: () => true
@@ -18,6 +18,7 @@ vi.mock("../docker/dockerClient.js", async (importOriginal) => ({
 import {
   dockerFollowInitialTail,
   dockerFollowRetryMs,
+  readLocalPlayerObservation,
   resourceStatsHistoryWindow,
   streamDockerLogs,
   timelineHistoryWindow
@@ -83,6 +84,20 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("local player observation", () => {
+  const localServer = { ...dockerServer, serverDir: "/nonexistent" } as ManagedServer;
+
+  it("does not report a server as stopped when Docker could not be asked", async () => {
+    mockInspect.mockRejectedValue(new Error("Docker socket request timed out"));
+    await expect(readLocalPlayerObservation(localServer)).rejects.toThrow("timed out");
+  });
+
+  it("reports a missing container as stopped", async () => {
+    mockInspect.mockResolvedValue(null);
+    await expect(readLocalPlayerObservation(localServer)).resolves.toMatchObject({ state: "stopped" });
+  });
 });
 
 describe("overview history retention", () => {

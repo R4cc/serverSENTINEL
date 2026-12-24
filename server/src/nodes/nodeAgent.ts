@@ -54,7 +54,7 @@ import {
   writeServerTextFile,
   writeRuntimeUpload
 } from "../runtime/local/fileService.js";
-import { detectedTotalMemory, minecraftContainerNetworkingConfig } from "../runtime/local/dockerContainers.js";
+import { detectedTotalMemory, isMissingContainerError, minecraftContainerNetworkingConfig } from "../runtime/local/dockerContainers.js";
 import { detailedError, detailedErrorMessage } from "../logging.js";
 import { runtimeProfileForServer, runtimeTarget } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
@@ -392,8 +392,7 @@ async function removeManagedContainer(server: ManagedServer) {
   try {
     details = await inspect(server) as NodeContainerInspect;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (message.includes("No such container") || message.includes("404")) return false;
+    if (isMissingContainerError(error)) return false;
     throw error;
   }
   if (!details) return false;
@@ -651,11 +650,6 @@ async function updateServer(server: ManagedServer, input: UpdateInput, signal?: 
 
 async function inspect(server: ManagedServer, signal?: AbortSignal) {
   return dockerRequest("GET", `/containers/${encodeURIComponent(containerName(server))}/json`, 200, signal);
-}
-
-function isMissingContainerError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  return /No such container|Docker API (?:request )?(?:returned|failed with) 404|status(?:Code)? 404/i.test(message);
 }
 
 async function inspectOrMissing(server: ManagedServer, signal?: AbortSignal) {
