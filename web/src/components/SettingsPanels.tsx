@@ -28,10 +28,16 @@ export function MaxmindCredentialsForm({
   loading?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const fieldId = useId();
 
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
-    if (await onSubmit(event)) setEditing(false);
+    setSaving(true);
+    try {
+      if (await onSubmit(event)) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (loading) {
@@ -96,7 +102,7 @@ export function MaxmindCredentialsForm({
         </FormField>
         <div className="keyFormActions">
           {configured && <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>}
-          <Button type="submit">{configured ? "Save replacement" : "Save credentials"}</Button>
+          <Button type="submit" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save credentials"}</Button>
         </div>
       </fieldset>
     </form>
@@ -116,10 +122,16 @@ export function ModrinthKeyForm({
   loading?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const fieldId = useId();
 
   async function submitKey(event: FormEvent<HTMLFormElement>) {
-    if (await onSubmit(event)) setEditing(false);
+    setSaving(true);
+    try {
+      if (await onSubmit(event)) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (loading) {
@@ -174,7 +186,7 @@ export function ModrinthKeyForm({
         </FormField>
         <div className="keyFormActions">
           {configured && <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>}
-          <Button type="submit">{configured ? "Save replacement" : "Save key"}</Button>
+          <Button type="submit" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save key"}</Button>
         </div>
       </fieldset>
     </form>

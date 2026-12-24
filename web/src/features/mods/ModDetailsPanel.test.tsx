@@ -58,6 +58,14 @@ describe("ModDetailsPanel", () => {
     expect(html).toContain("Acknowledge review");
   });
 
+  it("leaves out empty compatibility lists instead of printing their length", () => {
+    const html = renderPanel(mod({
+      compatibility: { ...mod().compatibility!, matchedGameVersions: [], matchedLoaders: [] }
+    }));
+
+    expect(html).not.toMatch(/<\/div>0/);
+  });
+
   it("hides acknowledgement after the current version is acknowledged", () => {
     const html = renderPanel(mod({
       modrinth: {

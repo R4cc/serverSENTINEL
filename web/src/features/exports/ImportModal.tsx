@@ -107,8 +107,8 @@ export function ImportModal({
                 <li key={server.newId}>
                   <strong>{server.displayName}</strong>
                   <span>
-                    {server.fileCount} file(s) · {formatBytes(server.totalBytes)}
-                    {server.lockfileCount > 0 && ` · ${server.lockfileCount} mod/plugin re-download(s)`}
+                    {server.fileCount} {server.fileCount === 1 ? "file" : "files"} · {formatBytes(server.totalBytes)}
+                    {server.lockfileCount > 0 && ` · ${server.lockfileCount} mod or plugin ${server.lockfileCount === 1 ? "re-download" : "re-downloads"}`}
                   </span>
                 </li>
               ))}
