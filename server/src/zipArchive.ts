@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, type Stats } from "node:fs";
-import { lstat, mkdir, rename, rm, utimes } from "node:fs/promises";
+import { lstat, mkdir, open, rename, rm, utimes, writeFile, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { crc32, createInflateRaw } from "node:zlib";
+import { crc32, createInflateRaw, inflateRawSync } from "node:zlib";
 import type { Entry, Options as YauzlOptions, ZipFile } from "yauzl";
-import { bulkStreamHighWaterMark, compareNames, mapWithConcurrency } from "./core.js";
+import { bulkStreamHighWaterMark, compareNames, mapWithConcurrency, wholeFileReadBytes } from "./core.js";
 import { httpError } from "./http/errors.js";
 
 type ZipArchiveLimits = {
@@ -253,21 +253,42 @@ async function openEntryStream(zip: ZipFile, archivePath: string, entryPath: str
   return verified;
 }
 
+/** Same checks as the streamed read, without the cost of three streams per small member. */
+async function readSmallEntry(zip: ZipFile, archive: FileHandle, entryPath: string, entry: Entry) {
+  const { fileDataStart } = await zip.readLocalFileHeaderPromise(entry, { minimal: true });
+  const packed = Buffer.allocUnsafe(entry.compressedSize);
+  const { bytesRead } = await archive.read(packed, 0, packed.length, fileDataStart);
+  if (bytesRead !== packed.length) throw wrongEntrySize(entryPath);
+  let body = packed;
+  if (entry.compressionMethod === 8) {
+    try {
+      body = inflateRawSync(packed, { maxOutputLength: Math.max(entry.uncompressedSize, 1) });
+    } catch (error) {
+      throw (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" ? wrongEntrySize(entryPath) : error;
+    }
+  }
+  if (body.length !== entry.uncompressedSize) throw wrongEntrySize(entryPath);
+  if (crc32(body) !== entry.crc32 >>> 0) throw wrongEntryCrc(entryPath);
+  return body;
+}
+
+const wrongEntrySize = (path: string) => zipError(`Archive entry ${path} is corrupted (size mismatch)`, "zip_entry_corrupted");
+const wrongEntryCrc = (path: string) => zipError(`Archive entry ${path} is corrupted (CRC-32 mismatch)`, "zip_entry_corrupted");
+
 /** Fails before the stream ends, so the caller's pipeline rejects before it publishes the file. */
 function entryVerifier(path: string, entry: Entry) {
   let crc = 0;
   let size = 0;
-  const wrongSize = () => zipError(`Archive entry ${path} is corrupted (size mismatch)`, "zip_entry_corrupted");
   return new Transform({
     highWaterMark: bulkStreamHighWaterMark,
     transform(chunk: Buffer, _encoding, callback) {
       crc = crc32(chunk, crc);
       size += chunk.byteLength;
-      callback(size > entry.uncompressedSize ? wrongSize() : null, chunk);
+      callback(size > entry.uncompressedSize ? wrongEntrySize(path) : null, chunk);
     },
     flush(callback) {
-      if (size !== entry.uncompressedSize) callback(wrongSize());
-      else callback(crc === entry.crc32 >>> 0 ? null : zipError(`Archive entry ${path} is corrupted (CRC-32 mismatch)`, "zip_entry_corrupted"));
+      if (size !== entry.uncompressedSize) callback(wrongEntrySize(path));
+      else callback(crc === entry.crc32 >>> 0 ? null : wrongEntryCrc(path));
     }
   });
 }
@@ -463,8 +484,10 @@ export async function extractZipArchive(input: {
     if (!extractAbort.signal.aborted) extractAbort.abort(error);
   };
   zip.on("error", onZipError);
+  let archive: FileHandle | undefined;
 
   try {
+    const smallMembers = archive = await open(input.archivePath, "r");
     const rawEntries = await readZipEntries(zip, input.limits.maxEntries, false);
     const index = buildZipIndexFromEntries(rawEntries, input.limits);
     const plan = await planZipExtractionFromIndex(index, input.archivePath, input.destinationPath);
@@ -545,12 +568,16 @@ export async function extractZipArchive(input: {
         if (entry.unsupported) throw zipError(`Archive entry ${entry.path} uses an unsupported compression method`, "zip_compression_unsupported");
         if (!entry.rawEntry) throw zipError("Archive file was not found", "zip_entry_not_found");
 
-        const entryStream = await openEntryStream(zip, input.archivePath, entry.path, entry.rawEntry);
-        await pipeline(
-          entryStream,
-          createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }),
-          { signal: extractAbort.signal }
-        );
+        if (Math.max(entry.size, entry.compressedSize) <= wholeFileReadBytes) {
+          await writeFile(temporary, await readSmallEntry(zip, smallMembers, entry.path, entry.rawEntry), { flag: "wx", signal: extractAbort.signal });
+        } else {
+          const entryStream = await openEntryStream(zip, input.archivePath, entry.path, entry.rawEntry);
+          await pipeline(
+            entryStream,
+            createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }),
+            { signal: extractAbort.signal }
+          );
+        }
 
         await rename(temporary, target);
         published = true;
@@ -580,5 +607,6 @@ export async function extractZipArchive(input: {
     if (input.signal) input.signal.removeEventListener("abort", onExternalAbort);
     zip.off("error", onZipError);
     zip.close();
+    await archive?.close();
   }
 }
