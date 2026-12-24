@@ -89,7 +89,7 @@
 }
 
 .fieldError {
-  color: var(--sentinel-danger);
+  color: var(--status-danger-foreground);
   font-size: 12px;
   font-weight: var(--weight-heading);
   line-height: 1.35;

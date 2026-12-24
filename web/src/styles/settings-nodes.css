@@ -1279,17 +1279,11 @@
   gap: var(--space-2);
 }
 
-.nodeCreateForm .uiFormFieldLabelRow .uiHelpTooltip,
-.propertiesSection .uiFormFieldLabelRow .uiHelpTooltip,
-.propertiesAdvancedBody .uiFormFieldLabelRow .uiHelpTooltip,
 .protocolInputLabel .uiHelpTooltip {
   margin-block: -5px;
 }
 
 @media (max-width: 560px), (pointer: coarse) {
-  .nodeCreateForm .uiFormFieldLabelRow .uiHelpTooltip,
-  .propertiesSection .uiFormFieldLabelRow .uiHelpTooltip,
-  .propertiesAdvancedBody .uiFormFieldLabelRow .uiHelpTooltip,
   .protocolInputLabel .uiHelpTooltip {
     margin-block: -8px;
   }

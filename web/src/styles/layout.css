@@ -1495,7 +1495,7 @@ button .buttonIcon {
 }
 
 .permissionsHeader span {
-  color: var(--sentinel-danger);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: var(--weight-heading);
 }
@@ -1556,7 +1556,7 @@ button .buttonIcon {
 }
 
 .permissionRow.dependent {
-  padding-left: var(--space-2);
+  padding-left: var(--space-5);
 }
 
 .panel {

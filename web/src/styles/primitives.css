@@ -255,6 +255,10 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 
 .uiFormField { min-width: 0; display: grid; align-content: start; gap: var(--space-2); }
 .uiFormFieldLabelRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.uiFormFieldLabelRow .uiHelpTooltip { margin-block: -5px; }
+@media (max-width: 560px), (pointer: coarse) {
+  .uiFormFieldLabelRow .uiHelpTooltip { margin-block: -8px; }
+}
 .uiFormFieldLabel { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; color: var(--text); font-size: var(--type-form-label-size); font-weight: var(--weight-strong); }
 .uiFormFieldRequired { color: var(--text-soft); font-size: var(--type-badge-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-badge); }
 .uiFormFieldDescription,
