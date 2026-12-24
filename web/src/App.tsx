@@ -710,6 +710,11 @@ export default function App() {
   // instance and re-parse the entire scrollback before it may paint — an empty black console for
   // as long as that takes. Keep the tab mounted for the rest of the server's workspace visit and
   // let it hide itself instead; the terminal then still holds the buffer it already drew.
+  // Leaving the workspace unmounts both tabs below, so a return to another page must not rebuild them hidden.
+  if (!isServerWorkspacePage(activePage)) {
+    consoleTabServerIdRef.current = "";
+    overviewTabServerIdRef.current = "";
+  }
   if (activePage === "console" && activeServer) consoleTabServerIdRef.current = activeServer.id;
   const consoleTabMounted = Boolean(activeServer) && consoleTabServerIdRef.current === activeServer?.id;
 
@@ -784,8 +789,9 @@ export default function App() {
     return status.docker.running ? "RUNNING" : "STOPPED";
   }
 
+  const playerSnapshotsWanted = shouldLoadPlayerSnapshots(activePage);
   useEffect(() => {
-    if (!shouldLoadPlayerSnapshots(activePage)) return;
+    if (!playerSnapshotsWanted) return;
     if (demoMode) {
       setPlayerSnapshots(demoFixtures().demoPlayerSnapshots(demoRunning));
       return;
@@ -822,7 +828,7 @@ export default function App() {
       window.clearInterval(interval);
       unsubscribe();
     };
-  }, [activePage, authSession?.authenticated, demoMode, demoRunning, demoSessionVersion]);
+  }, [playerSnapshotsWanted, authSession?.authenticated, demoMode, demoRunning, demoSessionVersion]);
 
   useEffect(() => {
     const compactLayout = window.matchMedia("(max-width: 1100px)");
