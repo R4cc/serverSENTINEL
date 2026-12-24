@@ -26,7 +26,7 @@ function lockfileEntry(filename: string, enabled: boolean, metadata: {
   versionNumber: string;
   versionType?: string;
   hashes?: Record<string, string>;
-}, fallbackSha1?: string): ExportLockfileEntry {
+}, installedSha1?: string): ExportLockfileEntry {
   return {
     filename,
     enabled,
@@ -34,7 +34,7 @@ function lockfileEntry(filename: string, enabled: boolean, metadata: {
     versionId: metadata.versionId,
     versionNumber: metadata.versionNumber,
     channel: normalizeReleaseChannel(metadata.versionType),
-    sha1: metadata.hashes?.sha1 ?? fallbackSha1
+    sha1: installedSha1 ?? metadata.hashes?.sha1
   };
 }
 
@@ -98,8 +98,7 @@ export async function planServerContent(server: ManagedServer, strategy: "lockfi
           projectId: version.project_id,
           versionId: version.id,
           versionNumber: version.version_number,
-          versionType: versionChannel(version.version_type),
-          hashes: version.files?.find((file) => file.hashes?.sha1 === entry.sha1 || file.primary)?.hashes
+          versionType: versionChannel(version.version_type)
         }, entry.sha1));
         continue;
       }

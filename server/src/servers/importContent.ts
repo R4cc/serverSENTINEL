@@ -68,7 +68,7 @@ export async function restoreLockfileContent(
       perEntryFailures[index] = { filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} is no longer available` };
       return;
     }
-    const file = modrinthJarFile(version);
+    const file = version.files.find((candidate) => entry.sha1 && candidate.hashes?.sha1 === entry.sha1 && candidate.filename.endsWith(".jar")) ?? modrinthJarFile(version);
     if (!file) {
       perEntryFailures[index] = { filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} no longer publishes a .jar` };
       return;
