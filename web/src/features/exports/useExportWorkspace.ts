@@ -139,12 +139,8 @@ export function useExportWorkspace(
       }
     } catch (error) {
       if (isCurrent()) {
-        const refused = error instanceof ApiError && [401, 403, 404].includes(error.status);
-        const message = errorMessage(error, "Export status is temporarily unavailable.");
-        setExportStatus((current) => ({
-          scope, loading: false, error: message,
-          data: current.scope === scope && !refused ? current.data : emptyExportState
-        }));
+        setExportStatus({ scope, data: emptyExportState, loading: false,
+          error: errorMessage(error, "Export status is temporarily unavailable.") });
       }
     }
   }, [activeServerId, enabled, scope]);
