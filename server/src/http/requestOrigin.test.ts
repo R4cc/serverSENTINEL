@@ -49,4 +49,21 @@ describe("request origin handling", () => {
       origin: "http://panel.example.com"
     }, "https"), false)).toBe("cross-origin request rejected");
   });
+
+  it("accepts the ws protocol names Traefik forwards for a websocket upgrade", () => {
+    const upgrade = (protocol: string, origin: string) => request({
+      host: "panel:8080", origin, "x-forwarded-host": "panel.example.com", "x-forwarded-proto": protocol
+    });
+    expect(sameOriginFailure(upgrade("wss", "https://panel.example.com"), true, true)).toBeUndefined();
+    expect(sameOriginFailure(upgrade("ws", "http://panel.example.com"), true, true)).toBeUndefined();
+    expect(sameOriginFailure(upgrade("ws", "https://evil.example.com"), true, true)).toBe("cross-origin request rejected");
+  });
+
+  it("treats an explicit default port as the origin a browser sends without one", () => {
+    const forwarded = (host: string) => request({
+      host: "panel:8080", origin: "https://panel.example.com", "x-forwarded-host": host, "x-forwarded-proto": "https"
+    });
+    expect(sameOriginFailure(forwarded("panel.example.com:443"), true)).toBeUndefined();
+    expect(sameOriginFailure(forwarded("panel.example.com:8443"), true)).toBe("cross-origin request rejected");
+  });
 });
