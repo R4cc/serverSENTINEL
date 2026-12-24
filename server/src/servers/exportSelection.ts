@@ -3,7 +3,7 @@ import { config } from "../config.js";
 import { compareNames, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
-import { parseFileListing } from "../files/fileService.js";
+import { parseFileListing } from "../files/downloads.js";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";

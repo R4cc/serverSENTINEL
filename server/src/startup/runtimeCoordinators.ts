@@ -1,7 +1,7 @@
 import { panelNodeConnections, runtimeForServer, services } from "../appServices.js";
 import { config } from "../config.js";
 import { ensureWritableResolvedInsideServer } from "../core.js";
-import { fileRenamePermission, isModsPath, isServerSettingsFile, localResolveExistingPath, localResolveWritablePath, toPublicPath } from "../files/fileService.js";
+import { fileRenamePermission, isModsPath, isServerSettingsFile, localResolveExistingPath, localResolveWritablePath } from "../files/fileService.js";
 import { errorLogFields, logDebug } from "../logging.js";
 import { localModIcon } from "../mods/icons.js";
 import { localListMods } from "../mods/installedMods.js";
@@ -16,6 +16,7 @@ import { PlayerSnapshotCoordinator } from "../playerSnapshots.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
 import { ResourceStatsCollector } from "../resourceStatsCollector.js";
 import { dockerAction, dockerResourceStats, dockerStatus } from "../runtime/local/dockerContainers.js";
+import { toPublicServerPath } from "../runtime/local/fileService.js";
 import { RuntimeStateCoordinator } from "../runtimeStateCoordinator.js";
 import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, runtimeResultRunning, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "../servers/lifecycle.js";
 import { parseLogEvent } from "../servers/logEvents.js";
@@ -55,7 +56,7 @@ async function createLocalRuntime() {
     resolveExistingPath: localResolveExistingPath,
     resolveWritablePath: localResolveWritablePath,
     resolveWritableResolvedPath: ensureWritableResolvedInsideServer,
-    publicPath: toPublicPath,
+    publicPath: toPublicServerPath,
     isModsPath,
     isServerSettingsFile,
     fileRenamePermission,

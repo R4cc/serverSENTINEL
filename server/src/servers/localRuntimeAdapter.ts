@@ -14,8 +14,8 @@ import { publicServerStatus } from "./publicViews.js";
 import { streamDockerLogs, streamLatestServerLog } from "./overview.js";
 import type { ConsoleUpstream } from "./consoleChannel.js";
 import { basename, dirname } from "node:path";
-import { copyServerFile, createServerFolder, deleteServerEntry, fileUploadSizeLimit, listServerDirectory, moveServerEntry, previewServerFile, publicZipExtractionPlan, readServerTextFile, renameServerEntry, resolveUploadTarget, writeRuntimeUpload, writeServerTextFile } from "../runtime/local/fileService.js";
-import { filePreviewSizeLimit, fileZipLimits, toPublicPath } from "../files/fileService.js";
+import { copyServerFile, createServerFolder, deleteServerEntry, fileUploadSizeLimit, listServerDirectory, moveServerEntry, previewServerFile, publicZipExtractionPlan, readServerTextFile, renameServerEntry, resolveUploadTarget, toPublicServerPath, writeRuntimeUpload, writeServerTextFile } from "../runtime/local/fileService.js";
+import { filePreviewSizeLimit, fileZipLimits } from "../files/fileService.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
 import { extractZipArchive, planZipExtraction } from "../zipArchive.js";
 import { deleteModIcon } from "../mods/icons.js";
@@ -227,7 +227,7 @@ export async function localPlanArchiveExtraction(server: ManagedServer, archiveP
 
 export async function localExtractArchive(server: ManagedServer, archivePath: string, destinationPath: string, conflictPolicy: "replace" | "skip", report?: (progress: number, task: string) => void) {
   const result = await extractZipArchive({ archivePath, destinationPath, conflictPolicy, limits: fileZipLimits, report });
-  return { ...result, destinationPath: toPublicPath(server, result.destinationPath) };
+  return { ...result, destinationPath: toPublicServerPath(server, result.destinationPath) };
 }
 
 export async function localReadEditableFile(server: ManagedServer, target: string) {
@@ -258,26 +258,26 @@ export async function localUploadFile(server: ManagedServer, parent: string, fil
     allowEmpty: true,
     label: "Uploaded file content"
   });
-  const path = toPublicPath(server, target);
+  const path = toPublicServerPath(server, target);
   logInfo({ ...serverLogFields(server), path, size, action: "upload_file" }, "Server file uploaded");
   return { ok: true, path, size };
 }
 
 export async function localRenameFile(server: ManagedServer, source: string, name: unknown) {
   const result = await renameServerEntry(server, source, name);
-  logInfo({ ...serverLogFields(server), fromPath: toPublicPath(server, source), path: result.path, action: "rename_file" }, "Server file renamed");
+  logInfo({ ...serverLogFields(server), fromPath: toPublicServerPath(server, source), path: result.path, action: "rename_file" }, "Server file renamed");
   return result;
 }
 
 export async function localMoveFile(server: ManagedServer, source: string, destinationParent: string) {
   const result = await moveServerEntry(server, source, destinationParent);
-  logInfo({ ...serverLogFields(server), fromPath: toPublicPath(server, source), path: result.path, action: "move_file" }, "Server file moved");
+  logInfo({ ...serverLogFields(server), fromPath: toPublicServerPath(server, source), path: result.path, action: "move_file" }, "Server file moved");
   return result;
 }
 
 export async function localDuplicateFile(server: ManagedServer, source: string, name: unknown) {
   const result = await copyServerFile(server, source, dirname(source), name);
-  logInfo({ ...serverLogFields(server), fromPath: toPublicPath(server, source), path: result.path, action: "duplicate_file" }, "Server file duplicated");
+  logInfo({ ...serverLogFields(server), fromPath: toPublicServerPath(server, source), path: result.path, action: "duplicate_file" }, "Server file duplicated");
   return result;
 }
 
