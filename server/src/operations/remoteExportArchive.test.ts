@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExportPlan } from "../importExport.js";
+import type { ExportPlan } from "../exportArchive.js";
 import type { ManagedServer } from "../types.js";
 
 const temporaryDirectories: string[] = [];

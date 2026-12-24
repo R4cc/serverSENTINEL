@@ -16,23 +16,16 @@ import { restoreLockfileContent } from "../servers/importContent.js";
 import { downloadServerJar } from "../servers/provisioning.js";
 import { runtimeRunning } from "../runtime/runningState.js";
 import { localNodeId } from "../nodes/nodeService.js";
-import {
-  applyImportArchive,
-  createExportPlan,
-  exportArtifactFilename,
-  readExportManifest,
-  validateImportArchive,
-  writeDownloadedExportArchive,
-  writeExportArchive,
-  type ExportPlan
-} from "../importExport.js";
+import { createExportPlan, exportArtifactFilename, writeDownloadedExportArchive, writeExportArchive, type ExportPlan } from "../exportArchive.js";
+import { readExportManifest } from "../exportManifest.js";
+import { applyImportArchive, validateImportArchive } from "../importArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
 import { exportInventoryCache } from "../exportInventoryCache.js";
 
 export function selectedExportServerIds(value: unknown) {
   if (value === undefined) return undefined;
-  return asArray(value, "serverIds").map((id) => validateServerId(id));
+  return [...new Set(asArray(value, "serverIds").map((id) => validateServerId(id)))];
 }
 
 export function targetNodeIdFromBody(value: unknown) {

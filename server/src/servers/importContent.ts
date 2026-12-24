@@ -6,7 +6,7 @@ import { fetchProjects, fetchVersions, modrinthJarFile, normalizeReleaseChannel,
 import { downloadModrinthJar } from "../modrinth/jarDownload.js";
 import { uploadManagedContentBuffer } from "../mods/managedContent.js";
 import { serverLogFields } from "./serverLogFields.js";
-import type { ContentRestoreReport } from "../importExport.js";
+import type { ContentRestoreReport } from "../importArchive.js";
 import type { InstalledModMetadata, ManagedServer, ModPreference, ModrinthProject, ModrinthVersion } from "../types.js";
 import type { NodeRuntime } from "../nodes/types.js";
 

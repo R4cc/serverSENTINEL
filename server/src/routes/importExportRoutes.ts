@@ -1,13 +1,13 @@
 import type { FastifyInstance } from "fastify";
-import type { MultipartFile } from "@fastify/multipart";
 
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { EXPORT_CATEGORY_DESCRIPTORS } from "@serversentinel/contracts";
 import { config } from "../config.js";
+import { multipartField } from "../http/multipart.js";
 import { destructiveRateLimit, importChunkRateLimit } from "../http/rateLimits.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
 import {
@@ -18,9 +18,9 @@ import {
   targetNodeIdFromBody,
   validateImportArchiveFile
 } from "../operations/importExportService.js";
-import { selectedExportServerIdsOrAll } from "../exportAuthorization.js";
 import { exportOperationResult, exportOperationServerIds } from "../exportArtifactMaintenance.js";
-import { exportArtifactFilename, exportDownloadStream } from "../importExport.js";
+import { bulkStreamHighWaterMark } from "../core.js";
+import { exportArtifactFilename } from "../exportArchive.js";
 import { normalizeExportSelection } from "../servers/exportSelection.js";
 import { validateOperationId } from "../http/validation.js";
 import { apiErrorResponse, badRequest, operationInProgress, throwHttp } from "../http/errors.js";
@@ -54,30 +54,21 @@ function optionalExportInventoryId(value: unknown) {
     : undefined;
 }
 
-async function resolveUploadedArchive(importId: string) {
-  const path = resolve(importStagingPath(importId));
+async function requireImportFile(path: string, missingMessage: string) {
   try {
     await stat(path);
   } catch {
-    throwHttp(404, "Uploaded archive is no longer available. Upload it again.", { code: "IMPORT_NOT_FOUND" });
+    throwHttp(404, missingMessage, { code: "IMPORT_NOT_FOUND" });
   }
-  return path;
+  return resolve(path);
 }
 
-async function resolvePendingUpload(importId: string) {
-  const path = resolve(importPendingPath(importId));
-  try {
-    await stat(path);
-  } catch {
-    throwHttp(404, "Pending import upload is no longer available. Start the upload again.", { code: "IMPORT_NOT_FOUND" });
-  }
-  return path;
+function uploadedArchive(importId: string) {
+  return requireImportFile(importStagingPath(importId), "Uploaded archive is no longer available. Upload it again.");
 }
 
-function multipartField(part: MultipartFile, name: string) {
-  const raw = part.fields[name];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  return value && value.type === "field" && typeof value.value === "string" ? value.value : undefined;
+function pendingUpload(importId: string) {
+  return requireImportFile(importPendingPath(importId), "Pending import upload is no longer available. Start the upload again.");
 }
 
 function positiveUploadSize(value: unknown) {
@@ -98,14 +89,14 @@ app.get("/api/exports/categories", async (request) => {
 app.post<{ Body: { serverIds?: unknown; selection?: unknown } }>("/api/exports/estimate", async (request) => {
   const user = await requireRequestPermission(request, "servers.export");
   const selection = normalizeExportSelection(request.body?.selection);
-  const serverIds = selectedExportServerIdsOrAll(selectedExportServerIds(request.body?.serverIds));
+  const serverIds = selectedExportServerIds(request.body?.serverIds);
   return estimateExport(serverIds, selection, user.id);
 });
 
 app.post<{ Body: { serverIds?: unknown; selection?: unknown; inventoryId?: unknown } }>("/api/exports", destructiveRateLimit, async (request, reply) => {
   const user = await requireRequestPermission(request, "servers.export");
   const selection = normalizeExportSelection(request.body?.selection);
-  const serverIds = selectedExportServerIdsOrAll(selectedExportServerIds(request.body?.serverIds));
+  const serverIds = selectedExportServerIds(request.body?.serverIds);
   const operation = await startExportOperation({
     serverIds,
     selection,
@@ -181,7 +172,7 @@ app.get<{ Params: { operationId: string } }>("/api/exports/:operationId/download
   reply.header("content-type", "application/zip");
   reply.header("content-disposition", `attachment; filename="${result.artifact?.filename ?? exportArtifactFilename(operation.id)}"`);
   if (result.artifact?.size) reply.header("content-length", String(result.artifact.size));
-  return reply.send(exportDownloadStream(artifactPath));
+  return reply.send(createReadStream(artifactPath, { highWaterMark: bulkStreamHighWaterMark }));
 });
 
 app.delete<{ Params: { operationId: string } }>("/api/exports/:operationId", destructiveRateLimit, async (request, reply) => {
@@ -215,7 +206,7 @@ app.post<{ Params: { importId: string } }>("/api/imports/:importId/chunks", impo
   let path: string | undefined;
   let startingSize: number | undefined;
   try {
-    path = await resolvePendingUpload(importId);
+    path = await pendingUpload(importId);
     const part = await request.file({ limits: { fileSize: importUploadChunkMaxBytes, files: 1 } });
     if (!part) badRequest("An export archive chunk is required", { code: "VALIDATION_ERROR" });
     const offset = Number(multipartField(part, "offset"));
@@ -255,7 +246,7 @@ app.post<{ Body: { size?: unknown }; Params: { importId: string } }>("/api/impor
   }
   activeImportUploads.add(importId);
   try {
-    const path = await resolvePendingUpload(importId);
+    const path = await pendingUpload(importId);
     const expectedSize = positiveUploadSize(request.body?.size);
     const written = await stat(path);
     if (written.size !== expectedSize) {
@@ -291,7 +282,7 @@ app.post("/api/imports/upload", destructiveRateLimit, async (request) => {
 
 app.post<{ Body: { importId?: unknown; targetNodeId?: unknown } }>("/api/imports/validate", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "servers.create");
-  const archivePath = await resolveUploadedArchive(validateImportId(request.body?.importId));
+  const archivePath = await uploadedArchive(validateImportId(request.body?.importId));
   const targetNodeId = typeof request.body?.targetNodeId === "string" ? request.body.targetNodeId.trim() : "";
   return validateImportArchiveFile(archivePath, targetNodeId);
 });
@@ -304,7 +295,7 @@ app.post<{ Body: { importId?: unknown; targetNodeId?: unknown } }>("/api/imports
   }
   appliedImports.add(importId);
   try {
-    const archivePath = await resolveUploadedArchive(importId);
+    const archivePath = await uploadedArchive(importId);
     return await startImportOperation({
       archivePath,
       targetNodeId: targetNodeIdFromBody(request.body?.targetNodeId)

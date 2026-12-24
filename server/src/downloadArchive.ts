@@ -30,7 +30,6 @@ export function safeArchivePath(path: string) {
 }
 
 type ZipArchiveStreamOptions = {
-  compress?: boolean;
   compressionLevel?: number | ((entry: FileArchiveEntry) => number);
   onInputBytes?: (bytes: number) => void;
   sizesMayChange?: boolean;
@@ -78,11 +77,7 @@ type ArchiveMember = {
 
 function resolveCompressionLevel(entry: FileArchiveEntry, options: ZipArchiveStreamOptions) {
   if (entry.type === "directory" || entry.size === 0) return 0;
-  const level = typeof options.compressionLevel === "function"
-    ? options.compressionLevel(entry)
-    : options.compressionLevel;
-  if (level === undefined) return options.compress === true ? 6 : 0;
-  return level;
+  return typeof options.compressionLevel === "function" ? options.compressionLevel(entry) : options.compressionLevel ?? 0;
 }
 
 function dateToDosDateTime(date: Date) {
