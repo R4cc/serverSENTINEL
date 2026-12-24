@@ -76,17 +76,36 @@ export function timelinePlayerActivity(input: {
   // window.
   let historyBoundary = input.contextFrom;
 
-  const events = [...input.events]
-    .filter((event) => event.occurredAt >= input.contextFrom && event.occurredAt <= input.to)
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+  const events: ServerTimelineEvent[] = [];
+  let alreadySorted = true;
+  let prevEvent: ServerTimelineEvent | undefined;
+  for (let index = 0; index < input.events.length; index += 1) {
+    const event = input.events[index];
+    if (event.occurredAt < input.contextFrom || event.occurredAt > input.to) continue;
+    if (alreadySorted && prevEvent) {
+      const diff = prevEvent.occurredAt - event.occurredAt;
+      if (diff > 0 || (diff === 0 && prevEvent.id.localeCompare(event.id) > 0)) {
+        alreadySorted = false;
+      }
+    }
+    prevEvent = event;
+    events.push(event);
+  }
+  if (!alreadySorted) {
+    events.sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+  }
   for (const event of events) {
     if (event.eventType === "server_started") {
-      for (const key of [...open.keys()]) close(key, event.occurredAt, "server-end");
+      if (open.size > 0) {
+        for (const key of Array.from(open.keys())) close(key, event.occurredAt, "server-end");
+      }
       historyBoundary = Math.max(historyBoundary, event.occurredAt);
       continue;
     }
     if (event.eventType === "server_stopped" || event.eventType === "server_crashed") {
-      for (const key of [...open.keys()]) close(key, event.occurredAt, "server-end");
+      if (open.size > 0) {
+        for (const key of Array.from(open.keys())) close(key, event.occurredAt, "server-end");
+      }
       continue;
     }
     if (event.eventType !== "player_joined" && event.eventType !== "player_left") continue;
@@ -126,12 +145,10 @@ export function timelinePlayerActivity(input: {
       }
     }
   }
-  const onlineNames = [...onlineByKey.values()];
-  const onlineKeys = new Set(onlineNames.map(playerKey));
+  const onlineNames = Array.from(onlineByKey.values());
   const lastSessionEndByKey = new Map<string, number | null>();
   for (const session of sessions) lastSessionEndByKey.set(playerKey(session.player), session.endedAt);
-  for (const player of onlineNames) {
-    const key = playerKey(player);
+  for (const [key, player] of onlineByKey) {
     if (!open.has(key)) {
       const lastEnd = lastSessionEndByKey.get(key);
       open.set(key, {
@@ -142,7 +159,7 @@ export function timelinePlayerActivity(input: {
     }
   }
   for (const [key, active] of open) {
-    if (onlineKeys.has(key)) {
+    if (onlineByKey.has(key)) {
       sessions.push({
         id: `${key}:${active.startedAt}:${active.startBoundary}`,
         player: active.player,
@@ -237,50 +254,82 @@ function point(
   };
 }
 
-const averagedFields = ["sampledAt", "cpuPercent", "cpuUtilizationPercent", "memoryUsageBytes", "memoryLimitBytes", "memoryUtilizationPercent", "networkRxBytesPerSecond", "networkTxBytesPerSecond"] as const;
-
 function aggregate(points: ServerTimelineResourcePoint[], maxPoints: number) {
   if (points.length <= maxPoints) return points;
   const bucketSize = Math.ceil(points.length / maxPoints);
   const output: ServerTimelineResourcePoint[] = [];
   for (let index = 0; index < points.length; index += bucketSize) {
-    const sums = Array<number>(averagedFields.length).fill(0);
-    const counts = Array<number>(averagedFields.length).fill(0);
-    const incomplete = Array<boolean>(averagedFields.length).fill(false);
+    let sumSampledAt = 0;
+    let cntSampledAt = 0;
+    let incSampledAt = false;
+    let sumCpu = 0;
+    let cntCpu = 0;
+    let incCpu = false;
+    let sumCpuUtil = 0;
+    let cntCpuUtil = 0;
+    let incCpuUtil = false;
+    let sumMem = 0;
+    let cntMem = 0;
+    let incMem = false;
+    let sumMemLimit = 0;
+    let cntMemLimit = 0;
+    let incMemLimit = false;
+    let sumMemUtil = 0;
+    let cntMemUtil = 0;
+    let incMemUtil = false;
+    let sumRx = 0;
+    let cntRx = 0;
+    let incRx = false;
+    let sumTx = 0;
+    let cntTx = 0;
+    let incTx = false;
     let containsGap = false;
     let lastPlayersOnline: number | null = null;
-    // Visit a bucket once instead of allocating a slice, mapped arrays and filtered arrays
-    // for every series. A missing reading still leaves that entire series bucket blank.
+    // Direct scalar accumulation avoids per-bucket arrays and dynamic property lookups while
+    // keeping missing readings blank for the whole bucket.
     const end = Math.min(points.length, index + bucketSize);
     for (let cursor = index; cursor < end; cursor += 1) {
       const item = points[cursor];
       containsGap ||= !item.available || !item.running;
       if (item.playersOnline !== null) lastPlayersOnline = item.playersOnline;
-      for (let field = 0; field < averagedFields.length; field += 1) {
-        const value = item[averagedFields[field]];
-        if (value === null) incomplete[field] = true;
-        else if (Number.isFinite(value)) {
-          sums[field] += value;
-          counts[field] += 1;
-        }
-      }
+
+      if (Number.isFinite(item.sampledAt)) { sumSampledAt += item.sampledAt; cntSampledAt += 1; }
+      else incSampledAt = true;
+
+      if (item.cpuPercent === null) incCpu = true;
+      else if (Number.isFinite(item.cpuPercent)) { sumCpu += item.cpuPercent; cntCpu += 1; }
+
+      if (item.cpuUtilizationPercent === null) incCpuUtil = true;
+      else if (Number.isFinite(item.cpuUtilizationPercent)) { sumCpuUtil += item.cpuUtilizationPercent; cntCpuUtil += 1; }
+
+      if (item.memoryUsageBytes === null) incMem = true;
+      else if (Number.isFinite(item.memoryUsageBytes)) { sumMem += item.memoryUsageBytes; cntMem += 1; }
+
+      if (item.memoryLimitBytes === null) incMemLimit = true;
+      else if (Number.isFinite(item.memoryLimitBytes)) { sumMemLimit += item.memoryLimitBytes; cntMemLimit += 1; }
+
+      if (item.memoryUtilizationPercent === null) incMemUtil = true;
+      else if (Number.isFinite(item.memoryUtilizationPercent)) { sumMemUtil += item.memoryUtilizationPercent; cntMemUtil += 1; }
+
+      if (item.networkRxBytesPerSecond === null) incRx = true;
+      else if (Number.isFinite(item.networkRxBytesPerSecond)) { sumRx += item.networkRxBytesPerSecond; cntRx += 1; }
+
+      if (item.networkTxBytesPerSecond === null) incTx = true;
+      else if (Number.isFinite(item.networkTxBytesPerSecond)) { sumTx += item.networkTxBytesPerSecond; cntTx += 1; }
     }
-    const average = (key: typeof averagedFields[number]) => {
-      const field = averagedFields.indexOf(key);
-      return counts[field] && !incomplete[field] ? sums[field] / counts[field] : null;
-    };
+    const sampledAtAvg = cntSampledAt && !incSampledAt ? sumSampledAt / cntSampledAt : points[index].sampledAt;
     output.push({
-      sampledAt: Math.round(average("sampledAt") ?? points[index].sampledAt),
+      sampledAt: Math.round(sampledAtAvg),
       available: !containsGap,
       running: !containsGap,
-      cpuPercent: containsGap ? null : average("cpuPercent"),
-      cpuUtilizationPercent: containsGap ? null : average("cpuUtilizationPercent"),
-      memoryUsageBytes: containsGap ? null : average("memoryUsageBytes"),
-      memoryLimitBytes: containsGap ? null : average("memoryLimitBytes"),
-      memoryUtilizationPercent: containsGap ? null : average("memoryUtilizationPercent"),
+      cpuPercent: containsGap || incCpu || !cntCpu ? null : sumCpu / cntCpu,
+      cpuUtilizationPercent: containsGap || incCpuUtil || !cntCpuUtil ? null : sumCpuUtil / cntCpuUtil,
+      memoryUsageBytes: containsGap || incMem || !cntMem ? null : sumMem / cntMem,
+      memoryLimitBytes: containsGap || incMemLimit || !cntMemLimit ? null : sumMemLimit / cntMemLimit,
+      memoryUtilizationPercent: containsGap || incMemUtil || !cntMemUtil ? null : sumMemUtil / cntMemUtil,
       playersOnline: containsGap ? null : lastPlayersOnline,
-      networkRxBytesPerSecond: containsGap ? null : average("networkRxBytesPerSecond"),
-      networkTxBytesPerSecond: containsGap ? null : average("networkTxBytesPerSecond")
+      networkRxBytesPerSecond: containsGap || incRx || !cntRx ? null : sumRx / cntRx,
+      networkTxBytesPerSecond: containsGap || incTx || !cntTx ? null : sumTx / cntTx
     });
   }
   return output;
@@ -288,7 +337,13 @@ function aggregate(points: ServerTimelineResourcePoint[], maxPoints: number) {
 
 export function timelineResourcePoints(samples: ResourceStatsSample[], from: number, to: number, maxPoints: number, fallbackCpuCapacityCores?: number) {
   const output: ServerTimelineResourcePoint[] = [];
-  const cpuCapacityCores = samples.findLast((sample) => sample.cpuCapacityCores)?.cpuCapacityCores ?? fallbackCpuCapacityCores;
+  let cpuCapacityCores = fallbackCpuCapacityCores;
+  for (let index = samples.length - 1; index >= 0; index -= 1) {
+    if (samples[index].cpuCapacityCores) {
+      cpuCapacityCores = samples[index].cpuCapacityCores;
+      break;
+    }
+  }
   let cachedPlayersOnline: number | null = null;
   // The last sample whose counters came from a distinct stats read, plus the rate it produced.
   // Rates are measured against that reading rather than the previous sample so a repeated remote
@@ -296,6 +351,8 @@ export function timelineResourcePoints(samples: ResourceStatsSample[], from: num
   let networkBaseline: ResourceStatsSample | undefined;
   let baselineReadAt = NaN;
   let heldNetworkRates = unknownNetworkRates;
+  let lastReadAtString: string | undefined;
+  let lastReadAtMs = NaN;
   for (let index = 0; index < samples.length; index += 1) {
     const sample = samples[index];
     const previous = samples[index - 1];
@@ -307,7 +364,14 @@ export function timelineResourcePoints(samples: ResourceStatsSample[], from: num
       networkBaseline = undefined;
       heldNetworkRates = unknownNetworkRates;
     }
-    const readAt = Date.parse(sample.readAt);
+    let readAt: number;
+    if (sample.readAt === lastReadAtString) {
+      readAt = lastReadAtMs;
+    } else {
+      readAt = Date.parse(sample.readAt);
+      lastReadAtString = sample.readAt;
+      lastReadAtMs = readAt;
+    }
     const elapsedMs = networkBaseline ? readingIntervalMs(sample, networkBaseline, readAt, baselineReadAt) : 0;
     const rates = networkRates(sample, networkBaseline, heldNetworkRates, elapsedMs);
     if (running) {
@@ -317,9 +381,15 @@ export function timelineResourcePoints(samples: ResourceStatsSample[], from: num
       }
       heldNetworkRates = rates;
     }
+    if (sample.sampledAt < from) {
+      if (running) {
+        const verifiedPlayersOnline = finite(sample.playersOnline);
+        if (verifiedPlayersOnline !== null) cachedPlayersOnline = verifiedPlayersOnline;
+      }
+      continue;
+    }
     const current = point(sample, previous, rates, cpuCapacityCores, cachedPlayersOnline);
     if (current.playersOnline !== null) cachedPlayersOnline = current.playersOnline;
-    if (sample.sampledAt < from) continue;
     if (containsLongGap) {
       const gapAt = Math.max(from, previous.sampledAt + 5_000);
       if (gapAt < sample.sampledAt) {
@@ -381,12 +451,12 @@ export function timelineScheduleMarkers(input: {
   };
 
   for (const run of input.runs) {
-    const occurredAt = new Date(run.ranAt).getTime();
+    const occurredAt = Date.parse(run.ranAt);
     if (!Number.isFinite(occurredAt) || occurredAt < input.from || occurredAt > input.to) continue;
     if (!add({ id: `run:${run.id}`, scheduleId: run.scheduleId, scheduleName: run.scheduleName, occurredAt, kind: "run", status: runStatus(run.status), runId: run.id, message: run.message })) break;
   }
   for (const run of input.activeRuns) {
-    const occurredAt = new Date(run.startedAt).getTime();
+    const occurredAt = Date.parse(run.startedAt);
     // Active runs are open intervals. Keep them in every window they overlap,
     // including when they began before the current viewport.
     if (!Number.isFinite(occurredAt) || occurredAt > input.to || now < input.from) continue;

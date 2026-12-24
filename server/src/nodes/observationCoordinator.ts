@@ -31,6 +31,7 @@ const recentLogCacheBytes = 128 * 1024;
  */
 const overviewInterestMs = 2 * 60 * 1000;
 const observationSections: ServerObservationSection[] = ["status", "stats", "players", "logs", "overviewFiles"];
+const maxConcurrentNodeChunks = 4;
 
 export class RemoteObservationCoordinator {
   private readonly shutdown = new AbortController();
@@ -154,22 +155,28 @@ export class RemoteObservationCoordinator {
     this.tick += 1;
     const sectionsFor = (server: ManagedServer): ServerObservationSection[] =>
       slowTick && this.overviewInterest.has(server.id) ? [...sections, "overviewFiles"] : sections;
-    // One lookup per distinct node instead of one per server: `lookupNode` reads and normalizes the
-    // whole node table, and this loop runs every poll.
-    const nodes = new Map<string, ManagedNode | undefined>();
-    const byNode = new Map<string, ManagedServer[]>();
+    // One lookup per distinct node in parallel instead of sequentially per server: `lookupNode`
+    // reads and normalizes the whole node table, and this loop runs every poll.
+    const serversByNodeId = new Map<string, ManagedServer[]>();
     for (const server of servers) {
-      if (!nodes.has(server.nodeId)) nodes.set(server.nodeId, await this.options.lookupNode(server.nodeId));
-      if (this.closed) return;
-      const node = nodes.get(server.nodeId);
-      if (!node || !this.options.connections.isConnected(node.id) || !nodeAdvertisesCapability(node, "server.observe")) continue;
-      const grouped = byNode.get(node.id) ?? [];
+      let grouped = serversByNodeId.get(server.nodeId);
+      if (!grouped) {
+        grouped = [];
+        serversByNodeId.set(server.nodeId, grouped);
+      }
       grouped.push(server);
-      byNode.set(node.id, grouped);
     }
-    await Promise.allSettled(Array.from(byNode.entries()).map(async ([nodeId, grouped]) => {
-      return this.observeNodeOnce(nodeId, () => this.observeNode(grouped, sectionsFor, nodes.get(nodeId)));
-    }));
+    const distinctNodeIds = Array.from(serversByNodeId.keys());
+    const resolvedNodes = await Promise.all(distinctNodeIds.map(async (nodeId) => [nodeId, await this.options.lookupNode(nodeId)] as const));
+    if (this.closed) return;
+    const eligible: Array<[string, ManagedServer[], ManagedNode]> = [];
+    for (const [nodeId, node] of resolvedNodes) {
+      if (!node || !this.options.connections.isConnected(node.id) || !nodeAdvertisesCapability(node, "server.observe")) continue;
+      eligible.push([nodeId, serversByNodeId.get(nodeId)!, node]);
+    }
+    await Promise.allSettled(eligible.map(([nodeId, grouped, node]) =>
+      this.observeNodeOnce(nodeId, () => this.observeNode(grouped, sectionsFor, node))
+    ));
   }
 
   private async observeNow(server: ManagedServer, sections: ServerObservationSection[], maxAgeMs: number) {
@@ -215,8 +222,11 @@ export class RemoteObservationCoordinator {
     const node = resolvedNode ?? await this.options.lookupNode(servers[0]?.nodeId);
     if (this.closed) return;
     if (!node) throw new Error("Remote node was not found");
+    const chunks: ManagedServer[][] = [];
     for (let offset = 0; offset < servers.length; offset += nodeProtocolObservationBatchSize) {
-      const chunk = servers.slice(offset, offset + nodeProtocolObservationBatchSize);
+      chunks.push(servers.slice(offset, offset + nodeProtocolObservationBatchSize));
+    }
+    const observeChunk = async (chunk: ManagedServer[]) => {
       this.sequence += 1;
       const sequence = this.sequence;
       if (this.closed) return;
@@ -224,12 +234,20 @@ export class RemoteObservationCoordinator {
       const requestGenerations = new Map<string, Partial<Record<ServerObservationSection, number>>>();
       const requested = chunk.map((server) => {
         const sections = sectionsFor(server);
-        requestGenerations.set(server.id, Object.fromEntries(sections.map((section) => [section, this.generations.get(server.id)?.[section] ?? 0])));
-        if (sections.includes("logs")) logBases.set(server.id, this.cache.get(server.id)?.logText ?? "");
+        const serverGenerations = this.generations.get(server.id);
+        const capturedGenerations: Partial<Record<ServerObservationSection, number>> = {};
+        let wantsLogs = false;
+        for (const section of sections) {
+          capturedGenerations[section] = serverGenerations?.[section] ?? 0;
+          if (section === "logs") wantsLogs = true;
+        }
+        requestGenerations.set(server.id, capturedGenerations);
+        const cached = wantsLogs ? this.cache.get(server.id) : undefined;
+        if (wantsLogs) logBases.set(server.id, cached?.logText ?? "");
         return {
           server: compactNodeServerSpec(server),
           sections,
-          logCursor: sections.includes("logs") ? this.cache.get(server.id)?.logCursor : undefined
+          logCursor: wantsLogs ? cached?.logCursor : undefined
         };
       });
       const response = normalizeServerObservationResponse(await this.options.connections.request(node, "server.observe", {
@@ -250,7 +268,32 @@ export class RemoteObservationCoordinator {
       // on arrival, so each read forced its own round trip alongside the background tick.
       const observedAt = Date.now();
       for (const item of response.items) this.store(item, observedAt, sequence, requestGenerations.get(item.serverId) ?? {}, logBases.get(item.serverId));
+    };
+
+    if (chunks.length <= 1) {
+      if (chunks.length === 1) await observeChunk(chunks[0]);
+      return;
     }
+    let nextChunk = 0;
+    const workerCount = Math.min(maxConcurrentNodeChunks, chunks.length);
+    let firstError: unknown;
+    let hasError = false;
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (nextChunk < chunks.length) {
+        if (this.closed) return;
+        const index = nextChunk;
+        nextChunk += 1;
+        try {
+          await observeChunk(chunks[index]);
+        } catch (error) {
+          if (!hasError) {
+            hasError = true;
+            firstError = error;
+          }
+        }
+      }
+    }));
+    if (hasError) throw firstError;
   }
 
   private store(item: ServerObservationResultItem, observedAt: number, sequence: number, generations: Partial<Record<ServerObservationSection, number>>, logBase = "") {
@@ -273,11 +316,15 @@ export class RemoteObservationCoordinator {
     if (item.logs !== undefined && !superseded("logs")) {
       // The delta belongs to the cursor sent with this request. Another in-flight observation
       // may already have appended overlapping bytes to the cache before this response arrives.
-      const combined = item.logs.reset ? item.logs.text : `${logBase}${item.logs.text}`;
-      // Flatten trimmed slices so V8 SlicedString does not retain the discarded parent log buffer.
-      cached.logText = combined.length > recentLogCacheBytes
-        ? Buffer.from(combined.slice(-recentLogCacheBytes), "utf8").toString("utf8")
-        : combined;
+      if (!item.logs.reset && item.logs.text.length === 0) {
+        cached.logText = logBase;
+      } else {
+        const combined = item.logs.reset ? item.logs.text : `${logBase}${item.logs.text}`;
+        // Flatten trimmed slices so V8 SlicedString does not retain the discarded parent log buffer.
+        cached.logText = combined.length > recentLogCacheBytes
+          ? Buffer.from(combined.slice(-recentLogCacheBytes), "utf8").toString("utf8")
+          : combined;
+      }
       cached.logCursor = item.logs.cursor;
       cached.logs = entry({ text: cached.logText, source: item.logs.source });
       if (cached.failures) delete cached.failures.logs;

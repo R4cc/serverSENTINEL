@@ -17,6 +17,81 @@ export type BackpressuredClient = {
 const consoleClientMaxQueuedBytes = 8 * 1024 * 1024;
 const consoleLogBatchMaxBytes = 64 * 1024;
 
+type CachedLogBatch = {
+  epoch: ConsoleEpoch;
+  lines: readonly ConsoleLine[];
+  payload: string;
+};
+
+/**
+ * Weakly caches the serialized JSON frame keyed by the batch's leading `ConsoleLine` object.
+ * Every viewer attached to the same server channel receives identical `ConsoleLine` instances, so
+ * flushing on a synchronized batch window lets N viewers share one `JSON.stringify` call and
+ * releases entries automatically once the leading line is evicted from the channel ring.
+ */
+const serializedLogBatchCache = new WeakMap<ConsoleLine, CachedLogBatch>();
+
+function serializeLogBatch(epoch: ConsoleEpoch, lines: readonly ConsoleLine[]): string {
+  const first = lines[0];
+  const cached = serializedLogBatchCache.get(first);
+  if (cached && cached.epoch === epoch && cached.lines.length === lines.length) {
+    let matches = cached.lines === lines;
+    if (!matches) {
+      matches = true;
+      for (let index = 1; index < lines.length; index += 1) {
+        if (cached.lines[index] !== lines[index]) {
+          matches = false;
+          break;
+        }
+      }
+    }
+    if (matches) return cached.payload;
+  }
+  const payload = JSON.stringify({ type: "log", epoch, lines });
+  serializedLogBatchCache.set(first, { epoch, lines, payload });
+  return payload;
+}
+
+type SharedFlushBucket = {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  pending: Set<() => void>;
+};
+
+/**
+ * Coalesces flush timers across console senders sharing the same `logBatchMs` window. All viewers
+ * on a server flush together on one timer instead of scheduling N drifting timers, which both cuts
+ * timer overhead and aligns batches so `serializeLogBatch` hits across viewers.
+ */
+const sharedFlushBuckets = new Map<number, SharedFlushBucket>();
+
+function scheduleBucketFlush(batchMs: number, flushFn: () => void) {
+  let bucket = sharedFlushBuckets.get(batchMs);
+  if (!bucket) {
+    bucket = { timer: undefined, pending: new Set() };
+    sharedFlushBuckets.set(batchMs, bucket);
+  }
+  bucket.pending.add(flushFn);
+  if (bucket.timer === undefined) {
+    bucket.timer = setTimeout(() => {
+      const current = sharedFlushBuckets.get(batchMs);
+      if (!current) return;
+      current.timer = undefined;
+      sharedFlushBuckets.delete(batchMs);
+      for (const run of current.pending) run();
+    }, batchMs);
+    bucket.timer.unref?.();
+  }
+}
+
+function cancelBucketFlush(batchMs: number, flushFn: () => void) {
+  const bucket = sharedFlushBuckets.get(batchMs);
+  if (!bucket || !bucket.pending.delete(flushFn)) return;
+  if (bucket.pending.size === 0) {
+    if (bucket.timer !== undefined) clearTimeout(bucket.timer);
+    sharedFlushBuckets.delete(batchMs);
+  }
+}
+
 type ConsoleSenderOptions = {
   /** Coalesce live log frames over this window (ms) to cut WebSocket framing and JSON overhead. */
   logBatchMs?: number;
@@ -49,17 +124,9 @@ export function createConsoleSender(
   let pendingEpoch: ConsoleEpoch | undefined;
   let pendingLines: ConsoleLine[] = [];
   let pendingBytes = 0;
-  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+  let scheduled = false;
 
-  const write = (event: unknown) => client.send(JSON.stringify(event));
-
-  const clearFlushTimer = () => {
-    if (flushTimer === undefined) return;
-    clearTimeout(flushTimer);
-    flushTimer = undefined;
-  };
-
-  const sendImmediate = (event: unknown) => {
+  const checkWritable = () => {
     if (client.readyState !== 1) return false;
     const queued = client.bufferedAmount ?? 0;
     if (queued > maxQueuedBytes) {
@@ -71,26 +138,48 @@ export function createConsoleSender(
     // the server being managed rather than as a dropped frame.
     if (noticePending) {
       noticePending = false;
-      write({
+      client.send(JSON.stringify({
         type: "truncated",
         message: `Console output was dropped because this viewer fell behind (${dropped} frame${dropped === 1 ? "" : "s"}).`,
         droppedFrames: dropped,
         at: new Date().toISOString()
-      });
+      }));
     }
-    write(event);
     return true;
   };
 
+  const sendImmediate = (event: unknown) => {
+    if (!checkWritable()) return false;
+    client.send(JSON.stringify(event));
+    return true;
+  };
+
+  const sendLogImmediate = (epoch: ConsoleEpoch, lines: readonly ConsoleLine[]) => {
+    if (!checkWritable()) return false;
+    client.send(serializeLogBatch(epoch, lines));
+    return true;
+  };
+
+  const runScheduledFlush = () => {
+    scheduled = false;
+    flush();
+  };
+
+  const clearScheduledFlush = () => {
+    if (!scheduled) return;
+    scheduled = false;
+    cancelBucketFlush(logBatchMs, runScheduledFlush);
+  };
+
   const flush = () => {
-    clearFlushTimer();
+    clearScheduledFlush();
     if (!pendingLines.length || pendingEpoch === undefined) return true;
     const epoch = pendingEpoch;
     const lines = pendingLines;
     pendingEpoch = undefined;
     pendingLines = [];
     pendingBytes = 0;
-    return sendImmediate({ type: "log", epoch, lines });
+    return sendLogImmediate(epoch, lines);
   };
 
   return {
@@ -100,27 +189,25 @@ export function createConsoleSender(
     },
     sendLog(epoch, lines) {
       if (!lines.length) return true;
-      if (logBatchMs === 0) return sendImmediate({ type: "log", epoch, lines });
+      if (logBatchMs === 0) return sendLogImmediate(epoch, lines);
       if (client.readyState !== 1) return false;
       if (pendingEpoch !== undefined && pendingEpoch !== epoch) flush();
       pendingEpoch = epoch;
-      for (const line of lines) {
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
         pendingLines.push(line);
         pendingBytes += line.text.length;
       }
       if (pendingBytes >= logBatchMaxBytes) return flush();
-      if (flushTimer === undefined) {
-        flushTimer = setTimeout(() => {
-          flushTimer = undefined;
-          flush();
-        }, logBatchMs);
-        flushTimer.unref?.();
+      if (!scheduled) {
+        scheduled = true;
+        scheduleBucketFlush(logBatchMs, runScheduledFlush);
       }
       return true;
     },
     flush,
     dispose() {
-      clearFlushTimer();
+      clearScheduledFlush();
       pendingEpoch = undefined;
       pendingLines = [];
       pendingBytes = 0;

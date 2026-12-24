@@ -90,7 +90,7 @@ export class ConsoleHub {
   }
 
   disposeAll() {
-    for (const serverId of [...this.entries.keys()]) this.dispose(serverId);
+    for (const serverId of this.entries.keys()) this.dispose(serverId);
   }
 
   private entryFor(server: ManagedServer) {
@@ -177,15 +177,20 @@ export class ConsoleHub {
 function deferUntilStarted(subscriber: ConsoleSubscriber) {
   let started = false;
   const pending: Array<() => void> = [];
-  const run = (deliver: () => void) => {
-    if (started) deliver();
-    else pending.push(deliver);
-  };
   return {
     subscriber: {
-      lines: (lines, epoch) => run(() => subscriber.lines(lines, epoch)),
-      unavailable: (message, options) => run(() => subscriber.unavailable(message, options)),
-      empty: (message) => run(() => subscriber.empty(message))
+      lines: (lines, epoch) => {
+        if (started) subscriber.lines(lines, epoch);
+        else pending.push(() => subscriber.lines(lines, epoch));
+      },
+      unavailable: (message, options) => {
+        if (started) subscriber.unavailable(message, options);
+        else pending.push(() => subscriber.unavailable(message, options));
+      },
+      empty: (message) => {
+        if (started) subscriber.empty(message);
+        else pending.push(() => subscriber.empty(message));
+      }
     } satisfies ConsoleSubscriber,
     start: () => {
       if (started) return;
