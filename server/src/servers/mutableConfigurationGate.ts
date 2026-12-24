@@ -19,8 +19,8 @@ type DockerStatusShape = {
   message?: unknown;
 };
 
-/** A container the panel knows about but that no longer exists must not block config edits. */
-const absentContainerMessage = /container (?:will be created|not found|does not exist)|configured container does not exist/i;
+/** How the panel and node runtimes report a container that Docker says does not exist. */
+export const absentContainerMessage = /container (?:will be created|is missing|not found|does not exist)/i;
 
 /** Returns the reason mutable configuration is blocked, or `""` when the edit is allowed. */
 export function mutableServerConfigurationBlockedReason(status: unknown, operations: Array<{ type?: string }> = []) {

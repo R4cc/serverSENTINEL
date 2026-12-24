@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import { describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
@@ -623,6 +624,22 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(created).not.toHaveProperty("schedules");
     expect(created).not.toHaveProperty("restartRequiredSince");
     expect(created).not.toHaveProperty("portConflictUnresolved");
+  });
+
+  it("lets commands that may pull an image or walk a large world outlive the default request timeout", async () => {
+    const { runtime, calls } = runtimeWithRecorder({ docker: { running: true } });
+    const imagePullMs = 600_000;
+
+    await runtime.lifecycle(testServer(), "start");
+    await runtime.lifecycle(testServer(), "restart");
+    await runtime.deleteServer(testServer(), { deleteFiles: true });
+    await runtime.duplicateFile(testServer(), "world.zip", "copy.zip");
+    await runtime.deleteFile(testServer(), "world", true);
+
+    const timeout = (command: string) => calls.find((call) => call.command === command)?.timeoutMs;
+    expect(timeout("server.start")).toBe(imagePullMs);
+    expect(timeout("server.restart")).toBeGreaterThan(config.minecraftStopTimeoutSeconds * 1_000 + imagePullMs);
+    expect(["server.delete", "files.copy", "files.delete"].map(timeout)).toEqual([imagePullMs, imagePullMs, imagePullMs]);
   });
 
   it("uses longer timeouts for remote transfers and Modrinth-backed commands", async () => {

@@ -616,6 +616,8 @@ describe("mutable server configuration guard", () => {
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "created" } })).toBe("");
     expect(mutableServerConfigurationBlockedReason({ docker: { configured: false, available: false, running: false, state: "unknown", message: "No Docker integration is configured" } })).toBe("");
     expect(mutableServerConfigurationBlockedReason({ docker: { available: true, running: false, state: "unknown", message: "Container not found on remote node" } })).toBe("");
+    expect(mutableServerConfigurationBlockedReason({ docker: { available: true, running: false, state: "unknown", message: "Managed container is missing and will be recreated from persistent server files on start." } })).toBe("");
+    expect(mutableServerConfigurationBlockedReason({ docker: { available: false, running: false, state: "unknown" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: true, state: "running" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "paused" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "restarting" } })).toBe(message);

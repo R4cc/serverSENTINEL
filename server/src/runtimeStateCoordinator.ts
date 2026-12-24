@@ -1,4 +1,5 @@
 import type { ManagedServer } from "./types.js";
+import { absentContainerMessage } from "./servers/mutableConfigurationGate.js";
 
 type RuntimeStatus = {
   docker?: {
@@ -43,7 +44,6 @@ const stoppedStates = new Set(["created", "dead", "exited"]);
 const crashRetryDelaysMs = [5_000, 15_000, 30_000] as const;
 const crashRetryWindowMs = 10 * 60_000;
 const pollConcurrency = 8;
-const missingContainerMessagePattern = /container (?:will be created|not found|does not exist)|configured container does not exist/i;
 
 async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>) {
   if (items.length === 0) return;
@@ -81,7 +81,7 @@ function authoritativeStatus(value: unknown) {
   const stopped = stoppedStates.has(state)
     || (state === "unknown" && (
       (docker.configured === true && docker.controllable === true)
-      || missingContainerMessagePattern.test(message)
+      || absentContainerMessage.test(message)
     ));
   return { available: true, running: false, stopped };
 }
