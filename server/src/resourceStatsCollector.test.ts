@@ -95,3 +95,31 @@ it("prunes persisted samples at startup and starts one live collection", async (
   expect(readServers).toHaveBeenCalledTimes(1);
   expect(append).toHaveBeenCalledWith("a", expect.anything(), 20_000_000 - 7 * 86_400_000);
 });
+
+it("bounds concurrent server stats polls across large fleets", async () => {
+  const servers = Array.from({ length: 20 }, (_, index) => ({ id: `server-${index}` } as ManagedServer));
+  let active = 0;
+  let peakActive = 0;
+  const append = vi.fn();
+  const collector = new ResourceStatsCollector({
+    pollMs: 5_000,
+    historyWindowMs: 60_000,
+    readServers: async () => servers,
+    runtimeForServer: () => ({
+      serverStats: async () => {
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return { available: true, running: true };
+      }
+    }) as unknown as NodeRuntime,
+    statsRepository: { append } as unknown as ResourceStatsRepository
+  });
+
+  await collector.collectAll();
+
+  expect(append).toHaveBeenCalledTimes(20);
+  expect(peakActive).toBeGreaterThan(1);
+  expect(peakActive).toBeLessThanOrEqual(8);
+});

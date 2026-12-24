@@ -1,5 +1,6 @@
 import type { ExportLockfileEntry } from "@serversentinel/contracts";
 import { services } from "../appServices.js";
+import { mapWithConcurrency } from "../core.js";
 import { errorLogFields, logWarn } from "../logging.js";
 import { fetchProjects, fetchVersions, modrinthJarFile, normalizeReleaseChannel, versionChannel } from "../modrinth/compatibility.js";
 import { downloadModrinthJar } from "../modrinth/jarDownload.js";
@@ -48,16 +49,29 @@ export async function restoreLockfileContent(
     }
   }
 
-  for (const entry of lockfile) {
+  // Group entries by base target filename so distinct mods download and upload in bounded parallel
+  // while any entries targeting the same filename stay serialized against each other.
+  type IndexedLockfileEntry = { index: number; entry: ExportLockfileEntry };
+  const groups = new Map<string, IndexedLockfileEntry[]>();
+  for (let index = 0; index < lockfile.length; index += 1) {
+    const entry = lockfile[index];
+    const targetFilename = entry.enabled ? entry.filename : entry.filename.replace(/\.disabled$/, "");
+    const group = groups.get(targetFilename);
+    if (group) group.push({ index, entry });
+    else groups.set(targetFilename, [{ index, entry }]);
+  }
+
+  const perEntryFailures = new Array<ContentRestoreReport["failures"][number] | undefined>(lockfile.length);
+  const restoreOne = async ({ index, entry }: IndexedLockfileEntry) => {
     const version = versions.get(entry.versionId);
     if (!version) {
-      failures.push({ filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} is no longer available` });
-      continue;
+      perEntryFailures[index] = { filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} is no longer available` };
+      return;
     }
     const file = modrinthJarFile(version);
     if (!file) {
-      failures.push({ filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} no longer publishes a .jar` });
-      continue;
+      perEntryFailures[index] = { filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} no longer publishes a .jar` };
+      return;
     }
     try {
       const content = await downloadModrinthJar(file);
@@ -84,11 +98,21 @@ export async function restoreLockfileContent(
       preferences[entry.filename] = { channel: normalizeReleaseChannel(entry.channel), modrinth: metadata };
       restored += 1;
     } catch (error) {
-      failures.push({
+      perEntryFailures[index] = {
         filename: entry.filename,
         reason: error instanceof Error ? error.message : "Download failed"
-      });
+      };
     }
+  };
+
+  await mapWithConcurrency([...groups.values()], 6, async (group) => {
+    for (const item of group) {
+      await restoreOne(item);
+    }
+  });
+
+  for (const failure of perEntryFailures) {
+    if (failure) failures.push(failure);
   }
 
   if (Object.keys(preferences).length) {

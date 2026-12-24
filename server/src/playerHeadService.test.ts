@@ -70,8 +70,11 @@ describe("PlayerHeadService", () => {
     expect(heads.every((head) => head?.equals(png))).toBe(true);
     expect(test.fetch).toHaveBeenCalledTimes(1);
     expect(test.cache.stats()).toEqual({ entries: 1, bytes: png.length });
+    const cacheGet = vi.spyOn(test.cache, "get");
     await expect(test.service.head("Alex")).resolves.toEqual(png);
     expect(test.fetch).toHaveBeenCalledTimes(1);
+    // Hot in-memory cache serves repeated reads without hitting SQLite.
+    expect(cacheGet).not.toHaveBeenCalled();
   });
 
   it("serves stale bytes immediately and revalidates with ETag", async () => {

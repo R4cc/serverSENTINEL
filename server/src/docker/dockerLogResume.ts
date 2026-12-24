@@ -2,6 +2,13 @@ import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 
 const fragmentLimit = 16 * 1024;
+/**
+ * Complete single-fragment timestamped lines up to this length are keyed directly by their exact
+ * string instead of invoking OpenSSL SHA-256 on every line. Timestamped prefixes contain `-`/`T`/`:`
+ * so direct keys are strictly disjoint from 64-character hexadecimal digests.
+ */
+const directKeyMaxLength = 256;
+const dockerTimestampPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}Z) /;
 
 /** Keep one second of overlap, including Docker's whole-second `since` boundary. */
 export class DockerLogResume {
@@ -12,16 +19,29 @@ export class DockerLogResume {
 
   attachment(write: (text: string) => void) {
     // Counts, rather than a set, preserve identical records sharing a nanosecond timestamp.
-    const replay = new Map([...this.seen].map(([key, value]) => [key, value.count]));
+    const replay = new Map<string, number>();
+    for (const [key, value] of this.seen) replay.set(key, value.count);
     const decoder = new StringDecoder("utf8");
     let pending = "";
     let record: { second: number; hash: ReturnType<typeof createHash> } | null | undefined;
-    let emitted: string[] = [];
+    const emitted: string[] = [];
     let emittedBytes = 0;
+    let lastSecondPrefix = "";
+    let lastSecondValue = NaN;
+    const parseTimestampSecond = (timestamp: string) => {
+      const prefix = timestamp.slice(0, 19);
+      if (prefix === lastSecondPrefix) return lastSecondValue;
+      const parsed = Math.floor(Date.parse(timestamp) / 1000);
+      if (Number.isFinite(parsed)) {
+        lastSecondPrefix = prefix;
+        lastSecondValue = parsed;
+      }
+      return parsed;
+    };
     const flushEmitted = () => {
       if (!emitted.length) return;
       const batch = emitted.length === 1 ? emitted[0] : emitted.join("");
-      emitted = [];
+      emitted.length = 0;
       emittedBytes = 0;
       write(batch);
     };
@@ -37,13 +57,57 @@ export class DockerLogResume {
       emitted.push(segment);
       emittedBytes += segment.length;
     };
+    const recordAndEmit = (second: number, key: string, line: string, prefixLength: number) => {
+      if (replay.size > 0) {
+        const remaining = replay.get(key) ?? 0;
+        if (remaining > 0) {
+          if (remaining === 1) replay.delete(key);
+          else replay.set(key, remaining - 1);
+          return;
+        }
+      }
+      if (second > this.latest) {
+        this.latest = second;
+        const cutoff = this.since;
+        for (const [oldKey, entry] of this.seen) {
+          if (entry.second < cutoff) this.seen.delete(oldKey);
+        }
+      }
+      const existing = this.seen.get(key);
+      if (existing) {
+        existing.second = second;
+        existing.count += 1;
+      } else {
+        this.seen.set(key, { second, count: 1 });
+        // Bound memory even for a noisy workload. Eviction favors replay over losing output.
+        if (this.seen.size > 8192) this.seen.delete(this.seen.keys().next().value!);
+      }
+      pushEmitted(prefixLength ? line.slice(prefixLength) : line);
+    };
     const emit = (line: string, complete: boolean) => {
-      let prefixLength = 0;
       if (record === undefined) {
-        const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}Z) /.exec(line);
-        const second = match ? Math.floor(Date.parse(match[1]) / 1000) : NaN;
-        record = Number.isFinite(second) ? { second, hash: createHash("sha256") } : null;
-        if (record) prefixLength = match![0].length;
+        const match = line.length >= 22 && line.charCodeAt(4) === 45 && line.charCodeAt(10) === 84
+          ? dockerTimestampPattern.exec(line)
+          : null;
+        const second = match ? parseTimestampSecond(match[1]) : NaN;
+        if (!Number.isFinite(second)) {
+          record = null;
+          pushEmitted(line);
+          return;
+        }
+        const prefixLength = match![0].length;
+        if (complete) {
+          const key = line.length <= directKeyMaxLength
+            ? line
+            : createHash("sha256").update(line).digest("hex");
+          recordAndEmit(second, key, line, prefixLength);
+          return;
+        }
+        const hash = createHash("sha256");
+        hash.update(line);
+        record = { second, hash };
+        recordAndEmit(second, hash.copy().digest("hex"), line, prefixLength);
+        return;
       }
       if (!record) { pushEmitted(line); return; }
       const { second, hash } = record;
@@ -52,18 +116,7 @@ export class DockerLogResume {
       // complete lines discard `record` immediately, so digesting directly avoids an OpenSSL copy.
       hash.update(line);
       const key = (complete ? hash : hash.copy()).digest("hex");
-      const remaining = replay.get(key) ?? 0;
-      if (remaining > 0) { replay.set(key, remaining - 1); return; }
-      if (second > this.latest) {
-        this.latest = second;
-        for (const [oldKey, record] of this.seen) {
-          if (record.second < this.since) this.seen.delete(oldKey);
-        }
-      }
-      this.seen.set(key, { second, count: (this.seen.get(key)?.count ?? 0) + 1 });
-      // Bound memory even for a noisy workload. Eviction favors replay over losing output.
-      if (this.seen.size > 8192) this.seen.delete(this.seen.keys().next().value!);
-      pushEmitted(prefixLength ? line.slice(prefixLength) : line);
+      recordAndEmit(second, key, line, 0);
     };
     const consume = (text: string) => {
       if (!text) return;

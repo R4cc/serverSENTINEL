@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import type { ManagedServer, Notify, PlayerInsightsResponse } from "../../types";
 import { errorMessage } from "../../utils/appHelpers";
+import { sameJsonValue } from "../../utils/deepEqual";
 import { subscribeToPageReactivation } from "../../app/pageReactivation";
 import { demoPlayerInsights } from "./playersDemoFixtures";
 import { rangeWindowMs, type PlayerInsightsRange } from "./playerInsightsView";
@@ -69,7 +70,7 @@ export function usePlayersWorkspace(inputs: {
         { signal: controller.signal, timeoutMs: 15_000 }
       );
       if (controller.signal.aborted) return;
-      setInsights(data);
+      setInsights((current) => sameJsonValue(current, data) ? current : data);
       setDisplayedRange(range);
       setError("");
     } catch (requestError) {

@@ -41,17 +41,24 @@ export type PlayerMapMark = {
   pingMs?: number;
 };
 
+const southeastAsiaCodes = new Set(["BN", "KH", "ID", "LA", "MY", "MM", "PH", "SG", "TH", "TL", "VN"]);
+const southAsiaCodes = new Set(["AF", "BD", "BT", "IN", "MV", "NP", "PK", "LK"]);
+const centralAsiaCodes = new Set(["KZ", "KG", "TJ", "TM", "UZ"]);
+const westernAsiaCodes = new Set(["AM", "AZ", "BH", "CY", "GE", "IQ", "IR", "IL", "JO", "KW", "LB", "OM", "PS", "QA", "SA", "SY", "TR", "AE", "YE"]);
+const eastAsiaCodes = new Set(["CN", "HK", "JP", "MO", "MN", "KP", "KR", "TW"]);
+const playerMapCollator = new Intl.Collator();
+
 /** Broad region labels come from geolocation metadata. */
 export function playerMapRegion(location: PlayerLocation | undefined) {
   if (!location) return "Nearby locations";
   if (location.continentCode !== "AS" && location.continent !== "Asia") return location.continent ?? location.country ?? "Nearby locations";
   const code = location.countryCode ?? "";
-  if ("BN KH ID LA MY MM PH SG TH TL VN".split(" ").includes(code)) return "Southeast Asia";
-  if ("AF BD BT IN MV NP PK LK".split(" ").includes(code)) return "South Asia";
-  if ("KZ KG TJ TM UZ".split(" ").includes(code)) return "Central Asia";
-  if ("AM AZ BH CY GE IQ IR IL JO KW LB OM PS QA SA SY TR AE YE".split(" ").includes(code)) return "Middle East / Western Asia";
+  if (southeastAsiaCodes.has(code)) return "Southeast Asia";
+  if (southAsiaCodes.has(code)) return "South Asia";
+  if (centralAsiaCodes.has(code)) return "Central Asia";
+  if (westernAsiaCodes.has(code)) return "Middle East / Western Asia";
   if (code === "RU") return "Northern Asia";
-  if ("CN HK JP MO MN KP KR TW".split(" ").includes(code)) return "East Asia";
+  if (eastAsiaCodes.has(code)) return "East Asia";
   return "Asia";
 }
 
@@ -118,32 +125,43 @@ export function playerMapMarks(
 
   // Stacked heads are wider than individual heads. Merge only overlapping footprints,
   // instead of pushing their badges into a different geographic region.
-  const visibleGroups = [...groups.values()];
-  const footprint = (group: typeof placed) => ({
-    x: group.reduce((sum, item) => sum + item.point.x, 0) / group.length * scale,
-    y: group.reduce((sum, item) => sum + item.point.y, 0) / group.length * scale,
-    halfWidth: group.length > 1 ? 46 : 16
+  const visibleGroups = [...groups.values()].map((items) => {
+    let sumX = 0;
+    let sumY = 0;
+    for (const item of items) {
+      sumX += item.point.x;
+      sumY += item.point.y;
+    }
+    return { items, sumX, sumY };
   });
   for (let left = 0; left < visibleGroups.length; left++) {
+    const leftGroup = visibleGroups[left];
+    const aX = leftGroup.sumX / leftGroup.items.length * scale;
+    const aY = leftGroup.sumY / leftGroup.items.length * scale;
+    const aHalfWidth = leftGroup.items.length > 1 ? 46 : 16;
     for (let right = left + 1; right < visibleGroups.length; right++) {
-      const a = footprint(visibleGroups[left]);
-      const b = footprint(visibleGroups[right]);
-      if (Math.abs(a.x - b.x) < a.halfWidth + b.halfWidth + 2 && Math.abs(a.y - b.y) < 36) {
-        visibleGroups[left].push(...visibleGroups[right]);
+      const rightGroup = visibleGroups[right];
+      const bX = rightGroup.sumX / rightGroup.items.length * scale;
+      const bY = rightGroup.sumY / rightGroup.items.length * scale;
+      const bHalfWidth = rightGroup.items.length > 1 ? 46 : 16;
+      if (Math.abs(aX - bX) < aHalfWidth + bHalfWidth + 2 && Math.abs(aY - bY) < 36) {
+        leftGroup.items.push(...rightGroup.items);
+        leftGroup.sumX += rightGroup.sumX;
+        leftGroup.sumY += rightGroup.sumY;
         visibleGroups.splice(right, 1);
         left = -1;
         break;
       }
     }
   }
-  const marks = visibleGroups.map((group): PlayerMapMark => {
+  const marks = visibleGroups.map(({ items: group }): PlayerMapMark => {
     const centre = group.reduce(
       (total, candidate) => ({ longitude: total.longitude + candidate.longitude, latitude: total.latitude + candidate.latitude }),
       { longitude: 0, latitude: 0 }
     );
     const members = group
       .map(({ entry }) => entry)
-      .sort((left, right) => left.player.localeCompare(right.player));
+      .sort((left, right) => playerMapCollator.compare(left.player, right.player));
     const pings = members.flatMap((entry) => {
       const ping = entry.online ? entry.pingMs : entry.lastSessionAveragePingMs ?? entry.pingMs;
       return ping === undefined ? [] : [ping];
@@ -197,7 +215,7 @@ export function layoutPlayerMapBadges(
       const right = projectToMap(b.longitude, b.latitude, width, height);
       return Math.hypot(left.x - server.x, left.y - server.y) - Math.hypot(right.x - server.x, right.y - server.y);
     })[0] : undefined;
-  return [...marks].sort((a, b) => a.id.localeCompare(b.id)).map((mark) => {
+  return [...marks].sort((a, b) => playerMapCollator.compare(a.id, b.id)).map((mark) => {
     const anchor = projectToMap(mark.longitude, mark.latitude, width, height);
     const halfWidth = mark.entries.length > 1 ? 43 : 16;
     const nearServer = server && mark === hub;

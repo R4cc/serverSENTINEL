@@ -102,7 +102,7 @@ export function useFilesWorkspace({
   const [filesLoaded, setFilesLoaded] = useState(false);
   const [filesError, setFilesError] = useState("");
   const listingRequestRef = useRef<AbortController | null>(null);
-  const fileScope = JSON.stringify([activeServer?.id, permissionUser]);
+  const fileScope = useMemo(() => JSON.stringify([activeServer?.id, permissionUser]), [activeServer?.id, permissionUser]);
   useEffect(() => () => {
     listingRequestRef.current?.abort();
     listingRequestRef.current = null;
@@ -152,14 +152,17 @@ export function useFilesWorkspace({
   );
   const selectedEntry = selectedEntries.length === 1 ? selectedEntries[0] : null;
   const selectedZipEntry = selectedEntry?.type === "file" && /\.zip$/i.test(selectedEntry.name) ? selectedEntry : null;
-  const selectedTotalSize = selectedEntries.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0);
+  const selectedTotalSize = useMemo(
+    () => selectedEntries.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0),
+    [selectedEntries]
+  );
   const selectedTouchesServerSettings = selectedEntries.some((entry) => isServerPropertiesPath(entry.path));
   const selectedEntryTouchesServerSettings = Boolean(selectedEntry && isServerPropertiesPath(selectedEntry.path));
   const sortedFileEntries = useMemo(() => {
     const query = fileSearch.trim().toLocaleLowerCase();
     return sortFileEntries(query ? listing.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : listing.entries, fileSort);
   }, [listing.entries, fileSort, fileSearch]);
-  const sortedFilePaths = sortedFileEntries.map((entry) => entry.path);
+  const sortedFilePaths = useMemo(() => sortedFileEntries.map((entry) => entry.path), [sortedFileEntries]);
   const allFilesSelected = sortedFilePaths.length > 0 && sortedFilePaths.every((path) => selectedFilePathSet.has(path));
   const someFilesSelected = !allFilesSelected && sortedFilePaths.some((path) => selectedFilePathSet.has(path));
 

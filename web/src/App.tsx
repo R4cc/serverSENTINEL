@@ -25,7 +25,7 @@ import { sameJsonValue } from "./utils/deepEqual";
 import { errorMessage, readCommandHistory, serverConfigValidation, setValidationNotice } from "./utils/appHelpers";
 import { appendCommandHistory } from "./utils/minecraftTerminal";
 import { operationToProvisionActiveJob, serverFromOperation } from "./utils/provisioning";
-import { appendConsoleLines, consoleLineStart, consoleOfflineContradictsNode, consoleReconnectDelay, consoleUnavailableIsRetryable, isNodeOfflineConsoleMessage, type ConsoleConnectionState } from "./utils/consolePipeline";
+import { ConsoleLogStore, consoleLineStart, consoleOfflineContradictsNode, consoleReconnectDelay, consoleUnavailableIsRetryable, isNodeOfflineConsoleMessage, type ConsoleConnectionState } from "./utils/consolePipeline";
 import { ActiveServerStrip } from "./components/ActiveServerStrip";
 import { AppToaster } from "./components/AppToaster";
 import { ToastProgress } from "./components/ToastProgress";
@@ -118,10 +118,6 @@ export default function App() {
   const [appState, setAppState] = useState<AppState>(emptyApp);
   const [activeServerId, setActiveServerId] = useState(() => readStoredActiveServerId());
   const [status, setStatus] = useState<ServerStatus | null>(null);
-  const [logs, setLogs] = useState<ConsoleLine[]>([]);
-  // Bumped whenever the console is replaced rather than extended, which is the terminal's cue to
-  // clear. Everything else it receives is an append.
-  const [consoleGeneration, setConsoleGeneration] = useState(0);
   const [appStateLoaded, setAppStateLoaded] = useState(false);
   const [appLoadError, setAppLoadError] = useState("");
   const [appRefreshing, setAppRefreshing] = useState(false);
@@ -207,12 +203,15 @@ export default function App() {
   const consoleLogServerIdRef = useRef("");
   const consoleTabServerIdRef = useRef("");
   const overviewTabServerIdRef = useRef("");
-  const logsRef = useRef<ConsoleLine[]>([]);
-  const pendingLogLinesRef = useRef<ConsoleLine[]>([]);
+  // Imperative ring-buffer store: keeps rapid console bursts completely out of App React state.
+  const consoleLogStoreRef = useRef<ConsoleLogStore | null>(null);
+  if (consoleLogStoreRef.current === null) {
+    consoleLogStoreRef.current = new ConsoleLogStore(consoleScrollback);
+  }
+  const consoleLogStore = consoleLogStoreRef.current;
   /** Where this viewer is in the panel's buffer: the epoch it is reading and the last seq it holds. */
   const consoleCursorRef = useRef<{ epoch: string; since: number }>({ epoch: "", since: 0 });
   const displaySeqRef = useRef(0);
-  const logFlushFrameRef = useRef<number | null>(null);
   const consoleScrollbackRef = useRef(consoleScrollback);
   const fileWorkspaceServerIdRef = useRef("");
   /** Which server the overview last loaded for; the effect that loads it still sees the previous server's data. */
@@ -748,9 +747,7 @@ export default function App() {
       if (consoleCommandRefreshTimeoutRef.current !== null) {
         window.clearTimeout(consoleCommandRefreshTimeoutRef.current);
       }
-      if (logFlushFrameRef.current !== null) {
-        window.cancelAnimationFrame(logFlushFrameRef.current);
-      }
+      consoleLogStoreRef.current?.dispose();
     };
   }, []);
 
@@ -759,17 +756,9 @@ export default function App() {
   }, [activeServer?.id]);
 
   useEffect(() => {
-    logsRef.current = logs;
-  }, [logs]);
-
-  useEffect(() => {
     consoleScrollbackRef.current = consoleScrollback;
-    setLogs((current) => {
-      const next = current.slice(-consoleScrollback);
-      logsRef.current = next;
-      return next;
-    });
-  }, [consoleScrollback]);
+    consoleLogStore.setLimit(consoleScrollback);
+  }, [consoleLogStore, consoleScrollback]);
 
   useEffect(() => {
     if (!appStateLoaded || demoMode || !panelOnlyMode || panelFirstRunPromptedRef.current) return;
@@ -908,11 +897,9 @@ export default function App() {
       setStatus(demoFixtures().demoStatus(activeServer, demoRunning));
       // This effect also runs on every page change, and re-seeding there would throw away whatever
       // the demo console has produced since — command output the visitor just asked for.
-      if (serverChanged || !logsRef.current.length) {
-        resetConsoleBuffer(localConsoleEpoch);
-        const demoLogs = toDisplayLines(demoFixtures().demoConsoleMessages(activeServer.id));
-        logsRef.current = demoLogs;
-        setLogs(demoLogs);
+      if (serverChanged || !consoleLogStore.length) {
+        consoleCursorRef.current = { epoch: localConsoleEpoch, since: 0 };
+        consoleLogStore.replace(toDisplayLines(demoFixtures().demoConsoleMessages(activeServer.id)));
       }
       setConsoleSnapshotReadyServerId(activeServer.id);
       setConsoleConnectionState("live");
@@ -1074,7 +1061,6 @@ export default function App() {
       }
       if (message.type === "empty") {
         markConsoleLive();
-        setLogs((current) => current.length ? current : []);
       }
     };
     socket.onerror = () => socket.close();
@@ -1492,7 +1478,7 @@ export default function App() {
     try {
       const next = await api<AppState>("/api/app", { timeoutMs: 20_000 });
       if (epoch !== sessionRequestEpochRef.current) return false;
-      setAppState(next);
+      setAppState((current) => sameJsonValue(current, next) ? current : next);
       setAppStateLoaded(true);
       setAppLoadError("");
       if (demoMode && !isDemoServerId(activeServerIdRef.current)) {
@@ -1629,42 +1615,16 @@ export default function App() {
   }
 
   /**
-   * A chatty server emits lines far faster than the screen refreshes, and one state update per
-   * batch means one full re-render and one terminal write per batch. Collecting them and flushing
-   * once per animation frame keeps a burst to a single render and a single write.
+   * A chatty server emits lines far faster than the screen refreshes. Collecting them in the
+   * store's bounded ring buffer and flushing once per animation frame keeps a burst to a single
+   * terminal write and zero App re-renders.
    */
   function queueConsoleLines(lines: ConsoleLine[]) {
-    // A background tab never runs animation frames, so cap what can pile up at the same limit
-    // the buffer would enforce on flush anyway.
-    const limit = consoleScrollbackRef.current;
-    if (lines.length >= limit) pendingLogLinesRef.current = lines.slice(-limit);
-    else {
-      const pending = pendingLogLinesRef.current;
-      const overflow = pending.length + lines.length - limit;
-      if (overflow > 0) pending.splice(0, overflow);
-      // Reuse the pending array between frames instead of copying it for every stream message.
-      for (const line of lines) pending.push(line);
-    }
-    if (logFlushFrameRef.current !== null) return;
-    logFlushFrameRef.current = window.requestAnimationFrame(flushQueuedConsoleLines);
+    consoleLogStore.enqueue(lines);
   }
 
   function flushQueuedConsoleLines() {
-    if (logFlushFrameRef.current !== null) window.cancelAnimationFrame(logFlushFrameRef.current);
-    logFlushFrameRef.current = null;
-    const pending = pendingLogLinesRef.current;
-    if (!pending.length) return;
-    pendingLogLinesRef.current = [];
-    const next = appendConsoleLines(logsRef.current, pending, consoleScrollbackRef.current);
-    logsRef.current = next;
-    setLogs(next);
-  }
-
-  function discardQueuedConsoleLines() {
-    pendingLogLinesRef.current = [];
-    if (logFlushFrameRef.current === null) return;
-    window.cancelAnimationFrame(logFlushFrameRef.current);
-    logFlushFrameRef.current = null;
+    consoleLogStore.flush();
   }
 
   /**
@@ -1673,11 +1633,8 @@ export default function App() {
    * a panel buffer that was rebuilt while this viewer was away.
    */
   function resetConsoleBuffer(epoch: string) {
-    discardQueuedConsoleLines();
-    logsRef.current = [];
-    setLogs([]);
     consoleCursorRef.current = { epoch, since: 0 };
-    setConsoleGeneration((generation) => generation + 1);
+    consoleLogStore.reset();
   }
 
   function consoleCursorQuery() {
@@ -1978,18 +1935,18 @@ export default function App() {
         setPlayerSnapshots(demoFixtures().demoPlayerSnapshots(nextRunning));
         // A demo restart replaces the console rather than adding to it, so the terminal is told to
         // clear the same way a rebuilt panel buffer would.
-        if (nextRunning) resetConsoleBuffer(localConsoleEpoch);
         const demoRestartLines = toDisplayLines([
           ...(nextRunning ? demoFixtures().demoConsoleMessages(activeServer.id) : []),
           `[demo] ${action === "restart" ? "Restarting" : action === "start" ? "Starting" : "Stopping"} simulated server`,
           ...(reason ? [`[demo] Reason: ${reason}`] : []),
           `[demo] Server is now ${nextRunning ? "running" : "stopped"}`
         ]);
-        setLogs((current) => {
-          const next = [...(nextRunning ? [] : current), ...demoRestartLines].slice(-consoleScrollbackRef.current);
-          logsRef.current = next;
-          return next;
-        });
+        if (nextRunning) {
+          consoleCursorRef.current = { epoch: localConsoleEpoch, since: 0 };
+          consoleLogStore.replace(demoRestartLines);
+        } else {
+          consoleLogStore.appendImmediate(demoRestartLines);
+        }
         showRuntimeFeedback(action);
         notify("success", `Demo server ${completedLabel}`, runtimeToastId);
         return;
@@ -2125,7 +2082,10 @@ export default function App() {
     runContainerAction,
     retryActiveConnection,
     sendCommand,
-    openServerFromNode
+    openServerFromNode,
+    notify,
+    handleStaleSession,
+    loadFiles: filesWorkspace.actions.loadFiles
   });
   latestShellActionsRef.current = {
     logout,
@@ -2133,7 +2093,10 @@ export default function App() {
     runContainerAction,
     retryActiveConnection,
     sendCommand,
-    openServerFromNode
+    openServerFromNode,
+    notify,
+    handleStaleSession,
+    loadFiles: filesWorkspace.actions.loadFiles
   };
   const toggleSidebarCollapsed = useCallback(() => setSidebarCollapsed((value) => !value), []);
   const openSidebarPage = useCallback((page: ActivePage) => {
@@ -2156,6 +2119,12 @@ export default function App() {
   const handleRetryConnection = useCallback(() => { void latestShellActionsRef.current.retryActiveConnection(); }, []);
   const handleResolveRuntimeIssue = useCallback(() => setActivePage("properties"), []);
   const handleConsoleCommand = useCallback((command: string) => { void latestShellActionsRef.current.sendCommand(command); }, []);
+  const stableNotify = useCallback((type: NotificationTone, text: string, id?: string) => {
+    latestShellActionsRef.current.notify(type, text, id);
+  }, []);
+  const stableHandleStaleSession = useCallback((error: unknown) => latestShellActionsRef.current.handleStaleSession(error), []);
+  const stableRefreshFiles = useCallback((serverId: string, path: string) => latestShellActionsRef.current.loadFiles(serverId, path), []);
+  const stableRefreshServerState = useCallback(() => latestShellActionsRef.current.refreshApp({ silent: true, requireFresh: true }), []);
 
   // A visitor who was signed in last time gets the workspace shell straight away, so the
   // resolved session fills skeletons that are already the right shape instead of replacing
@@ -2520,8 +2489,7 @@ export default function App() {
                   active={activePage === "console"}
                   serverName={activeServer.displayName}
                   snapshotReady={consoleSnapshotReadyServerId === activeServer.id}
-                  generation={consoleGeneration}
-                  entries={logs}
+                  logStore={consoleLogStore}
                   canSendCommands={canSendConsoleCommands}
                   commandSending={commandSending}
                   disabledReason={consoleCommandDisabledReason}
@@ -2680,12 +2648,12 @@ export default function App() {
               runtimeControlsDisabledReason={runtimeControlsDisabledReason}
               exportMutationLocked={exportMutationLocked}
               exportMutationBlockedReason={exportMutationBlockedReason}
-              notify={notify}
+              notify={stableNotify}
               setNotice={setNotice}
               setActiveJobs={setActiveJobs}
-              handleStaleSession={handleStaleSession}
-              refreshFiles={filesWorkspace.actions.loadFiles}
-              refreshServerState={() => refreshApp({ silent: true, requireFresh: true })}
+              handleStaleSession={stableHandleStaleSession}
+              refreshFiles={stableRefreshFiles}
+              refreshServerState={stableRefreshServerState}
               requestConfirmation={requestConfirmation}
               onBridgeChange={setModsBridge}
               managedContent={managedContent}

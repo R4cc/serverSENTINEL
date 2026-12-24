@@ -383,6 +383,60 @@ describe("remote node recent server logs", () => {
     stop();
   });
 
+  it("coalesces rapid Docker console chunks into fewer WebSocket frames and flushes trailing bytes on end", async () => {
+    const server = testServer();
+    mockDockerAvailable = true;
+    mockDockerRequest.mockResolvedValue({ Id: "owned-container-id", Config: { Labels: managedContainerLabels(server.id, "hash") } });
+    const responseHandlers = new Map<string, (...args: any[]) => void>();
+    const fakeResponse = {
+      statusCode: 200,
+      on: (event: string, handler: (...args: any[]) => void) => { responseHandlers.set(event, handler); return fakeResponse; },
+      pause: vi.fn(),
+      resume: vi.fn()
+    };
+    const fakeRequest = {
+      on: vi.fn(),
+      end: vi.fn(),
+      destroy: vi.fn()
+    };
+    const requestSpy = vi.spyOn(http, "request").mockImplementation(((_options: unknown, callback?: (res: any) => void) => {
+      queueMicrotask(() => {
+        callback?.(fakeResponse);
+        const makeFrame = (text: string) => {
+          const payload = Buffer.from(text, "utf8");
+          const header = Buffer.alloc(8);
+          header[0] = 1;
+          header.writeUInt32BE(payload.length, 4);
+          return Buffer.concat([header, payload]);
+        };
+        for (let i = 0; i < 20; i += 1) {
+          responseHandlers.get("data")?.(makeFrame(`line-${i}\n`));
+        }
+        responseHandlers.get("end")?.();
+      });
+      return fakeRequest as unknown as http.ClientRequest;
+    }) as typeof http.request);
+
+    try {
+      const sent: Array<Record<string, any>> = [];
+      const done = vi.fn();
+      const stop = hooks.startConsoleStream(server, "stream-burst", {
+        readyState: 1,
+        bufferedAmount: 0,
+        send: (payload: string) => { sent.push(JSON.parse(payload)); }
+      } as unknown as WebSocket, done);
+
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+      const logFrames = sent.filter((frame) => frame.type === "streamData" && frame.event?.type === "log");
+      expect(logFrames).toHaveLength(1);
+      expect(logFrames[0].event.text).toBe(Array.from({ length: 20 }, (_, i) => `line-${i}\n`).join(""));
+      expect(sent.at(-1)).toEqual({ type: "streamEnd", id: "stream-burst" });
+      stop();
+    } finally {
+      requestSpy.mockRestore();
+    }
+  });
+
   it("prefers a bounded tail of logs/latest.log", async () => {
     const server = testServer();
     const logsDir = join(server.serverDir, "logs");

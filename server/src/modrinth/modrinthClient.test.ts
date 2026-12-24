@@ -274,13 +274,29 @@ describe("Modrinth client", () => {
   });
 
   it("coalesces simultaneous GET requests", async () => {
-    fetchMock.mockImplementation(async () => new Response("{}", { status: 200 }) as never);
+    fetchMock.mockImplementation(async () => new Response('{"shared":true}', { status: 200 }) as never);
 
-    await Promise.all([
+    const responses = await Promise.all([
+      modrinthFetch("https://api.modrinth.com/v2/project/shared"),
       modrinthFetch("https://api.modrinth.com/v2/project/shared"),
       modrinthFetch("https://api.modrinth.com/v2/project/shared")
     ]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await Promise.all(responses.map((response) => response.json()))).toEqual([
+      { shared: true },
+      { shared: true },
+      { shared: true }
+    ]);
+  });
+
+  it("skips loading the API key for non-API CDN downloads", async () => {
+    const keyProvider = vi.fn(async () => "secret");
+    configureModrinthApiKeyProvider(keyProvider);
+    fetchMock.mockResolvedValue(new Response("jar-bytes", { status: 200 }) as never);
+
+    const response = await modrinthFetch("https://cdn.modrinth.com/data/example.jar");
+    expect(await response.text()).toBe("jar-bytes");
+    expect(keyProvider).not.toHaveBeenCalled();
   });
 });

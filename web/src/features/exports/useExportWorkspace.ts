@@ -9,6 +9,7 @@ import {
 import { api, ApiError, exportConflictEvent } from "../../api";
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
 import { errorMessage } from "../../utils/appHelpers";
+import { sameJsonValue } from "../../utils/deepEqual";
 import type { OperationRecord } from "../../types";
 
 export type ServerExportArtifact = {
@@ -56,7 +57,7 @@ export function exportStatePollInterval(state: ServerExportState) {
  * serialized comparison is enough to tell an unchanged poll result from a real one.
  */
 export function sameServerExportState(left: ServerExportState, right: ServerExportState) {
-  return JSON.stringify(left) === JSON.stringify(right);
+  return sameJsonValue(left, right);
 }
 
 export function exportRequestPayload(

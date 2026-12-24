@@ -14,12 +14,29 @@ export function consoleLogLineLimit(value: unknown, fallback = defaultConsoleLog
 export function tailConsoleLogText(text: string, requestedLineLimit: number, startsMidFile = false) {
   if (!text) return "";
   const lineLimit = consoleLogLineLimit(requestedLineLimit);
-  const trailingNewline = text.endsWith("\n");
-  const lines = text.split(/\r?\n/);
-  if (trailingNewline) lines.pop();
-  if (startsMidFile) lines.shift();
-  const tail = lines.slice(-lineLimit);
-  return `${tail.join("\n")}${trailingNewline && tail.length ? "\n" : ""}`;
+  let start = 0;
+  if (startsMidFile) {
+    const firstNewline = text.indexOf("\n");
+    if (firstNewline === -1) return "";
+    start = firstNewline + 1;
+    if (start >= text.length) return "";
+  }
+  const trailingNewline = text.charCodeAt(text.length - 1) === 10;
+  let remaining = lineLimit + (trailingNewline ? 1 : 0);
+  let searchEnd = text.length - 1;
+  let sliceStart = start;
+  while (searchEnd >= start) {
+    const found = text.lastIndexOf("\n", searchEnd);
+    if (found < start) break;
+    remaining -= 1;
+    if (remaining === 0) {
+      sliceStart = found + 1;
+      break;
+    }
+    searchEnd = found - 1;
+  }
+  const sliced = sliceStart === 0 ? text : text.slice(sliceStart);
+  return sliced.indexOf("\r") === -1 ? sliced : sliced.replace(/\r\n/g, "\n");
 }
 
 export async function readConsoleLogTail(path: string, requestedLineLimit: number) {
@@ -30,7 +47,7 @@ export async function readConsoleLogTail(path: string, requestedLineLimit: numbe
     if (!fileStat.isFile()) throw new Error("Console log is not a file");
     if (fileStat.size === 0) return "";
 
-    const chunks: Buffer[] = [];
+    const reversedChunks: Buffer[] = [];
     let position = fileStat.size;
     let bufferedBytes = 0;
     let newlineCount = 0;
@@ -41,7 +58,7 @@ export async function readConsoleLogTail(path: string, requestedLineLimit: numbe
       const { bytesRead } = await handle.read(buffer, 0, length, start);
       if (bytesRead === 0) break;
       const chunk = buffer.subarray(0, bytesRead);
-      chunks.unshift(chunk);
+      reversedChunks.push(chunk);
       // `indexOf` scans in native code. A per-byte JS iteration over the same chunks walked up to
       // 32 MiB one boxed byte at a time, on the request path for every console tail read.
       for (let found = chunk.indexOf(10); found !== -1; found = chunk.indexOf(10, found + 1)) {
@@ -51,11 +68,13 @@ export async function readConsoleLogTail(path: string, requestedLineLimit: numbe
       position = start;
     }
 
+    reversedChunks.reverse();
     // Trim discarded prefix chunks before concatenating/decoding so a multi-megabyte read never
     // allocates a second full copy just to drop everything before the requested tail.
-    const trimmed = sliceTrailingLineChunks(chunks, lineLimit, position > 0);
+    const trimmed = sliceTrailingLineChunks(reversedChunks, lineLimit, position > 0);
+    if (trimmed.length === 0) return "";
     const decoded = (trimmed.length === 1 ? trimmed[0] : Buffer.concat(trimmed)).toString("utf8");
-    return tailConsoleLogText(decoded, lineLimit, false);
+    return decoded.indexOf("\r") === -1 ? decoded : decoded.replace(/\r\n/g, "\n");
   } finally {
     await handle.close();
   }

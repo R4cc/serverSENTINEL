@@ -55,6 +55,7 @@ export async function registerResponseCompression(app: FastifyInstance) {
       }
     },
     zlibOptions: {
+      level: 4,
       memLevel: 6
     }
   });

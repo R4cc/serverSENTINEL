@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api";
 import type { ActivePage, AuthSession, Notify, PublicUser } from "../../types";
 import { errorMessage, setValidationNotice } from "../../utils/appHelpers";
@@ -32,7 +32,7 @@ export function useUsersWorkspace({
   refreshAuth,
   logout
 }: UsersWorkspaceInputs) {
-  const scope = JSON.stringify([authSession?.user, canViewUsers, canManageUsers, demoMode]);
+  const scope = useMemo(() => JSON.stringify([authSession?.user, canViewUsers, canManageUsers, demoMode]), [authSession?.user, canViewUsers, canManageUsers, demoMode]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const [loaded, setLoaded] = useState<{ scope: string; users: PublicUser[] } | null>(null);

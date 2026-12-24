@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api";
 import { demoFixtures } from "../../demoRuntime";
 import type { FileEditLease, FileListing, InstalledMod, ManagedServer, Notify, PublicUser } from "../../types";
@@ -80,7 +80,7 @@ export function useFileEditorSession({
   const requestOwnerRef = useRef(0);
   const pendingLeaseRef = useRef(false);
   const pendingSaveRef = useRef(false);
-  const scope = JSON.stringify([activeServer?.id, activeServerIsDemo, permissionUser]);
+  const scope = useMemo(() => JSON.stringify([activeServer?.id, activeServerIsDemo, permissionUser]), [activeServer?.id, activeServerIsDemo, permissionUser]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
 

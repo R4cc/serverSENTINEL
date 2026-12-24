@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 
-const requestMock = vi.fn();
+const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 
 vi.mock("node:http", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:http")>();
@@ -165,5 +165,46 @@ describe("Docker client helpers", () => {
 
     const { dockerBufferRequest } = await import("./dockerClient.js");
     expect((await dockerBufferRequest("GET", "/containers/mc/logs", 200, 15000, undefined, 100)).toString("utf8")).toBe("log line");
+  });
+
+  it("reuses a keep-alive HTTP agent across Docker API requests and bypasses it for upgraded stdin attach", async () => {
+    const seenAgents: Array<unknown> = [];
+    requestMock.mockImplementation((options: http.RequestOptions, onResponse: (value: unknown) => void) => {
+      seenAgents.push(options.agent);
+      const fakeRequest = { on: vi.fn(), setTimeout: vi.fn(), end: vi.fn(), write: vi.fn(), destroy: vi.fn() } as any;
+      if (options.headers && "Upgrade" in options.headers) {
+        queueMicrotask(() => {
+          const upgradeHandler = fakeRequest.on.mock.calls.find(([event]: [string]) => event === "upgrade")?.[1];
+          upgradeHandler?.({ statusCode: 200 }, {
+            setTimeout: vi.fn(),
+            write: (_chunk: Buffer, cb: () => void) => cb(),
+            destroy: vi.fn()
+          });
+        });
+        return fakeRequest;
+      }
+      const handlers = new Map<string, (chunk?: Buffer) => void>();
+      const response = {
+        statusCode: 200,
+        on: (event: string, handler: (chunk?: Buffer) => void) => { handlers.set(event, handler); return response; },
+        destroy: vi.fn()
+      };
+      queueMicrotask(() => {
+        onResponse(response);
+        handlers.get("data")?.(Buffer.from("{}", "utf8"));
+        handlers.get("end")?.();
+      });
+      return fakeRequest;
+    });
+
+    const { dockerRequest, sendDockerContainerStdinLine } = await import("./dockerClient.js");
+    await dockerRequest("GET", "/version", 200);
+    await dockerRequest("GET", "/info", 200);
+    await sendDockerContainerStdinLine("mc-server", "list");
+
+    expect(seenAgents[0]).toBeInstanceOf(http.Agent);
+    expect(seenAgents[0]).toBe(seenAgents[1]);
+    expect((seenAgents[0] as http.Agent & { keepAlive?: boolean }).keepAlive).toBe(true);
+    expect(seenAgents[2]).toBe(false);
   });
 });

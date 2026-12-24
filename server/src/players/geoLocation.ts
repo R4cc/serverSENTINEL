@@ -49,9 +49,10 @@ function finiteCoordinate(value: unknown, limit: number) {
 export function isLocatableAddress(address: string) {
   const version = isIP(address);
   if (version === 4) {
-    const octets = address.split(".").map(Number);
-    if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return false;
-    const [first, second] = octets;
+    const firstDot = address.indexOf(".");
+    const secondDot = address.indexOf(".", firstDot + 1);
+    const first = Number(address.slice(0, firstDot));
+    const second = Number(address.slice(firstDot + 1, secondDot));
     if (first === 10 || first === 127 || first === 0) return false;
     if (first === 172 && second >= 16 && second <= 31) return false;
     if (first === 192 && second === 168) return false;

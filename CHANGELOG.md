@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.12 - 2026-12-24
+
+- Broad speed and throughput improvements across storage, streaming, archives, mods, players, schedules, and the web interface:
+  - **Storage, auth & HTTP:** Tuned SQLite WAL pragmas (`synchronous=NORMAL`, `temp_store=MEMORY`, bounded mmap/cache), added 7 composite/pruning indexes (schema 26), cached prepared statements across repositories, buffered player head access-time touches, sped up session cookie lookup and user hydration, added in-memory SPA fallback serving, and cached icon extension lookups.
+  - **Docker, console & node pipeline:** Added a keep-alive Unix socket HTTP agent for Docker API requests, eliminated O(n²) buffer copies in Docker log demultiplexing, switched the panel console buffer to a bounded growing ring buffer with serialize-once multi-viewer fan-out, bounded fleet polling concurrency, and reduced remote node observation syscalls and protocol allocations.
+  - **Files, archives & import/export:** Replaced `yazl` with a hardware-accelerated (`zlib.crc32`) streaming ZIP/ZIP64 writer with 256 KiB buffers and smarter store-vs-deflate compression, parallelized ZIP extraction and directory/export tree scanning with bounded concurrency, and overlapped multi-server import/export operations.
+  - **Mods, Modrinth, players & schedules:** Deduplicated in-flight JAR hashes and Modrinth lookups, batched icon project metadata and dependency prefetches, parallelized multi-dependency JAR installs and mod history archival, added an in-memory LRU cache for player heads, switched TAR extraction and login log scanning to zero-copy/fast-scan paths, and cached schedule cron/timezone evaluations per minute.
+  - **Web frontend:** Moved console log ingestion to an imperative ring-buffer store so live log bursts no longer re-render the app shell or prompt, added safe in-flight `GET` request deduplication, memoized hot tables/charts and shared `Intl` collators/formatters, and reduced redundant ECharts resize and timeline diff work.
+
 ## 26.12.11 - 2026-12-22
 
 - Fixed servers that could not start on hosts that refuse the network and open-file tuning added in 26.12.10, such as rootless Docker or older kernels. Docker often reports this only when the container starts, so the panel and nodes now recreate the container without the tuning at that point too.

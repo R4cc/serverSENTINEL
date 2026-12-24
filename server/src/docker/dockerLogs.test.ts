@@ -69,4 +69,21 @@ describe("Docker log decoding", () => {
 
     expect(decoder.write(text.subarray(0, 1)) + decoder.write(text.subarray(1)) + decoder.end()).toBe("§aWelcome ✓\n");
   });
+
+  it("decodes large frames fragmented into many small chunks without losing bytes", () => {
+    const payload = "x".repeat(256 * 1024) + "\n";
+    const frame = dockerLogFrame(1, payload);
+    const secondFrame = dockerLogFrame(2, "tail\n");
+    const stream = Buffer.concat([frame, secondFrame]);
+    const decoder = new DockerLogDecoder();
+    const outputs: Buffer[] = [];
+    for (let offset = 0; offset < stream.length; offset += 257) {
+      const piece = decoder.write(stream.subarray(offset, offset + 257));
+      if (piece.length) outputs.push(piece);
+    }
+    const flushed = decoder.flush();
+    if (flushed.length) outputs.push(flushed);
+
+    expect(Buffer.concat(outputs).toString("utf8")).toBe(payload + "tail\n");
+  });
 });

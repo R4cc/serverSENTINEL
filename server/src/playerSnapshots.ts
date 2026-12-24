@@ -50,7 +50,29 @@ function unavailable(code: PlayerSnapshotErrorCode, message: string, attemptedAt
 }
 
 function validTimestamp(value: unknown) {
-  return typeof value === "string" && !Number.isNaN(new Date(value).getTime());
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+const pollConcurrency = 8;
+
+async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<unknown>) {
+  if (items.length === 0) return;
+  if (items.length <= limit) {
+    await Promise.allSettled(items.map(work));
+    return;
+  }
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      try {
+        await work(items[index]);
+      } catch {
+        // Individual player snapshot failures are isolated.
+      }
+    }
+  }));
 }
 
 const allowedUnavailableCodes = new Set<PlayerSnapshotErrorCode>([
@@ -96,9 +118,18 @@ function normalizeObservation(value: unknown): PlayerObservation {
     || !validTimestamp(observation.sampledAt)) {
     throw new Error("Node returned an invalid complete player snapshot");
   }
-  const names = (observation.names as string[]).map((name) => name.trim());
-  if (names.some((name) => !name) || new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
-    throw new Error("Node returned invalid player names");
+  const rawNames = observation.names as unknown[];
+  const names = new Array<string>(rawNames.length);
+  const seenLower = new Set<string>();
+  for (let index = 0; index < rawNames.length; index += 1) {
+    const raw = rawNames[index];
+    if (typeof raw !== "string") throw new Error("Node returned an invalid complete player snapshot");
+    const trimmed = raw.trim();
+    if (!trimmed) throw new Error("Node returned invalid player names");
+    const lower = trimmed.toLowerCase();
+    if (seenLower.has(lower)) throw new Error("Node returned invalid player names");
+    seenLower.add(lower);
+    names[index] = trimmed;
   }
   const maxPlayers = observation.maxPlayers === null || Number.isSafeInteger(observation.maxPlayers)
     ? observation.maxPlayers as number | null
@@ -158,7 +189,7 @@ export class PlayerSnapshotCoordinator {
     for (const serverId of this.generations.keys()) {
       if (!serverIds.has(serverId)) this.generations.delete(serverId);
     }
-    await Promise.allSettled(servers.map((server) => this.collect(server)));
+    await mapBounded(servers, pollConcurrency, (server) => this.collect(server));
   }
 
   collect(server: ManagedServer) {
@@ -175,7 +206,7 @@ export class PlayerSnapshotCoordinator {
 
   async snapshots(servers: ManagedServer[]) {
     const missing = servers.filter((server) => !this.snapshotsByServer.has(server.id));
-    await Promise.allSettled(missing.map((server) => this.collect(server)));
+    await mapBounded(missing, pollConcurrency, (server) => this.collect(server));
     return Object.fromEntries(servers.map((server) => [server.id, this.snapshotsByServer.get(server.id)
       ?? unavailable("NODE_UNAVAILABLE", "Player data has not been collected yet")]));
   }
@@ -233,7 +264,7 @@ export class PlayerSnapshotCoordinator {
     instanceId?: string
   ) {
     const verified = this.verifiedByServer.get(serverId);
-    const verifiedAt = verified ? new Date(verified.sampledAt).getTime() : Number.NaN;
+    const verifiedAt = verified ? Date.parse(verified.sampledAt) : Number.NaN;
     const sameInstance = !instanceId || verified?.instanceId === instanceId;
     if (verified && sameInstance && this.now() - verifiedAt <= this.options.staleMs) {
       return this.store(serverId, {

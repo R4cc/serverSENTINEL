@@ -1,5 +1,21 @@
-import { describe, expect, it } from "vitest";
-import { appendConsoleLines, consoleLineStart, consoleOfflineContradictsNode, consoleReconnectDelay, consoleUnavailableIsRetryable, isNodeOfflineConsoleMessage } from "./consolePipeline";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  appendConsoleLines,
+  ConsoleLineRingBuffer,
+  ConsoleLogStore,
+  consoleLineStart,
+  consoleOfflineContradictsNode,
+  consoleReconnectDelay,
+  consoleUnavailableIsRetryable,
+  isNodeOfflineConsoleMessage
+} from "./consolePipeline";
+
+const originalWindow = globalThis.window;
+
+afterEach(() => {
+  globalThis.window = originalWindow;
+  vi.restoreAllMocks();
+});
 
 describe("console pipeline", () => {
   it("selects only new sequences, including overlap and a trimmed history", () => {
@@ -20,6 +36,96 @@ describe("console pipeline", () => {
     expect(appendConsoleLines(current, incoming, 1)).toEqual([5]);
     expect(appendConsoleLines(current, [], 2)).toEqual([2, 3]);
     expect(appendConsoleLines([], incoming, 4)).toEqual([4, 5]);
+  });
+
+  it("maintains bounded O(1) wrap-around order in ConsoleLineRingBuffer", () => {
+    const ring = new ConsoleLineRingBuffer<{ seq: number; text: string }>(4);
+    ring.pushMany([1, 2, 3].map((seq) => ({ seq, text: `${seq}\n` })));
+    expect(ring.length).toBe(3);
+    expect(ring.at(0)?.seq).toBe(1);
+    expect(ring.at(2)?.seq).toBe(3);
+    expect(ring.at(3)).toBeUndefined();
+
+    // Wrap around multiple times
+    ring.pushMany([4, 5, 6].map((seq) => ({ seq, text: `${seq}\n` })));
+    expect(ring.length).toBe(4);
+    expect(ring.toArray().map((item) => item.seq)).toEqual([3, 4, 5, 6]);
+    expect(consoleLineStart(ring, 4)).toBe(2);
+    expect(consoleLineStart(ring, 6)).toBe(4);
+
+    // Burst larger than capacity keeps only the newest items
+    ring.pushMany([7, 8, 9, 10, 11, 12].map((seq) => ({ seq, text: `${seq}\n` })));
+    expect(ring.toArray().map((item) => item.seq)).toEqual([9, 10, 11, 12]);
+
+    // Resizing down trims oldest; resizing up keeps elements intact
+    expect(ring.setCapacity(2)).toBe(true);
+    expect(ring.toArray().map((item) => item.seq)).toEqual([11, 12]);
+    expect(ring.setCapacity(5)).toBe(false);
+    ring.push({ seq: 13, text: "13\n" });
+    expect(ring.toArray().map((item) => item.seq)).toEqual([11, 12, 13]);
+
+    // Draining a wrapped source buffer preserves logical order
+    const target = new ConsoleLineRingBuffer<{ seq: number; text: string }>(3);
+    const wrapped = new ConsoleLineRingBuffer<{ seq: number; text: string }>(3);
+    wrapped.pushMany([1, 2, 3, 4, 5].map((seq) => ({ seq, text: `${seq}\n` })));
+    expect(wrapped.drainInto(target)).toBe(3);
+    expect(wrapped.length).toBe(0);
+    expect(target.toArray().map((item) => item.seq)).toEqual([3, 4, 5]);
+  });
+
+  it("coalesces rapid ConsoleLogStore enqueues per animation frame and bumps generation on reset/replace", () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 1;
+    globalThis.window = {
+      requestAnimationFrame: vi.fn((cb: FrameRequestCallback) => {
+        const id = nextFrameId++;
+        frames.set(id, cb);
+        return id;
+      }),
+      cancelAnimationFrame: vi.fn((id: number) => {
+        frames.delete(id);
+      })
+    } as unknown as Window & typeof globalThis;
+
+    const store = new ConsoleLogStore(3);
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+
+    store.enqueue([{ seq: 1, text: "one\n" }]);
+    store.enqueue([{ seq: 2, text: "two\n" }, { seq: 3, text: "three\n" }, { seq: 4, text: "four\n" }]);
+    // Two enqueue calls scheduled only one animation frame and did not notify early.
+    expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+
+    // Firing the frame commits only the retained newest 3 lines with one notification.
+    const scheduled = [...frames.values()];
+    frames.clear();
+    for (const cb of scheduled) cb(16);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.getLineCount()).toBe(3);
+    expect(store.toArray().map((line) => line.seq)).toEqual([2, 3, 4]);
+
+    // Synchronous flush cancels the pending frame and commits immediately.
+    store.enqueue([{ seq: 5, text: "five\n" }]);
+    expect(frames.size).toBe(1);
+    store.flush();
+    expect(frames.size).toBe(0);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(store.toArray().map((line) => line.seq)).toEqual([3, 4, 5]);
+
+    // Replace bumps generation atomically.
+    const previousGeneration = store.generation;
+    store.replace([{ seq: 10, text: "fresh\n" }]);
+    expect(store.generation).toBe(previousGeneration + 1);
+    expect(store.toArray().map((line) => line.seq)).toEqual([10]);
+
+    // Reset clears lines and increments generation again.
+    store.reset();
+    expect(store.generation).toBe(previousGeneration + 2);
+    expect(store.length).toBe(0);
+
+    unsubscribe();
+    store.dispose();
   });
 
   it("recognizes structured and legacy offline messages", () => {

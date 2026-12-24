@@ -570,6 +570,8 @@ function activeScheduleStatus(run: ScheduledActiveRun) {
   return run.message?.trim() || run.currentStep?.trim() || "Running";
 }
 
+const scheduleRunIdCollator = new Intl.Collator();
+
 export function SchedulePanel({
   schedules,
   active = true,
@@ -590,7 +592,7 @@ export function SchedulePanel({
     (schedule.activeRuns ?? []).map((run) => ({ schedule, run }))
   )).sort((left, right) => (
     new Date(left.run.startedAt).getTime() - new Date(right.run.startedAt).getTime()
-      || left.run.id.localeCompare(right.run.id)
+      || scheduleRunIdCollator.compare(left.run.id, right.run.id)
   )), [schedules]);
   useEffect(() => {
     if (!active) return undefined;

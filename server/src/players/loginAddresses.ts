@@ -28,6 +28,7 @@ export type PlayerLoginAddress = {
 
 // The address is matched greedily up to the last bracket before "logged in", because an IPv6
 // client is itself written in brackets: `Steve[/[2001:db8::1]:51234] logged in`.
+const loggedInHint = /logged in\b/i;
 const bracketedLogin = /^(?<player>[^\s[\]]{1,64})\[\/?(?<address>.+)\]\s+logged in\b/i;
 const profileLogin = /name=(?<player>[^,}\]\s]{1,64})[^)]*\(\/?(?<address>[^)]+?)\)\s+logged in\b/i;
 
@@ -60,8 +61,10 @@ export function addressEndpoint(value: string): { address: string; port?: number
 }
 
 export function parsePlayerLoginAddress(line: string, referenceDate = new Date()): PlayerLoginAddress | null {
+  // Most console lines are not logins; reject before stripping ANSI and constructing Date timestamps.
+  if (!line || !loggedInHint.test(line)) return null;
   const parsed = parseLogLine(line, referenceDate);
-  if (!parsed || !/logged in\b/i.test(parsed.message)) return null;
+  if (!parsed || !loggedInHint.test(parsed.message)) return null;
   const match = parsed.message.match(bracketedLogin) ?? parsed.message.match(profileLogin);
   if (!match?.groups) return null;
   const player = match.groups.player.trim();
@@ -78,9 +81,24 @@ export function parsePlayerLoginAddress(line: string, referenceDate = new Date()
  */
 export function parsePlayerLoginAddresses(text: string, referenceDate = new Date()) {
   const logins: PlayerLoginAddress[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const login = parsePlayerLoginAddress(line, referenceDate);
+  if (!text) return logins;
+  // Scan directly for candidate login lines instead of splitting the entire console tail into
+  // thousands of short-lived strings on every poll.
+  const scanner = /logged in\b/gi;
+  let lastLineEnd = -1;
+  let match: RegExpExecArray | null;
+  while ((match = scanner.exec(text)) !== null) {
+    const pos = match.index;
+    if (pos < lastLineEnd) continue;
+    const prevNewline = text.lastIndexOf("\n", pos);
+    const lineStart = prevNewline === -1 ? 0 : prevNewline + 1;
+    const nextNewline = text.indexOf("\n", pos);
+    const rawLineEnd = nextNewline === -1 ? text.length : nextNewline;
+    lastLineEnd = rawLineEnd;
+    const lineEnd = rawLineEnd > lineStart && text.charCodeAt(rawLineEnd - 1) === 13 ? rawLineEnd - 1 : rawLineEnd;
+    const login = parsePlayerLoginAddress(text.slice(lineStart, lineEnd), referenceDate);
     if (login) logins.push(login);
+    scanner.lastIndex = rawLineEnd;
   }
   return logins;
 }

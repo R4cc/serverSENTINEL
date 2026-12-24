@@ -177,4 +177,33 @@ describe("planVersionSwitchContent", () => {
     );
     expect(plan.find((entry) => entry.projectId === "modmenu")?.action).toBe("disable");
   });
+
+  it("resolves transitive new dependencies across passes and fetches sibling dependencies concurrently", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const targets: Record<string, ModrinthVersion> = {
+      iris: version("iris", "1.8.0", ["sodium", "cloth-config"]),
+      sodium: version("sodium", "0.6.0", ["fabric-api"]),
+      "cloth-config": version("cloth-config", "15.0.0"),
+      "fabric-api": version("fabric-api", "0.110.0")
+    };
+    const plan = await planVersionSwitchContent([mod("iris")], context, {
+      ...lookups(targets),
+      latestForTarget: async (projectId) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return targets[projectId];
+      }
+    });
+
+    expect(maxActive).toBeGreaterThanOrEqual(2);
+    expect(plan.filter((entry) => entry.action === "install").map((entry) => entry.projectId).sort()).toEqual([
+      "cloth-config",
+      "fabric-api",
+      "sodium"
+    ]);
+    expect(plan.find((entry) => entry.projectId === "fabric-api")?.requiredBy).toEqual(["Sodium"]);
+  });
 });

@@ -188,13 +188,21 @@ export type ServerObservationResponse = { observedAt: string; items: ServerObser
  * refresh -- can exceed it, and an oversized frame closes the session, whose reconnect sends the
  * same refresh again. The largest of those sections are swapped for retryable errors instead.
  */
+export function utf8ExceedsBytes(text: string, maxBytes: number) {
+  if (text.length * 3 <= maxBytes) return false;
+  return Buffer.byteLength(text, "utf8") > maxBytes;
+}
+
 export function fitServerObservationResponse(response: ServerObservationResponse, maxBytes: number): ServerObservationResponse {
-  let size = Buffer.byteLength(JSON.stringify(response));
+  if (response.items.length === 0) return response;
+  const serialized = JSON.stringify(response);
+  if (!utf8ExceedsBytes(serialized, maxBytes)) return response;
+  let size = Buffer.byteLength(serialized, "utf8");
   if (size <= maxBytes) return response;
   const candidates = response.items
     .flatMap((item) => (["logs", "overviewFiles"] as const)
       .filter((section) => item[section] !== undefined)
-      .map((section) => ({ item, section, bytes: Buffer.byteLength(JSON.stringify(item[section])) })))
+      .map((section) => ({ item, section, bytes: Buffer.byteLength(JSON.stringify(item[section]), "utf8") })))
     .sort((left, right) => right.bytes - left.bytes);
   for (const candidate of candidates) {
     if (size <= maxBytes) break;
@@ -235,7 +243,7 @@ export function normalizeServerObservationRequest(value: unknown): ServerObserva
     requiredString(server.nodeId, `server.observe item ${index}.server.nodeId`);
     requiredString(server.serverDir, `server.observe item ${index}.server.serverDir`);
     const sections = requiredStringArray(item.sections, `server.observe item ${index}.sections`);
-    if (sections.length < 1 || sections.some((section) => !["status", "stats", "players", "logs", "overviewFiles"].includes(section))) throw new Error(`server.observe item ${index} has invalid sections`);
+    if (sections.length < 1 || sections.some((section) => !observationSectionSet.has(section))) throw new Error(`server.observe item ${index} has invalid sections`);
     let logCursor: ServerLogCursor | undefined;
     if (item.logCursor !== undefined) {
       const cursor = objectValue(item.logCursor, `server.observe item ${index}.logCursor`);
@@ -267,7 +275,7 @@ export function normalizeServerObservationResponse(value: unknown): ServerObserv
       const errors = objectValue(item.errors, `server.observe response item ${index}.errors`);
       result.errors = {};
       for (const [section, error] of Object.entries(errors)) {
-        if (!["status", "stats", "players", "logs", "overviewFiles"].includes(section)) throw new Error(`Unknown observation error section ${section}`);
+        if (!observationSectionSet.has(section)) throw new Error(`Unknown observation error section ${section}`);
         const normalizedError = optionalWireError(error);
         if (!normalizedError) throw new Error(`Observation error ${section} is invalid`);
         result.errors[section as ServerObservationSection] = normalizedError;
@@ -298,6 +306,11 @@ type NodeToPanelMessage = NodeResponseMessage | NodeStreamDataMessage | NodeStre
 
 const nodeCapabilitySet = new Set<string>(nodeCapabilities);
 const nodeFeatureSet = new Set<string>(nodeFeatures);
+const observationSectionSet = new Set<string>(["status", "stats", "players", "logs", "overviewFiles"]);
+const transferCommandSet = new Set<string>(["files.upload", "files.download", "mods.upload", "content.upload", "exports.download"]);
+const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const wireIdPattern = /^[a-zA-Z0-9-]+$/;
+const sha256Pattern = /^[a-f0-9]{64}$/i;
 
 function protocolCompatible(version?: string) {
   return version === nodeProtocolVersion;
@@ -426,7 +439,7 @@ export function normalizePanelToNodeMessage(value: unknown): PanelToNodeMessage 
   if (message.type === "streamStop") return { type: "streamStop", id };
   if (message.type === "transferStart") {
     const command = requiredString(message.command, "command") as NodeTransferStartMessage["command"];
-    if (!["files.upload", "files.download", "mods.upload", "content.upload", "exports.download"].includes(command)) throw new Error(`Unsupported transfer command ${command}`);
+    if (!transferCommandSet.has(command)) throw new Error(`Unsupported transfer command ${command}`);
     const direction = message.direction;
     if (direction !== "upload" && direction !== "download") throw new Error("transfer direction must be upload or download");
     return { type: "transferStart", id, direction, command, payload: message.payload, size: optionalNonNegativeNumber(message.size, "size"), sha256: optionalSha256(message.sha256), maxBytes: optionalPositiveNumber(message.maxBytes, "maxBytes") };
@@ -443,7 +456,7 @@ export function encodeTransferChunk(id: string, payload: Buffer) {
 
 /** Cache the UUID header once per transfer, rather than parsing it for every chunk. */
 export function createTransferChunkEncoder(id: string) {
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) throw new Error("Transfer id must be a UUID");
+  if (!uuidPattern.test(id)) throw new Error("Transfer id must be a UUID");
   const header = Buffer.allocUnsafe(17);
   header[0] = 0x01;
   Buffer.from(id.replaceAll("-", ""), "hex").copy(header, 1);
@@ -456,12 +469,32 @@ export function createTransferChunkEncoder(id: string) {
   };
 }
 
+let lastDecodedUuid0 = 0;
+let lastDecodedUuid1 = 0;
+let lastDecodedUuid2 = 0;
+let lastDecodedUuid3 = 0;
+let lastDecodedUuidId = "";
+
 export function decodeTransferChunk(frame: Buffer) {
   if (frame.byteLength < 17 || frame[0] !== 0x01 || frame.byteLength > 17 + nodeProtocolTransferChunkBytes) {
     throw new Error("Invalid binary transfer frame");
   }
-  const hex = frame.subarray(1, 17).toString("hex");
-  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  const u0 = frame.readUInt32BE(1);
+  const u1 = frame.readUInt32BE(5);
+  const u2 = frame.readUInt32BE(9);
+  const u3 = frame.readUInt32BE(13);
+  let id: string;
+  if (lastDecodedUuidId && u0 === lastDecodedUuid0 && u1 === lastDecodedUuid1 && u2 === lastDecodedUuid2 && u3 === lastDecodedUuid3) {
+    id = lastDecodedUuidId;
+  } else {
+    const hex = frame.subarray(1, 17).toString("hex");
+    id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    lastDecodedUuid0 = u0;
+    lastDecodedUuid1 = u1;
+    lastDecodedUuid2 = u2;
+    lastDecodedUuid3 = u3;
+    lastDecodedUuidId = id;
+  }
   return { id, payload: frame.subarray(17) };
 }
 
@@ -558,12 +591,12 @@ function optionalDuration(value: unknown) {
 
 function wireId(value: unknown) {
   const id = requiredString(value, "id");
-  if (id.length > 80 || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error("id is invalid");
+  if (id.length > 80 || !wireIdPattern.test(id)) throw new Error("id is invalid");
   return id;
 }
 
 function requiredSha256(value: unknown) {
-  if (typeof value !== "string" || !/^[a-f0-9]{64}$/i.test(value)) throw new Error("sha256 must be a 64-character hexadecimal hash");
+  if (typeof value !== "string" || !sha256Pattern.test(value)) throw new Error("sha256 must be a 64-character hexadecimal hash");
   return value.toLowerCase();
 }
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchProjects, fetchProjectVersions, fetchVersions, resetModrinthMetadataCachesForTests } from "./compatibility.js";
+import { cacheModrinthVersions, fetchProject, fetchProjects, fetchProjectVersions, fetchVersions, resetModrinthMetadataCachesForTests } from "./compatibility.js";
 import { modrinthFetch } from "./modrinthClient.js";
 
 vi.mock("./modrinthClient.js", () => ({ modrinthFetch: vi.fn() }));
@@ -95,5 +95,81 @@ describe("Modrinth metadata caches", () => {
     const versions = await fetchProjectVersions("dep-a");
     expect(versions[0]?.id).toBe("v-large");
     expect(versions[0]).not.toHaveProperty("changelog");
+  });
+
+  it("coalesces overlapping concurrent fetchProjects and fetchProject requests", async () => {
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    fetchMock.mockImplementation(async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/v2/projects") {
+        const ids = JSON.parse(parsed.searchParams.get("ids")!) as string[];
+        if (ids.includes("dep-a")) await gate;
+        return new Response(JSON.stringify(ids.map((id) => ({ id, title: `Title ${id}` }))), { status: 200 }) as never;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const batch1 = fetchProjects(["dep-b", "dep-a"]);
+    const batch2 = fetchProjects(["dep-b", "dep-c"]);
+    const single = fetchProject("dep-a");
+    releaseFirst();
+
+    const [first, second, singleProject] = await Promise.all([batch1, batch2, single]);
+    expect(first.get("dep-a")?.title).toBe("Title dep-a");
+    expect(second.get("dep-b")?.title).toBe("Title dep-b");
+    expect(second.get("dep-c")?.title).toBe("Title dep-c");
+    expect(singleProject.title).toBe("Title dep-a");
+    // dep-a and dep-b were fetched once in batch1; batch2 only fetched dep-c; single reused batch1.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const requestedIds = fetchMock.mock.calls.map(([url]) => JSON.parse(new URL(url).searchParams.get("ids")!));
+    expect(requestedIds).toEqual([["dep-a", "dep-b"], ["dep-c"]]);
+  });
+
+  it("coalesces overlapping concurrent fetchVersions requests and reuses seeded versions", async () => {
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    fetchMock.mockImplementation(async (url) => {
+      const ids = JSON.parse(new URL(url).searchParams.get("ids")!) as string[];
+      if (ids.includes("v1")) await gate;
+      return new Response(JSON.stringify(ids.map((id) => ({ ...version, id, project_id: `p-${id}` }))), { status: 200 }) as never;
+    });
+
+    cacheModrinthVersions([{ ...version, id: "seeded", project_id: "p-seeded" }]);
+    const first = fetchVersions(["v1", "v2", "seeded"]);
+    const second = fetchVersions(["v2", "v3"]);
+    releaseFirst();
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.get("seeded")?.project_id).toBe("p-seeded");
+    expect(b.get("v2")?.project_id).toBe("p-v2");
+    expect(b.get("v3")?.project_id).toBe("p-v3");
+    const requestedIds = fetchMock.mock.calls.map(([url]) => JSON.parse(new URL(url).searchParams.get("ids")!));
+    expect(requestedIds).toEqual([["v1", "v2"], ["v3"]]);
+  });
+
+  it("evicts least recently used project entries when capacity is exceeded", async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const ids = JSON.parse(new URL(url).searchParams.get("ids")!) as string[];
+      return new Response(JSON.stringify(ids.map((id) => ({ id, title: id }))), { status: 200 }) as never;
+    });
+
+    // Populate 500 entries (the cache limit)
+    await fetchProjects(Array.from({ length: 500 }, (_, i) => `p-${i}`));
+    fetchMock.mockClear();
+
+    // Touch p-0 so it moves to the MRU end, leaving p-1 as the oldest (LRU) entry.
+    await fetchProject("p-0");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Insert p-500, which should evict p-1 while retaining hot p-0.
+    await fetchProjects(["p-500"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockClear();
+
+    await fetchProject("p-0");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await fetchProjects(["p-1"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

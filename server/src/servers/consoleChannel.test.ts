@@ -112,6 +112,30 @@ describe("ConsoleChannel", () => {
     expect(channel.backlog({ since: 10, epoch: channel.epoch }).truncated).toBe(true);
   });
 
+  it("handles ring wrap-around with mixed line and byte ceilings under burst floods", () => {
+    const channel = new ConsoleChannel({ maxLines: 128, maxBytes: 1_024 });
+    const upstream = channel.upstream();
+    // Feed a burst with no subscribers attached, then attach and verify wrap-around slices.
+    for (let batch = 0; batch < 100; batch += 1) {
+      let chunk = "";
+      for (let line = 0; line < 20; line += 1) {
+        chunk += `entry-${batch * 20 + line + 1}-payload\r\n`;
+      }
+      upstream.write(chunk);
+    }
+    const snapshot = channel.backlog();
+    expect(snapshot.nextSeq).toBe(2001);
+    expect(snapshot.lines.length).toBeLessThanOrEqual(128);
+    expect(snapshot.lines.reduce((sum, line) => sum + line.text.length, 0)).toBeLessThanOrEqual(1_024);
+    expect(snapshot.lines.at(-1)).toEqual({ seq: 2000, text: "entry-2000-payload\n" });
+    for (let i = 1; i < snapshot.lines.length; i += 1) {
+      expect(snapshot.lines[i].seq).toBe(snapshot.lines[i - 1].seq + 1);
+    }
+    const partial = channel.backlog({ since: 1995, epoch: channel.epoch });
+    expect(partial.truncated).toBe(false);
+    expect(partial.lines.map((line) => line.seq)).toEqual([1996, 1997, 1998, 1999, 2000]);
+  });
+
   it("trims to the byte ceiling as well as the line ceiling", () => {
     const channel = new ConsoleChannel({ maxBytes: 20 });
     channel.upstream().write(`${"x".repeat(15)}\n${"y".repeat(15)}\n`);
