@@ -91,6 +91,8 @@ describe("Minecraft terminal helpers", () => {
 
   it("turns console lines into plain text for copying and saving", () => {
     expect(minecraftLogToPlainText([{ text: "§aReady§r in 5s" }, { text: "&#ff0000Red" }, { text: "" }])).toBe("Ready in 5s\nRed\n");
+    // Lines from the panel carry their own newline, which must not double the spacing.
+    expect(minecraftLogToPlainText([{ text: "one\n" }, { text: "two\r\n" }, { text: "\n" }, { text: "three\n" }])).toBe("one\ntwo\n\nthree");
   });
 });
 
