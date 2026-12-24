@@ -12,6 +12,14 @@ describe("describeCronExpression", () => {
     expect(describeCronExpression("5 * * * *")).toBe("Hourly at minute 05");
   });
 
+  it("does not call a step past the end of its field an interval", () => {
+    // Minute 0 is the only match, so this runs hourly.
+    expect(describeCronExpression("*/90 * * * *")).not.toBe("Every 90 minutes");
+    expect(describeCronExpression("0 */36 * * *")).not.toBe("Every 36 hours");
+    expect(describeCronExpression("*/1 * * * *")).toBe("Every minute");
+    expect(describeCronExpression("0 */1 * * *")).toBe("Every hour");
+  });
+
   it("returns null for invalid cron expressions", () => {
     expect(describeCronExpression("70 4 * * *")).toBeNull();
     expect(describeCronExpression("0 4 * *")).toBeNull();
