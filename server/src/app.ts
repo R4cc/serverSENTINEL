@@ -85,7 +85,8 @@ import { requestRoute } from "./http/requestRoute.js";
 import { authRateLimit, destructiveRateLimit, globalRateLimit } from "./http/rateLimits.js";
 import { registerConditionalApiGet } from "./http/conditionalGet.js";
 import { registerResponseCompression } from "./http/responseCompression.js";
-import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, runtimeResultRunning, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "./servers/lifecycle.js";
+import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "./servers/lifecycle.js";
+import { runtimeResultRunning } from "./runtime/runningState.js";
 import { activeModMutations } from "./mods/managedContent.js";
 import { resourceStatsHistoryWindow, timelineHistoryWindow } from "./servers/overview.js";
 import { resumableScheduleWaitOperations, resumeWaitingScheduleExecutions, scheduleFromBody, startScheduleExecution, stopScheduleExecutions, tickSchedules } from "./schedules/engine.js";
@@ -570,9 +571,6 @@ services.runtimeStateCoordinator = new RuntimeStateCoordinator({
     const server = services.serversRepository.findForRuntime(serverId);
     if (!server) return;
     setRuntimeLifecycle(server, patch);
-  },
-  setRuntimeIntent: (serverId, state) => {
-    services.serversRepository.setRuntimeIntent(serverId, state);
   },
   clearRestartRequired: (serverId) => {
     services.serversRepository.clearRestartRequired(serverId);

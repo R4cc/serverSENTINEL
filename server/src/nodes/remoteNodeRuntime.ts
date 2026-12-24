@@ -14,6 +14,7 @@ import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
 import { summarizeRuntimeExit } from "../runtimeErrors.js";
 import { buildServerOverview } from "../servers/overview.js";
 import { runtimeTarget } from "../runtime/profile.js";
+import { runtimeResultRunning } from "../runtime/runningState.js";
 import { config } from "../config.js";
 import { validateServerId } from "../http/validation.js";
 import type { DockerLogAttachment } from "../docker/dockerLogResume.js";
@@ -213,19 +214,14 @@ export class RemoteNodeRuntime implements NodeRuntime {
     this.observations.invalidate(server.id, ["status", "stats", "players", "logs"]);
     const result = await this.reconciledStatus(server, await this.command(server, command, undefined, lifecycleTimeoutMs[action]));
     this.observations.invalidate(server.id, ["status", "stats", "players", "logs"]);
-    if (action !== "start" && action !== "restart") return result;
-    const commandConfirmedRunning = Boolean((result as { running?: boolean; docker?: { running?: boolean } } | undefined)?.running
-      || (result as { docker?: { running?: boolean } } | undefined)?.docker?.running);
+    if (action === "stop") return result;
 
     await new Promise((resolve) => setTimeout(resolve, 500));
-    let status: { docker?: { running?: boolean } };
-    try {
-      status = await this.serverStatus(server) as { docker?: { running?: boolean } };
-    } catch (error) {
-      if (commandConfirmedRunning) return result;
+    const status = await this.serverStatus(server).catch((error) => {
+      if (runtimeResultRunning(result)) return result;
       throw error;
-    }
-    if (status.docker?.running) return status;
+    });
+    if (runtimeResultRunning(status)) return status;
 
     const logs = await this.serverLogs(server).catch(() => ({ text: "" })) as { text?: string };
     throw new Error(summarizeRuntimeExit(action, logs.text ?? ""));

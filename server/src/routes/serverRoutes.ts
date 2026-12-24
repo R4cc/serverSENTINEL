@@ -22,12 +22,13 @@ import { applyMinecraftVersionSwitch, parseVersionSwitchRequest, planMinecraftVe
 import { publicServer, publicServerStatus } from "../servers/publicViews.js";
 import { serverJarProvider, startProvisionOperation } from "../servers/provisioning.js";
 import { type CreateServerInput } from "../servers/ports.js";
-import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, runtimeResultRunning, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
+import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
 import { measureWorldSize } from "../servers/exportSelection.js";
 import { timelineHistoryWindow as timelineHistoryWindowMs } from "../servers/overview.js";
 import { persistentServerEvents } from "../servers/serverEvents.js";
 import type { ConsoleCursor } from "../servers/consoleChannel.js";
 import { consoleHub } from "../servers/consoleService.js";
+import { runtimeResultRunning } from "../runtime/runningState.js";
 import { startConsoleHeartbeat, type ConsoleClient } from "../servers/consoleViewer.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
 import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineResourcePointsPaged, timelineScheduleMarkers } from "../serverTimeline.js";

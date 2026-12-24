@@ -8,6 +8,7 @@ import { absentContainerMessage, blockingRuntimeOperationTypes, mutableServerCon
 import { unresolvedServerPortIssues } from "./ports.js";
 import { conflict as requestConflict } from "../http/errors.js";
 import { consoleCommandLine } from "../runtime/terminal.js";
+import { runtimeResultRunning } from "../runtime/runningState.js";
 import { serverMutations } from "./mutationCoordinator.js";
 import { activeModMutations } from "../mods/managedContent.js";
 
@@ -33,12 +34,6 @@ export async function requireServerStoppedForMutableConfiguration(server: Manage
   const status = await runtimeForServer(server).serverStatus(server);
   const reason = mutableServerConfigurationBlockedReason(status, blockingRuntimeOperations(server.id));
   if (reason) throw new Error(reason);
-}
-
-export function runtimeResultRunning(value: unknown) {
-  if (!value || typeof value !== "object") return false;
-  const result = value as { running?: unknown; docker?: { running?: unknown } };
-  return result.running === true || result.docker?.running === true;
 }
 
 function runtimeStatusRunning(value: unknown): boolean | undefined {
