@@ -917,8 +917,14 @@ export default function App() {
       return;
     }
     if (activeNodeRuntimeBlocked) {
-      fileWorkspaceServerIdRef.current = "";
-      filesWorkspace.actions.resetEditorState();
+      // A node that drops out for a moment must not take unsaved edits or the open folder with it:
+      // the same server's workspace is only emptied, and picks up where it was once the node is back.
+      if (fileWorkspaceServerIdRef.current === `${permissionScope}:${activeServer.id}`) {
+        filesWorkspace.actions.setListing((current) => ({ ...current, entries: [] }));
+      } else {
+        fileWorkspaceServerIdRef.current = "";
+        filesWorkspace.actions.clearWorkspace();
+      }
       setConsoleConnectionState(activeNode.status === "offline" ? "offline" : "error");
       setConsoleError(activeNodeBlockMessage);
       filesWorkspace.actions.setFilesError(activeNodeBlockMessage);
@@ -927,7 +933,6 @@ export default function App() {
       filesWorkspace.actions.setFilesLoading(false);
       setConsoleLoading(false);
       setConsoleSnapshotReadyServerId(activeServer.id);
-      filesWorkspace.actions.setListing({ path: "/", entries: [] });
       return;
     }
     void refreshStatus(activeServer.id);
