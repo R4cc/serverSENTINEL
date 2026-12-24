@@ -2,7 +2,7 @@ import { FormEvent, Fragment, Suspense, useCallback, useEffect, useLayoutEffect,
 import { toast } from "sonner";
 import { ApiError, api } from "./api";
 import { demoFixtures, demoServerId, isDemoServerId, loadDemoFixtures } from "./demoRuntime";
-import type { ActivePage, AppState, AuthSession, ConsoleBacklog, ConsoleLine, ConsoleStreamFrame, ManagedNode, ManagedServer, ModuleAccessState, NotificationTone, OperationRecord, PlayerSnapshot, PlayerSnapshotsResponse, ScheduleNavigationTarget, ServerOverviewData, ServerStatus, ServerStorageSummary, ServerTimelineResourcePoint, ServerTimelineResponse, GeneralJob } from "./types";
+import type { ActivePage, AppState, AuthSession, ConsoleBacklog, ConsoleLine, ConsoleStreamFrame, ContextNode, ManagedNode, ManagedServer, ModuleAccessState, NotificationTone, OperationRecord, PlayerSnapshot, PlayerSnapshotsResponse, ScheduleNavigationTarget, ServerOverviewData, ServerStatus, ServerStorageSummary, ServerTimelineResourcePoint, ServerTimelineResponse, GeneralJob } from "./types";
 import type { VersionSwitchResult } from "@serversentinel/contracts";
 import { runtimeTone } from "./utils/format";
 import { hasPermission } from "./utils/permissions";
@@ -234,6 +234,9 @@ export default function App() {
   const consoleConnectionStateRef = useRef<ConsoleConnectionState>("connecting");
   /** Guards the console retry below to one attempt per offline report, so a console that really cannot attach is not reconnected every poll. */
   const consoleOfflineRecheckedRef = useRef(false);
+  /** The nodes the same poller last saw, so a recovery counts once instead of on every later poll. */
+  const latestContextNodesRef = useRef<ContextNode[]>([]);
+  const latestServersRef = useRef<ManagedServer[]>([]);
   const runtimeFeedbackTimeoutRef = useRef<number | null>(null);
 
   const overviewRequestRef = useRef<AbortController | null>(null);
@@ -370,6 +373,8 @@ export default function App() {
     activeServerUsesInternalNode,
     activeServerDockerSocketMounted
   } = useServerContext({ appState, activeServerId, status, demoMode, demoSchedules });
+  latestContextNodesRef.current = contextNodes;
+  latestServersRef.current = effectiveAppState.servers;
   const supportsManagedMods = activeRuntimeDefinition?.managedContent === true;
   const managedContent = managedContentTerminology(activeServer?.runtimeProfile.runtimeType ?? "fabric");
   // Demo fixtures can precede the module catalog. Start the dashboard from one
@@ -1136,7 +1141,7 @@ export default function App() {
   }, [activePage, demoMode, authSession?.authenticated]);
 
   useEffect(() => {
-    if (demoMode || ((!activeServer || activeServerUsesInternalNode) && activePage !== "nodes")) return;
+    if (demoMode || !authSession?.authenticated || ((!activeServer || activeServerUsesInternalNode) && activePage !== "nodes")) return;
     const refreshWhenActive = () => {
       if (!document.hidden) void refreshNodeConnectivity();
     };
@@ -1148,7 +1153,7 @@ export default function App() {
       window.clearInterval(interval);
       unsubscribe();
     };
-  }, [activeServer?.id, activeServerUsesInternalNode, activePage, demoMode]);
+  }, [activeServer?.id, activeServerUsesInternalNode, activePage, demoMode, authSession?.authenticated]);
 
   useEffect(() => {
     if (!activeServer || demoMode || activeNodeRuntimeBlocked) return;
@@ -1505,8 +1510,8 @@ export default function App() {
     try {
       const result = await api<{ nodes: ManagedNode[] }>("/api/nodes", { timeoutMs: 15_000 });
       if (epoch !== sessionRequestEpochRef.current) return;
-      const currentServer = effectiveAppState.servers.find((server) => server.id === activeServerIdRef.current);
-      const currentNode = currentServer ? contextNodes.find((node) => node.id === currentServer.nodeId) : undefined;
+      const currentServer = latestServersRef.current.find((server) => server.id === activeServerIdRef.current);
+      const currentNode = currentServer ? latestContextNodesRef.current.find((node) => node.id === currentServer.nodeId) : undefined;
       const nextNode = currentServer ? result.nodes.find((node) => node.id === currentServer.nodeId) : undefined;
       setAppState((current) => sameJsonValue(current.nodes, result.nodes) ? current : { ...current, nodes: result.nodes });
 
