@@ -16,7 +16,7 @@ type UsersWorkspaceInputs = {
   requestConfirmation: RequestConfirmation;
   handleStaleSession(error: unknown): boolean;
   refreshAuth(): Promise<void>;
-  logout(): Promise<void>;
+  logout(): Promise<unknown>;
 };
 
 export function useUsersWorkspace({

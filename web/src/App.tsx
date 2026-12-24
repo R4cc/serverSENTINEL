@@ -858,10 +858,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", closeMobileNavigation);
   }, [phoneLayout, sidebarCollapsed]);
 
+  // The permissions every guard reads come from the app state, so any change to the signed-in
+  // account has to reload it: moving a custom permission set does not change the role preset.
+  const sessionUserSignature = JSON.stringify(authSession?.user ?? null);
   useEffect(() => {
     if (!authSession || (!authSession.authenticated && !demoMode)) return;
     refreshApp();
-  }, [authSession?.authenticated, authSession?.user?.rolePreset, demoMode]);
+  }, [authSession?.authenticated, sessionUserSignature, demoMode]);
 
   useEffect(() => {
     if (demoMode) {
@@ -1355,9 +1358,14 @@ export default function App() {
       setAuthNotice(null);
       setAuthSession(session);
     } catch (error) {
+      // Re-reading a session that is already open can fail without the session being over.
+      if (authSession?.authenticated) {
+        if (!handleStaleSession(error)) notify("error", errorMessage(error, "Could not refresh your session."));
+        return;
+      }
       writeStoredDemoMode(false);
       setDemoMode(false);
-      setAuthNotice(null);
+      setAuthNotice({ tone: "warning", title: "Could not check your session", message: errorMessage(error, "The panel did not answer. Reload the page to try again.") });
       setAuthSession({ authenticated: false, setupRequired: false, demoEnabled: false, user: null });
       setAppStateLoaded(false);
     }
@@ -1431,8 +1439,17 @@ export default function App() {
     setAuthNotice((current) => current?.tone === "error" ? null : current);
   }
 
-  async function logout() {
-    await api("/api/auth/logout", { method: "POST" }).catch(() => null);
+  /** Resolves to false when the panel kept the session, so the workspace stays open with it. */
+  async function logout(): Promise<boolean> {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) {
+        // Showing the sign-in page here would hide a session that a reload brings straight back.
+        notify("error", `Sign-out was not confirmed, so this session may still be open. ${errorMessage(error, "Try again.")}`);
+        return false;
+      }
+    }
     resetSessionRequestGuards();
     writeStoredDemoMode(false);
     setDemoMode(false);
@@ -1446,6 +1463,7 @@ export default function App() {
     resetConsoleBuffer("");
     staleSessionLogoutRef.current = false;
     staleSessionSuppressUntilRef.current = 0;
+    return true;
   }
 
   async function refreshApp(options: { silent?: boolean; requireFresh?: boolean } = {}): Promise<boolean> {
@@ -2066,8 +2084,7 @@ export default function App() {
         notify("error", "Type the demo server name to confirm");
         return;
       }
-      await logout();
-      notify("success", "Demo mode disabled");
+      if (await logout()) notify("success", "Demo mode disabled");
       return;
     }
     setServerSettingsSaving(true);
