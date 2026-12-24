@@ -258,6 +258,7 @@ export class PanelNodeConnections {
     let resultResolve!: (value: unknown) => void;
     let resultReject!: (error: Error) => void;
     const result = new Promise<unknown>((resolve, reject) => { resultResolve = resolve; resultReject = reject; });
+    void result.catch(() => undefined);
     const timeout = this.transferTimeout(connected, id, command, timeoutMs, resultReject);
     connected.transfers.set(id, { direction: "upload", ready: readyResolve, resolve: resultResolve, reject: resultReject, timeout, source });
     const start: NodeTransferStartMessage = { type: "transferStart", id, direction: "upload", command, payload, size };

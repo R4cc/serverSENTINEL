@@ -77,6 +77,12 @@ describe("measured ping history", () => {
     expect(points[1]).toEqual({ at: 2_000, players: 1, measuredPlayers: 0 });
   });
 
+  it("slices boundary samples the way the stored history query does", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const points = playerLatencyHistory({ resourceSamples: { "server-1": [sample(0, 1), sample(day / 96, 2)] }, from: 0, to: day, points: 96 });
+    expect(points.slice(0, 2).map((point) => point.players)).toEqual([1, 2]);
+  });
+
   it("leaves gaps when no RTT was measured", () => {
     expect(playerLatencyHistory({ resourceSamples: {}, from: 1_000, to: 2_000, points: 3 })).toEqual([
       { at: 1_000, players: 0, measuredPlayers: 0 },

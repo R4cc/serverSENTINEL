@@ -170,12 +170,11 @@ export function playerLatencyHistory(input: {
   if (input.points < 2 || input.to <= input.from) return [];
   const buckets = Array.from({ length: input.points }, () => new Map<string, ResourceStatsSample>());
   const span = input.to - input.from;
-  const scale = input.points / span;
   const maxIndex = input.points - 1;
   for (const [serverId, samples] of Object.entries(input.resourceSamples)) {
     for (const sample of samples) {
       if (sample.sampledAt < input.from || sample.sampledAt > input.to) continue;
-      const index = Math.min(maxIndex, Math.floor((sample.sampledAt - input.from) * scale));
+      const index = Math.min(maxIndex, Math.floor(((sample.sampledAt - input.from) / span) * input.points));
       const bucket = buckets[index];
       const previous = bucket.get(serverId);
       if (!previous || sample.sampledAt >= previous.sampledAt) bucket.set(serverId, sample);
