@@ -1,7 +1,8 @@
+import { totalmem } from "node:os";
 import { config } from "../config.js";
 import { dockerAvailable, dockerRequest } from "./dockerClient.js";
 
-type DockerDaemonInfo = { LiveRestoreEnabled?: boolean };
+type DockerDaemonInfo = { LiveRestoreEnabled?: boolean; MemTotal?: number };
 
 const stopRequestSlackSeconds = 15;
 
@@ -13,14 +14,19 @@ export function dockerStopRequestTimeoutMs(stopTimeoutSeconds = config.minecraft
   return (stopTimeoutSeconds + stopRequestSlackSeconds) * 1_000;
 }
 
-export async function dockerLiveRestoreEnabled() {
+async function dockerDaemonInfo() {
   if (!dockerAvailable()) return undefined;
-  try {
-    const info = await dockerRequest<DockerDaemonInfo>("GET", "/info", 200, undefined, 5_000);
-    return info.LiveRestoreEnabled === true;
-  } catch {
-    return undefined;
-  }
+  return dockerRequest<DockerDaemonInfo>("GET", "/info", 200, undefined, 5_000).catch(() => undefined);
+}
+
+export async function dockerLiveRestoreEnabled() {
+  const info = await dockerDaemonInfo();
+  return info && info.LiveRestoreEnabled === true;
+}
+
+export async function detectedTotalMemory() {
+  const total = (await dockerDaemonInfo())?.MemTotal;
+  return typeof total === "number" && total > 0 ? total : totalmem();
 }
 
 export const dockerLiveRestoreGuidance =

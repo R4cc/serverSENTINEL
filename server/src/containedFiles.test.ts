@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openContainedFile, openContainedReadStream, readContainedFile } from "./core.js";
 import { readConsoleLogTail } from "./consoleLogs.js";
-import { readFileRange } from "./runtime/local/dockerContainers.js";
+import { readFileRange } from "./consoleLogs.js";
 import { copyServerFile } from "./runtime/local/fileService.js";
 
 const symlinkChecksSupported = process.platform !== "win32" && typeof fsConstants.O_NOFOLLOW === "number";

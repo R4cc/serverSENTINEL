@@ -14,9 +14,13 @@ vi.mock("../docker/dockerClient.js", async (importOriginal) => ({
 vi.mock("../runtime/local/dockerContainers.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../runtime/local/dockerContainers.js")>(),
   dockerStatus: async () => ({ running: false }),
-  inspectDockerContainer: async () => null,
   removeManagedDockerContainer: async () => true,
   ensureDockerContainer: state.ensureContainer
+}));
+
+vi.mock("../runtime/managedContainer.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../runtime/managedContainer.js")>(),
+  inspectDockerContainer: async () => null
 }));
 
 import { localUpdateServer } from "./localRuntimeAdapter.js";

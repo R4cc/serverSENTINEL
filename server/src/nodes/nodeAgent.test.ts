@@ -1155,7 +1155,7 @@ describe("node self-update container cleanup", () => {
     return {
       Id: "old-node-id",
       Name: "/serversentinel-node",
-      State: { Running: true, Status: "running" },
+      State: { Running: true, Status: "running" as const },
       Config: {
         Image: "nl2109/serversentinel:old",
         Env: [

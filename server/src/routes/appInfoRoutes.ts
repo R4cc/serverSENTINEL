@@ -14,7 +14,7 @@ import { listScheduleServers } from "../servers/store.js";
 
 import { playerHeadProvider } from "../playerHeadService.js";
 import { modrinthApiKey } from "../mods/modService.js";
-import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
+import { detectedTotalMemory } from "../docker/dockerDaemon.js";
 import { requireStrictBoolean } from "../http/validation.js";
 import { runtimeForServer } from "../appServices.js";
 import { logInfo } from "../logging.js";

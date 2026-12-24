@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("node:os", () => ({ platform: () => mocks.platform }));
 vi.mock("node:fs/promises", () => ({ readFile: mocks.readFile }));
-vi.mock("../runtime/local/dockerContainers.js", () => ({ inspectDockerContainer: mocks.inspect }));
+vi.mock("../runtime/managedContainer.js", () => ({ inspectDockerContainer: mocks.inspect }));
 vi.mock("../runtime/containerLabels.js", () => ({ isManagedContainerFor: () => mocks.managed }));
 vi.mock("../docker/dockerClient.js", () => ({
   dockerBufferBodyRequest: mocks.bufferRequest,

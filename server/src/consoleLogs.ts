@@ -1,10 +1,12 @@
-import { openContainedFile } from "./core.js";
+import type { FileHandle } from "node:fs/promises";
+import { openContainedFile, validateExistingInsideServer, type ServerPathScope } from "./core.js";
 
 export const defaultConsoleLogLineLimit = 5_000;
 export const maxConsoleLogLineLimit = 25_000;
 
 const logReadChunkBytes = 64 * 1024;
 const maxConsoleLogBytes = 32 * 1024 * 1024;
+export const recentLogTailBytes = 128 * 1024;
 
 export function consoleLogLineLimit(value: unknown, fallback = defaultConsoleLogLineLimit) {
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
@@ -46,6 +48,46 @@ export async function readConsoleLogTail(path: string, requestedLineLimit: numbe
   } finally {
     await handle.close();
   }
+}
+
+export async function readLatestServerLog(scope: ServerPathScope, lineLimit?: number) {
+  const logPath = await validateExistingInsideServer(scope, "logs/latest.log");
+  if (lineLimit !== undefined) return readConsoleLogTail(logPath, lineLimit);
+  const handle = await openContainedFile(logPath);
+  try {
+    const { size } = await latestLogStat(handle);
+    return (await readLogBytes(handle, Math.max(0, size - recentLogTailBytes), size)).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function readFileRange(filePath: string, start: number, end: number) {
+  const handle = await openContainedFile(filePath);
+  try {
+    if (!(await handle.stat()).isFile()) throw new Error("Console log is not a file");
+    const chunks: Buffer[] = [];
+    const stream = handle.createReadStream({ start, end, autoClose: false });
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function latestLogStat(handle: FileHandle) {
+  const fileStat = await handle.stat();
+  if (!fileStat.isFile()) throw new Error("logs/latest.log is not a file");
+  return fileStat;
+}
+
+export async function readLogBytes(handle: FileHandle, start: number, end: number) {
+  if (end <= start) return Buffer.alloc(0);
+  const content = Buffer.allocUnsafe(end - start);
+  const { bytesRead } = await handle.read(content, 0, content.length, start);
+  return content.subarray(0, bytesRead);
 }
 
 function sliceTrailingLineChunks(chunks: Buffer[], lineLimit: number, startsMidFile: boolean): Buffer[] {

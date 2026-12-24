@@ -37,7 +37,7 @@ import { modrinthSearchFacets } from "./mods/modService.js";
 import { assertSameOriginRequest } from "./http/requestOrigin.js";
 import { publicInstalledModsResult, publicServerStatus } from "./servers/publicViews.js";
 import { sanitizeScheduleSteps, waitForCommandDelay } from "./schedules/steps.js";
-import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "./runtime/local/dockerContainers.js";
+import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "./runtime/managedContainer.js";
 import { startConsoleHeartbeat } from "./servers/overview.js";
 import { detectVersionsFromLogText } from "./servers/versions.js";
 import { nodeFeatures } from "./nodes/protocol.js";

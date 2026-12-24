@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { config } from "../config.js";
 import { appBuildId, appVersion } from "../buildInfo.js";
 import { panelNodeConnections, services } from "../appServices.js";
-import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
+import { detectedTotalMemory } from "../docker/dockerDaemon.js";
 import { buildNodeInstallInstructions } from "./installInstructions.js";
 import { compareVersionStrings, type NodeInstallInstructions, type NodeUpdateFailure } from "@serversentinel/contracts";
 import { totalmem } from "node:os";

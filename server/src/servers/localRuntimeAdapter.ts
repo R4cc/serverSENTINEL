@@ -7,7 +7,10 @@ import { durationSince, logInfo, logOperationFailure, logWarn } from "../logging
 import { optionalStrictBoolean } from "../http/validation.js";
 import { ensureManagedServerDirectory, readServers } from "./store.js";
 import { allocateQueryPort, assertUniqueDockerHostPorts, dockerPortsWithManagedEntries, findExistingServerPortConflict, findProvisionPortConflict, normalizeManagedPorts, portConflictMessage, queryPortEntry, type CreateServerInput } from "./ports.js";
-import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, inspectDockerContainer, minecraftContainerNetworkingConfig, readLatestServerLog, removeManagedDockerContainer, sendDockerStdinCommand, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, removeManagedDockerContainer, sendDockerStdinCommand } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer, minecraftContainerNetworkingConfig } from "../runtime/managedContainer.js";
+import { readLatestServerLog } from "../consoleLogs.js";
+import { updateServerProperties } from "../runtime/local/configurationFiles.js";
 import { serverLogFields } from "./serverLogFields.js";
 import { dockerAvailable } from "../docker/dockerClient.js";
 import { publicServerStatus } from "./publicViews.js";

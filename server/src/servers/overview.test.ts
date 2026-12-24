@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockHttpRequest = vi.hoisted(() => vi.fn());
 const mockInspect = vi.hoisted(() => vi.fn());
-vi.mock("../runtime/local/dockerContainers.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../runtime/local/dockerContainers.js")>(),
+vi.mock("../runtime/managedContainer.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../runtime/managedContainer.js")>(),
   inspectDockerContainer: mockInspect
 }));
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { managedContainerLabels } from "../containerLabels.js";
-import type { DockerContainerInspect } from "./dockerContainers.js";
+import type { DockerContainerInspect } from "../managedContainer.js";
 import type { ManagedServer } from "../../types.js";
 
 const dockerRequestMock = vi.fn();

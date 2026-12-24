@@ -10,26 +10,23 @@ import http from "node:http";
 import WebSocket from "ws";
 import { defaultDockerImageForMinecraftVersion, EXPORT_ARTIFACT_TYPE, EXPORT_MANIFEST_ENTRY, EXPORT_SCHEMA_VERSION, serverRuntimeDefinition, type NodeUpdateFailure, type NodeUpdateFailureStage } from "@serversentinel/contracts";
 import { config, maxServerPort, minServerPort } from "../config.js";
-import { containerConfigHash, isManagedContainerFor, managedContainerLabels } from "../runtime/containerLabels.js";
-import { ContainerStatsTracker, type DockerStatsSample } from "../runtime/containerStats.js";
+import { containerConfigHash, isManagedContainerFor } from "../runtime/containerLabels.js";
 import {
   DEFAULT_MINECRAFT_JAVA_ARGS,
   MINECRAFT_RUNTIME_OPTIMIZATION_VERSION,
   defaultMinecraftServerProperties,
-  isUnsupportedHostTuningError,
-  minecraftContainerCommand,
-  minecraftContainerHostTuning
+  minecraftContainerCommand
 } from "../runtime/minecraftRuntime.js";
 import { isValidServerPort, queryPortEntry } from "../servers/ports.js";
 import { planServerUpdate } from "../servers/serverUpdatePlan.js";
 import { storageSpaceForPath } from "../servers/storageSpace.js";
 import { mutableServerConfigurationBlockedReason } from "../servers/mutableConfigurationGate.js";
 import { appBuildId, appUserAgentFor, appVersion } from "../buildInfo.js";
-import { consoleLogLineLimit, readConsoleLogTail } from "../consoleLogs.js";
+import { consoleLogLineLimit, latestLogStat, readLatestServerLog, readLogBytes, recentLogTailBytes } from "../consoleLogs.js";
 import { ensureInsideServer, ensureWritableInsideServer, ensureWritableResolvedInsideServer, openContainedFile, openContainedReadStream, readContainedFile, parseDockerPorts, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, writeContainedFile } from "../core.js";
-import { readServerConfiguration, writeServerConfiguration } from "../runtime/local/configurationFiles.js";
-import { dockerAvailable, dockerBufferRequest, dockerErrorMessage, dockerJsonRequest, dockerLogTailMaxBytes, dockerReachable, dockerRequest, isMissingDockerNetworkError, sendDockerContainerStdinLine } from "../docker/dockerClient.js";
-import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
+import { readServerConfiguration, updateServerProperties, writeServerConfiguration } from "../runtime/local/configurationFiles.js";
+import { dockerAvailable, dockerBufferRequest, dockerErrorMessage, dockerJsonRequest, dockerLogTailMaxBytes, dockerReachable, dockerRequest, sendDockerContainerStdinLine } from "../docker/dockerClient.js";
+import { detectedTotalMemory, dockerLiveRestoreEnabled, dockerLiveRestoreGuidance } from "../docker/dockerDaemon.js";
 import { DockerLogTextDecoder, stripDockerLogHeaders } from "../docker/dockerLogs.js";
 import { dockerLogFollowPath, type DockerLogCursor } from "../docker/dockerLogResume.js";
 import { requireStrictBoolean, validateDockerContainerName, validateDockerImageName, validateJavaArgs, validateModrinthProjectId, validateModrinthVersionId, validateRuntimeJarFilename } from "../http/validation.js";
@@ -55,70 +52,43 @@ import {
   writeServerTextFile,
   writeRuntimeUpload
 } from "../runtime/local/fileService.js";
-import { detectedTotalMemory, isMissingContainerError, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "../runtime/local/dockerContainers.js";
+import {
+  createMinecraftContainer,
+  currentContainerId,
+  ensureServerImage,
+  inspectDockerContainer,
+  minecraftContainerNetworkingConfig,
+  readContainerLogTail,
+  readContainerStats,
+  startDockerContainer,
+  stopDockerContainer,
+  type DockerContainerInspect,
+  type DockerNetworkingConfig
+} from "../runtime/managedContainer.js";
 import { detailedError, detailedErrorMessage } from "../logging.js";
 import { runtimeProfileForServer, runtimeTarget } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
 import { consoleCommandLine, minecraftTerminalConfigFingerprint } from "../runtime/terminal.js";
-import { parseServerProperties, serializeServerProperties, updateServerPropertiesText } from "../runtime/serverProperties.js";
+import { serializeServerProperties } from "../runtime/serverProperties.js";
 import type { ManagedServer, ReleaseChannel, ServerRuntimeProfile } from "../types.js";
-import { resolveMinecraftQueryEndpoints } from "../queryEndpoint.js";
-import { readMinecraftPlayerObservation } from "../playerObservationReader.js";
+import { readContainerPlayerObservation } from "../playerObservationReader.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
 import { decodeTransferChunk, isNodeCapability, nodeCapabilities, nodeFeatures, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeUpdateFailure, normalizePanelToNodeMessage, normalizeServerObservationRequest, fitServerObservationResponse, utf8ExceedsBytes } from "./protocol.js";
 import { NodeReadBackpressure, sendTransferBody, writeTransferChunk } from "./transport.js";
 import type { NodeCancelMessage, NodeHello, NodeRequestMessage, NodeResponseMessage, NodeStreamDataMessage, NodeStreamEndMessage, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferResultMessage, NodeTransferStartMessage, PanelWelcome, ServerLogCursor, ServerObservationItem, ServerObservationResponse, ServerObservationResultItem, ServerObservationSection } from "./protocol.js";
 import { openStorageDatabase, type StorageDatabase } from "../storage/database.js";
 import { initializeRuntimeDataRoot } from "../storage/runtimePaths.js";
-import { defaultServerContainerName, newServerId, serverDirectory, serverStorageName } from "../storage/serverIdentity.js";
+import { defaultServerContainerName, dockerContainerName, newServerId, serverDirectory, serverStorageName } from "../storage/serverIdentity.js";
 import type { ZipExtractionPlan } from "../zipArchive.js";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import { exportArchiveCompressionLevel } from "../exportCompression.js";
 
 type NodeIdentity = { nodeId: string; nodeSecret: string };
 const modHashCache = new ModHashCache(1_000);
-const nodeContainerStatsTracker = new ContainerStatsTracker();
-const currentContainerInspectCacheTtlMs = 30_000;
-let cachedCurrentContainerInspect: { key: string; value: NodeContainerInspect; expiresAt: number } | undefined;
 type NodeUpdateRequest = {
   image?: string;
 };
-type NodeContainerInspect = {
-  Id: string;
-  Name?: string;
-  Image?: string;
-  State?: { Status?: string; Running?: boolean; ExitCode?: number; OOMKilled?: boolean; StartedAt?: string; FinishedAt?: string; Health?: { Status?: string } };
-  Config?: Record<string, unknown> & {
-    Image?: string;
-    Env?: string[];
-    Labels?: Record<string, string>;
-    OpenStdin?: boolean;
-    AttachStdin?: boolean;
-  };
-  HostConfig?: Record<string, unknown> & { RestartPolicy?: { Name?: string } };
-  NetworkSettings?: {
-    Networks?: Record<string, NodeNetworkAttachment>;
-  };
-};
-
-type NodeNetworkAttachment = {
-  IPAMConfig?: unknown;
-  Aliases?: string[];
-  DriverOpts?: Record<string, string>;
-  NetworkID?: string;
-  EndpointID?: string;
-  Gateway?: string;
-  IPAddress?: string;
-  IPPrefixLen?: number;
-  IPv6Gateway?: string;
-  GlobalIPv6Address?: string;
-  GlobalIPv6PrefixLen?: number;
-  MacAddress?: string;
-};
-
-type NodeNetworkingConfig = {
-  EndpointsConfig: Record<string, { IPAMConfig?: unknown; Aliases?: string[]; DriverOpts?: Record<string, string> }>;
-};
+type NodeContainerInspect = DockerContainerInspect & { Id: string };
 type DockerContainerListItem = {
   Id: string;
   Names?: string[];
@@ -150,7 +120,6 @@ const nodeUpdateFailureMetadataKey = "node.update.failure";
 const nodeUpdateDir = config.paths.nodeUpdatesDir;
 const serversRoot = resolve(config.nodeDataDir, "servers");
 const uploadLimit = managedContentFileSizeLimit;
-const recentLogTailBytes = 128 * 1024;
 const zipLimits = { maxEntries: config.fileZipMaxEntries, maxExpandedBytes: config.fileZipMaxExpandedBytes };
 const reconnectBaseDelayMs = 1000;
 const reconnectMaxDelayMs = 30_000;
@@ -273,10 +242,6 @@ function assertJarBuffer(buffer: Buffer, contentName = "managed-content file") {
   }
 }
 
-function containerName(server: ManagedServer) {
-  return validateDockerContainerName(server.dockerContainer?.trim() || defaultServerContainerName(server.id));
-}
-
 function runtimeConfigHashInput(server: ManagedServer, options: { includeTerminal: boolean; includeRestartPolicy: boolean }) {
   const targetRuntime = runtimeTarget(server);
   return {
@@ -344,66 +309,42 @@ async function writeVersionMetadata(server: ManagedServer) {
   }, null, 2)}\n`);
 }
 
-async function createContainer(server: ManagedServer, networkingConfig?: NodeNetworkingConfig, hostTuning = true) {
-  const targetRuntime = runtimeTarget(server);
-  const image = validateDockerImageName(server.dockerImage || defaultDockerImageForMinecraftVersion(targetRuntime.minecraftVersion));
-  const { ensureDockerImage } = await import("../docker/dockerImages.js");
-  await ensureDockerImage(image);
-  const root = await dockerServerRoot(server);
-  const binds = [`${root}:/data`];
-  const { exposedPorts, portBindings } = parseDockerPorts(server.dockerPorts ?? "25565:25565/tcp");
-  const command = minecraftContainerCommand(server);
-  const caller = await inspectCurrentContainer().catch(() => null);
-  const resolvedNetworkingConfig = networkingConfig
-    ? withoutCallerIdentity(networkingConfig, caller)
-    : minecraftContainerNetworkingConfig(null, caller);
-  const baseHostConfig = { Binds: binds, PortBindings: portBindings, RestartPolicy: { Name: "no" } };
-  const createPayload = (withHostTuning: boolean) => ({
-    Image: image,
-    WorkingDir: "/data",
-    Cmd: command,
-    ...minecraftContainerCreateSettings(config.timeZone),
-    ExposedPorts: exposedPorts,
-    HostConfig: withHostTuning ? { ...baseHostConfig, ...minecraftContainerHostTuning() } : baseHostConfig,
-    NetworkingConfig: resolvedNetworkingConfig,
-    Labels: managedContainerLabels(server.id, runtimeConfigHash(server))
+async function createContainer(server: ManagedServer, networkingConfig?: DockerNetworkingConfig, hostTuning = true) {
+  const image = await ensureServerImage(server);
+  await createMinecraftContainer(server, {
+    image,
+    workingDir: "/data",
+    dockerPorts: server.dockerPorts ?? "25565:25565/tcp",
+    configHash: runtimeConfigHash(server),
+    hostConfig: { Binds: [`${await dockerServerRoot(server)}:/data`] },
+    timeZone: config.timeZone
+  }, {
+    networkingConfig,
+    hostTuning,
+    onHostTuningRejected: (error) => console.warn(`Docker daemon rejected container network/ulimit tuning for ${dockerContainerName(server)}; retrying without host tuning: ${error instanceof Error ? error.message : String(error)}`)
   });
-  const createPath = `/containers/create?name=${encodeURIComponent(validateDockerContainerName(containerName(server)))}`;
-  try {
-    await dockerJsonRequest("POST", createPath, createPayload(hostTuning), 201);
-  } catch (error) {
-    if (!hostTuning || !isUnsupportedHostTuningError(error)) throw error;
-    console.warn(`Docker daemon rejected container network/ulimit tuning for ${containerName(server)}; retrying without host tuning: ${error instanceof Error ? error.message : String(error)}`);
-    await dockerJsonRequest("POST", createPath, createPayload(false), 201);
-  }
 }
 
 async function removeManagedContainer(server: ManagedServer) {
-  let details: NodeContainerInspect | null;
-  try {
-    details = await inspect(server) as NodeContainerInspect;
-  } catch (error) {
-    if (isMissingContainerError(error)) return false;
-    throw error;
-  }
+  const details = await inspectDockerContainer(server);
   if (!details) return false;
   if (!isManagedContainerFor(details.Config?.Labels, server.id)) {
-    throw new Error(`Container ${containerName(server)} exists but is not managed by serverSENTINEL; refusing to delete it`);
+    throw new Error(`Container ${dockerContainerName(server)} exists but is not managed by serverSENTINEL; refusing to delete it`);
   }
-  await dockerRequest("DELETE", `/containers/${encodeURIComponent(containerName(server))}?force=1`, [204, 404]);
+  await dockerRequest("DELETE", `/containers/${encodeURIComponent(dockerContainerName(server))}?force=1`, [204, 404]);
   return true;
 }
 
-async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?: NodeNetworkingConfig, signal?: AbortSignal) {
-  const details = await inspectOrMissing(server);
+async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?: DockerNetworkingConfig, signal?: AbortSignal) {
+  const details = await inspectDockerContainer(server);
   if (!details) {
     await createContainer(server, preferredNetworkingConfig);
     return;
   }
   if (!isManagedContainerFor(details.Config?.Labels, server.id)) {
-    throw new Error(`Container ${containerName(server)} exists but is not managed by serverSENTINEL; refusing to control it`);
+    throw new Error(`Container ${dockerContainerName(server)} exists but is not managed by serverSENTINEL; refusing to control it`);
   }
-  await reconcileContainerRestartPolicy(server.id, containerName(server), details);
+  await reconcileContainerRestartPolicy(server.id, dockerContainerName(server), details);
   const configHash = containerConfigHash(details.Config?.Labels);
   const compatibleConfigHash = configHash === runtimeConfigHash(server)
     || configHash === runtimeConfigHash(server, { includeTerminal: false, includeRestartPolicy: false })
@@ -411,46 +352,20 @@ async function ensureContainer(server: ManagedServer, preferredNetworkingConfig?
   if (!compatibleConfigHash || !details.Config?.OpenStdin || !details.Config?.AttachStdin) {
     const networkingConfig = minecraftContainerNetworkingConfig(details) ?? preferredNetworkingConfig;
     // Removal is forced and would kill a live server without its world save.
-    if (details.State?.Running) await stopContainer(server, signal);
+    if (details.State?.Running) await stopDockerContainer(server, signal);
     await removeManagedContainer(server);
     await createContainer(server, networkingConfig);
   }
 }
 
-async function recreateContainerAfterFailedStart(server: ManagedServer, hostTuning: boolean) {
-  const details = await inspectOrMissing(server);
-  const networkingConfig = minecraftContainerNetworkingConfig(details, await inspectCurrentContainer({ bypassCache: true }).catch(() => null));
-  await removeManagedContainer(server);
-  await createContainer(server, networkingConfig, hostTuning);
-}
-
-async function stopContainer(server: ManagedServer, signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  await dockerRequest("POST", `/containers/${encodeURIComponent(containerName(server))}/stop${dockerStopQuery()}`, [204, 304], signal, dockerStopRequestTimeoutMs());
-}
-
-async function requestContainerLifecycleAction(server: ManagedServer, action: "start" | "restart", signal?: AbortSignal) {
-  const name = encodeURIComponent(containerName(server));
-  const path = action === "start" ? `/containers/${name}/start` : `/containers/${name}/restart${dockerStopQuery()}`;
-  const expectedStatus = action === "start" ? [204, 304] : 204;
-  const timeoutMs = action === "start" ? undefined : dockerStopRequestTimeoutMs();
-  const request = () => dockerRequest("POST", path, expectedStatus, signal, timeoutMs);
-  let hostTuning = true;
-  // One recreation can uncover the other failure, so allow one recovery from each.
-  for (let recoveries = 0; ; recoveries += 1) {
-    signal?.throwIfAborted();
-    const failure = await request().then(() => undefined, (error: unknown) => ({ error }));
-    if (!failure) return;
-    const { error } = failure;
-    const unsupportedHostTuning = hostTuning && isUnsupportedHostTuningError(error);
-    if (recoveries >= 2 || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
-    signal?.throwIfAborted();
-    if (unsupportedHostTuning) hostTuning = false;
+async function startContainer(server: ManagedServer, action: "start" | "restart", signal?: AbortSignal) {
+  await startDockerContainer(server, action, async ({ error, unsupportedHostTuning, hostTuning, networkingConfig }) => {
     if (unsupportedHostTuning) {
-      console.warn(`Docker host rejected container network/ulimit tuning for ${containerName(server)}; recreating without host tuning: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`Docker host rejected container network/ulimit tuning for ${dockerContainerName(server)}; recreating without host tuning: ${error instanceof Error ? error.message : String(error)}`);
     }
-    await recreateContainerAfterFailedStart(server, hostTuning);
-  }
+    await removeManagedContainer(server);
+    await createContainer(server, networkingConfig, hostTuning);
+  }, signal);
 }
 
 async function downloadServerJar(server: ManagedServer, signal?: AbortSignal) {
@@ -609,18 +524,11 @@ async function updateServer(server: ManagedServer, input: UpdateInput, signal?: 
     }
     await writeVersionMetadata(updated);
     if (serverPort || queryPort !== server.managedPorts?.find((port) => port.type === "query")?.externalPort) {
-      const scope = { serverDir: await serverRoot(updated) };
-      let text: string | undefined;
-      try {
-        text = await readServerConfiguration(scope, "server.properties");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-      await writeServerConfiguration(scope, "server.properties", updateServerPropertiesText(text, {
+      await updateServerProperties({ serverDir: await serverRoot(updated) }, {
         ...(serverPort ? { "server-port": serverPort } : {}),
         "enable-query": "true",
         "query.port": String(queryPort)
-      }));
+      });
     }
     signal?.throwIfAborted();
     recovery.applied(server.id);
@@ -630,38 +538,25 @@ async function updateServer(server: ManagedServer, input: UpdateInput, signal?: 
   }
   await recovery.recover(server.id, root);
   if (containerConfigChanged && dockerAvailable() && !running) {
-    const networkingConfig = minecraftContainerNetworkingConfig(await inspectOrMissing(server));
+    const networkingConfig = minecraftContainerNetworkingConfig(await inspectDockerContainer(server));
     await removeManagedContainer(server);
     await ensureContainer(updated, networkingConfig);
   }
   return updated;
 }
 
-async function inspect(server: ManagedServer, signal?: AbortSignal) {
-  return dockerRequest("GET", `/containers/${encodeURIComponent(containerName(server))}/json`, 200, signal);
-}
-
-async function inspectOrMissing(server: ManagedServer, signal?: AbortSignal) {
-  try {
-    return await inspect(server, signal) as NodeContainerInspect;
-  } catch (error) {
-    if (isMissingContainerError(error)) return null;
-    throw error;
-  }
-}
-
-function assertContainerOwnership(server: ManagedServer, details: NodeContainerInspect | null) {
+function assertContainerOwnership(server: ManagedServer, details: DockerContainerInspect | null) {
   if (details && !isManagedContainerFor(details.Config?.Labels, server.id)) {
-    throw new Error(`Container ${containerName(server)} exists but is not managed by this server; refusing to access it`);
+    throw new Error(`Container ${dockerContainerName(server)} exists but is not managed by this server; refusing to access it`);
   }
   return details;
 }
 
-async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeContainerInspect | null, resolvedRoot?: string) {
-  const details = prefetchedDetails === undefined ? await inspectOrMissing(server) : prefetchedDetails;
+async function runtimeStatus(server: ManagedServer, prefetchedDetails?: DockerContainerInspect | null, resolvedRoot?: string) {
+  const details = prefetchedDetails === undefined ? await inspectDockerContainer(server) : prefetchedDetails;
   const running = Boolean(details?.State?.Running);
   const managed = isManagedContainerFor(details?.Config?.Labels, server.id);
-  if (details && managed) await reconcileContainerRestartPolicy(server.id, containerName(server), details);
+  if (details && managed) await reconcileContainerRestartPolicy(server.id, dockerContainerName(server), details);
   const stdinReady = Boolean(details?.Config?.OpenStdin && details?.Config?.AttachStdin);
   const configured = Boolean(server.dockerContainer);
   const available = dockerAvailable();
@@ -677,7 +572,7 @@ async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeCont
       controllable,
       state: details?.State?.Status ?? "unknown",
       running,
-      container: containerName(server),
+      container: dockerContainerName(server),
       startedAt: details?.State?.StartedAt,
       finishedAt: details?.State?.FinishedAt,
       message: details
@@ -703,39 +598,24 @@ async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeCont
   };
 }
 
-async function resourceStats(server: ManagedServer, details?: NodeContainerInspect | null) {
-  const inspected = assertContainerOwnership(server, details === undefined ? await inspectOrMissing(server) : details);
-  const running = inspected?.State?.Running === true;
-  const statsKey = inspected?.Id || containerName(server);
-  if (!running) {
-    nodeContainerStatsTracker.clear(statsKey);
-    return { available: true, running: false, cpuPercent: 0, memoryUsageBytes: 0, memoryLimitBytes: 0, networkRxBytes: 0, networkTxBytes: 0, sampledAt: new Date().toISOString() };
-  }
-  const name = encodeURIComponent(containerName(server));
-  const stats = await dockerRequest<DockerStatsSample>("GET", `/containers/${name}/stats?stream=false&one-shot=true`);
-  const { readAt: _readAt, ...sample } = nodeContainerStatsTracker.sample(statsKey, stats);
-  return {
-    available: true,
-    running: true,
-    ...sample,
-    sampledAt: new Date().toISOString()
-  };
+async function resourceStats(server: ManagedServer, details?: DockerContainerInspect | null) {
+  const inspected = assertContainerOwnership(server, details === undefined ? await inspectDockerContainer(server) : details);
+  const stats = await readContainerStats(server, inspected);
+  const sampledAt = new Date().toISOString();
+  if (!stats) return { available: true, running: false, cpuPercent: 0, memoryUsageBytes: 0, memoryLimitBytes: 0, networkRxBytes: 0, networkTxBytes: 0, sampledAt };
+  const { readAt: _readAt, ...sample } = stats;
+  return { available: true, running: true, ...sample, sampledAt };
 }
 
 async function playerObservation(
   server: ManagedServer,
-  details?: NodeContainerInspect | null,
+  details?: DockerContainerInspect | null,
   resolvedRoot?: string,
   propertiesTextPromise?: Promise<string>
 ) {
   const propertiesText = await (propertiesTextPromise ?? readServerConfiguration({ serverDir: resolvedRoot ?? await serverRoot(server) }, "server.properties").catch(() => ""));
-  const props = parseServerProperties(propertiesText);
-  const minecraftInspect = assertContainerOwnership(server, details === undefined ? await inspectOrMissing(server) : details);
-  const running = minecraftInspect?.State?.Running === true;
-  const callerInspect = running ? await inspectCurrentContainer().catch(() => null) : null;
-  const [endpoint = null, ...fallbackEndpoints] = running ? resolveMinecraftQueryEndpoints(server, props, minecraftInspect, callerInspect) : [];
-  const instanceId = minecraftInspect?.Id ? `${minecraftInspect.Id}:${minecraftInspect.State?.StartedAt ?? "not-started"}` : undefined;
-  return readMinecraftPlayerObservation({ running, instanceId, props, endpoint, fallbackEndpoints });
+  const inspected = assertContainerOwnership(server, details === undefined ? await inspectDockerContainer(server) : details);
+  return readContainerPlayerObservation(server, propertiesText, inspected);
 }
 
 async function requireStoppedForMutableConfiguration(server: ManagedServer) {
@@ -784,7 +664,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
   let flushPendingLogs: (() => void) | undefined;
   let clearLogBatchTimer: (() => void) | undefined;
   const follow = async () => {
-    const details = assertContainerOwnership(server, await inspectOrMissing(server));
+    const details = assertContainerOwnership(server, await inspectDockerContainer(server));
     if (closed) return;
     if (!details?.Id) {
       if (!resumable) throw new Error("Runtime container was not found");
@@ -919,23 +799,6 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
   };
 }
 
-function currentContainerId() {
-  return process.env.HOSTNAME || "";
-}
-
-async function inspectCurrentContainer(options: { bypassCache?: boolean } = {}) {
-  const id = currentContainerId();
-  if (!id) return {} as NodeContainerInspect;
-  const cacheKey = `${config.dockerSocket}:${id}`;
-  const now = Date.now();
-  if (!options.bypassCache && cachedCurrentContainerInspect?.key === cacheKey && cachedCurrentContainerInspect.expiresAt > now) {
-    return cachedCurrentContainerInspect.value;
-  }
-  const value = await dockerRequest<NodeContainerInspect>("GET", `/containers/${encodeURIComponent(id)}/json`, 200);
-  cachedCurrentContainerInspect = { key: cacheKey, value, expiresAt: now + currentContainerInspectCacheTtlMs };
-  return value;
-}
-
 function cleanContainerName(name?: string) {
   return (name || "").replace(/^\/+/, "");
 }
@@ -1065,7 +928,7 @@ function sameConfigValue(left: unknown, right: unknown) {
 }
 
 export function nodeReplacementContainerConfig(
-  inspect: NodeContainerInspect,
+  inspect: DockerContainerInspect,
   image: string,
   previousImageConfig?: Record<string, unknown>
 ): Record<string, unknown> {
@@ -1242,7 +1105,7 @@ function withoutInheritedEnvironment(environment?: string[], imageEnvironment?: 
 }
 
 async function verifyUpdatedNodeContainer(currentName: string) {
-  let lastInspect: NodeContainerInspect | undefined;
+  let lastInspect: DockerContainerInspect | undefined;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     lastInspect = await inspectNodeContainer(currentName);
     const state = lastInspect.State;
@@ -1281,7 +1144,7 @@ async function updatedNodeContainerLogTail(currentName: string) {
 }
 
 async function inspectNodeContainer(nameOrId: string) {
-  return dockerRequest<NodeContainerInspect>("GET", `/containers/${encodeURIComponent(nameOrId)}/json`, 200);
+  return dockerRequest<DockerContainerInspect>("GET", `/containers/${encodeURIComponent(nameOrId)}/json`, 200);
 }
 
 function isPreviousNodeContainerName(name: string, currentName: string) {
@@ -1339,29 +1202,13 @@ async function fileRead(server: ManagedServer, path: unknown, preview = false) {
 
 async function readRecentServerLogs(server: ManagedServer, lineLimit?: number, resolvedRoot?: string) {
   try {
-    const target = await inside(server, "logs/latest.log", true, resolvedRoot);
-    if (lineLimit !== undefined) {
-      return { text: await readConsoleLogTail(target, lineLimit), source: "logs/latest.log" as const };
-    }
-    const handle = await openContainedFile(target);
-    try {
-      const fileStat = await handle.stat();
-      if (!fileStat.isFile()) throw new Error("logs/latest.log is not a file");
-      const length = Math.min(fileStat.size, recentLogTailBytes);
-      if (length === 0) return { text: "", source: "logs/latest.log" as const };
-      const content = Buffer.allocUnsafe(length);
-      const { bytesRead } = await handle.read(content, 0, length, fileStat.size - length);
-      return { text: content.subarray(0, bytesRead).toString("utf8"), source: "logs/latest.log" as const };
-    } finally {
-      await handle.close();
-    }
+    const text = await readLatestServerLog({ serverDir: resolvedRoot ?? await serverRoot(server) }, lineLimit);
+    return { text, source: "logs/latest.log" as const };
   } catch {
-    const details = assertContainerOwnership(server, await inspectOrMissing(server));
+    const details = assertContainerOwnership(server, await inspectDockerContainer(server));
     if (!details?.Id) throw new Error("Runtime container was not found");
-    const name = encodeURIComponent(details.Id);
     const tail = lineLimit === undefined ? 300 : consoleLogLineLimit(lineLimit);
-    const text = stripDockerLogHeaders(await dockerBufferRequest("GET", `/containers/${name}/logs?stdout=1&stderr=1&tail=${tail}`, 200, 15000, undefined, dockerLogTailMaxBytes)).toString("utf8");
-    return { text, source: "docker" as const };
+    return { text: await readContainerLogTail(details.Id, tail), source: "docker" as const };
   }
 }
 
@@ -1380,8 +1227,7 @@ async function readServerLogDelta(server: ManagedServer, cursor?: ServerLogCurso
     const target = await inside(server, "logs/latest.log", true, resolvedRoot);
     const handle = await openContainedFile(target);
     try {
-      const fileStat = await handle.stat();
-      if (!fileStat.isFile()) throw new Error("logs/latest.log is not a file");
+      const fileStat = await latestLogStat(handle);
       const identity = `${fileStat.dev}:${fileStat.ino}`;
       const canContinue = cursor?.source === "logs/latest.log"
         && cursor.identity === identity
@@ -1391,11 +1237,10 @@ async function readServerLogDelta(server: ManagedServer, cursor?: ServerLogCurso
       const available = canContinue ? fileStat.size - cursor.offset! : fileStat.size;
       const length = Math.min(available, recentLogTailBytes);
       const offset = canContinue && available <= recentLogTailBytes ? cursor.offset! : Math.max(0, fileStat.size - length);
-      const content = length ? Buffer.allocUnsafe(length) : Buffer.alloc(0);
-      const { bytesRead } = length ? await handle.read(content, 0, length, offset) : { bytesRead: 0 };
-      const usable = completeUtf8Length(content.subarray(0, bytesRead));
+      const content = await readLogBytes(handle, offset, offset + length);
+      const usable = completeUtf8Length(content);
       return {
-        text: usable ? content.subarray(0, usable).toString("utf8") : "",
+        text: content.subarray(0, usable).toString("utf8"),
         source: "logs/latest.log" as const,
         cursor: { source: "logs/latest.log" as const, identity, offset: offset + usable },
         reset: !canContinue || available > recentLogTailBytes
@@ -1431,12 +1276,12 @@ async function observeServer(item: ServerObservationItem, signal?: AbortSignal):
   const errors: ServerObservationResultItem["errors"] = {};
   const needsInspect = sections.has("status") || sections.has("stats") || sections.has("players");
   const needsRoot = sections.has("status") || sections.has("players") || sections.has("logs") || sections.has("overviewFiles");
-  let details: NodeContainerInspect | null | undefined;
+  let details: DockerContainerInspect | null | undefined;
   let inspectionFailed = false;
   let resolvedRoot: string | undefined;
   const [inspectOutcome, rootOutcome] = await Promise.all([
     needsInspect
-      ? inspectOrMissing(server, signal).then((value) => ({ ok: true as const, value }), (error) => ({ ok: false as const, error }))
+      ? inspectDockerContainer(server, signal).then((value) => ({ ok: true as const, value }), (error) => ({ ok: false as const, error }))
       : Promise.resolve(undefined),
     needsRoot
       ? serverRoot(server).then((value) => ({ ok: true as const, value }), () => undefined)
@@ -1831,13 +1676,13 @@ async function handleCommandImpl(command: string, payload: any, signal?: AbortSi
   if (command === "server.create") return createServer(payload?.input as CreateInput, signal);
   if (command === "server.observe") return observeServers(payload, signal);
   if (!server) throw new Error("server payload is required");
-  const name = encodeURIComponent(containerName(server));
+  const name = encodeURIComponent(dockerContainerName(server));
   if (command === "server.update") {
     await requireStoppedForMutableConfiguration(server);
     return updateServer(server, payload?.input as UpdateInput, signal);
   }
   if (command === "server.delete") {
-    const status = await inspectOrMissing(server);
+    const status = await inspectDockerContainer(server);
     if (status?.State?.Running) throw new Error("Stop the server before deleting it");
     const deletedContainer = await removeManagedContainer(server);
     if (payload?.input?.deleteFiles) await rm(await serverRoot(server), { recursive: true, force: true });
@@ -1848,21 +1693,21 @@ async function handleCommandImpl(command: string, payload: any, signal?: AbortSi
   if (command === "server.connections.read") return readDockerPlayerConnections(server);
   if (command === "server.start") {
     // Starting a live server is a no-op; a stale configuration waits for the next stop and start.
-    const details = assertContainerOwnership(server, await inspectOrMissing(server));
+    const details = assertContainerOwnership(server, await inspectDockerContainer(server));
     if (!details?.State?.Running) await ensureContainer(server);
-    await requestContainerLifecycleAction(server, "start", signal);
+    await startContainer(server, "start", signal);
     return runtimeStatus(server);
   }
   if (command === "server.stop") {
     signal?.throwIfAborted();
-    const details = assertContainerOwnership(server, await inspectOrMissing(server));
+    const details = assertContainerOwnership(server, await inspectDockerContainer(server));
     if (!details) return runtimeStatus(server, null);
-    await stopContainer(server, signal);
+    await stopDockerContainer(server, signal);
     return runtimeStatus(server);
   }
   if (command === "server.restart") {
     await ensureContainer(server, undefined, signal);
-    await requestContainerLifecycleAction(server, "restart", signal);
+    await startContainer(server, "restart", signal);
     return runtimeStatus(server);
   }
   if (command === "server.stats") return resourceStats(server);

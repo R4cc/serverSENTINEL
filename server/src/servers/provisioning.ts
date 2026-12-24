@@ -11,7 +11,8 @@ import { defaultServerJarProvider } from "../runtime/serverJarProvider.js";
 import { assertRuntimeArtifactUrl, maxRuntimeArtifactBytes, readRuntimeArtifact, verifyRuntimeArtifact } from "../runtime/artifact.js";
 import { runtimeProfileForServer, type ServerJarProvider } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
-import { ensureDockerContainer, removeManagedDockerContainer, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { ensureDockerContainer, removeManagedDockerContainer } from "../runtime/local/dockerContainers.js";
+import { updateServerProperties } from "../runtime/local/configurationFiles.js";
 import { DEFAULT_MINECRAFT_JAVA_ARGS, defaultMinecraftServerProperties } from "../runtime/minecraftRuntime.js";
 import { serverLogFields } from "./serverLogFields.js";
 

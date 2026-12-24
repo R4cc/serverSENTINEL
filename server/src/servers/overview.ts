@@ -5,16 +5,16 @@ import { readServerConfiguration } from "../runtime/local/configurationFiles.js"
 
 import { config } from "../config.js";
 import { logWarn, errorLogFields } from "../logging.js";
-import { dockerAvailable, dockerRequest } from "../docker/dockerClient.js";
+import { dockerAvailable } from "../docker/dockerClient.js";
 import { DockerLogDecoder } from "../docker/dockerLogs.js";
 import { dockerLogFollowPath } from "../docker/dockerLogResume.js";
-import { assertDockerContainerOwnership, configuredServerPort, currentContainerInspect, dockerControlConfigured, dockerRecentLogs, inspectDockerContainer, normalizeJavaRuntime, readFileRange, readLatestServerLog, validDockerTimestamp, type DockerContainerInspect } from "../runtime/local/dockerContainers.js";
+import { assertDockerContainerOwnership, configuredServerPort, dockerControlConfigured, dockerRecentLogs, normalizeJavaRuntime, validDockerTimestamp } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer } from "../runtime/managedContainer.js";
+import { readFileRange, readLatestServerLog } from "../consoleLogs.js";
 import { serverLogFields } from "./serverLogFields.js";
-import { dockerContainerName } from "../storage/serverIdentity.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
 import { compactRecentEvents, parseLogEvent } from "./logEvents.js";
-import { resolveMinecraftQueryEndpoints } from "../queryEndpoint.js";
-import { readMinecraftPlayerObservation } from "../playerObservationReader.js";
+import { readContainerPlayerObservation } from "../playerObservationReader.js";
 import { validateExistingInsideServer } from "../core.js";
 import type { ConsoleUpstream } from "./consoleChannel.js";
 import { consoleFailure, followConsole, type ConsoleFollower } from "./consoleFollower.js";
@@ -40,7 +40,7 @@ export async function serverOverviewData(server: ManagedServer) {
     dockerConfigured ? dockerRecentLogs(server) : Promise.resolve(""),
     readServerConfiguration(server, "server.properties"),
     readServerConfiguration(server, "eula.txt"),
-    dockerConfigured ? dockerRequest<DockerContainerInspect>("GET", `/containers/${encodeURIComponent(dockerContainerName(server))}/json`, 200) : Promise.resolve(null)
+    dockerConfigured ? inspectDockerContainer(server) : Promise.resolve(null)
   ]);
   const logSources: Array<{ source: ServerEvent["source"]; text: string }> = [];
   if (fileLog.status === "fulfilled") logSources.push({ source: "logs/latest.log", text: fileLog.value });
@@ -72,15 +72,9 @@ export async function serverOverviewData(server: ManagedServer) {
 }
 
 export async function readLocalPlayerObservation(server: ManagedServer) {
-  const props = parseServerProperties(await readServerConfiguration(server, "server.properties").catch(() => ""));
-  const minecraftInspect = dockerControlConfigured(server) && dockerAvailable() ? await inspectDockerContainer(server) : null;
-  const running = minecraftInspect?.State?.Running === true;
-  const callerInspect = running && dockerAvailable() ? await currentContainerInspect().catch(() => null) : null;
-  const [endpoint = null, ...fallbackEndpoints] = running ? resolveMinecraftQueryEndpoints(server, props, minecraftInspect, callerInspect) : [];
-  const instanceId = minecraftInspect?.Id
-    ? `${minecraftInspect.Id}:${minecraftInspect.State?.StartedAt ?? "not-started"}`
-    : undefined;
-  return readMinecraftPlayerObservation({ running, instanceId, props, endpoint, fallbackEndpoints });
+  const properties = await readServerConfiguration(server, "server.properties").catch(() => "");
+  const details = dockerControlConfigured(server) && dockerAvailable() ? await inspectDockerContainer(server) : null;
+  return readContainerPlayerObservation(server, properties, details);
 }
 
 export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUpstream): ConsoleFollower {
