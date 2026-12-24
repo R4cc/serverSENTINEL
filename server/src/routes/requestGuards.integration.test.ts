@@ -1,13 +1,20 @@
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
+import WebSocket from "ws";
+import { nodeFeatures, nodeProtocolVersion } from "../nodes/protocol.js";
+import type { ManagedNode } from "../types.js";
 
 const originalEnv = { ...process.env };
 const ajax = { "x-requested-with": "XMLHttpRequest" };
 const serverId = "11111111-1111-4111-8111-111111111111";
 let app: FastifyInstance;
+let services: typeof import("../appServices.js")["services"];
 let dataDir: string;
 let cookie: string;
 let parsedBodies = 0;
@@ -21,7 +28,7 @@ beforeAll(async () => {
   };
   vi.resetModules();
   const { buildApp } = await import("../app.js");
-  const { services } = await import("../appServices.js");
+  ({ services } = await import("../appServices.js"));
   app = await buildApp();
   app.addHook("preValidation", async () => { parsedBodies += 1; });
   const login = await app.inject({
@@ -44,7 +51,7 @@ beforeAll(async () => {
     dockerContainer: "guards", dockerPorts: "25565:25565/tcp", javaArgs: "-Xmx1G",
     startOnNodeStart: false, runtimeIntent: "stopped", schedules: [], createdAt: now, updatedAt: now
   });
-});
+}, 60_000);
 
 afterAll(async () => {
   await app?.close();
@@ -110,6 +117,54 @@ describe("import uploads", () => {
     const missing = "22222222-2222-4222-8222-222222222222";
     expect(await send("POST", `/api/imports/${missing}/complete`)).toMatchObject({ status: 404, code: "IMPORT_NOT_FOUND" });
     expect(await send("POST", "/api/imports/validate", { importId: missing })).toMatchObject({ status: 404, code: "IMPORT_NOT_FOUND" });
+  });
+});
+
+describe("nodes", () => {
+  async function createNode(id: string, joinToken?: string) {
+    const { hashNodeSecret } = await import("../nodes/nodeService.js");
+    const now = new Date().toISOString();
+    services.nodesRepository.create({
+      id, name: id, type: "remote", status: "offline", isInternal: false, createdAt: now, updatedAt: now,
+      ...(joinToken ? { joinTokenHash: hashNodeSecret(joinToken), joinTokenExpiresAt: new Date(Date.now() + 60 * 60_000).toISOString() } : {})
+    } as ManagedNode);
+  }
+
+  it("removes everything the panel stored for a node and its servers", async () => {
+    await createNode("node-gone");
+    const server = services.serversRepository.find(serverId)!;
+    const id = "33333333-3333-4333-8333-333333333333";
+    services.serversRepository.create({ ...server, id, nodeId: "node-gone", displayName: "Remote", storageName: id, dockerContainer: "remote" });
+    const archives = join(dataDir, "mod-history", createHash("sha256").update(id).digest("hex"));
+    await mkdir(archives, { recursive: true });
+    const keys = ["node-update-failure:node-gone", "node-update-notifications:node-gone", "node.startup.node-gone"];
+    for (const key of keys) services.storageDatabase.setMetadata(key, "x");
+
+    expect(await send("DELETE", "/api/nodes/node-gone")).toMatchObject({ status: 409, code: "NODE_CLEANUP_FAILED" });
+    expect((await send("DELETE", "/api/nodes/node-gone?force=true")).status).toBe(200);
+    expect(existsSync(archives)).toBe(false);
+    expect(keys.filter((key) => services.storageDatabase.metadata(key) !== undefined)).toEqual([]);
+  });
+
+  it("keeps the join token when a hello arrives after the handshake timed out", async () => {
+    const token = "late-join-token";
+    await createNode("node-late", token);
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const socket = new WebSocket(`${address.replace("http", "ws")}/api/nodes/connect`);
+      await once(socket, "open");
+      const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+      socket.once("message", () => socket.send(JSON.stringify({
+        type: "hello", joinToken: token, nodeName: "late", agentVersion: "1", protocolVersion: nodeProtocolVersion,
+        capabilities: [], features: nodeFeatures, dockerStatus: "available", dataPathStatus: "available", totalMemory: 1024
+      })));
+      await vi.advanceTimersByTimeAsync(10_000);
+      await closed;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(services.nodesRepository.list().find((node) => node.id === "node-late")).toMatchObject({ name: "node-late", status: "offline" });
   });
 });
 

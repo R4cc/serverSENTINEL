@@ -16,6 +16,9 @@ import { setNodeUpdateNotificationsEnabled } from "../nodes/nodeUpdateNotificati
 import { clearNodeUpdateFailure, setNodeUpdateFailure } from "../nodes/nodeUpdateStatus.js";
 
 import { listManagedServers } from "../servers/store.js";
+import { consoleHub } from "../servers/consoleService.js";
+import { serverLogFields } from "../servers/serverLogFields.js";
+import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { CreateNodeResponse } from "@serversentinel/contracts";
 
@@ -299,6 +302,13 @@ app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/ap
   }
   const { deletedServers } = services.nodesRepository.deleteWithServers(request.params.nodeId, force || assignedServers.length > 0);
   panelNodeConnections.disconnect(request.params.nodeId);
+  activeNodeUpdates.delete(request.params.nodeId);
+  for (const server of assignedServers) {
+    await removeModHistoryArchives(server).catch((error) => {
+      logWarn({ ...serverLogFields(server), action: "remove_mod_history", ...errorLogFields(error) }, "Mod history cleanup failed; continuing");
+    });
+    consoleHub.dispose(server.id);
+  }
   return { ok: true, deletedServers, selfRemoval, serverCleanup: assignedServers.length ? serverCleanup : undefined };
 });
 
@@ -339,6 +349,8 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
   });
 
   const acceptHello = async (raw: Buffer) => {
+    // A hello can still arrive after the timeout closed the socket; accepting it would burn the join token.
+    if (ws.readyState !== ws.OPEN) return;
     if (helloTimer) clearTimeout(helloTimer);
     if (raw.byteLength > 64 * 1024) {
       reject("Node hello is too large");
