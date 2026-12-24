@@ -376,24 +376,7 @@ export function FilesPage({
     title: canViewCurrentFiles ? "Reload this folder" : "View files permission is required for this folder"
   });
 
-  const rowHandlersRef = useRef({
-    handleFileDragStart,
-    clearFileDrag,
-    handleFileDragOver,
-    handleFileDragLeave,
-    handleFileDrop,
-    handleEntryContextMenu,
-    selectFromPointer,
-    activateFileEntry: actions.activateFileEntry,
-    toggleSelectEntry: (path: string) => actions.selectFileEntry(path, { toggle: true }),
-    setFocusedFilePath: actions.setFocusedFilePath,
-    handleRowKeyDown,
-    setRowButtonRef: (path: string, node: HTMLButtonElement | null) => {
-      if (node) rowButtonRefs.current.set(path, node);
-      else rowButtonRefs.current.delete(path);
-    }
-  });
-  rowHandlersRef.current = {
+  const rowHandlers = {
     handleFileDragStart,
     clearFileDrag,
     handleFileDragOver,
@@ -410,6 +393,8 @@ export function FilesPage({
       else rowButtonRefs.current.delete(path);
     }
   };
+  const rowHandlersRef = useRef(rowHandlers);
+  rowHandlersRef.current = rowHandlers;
   const rowCallbacks = useMemo<FileTableRowCallbacks>(() => ({
     onDragStart: (event, entry) => rowHandlersRef.current.handleFileDragStart(event, entry),
     onDragEnd: () => rowHandlersRef.current.clearFileDrag(),

@@ -404,10 +404,7 @@ export function SchedulePage({
   function moveStep(movedId: string, targetId: string) {
     const targetIndex = stepDrafts.findIndex((step) => step.id === targetId);
     if (targetIndex < 0 || movedId === targetId) return;
-    setStepDrafts((steps) => {
-      const reordered = reorderScheduleSteps(steps, movedId, targetId);
-      return reordered;
-    });
+    setStepDrafts((steps) => reorderScheduleSteps(steps, movedId, targetId));
     setStepReorderMessage(`Step moved to position ${targetIndex + 1}.`);
   }
 
@@ -1009,7 +1006,7 @@ export function SchedulePage({
                   </small>
                   {totalStepSeconds > 0 && (
                     <small className="scheduleStepTotal">
-                      The last step runs {formatScheduleOffset(totalStepSeconds)} after the scheduled time.
+                      The last step runs {formatScheduleOffset(totalStepSeconds).slice(1)} after the scheduled time.
                     </small>
                   )}
                 </div>
@@ -1329,10 +1326,10 @@ export function scheduleDescription(schedule: ScheduledExecution) {
     ? "waits until no players are online"
     : schedule.onlyWhenNoPlayers ? "skips while players are online" : "";
   if (schedule.steps.length > 1 || actions.length) {
-    const action = actions[0];
+    const actionNames = actions.map((step) => step.type === "action" ? scheduleProcedureName(step.procedure) : "");
     const parts = [
       commands.length ? `${commands.length} command${commands.length === 1 ? "" : "s"}` : "",
-      action?.type === "action" ? `${scheduleProcedureName(action.procedure)} action` : ""
+      actionNames.length ? `${actionNames.join(" + ")} action${actionNames.length === 1 ? "" : "s"}` : ""
     ].filter(Boolean);
     const steps = `${parts.join(", ")}${delayed ? `, ${delayed} delayed` : ""}`;
     return playerPolicy ? `${steps} · ${playerPolicy}` : steps;
