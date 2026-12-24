@@ -13,7 +13,7 @@ const publishedSha512 = createHash("sha512").update(jar).digest("hex");
 let tempRoot: string;
 let servedBytes: Buffer;
 let servedResponse: (() => Response) | undefined;
-let loadedHooks: typeof import("./nodeAgent.js").__nodeAgentTestHooks | undefined;
+let closeStorage: (() => void) | undefined;
 
 function modrinthFile() {
   return {
@@ -25,7 +25,7 @@ function modrinthFile() {
   };
 }
 
-async function loadHooks() {
+async function loadHandleCommand() {
   vi.resetModules();
   process.env.SERVERSENTINEL_DATA_DIR = tempRoot;
   vi.doMock("../docker/dockerClient.js", () => ({
@@ -57,8 +57,8 @@ async function loadHooks() {
       fetchProjectVersions: async () => []
     };
   });
-  loadedHooks = (await import("./nodeAgent.js")).__nodeAgentTestHooks;
-  return loadedHooks;
+  closeStorage = (await import("./agent/storage.js")).closeNodeStorage;
+  return (await import("./agent/commands.js")).handleCommand;
 }
 
 function fabricServer(): ManagedServer {
@@ -91,18 +91,18 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  loadedHooks?.closeStorage();
-  loadedHooks = undefined;
+  closeStorage?.();
+  closeStorage = undefined;
   vi.resetModules();
   await rm(tempRoot, { recursive: true, force: true });
 });
 
 describe("node agent direct Modrinth install integrity", () => {
   it("installs a JAR whose bytes match the published hashes", async () => {
-    const hooks = await loadHooks();
+    const handleCommand = await loadHandleCommand();
     const server = fabricServer();
 
-    await hooks.handleCommand("mods.install", { server, projectId: "fabric-api" });
+    await handleCommand("mods.install", { server, projectId: "fabric-api" });
 
     expect(await readFile(join(server.serverDir, "mods", "fabric-api.jar"))).toEqual(jar);
   });
@@ -114,9 +114,9 @@ describe("node agent direct Modrinth install integrity", () => {
     servedResponse = () => new Response(new ReadableStream<Uint8Array>({
       pull(stream) { chunks += 1; stream.enqueue(new Uint8Array(1024 * 1024)); }, cancel
     }));
-    const hooks = await loadHooks();
+    const handleCommand = await loadHandleCommand();
     const server = fabricServer();
-    await expect(hooks.handleCommand("mods.install", { server, projectId: "fabric-api" })).rejects.toThrow("larger than");
+    await expect(handleCommand("mods.install", { server, projectId: "fabric-api" })).rejects.toThrow("larger than");
     expect(chunks).toBeLessThanOrEqual(managedContentFileSizeLimit / (1024 * 1024) + 4);
     expect(cancel).toHaveBeenCalled();
     expect(await readdir(join(server.serverDir, "mods"))).toEqual([]);
@@ -130,9 +130,9 @@ describe("node agent direct Modrinth install integrity", () => {
         else stream.error(new Error("body stalled and timed out"));
       }
     }));
-    const hooks = await loadHooks();
+    const handleCommand = await loadHandleCommand();
     const server = fabricServer();
-    await expect(hooks.handleCommand("mods.install", { server, projectId: "fabric-api" })).rejects.toThrow("timed out");
+    await expect(handleCommand("mods.install", { server, projectId: "fabric-api" })).rejects.toThrow("timed out");
     expect(await readdir(join(server.serverDir, "mods"))).toEqual([]);
   });
 
@@ -143,18 +143,18 @@ describe("node agent direct Modrinth install integrity", () => {
         stream.close();
       }
     }));
-    const hooks = await loadHooks();
+    const handleCommand = await loadHandleCommand();
     const server = fabricServer();
-    await hooks.handleCommand("mods.install", { server, projectId: "fabric-api" });
+    await handleCommand("mods.install", { server, projectId: "fabric-api" });
     expect(await readFile(join(server.serverDir, "mods", "fabric-api.jar"))).toEqual(jar);
   });
 
   it("refuses a substituted JAR and writes nothing", async () => {
-    const hooks = await loadHooks();
+    const handleCommand = await loadHandleCommand();
     const server = fabricServer();
     servedBytes = substituted;
 
-    await expect(hooks.handleCommand("mods.install", { server, projectId: "fabric-api" }))
+    await expect(handleCommand("mods.install", { server, projectId: "fabric-api" }))
       .rejects.toThrow("Downloaded JAR hash did not match Modrinth metadata");
 
     await expect(readFile(join(server.serverDir, "mods", "fabric-api.jar"))).rejects.toMatchObject({ code: "ENOENT" });
