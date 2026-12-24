@@ -31,6 +31,12 @@ type NodesWorkspaceInputs = {
   refreshApp(options?: { silent?: boolean }): Promise<boolean | void>;
 };
 
+function omitKey<T>(record: Record<string, T>, key: string) {
+  if (!(key in record)) return record;
+  const { [key]: _omitted, ...rest } = record;
+  return rest;
+}
+
 export function useNodesWorkspace({
   contextNodes,
   panelVersion,
@@ -49,10 +55,17 @@ export function useNodesWorkspace({
   const [pendingActions, setPendingActions] = useState<Array<{ nodeId: string; token: symbol }>>([]);
   const busyNodeId = pendingActions.at(-1)?.nodeId ?? "";
 
-  function beginPending(nodeId: string) {
+  /** Marks the node busy while `action` runs, and reports a failure unless a newer action owns it. */
+  async function runNodeAction(nodeId: string, isCurrent: () => boolean, failure: string, action: () => Promise<void>) {
     const token = Symbol(nodeId);
     setPendingActions((current) => [...current, { nodeId, token }]);
-    return () => setPendingActions((current) => current.filter((action) => action.token !== token));
+    try {
+      await action();
+    } catch (error) {
+      if (isCurrent()) notify("error", errorMessage(error, failure));
+    } finally {
+      setPendingActions((current) => current.filter((pending) => pending.token !== token));
+    }
   }
 
   function closeDetails() {
@@ -74,13 +87,13 @@ export function useNodesWorkspace({
 
   const hasWaitingNodeOperation = Object.values(nodeOperations).some((operation) => operation.phase === "waiting");
 
-  function forgetManualRecovery(nodeId: string) {
-    setNodeManualRecoveryById((current) => {
-      if (!current[nodeId]) return current;
-      const next = { ...current };
-      delete next[nodeId];
-      return next;
-    });
+  const forgetManualRecovery = (nodeId: string) => setNodeManualRecoveryById((current) => omitKey(current, nodeId));
+  const forgetOperation = (nodeId: string) => setNodeOperations((current) => omitKey(current, nodeId));
+
+  function awaitReconnect(node: NodeView, operation: Pick<NodeOperation, "kind" | "targetVersion" | "targetBuildId">) {
+    const startedAt = Date.now();
+    setNodeOperations((current) => ({ ...current, [node.id]: { ...operation, phase: "waiting", startedAt, startedConnectedAt: node.connectedAt } }));
+    setNodeOperationNow(startedAt);
   }
 
   useEffect(() => {
@@ -134,12 +147,7 @@ export function useNodesWorkspace({
       const announced = announcedUpdateFailures.current[node.id];
       announcedUpdateFailures.current[node.id] = reportedAt;
       if (announced === undefined || announced === reportedAt || !node.lastUpdateFailure) continue;
-      setNodeOperations((current) => {
-        if (!current[node.id]) return current;
-        const next = { ...current };
-        delete next[node.id];
-        return next;
-      });
+      forgetOperation(node.id);
       forgetManualRecovery(node.id);
       notify("error", `${node.name}: ${node.lastUpdateFailure.message}`);
     }
@@ -159,21 +167,9 @@ export function useNodesWorkspace({
   }, [hasWaitingNodeOperation, demoMode]);
 
   useEffect(() => {
-    setNodeManualRecoveryById((current) => {
-      const next = { ...current };
-      let changed = false;
-      for (const nodeId of Object.keys(current)) {
-        const node = contextNodes.find((candidate) => candidate.id === nodeId);
-        const targetCurrent = node?.status === "online"
-          && node.agentVersion === panelVersion
-          && (!panelBuildId || node.buildId === panelBuildId);
-        if (targetCurrent) {
-          delete next[nodeId];
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
+    for (const node of contextNodes) {
+      if (node.status === "online" && node.agentVersion === panelVersion && (!panelBuildId || node.buildId === panelBuildId)) forgetManualRecovery(node.id);
+    }
   }, [contextNodes, panelBuildId, panelVersion]);
 
   useEffect(() => {
@@ -205,38 +201,27 @@ export function useNodesWorkspace({
     const isCurrent = detailsRequests.begin("details");
     setNodeDetails(node);
     if (demoMode) return;
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not load node details.", async () => {
       const details = await api<ManagedNode>(`/api/nodes/${node.id}`);
       if (isCurrent()) setNodeDetails(details);
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not load node details."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function showNodeInstall(node: NodeView) {
     const isCurrent = installRequests.begin("install");
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not load install instructions.", async () => {
       const result = await api<NodeInstallResponse>(`/api/nodes/${node.id}/install?panelUrl=${encodeURIComponent(currentPanelUrl())}&dataMount=${encodeURIComponent(defaultNodeDataPath)}`);
       if (isCurrent()) {
         setInstallMethod("run");
         setInstallResult(result);
       }
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not load install instructions."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function rotateNodeToken(node: NodeView) {
     if (node.isInternal || !canManageNodes) return;
     const isCurrent = installRequests.begin("install");
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not rotate the join token.", async () => {
       const result = await api<CreateNodeResponse>(`/api/nodes/${node.id}/rotate-token`, {
         method: "POST",
         body: JSON.stringify({ panelUrl: currentPanelUrl(), dataMount: defaultNodeDataPath })
@@ -247,11 +232,7 @@ export function useNodesWorkspace({
       }
       notify("success", `Rotated join token for ${node.name}`);
       await refreshApp();
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not rotate the join token."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function updateNodeImage(node: NodeView) {
@@ -274,8 +255,7 @@ export function useNodesWorkspace({
     if (!confirmed || !ownsSelection()) return;
     const ownsDetails = detailsRequests.begin("details");
     const isCurrent = actionRequests.begin(node.id);
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not start the node update.", async () => {
       const result = await api<NodeUpdateResponse>(`/api/nodes/${node.id}/update`, {
         method: "POST",
         body: JSON.stringify({})
@@ -300,53 +280,31 @@ export function useNodesWorkspace({
       }
       notify("info", result.message || `Node ${node.name} update started.`);
       if (result.ok && result.mode === "self") {
-        const startedAt = Date.now();
         forgetManualRecovery(node.id);
-        setNodeOperations((current) => ({
-          ...current,
-          [node.id]: {
-            kind: "update",
-            phase: "waiting",
-            startedAt,
-            startedConnectedAt: node.connectedAt,
-            targetVersion: panelVersion,
-            targetBuildId: panelBuildId
-          }
-        }));
-        setNodeOperationNow(startedAt);
+        awaitReconnect(node, { kind: "update", targetVersion: panelVersion, targetBuildId: panelBuildId });
       }
       window.setTimeout(() => void refreshApp(), 5000);
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not start the node update."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function dismissNodeUpdateFailure(node: NodeView) {
     if (!canManageNodes) return;
     const ownsDetails = detailsRequests.begin("details");
     const isCurrent = actionRequests.begin(node.id);
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not dismiss the update failure.", async () => {
       const result = await api<{ ok: boolean; node: ManagedNode }>(`/api/nodes/${node.id}/update-failure`, { method: "DELETE" });
       if (!isCurrent()) return;
       announcedUpdateFailures.current[node.id] = "";
       if (ownsDetails()) setNodeDetails((current) => current?.id === node.id ? result.node : current);
       await refreshApp({ silent: true });
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not dismiss the update failure."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function updateNodeNotifications(node: NodeView, enabled: boolean) {
     if (!canManageNodes) return;
     const ownsDetails = detailsRequests.begin("details");
     const isCurrent = actionRequests.begin(node.id);
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not update node notification settings.", async () => {
       const result = await api<{ ok: boolean; node: ManagedNode }>(`/api/nodes/${node.id}/update-notifications`, {
         method: "PUT",
         body: JSON.stringify({ enabled })
@@ -355,11 +313,7 @@ export function useNodesWorkspace({
       if (ownsDetails()) setNodeDetails((current) => current?.id === node.id ? result.node : current);
       notify("success", `Update notifications ${enabled ? "enabled" : "disabled"} for ${node.name}`);
       await refreshApp({ silent: true });
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not update node notification settings."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function restartNode(node: NodeView) {
@@ -379,32 +333,15 @@ export function useNodesWorkspace({
     });
     if (!confirmed || !ownsSelection()) return;
     const isCurrent = actionRequests.begin(node.id);
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not restart the node container.", async () => {
       const result = await api<{ ok: boolean; message?: string }>(`/api/nodes/${node.id}/restart`, {
         method: "POST"
       });
       if (!isCurrent()) return;
       notify("info", result.message || `Node ${node.name} restart started.`);
-      if (result.ok) {
-        const startedAt = Date.now();
-        setNodeOperations((current) => ({
-          ...current,
-          [node.id]: {
-            kind: "restart",
-            phase: "waiting",
-            startedAt,
-            startedConnectedAt: node.connectedAt
-          }
-        }));
-        setNodeOperationNow(startedAt);
-      }
+      if (result.ok) awaitReconnect(node, { kind: "restart" });
       window.setTimeout(() => void refreshApp(), 5000);
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not restart the node container."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function removeNode(node: ContextNode, force = false) {
@@ -426,8 +363,7 @@ export function useNodesWorkspace({
     if (!confirmed || !ownsSelection()) return;
     const ownsDetails = detailsRequests.begin("details");
     const isCurrent = actionRequests.begin(node.id);
-    const finishPending = beginPending(node.id);
-    try {
+    await runNodeAction(node.id, isCurrent, "Could not remove the node.", async () => {
       const result = await api<{
         ok: boolean;
         deletedServers?: number;
@@ -451,26 +387,16 @@ export function useNodesWorkspace({
       notify(cleanupWarning ? "warning" : "success", `${removedServers ? `Removed ${node.name} and ${removedServers} server${removedServers === 1 ? "" : "s"}` : `Removed ${node.name}`}.${cleanupWarning}${selfStopSuffix}`);
       if (ownsDetails()) setNodeDetails((current) => current?.id === node.id ? null : current);
       setInstallResult((current) => current?.node.id === node.id ? null : current);
-      setNodeOperations((current) => {
-        if (!current[node.id]) return current;
-        const next = { ...current };
-        delete next[node.id];
-        return next;
-      });
+      forgetOperation(node.id);
       forgetManualRecovery(node.id);
       await refreshApp();
-    } catch (error) {
-      if (isCurrent()) notify("error", errorMessage(error, "Could not remove the node."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   async function createNode(input: { name: string; panelUrl: string; dataMount: string }) {
     if (!canManageNodes) return;
     const isCurrent = addRequests.begin("create");
-    const finishPending = beginPending("create");
-    try {
+    await runNodeAction("create", () => true, "Could not create the node.", async () => {
       const result = await api<CreateNodeResponse>("/api/nodes", {
         method: "POST",
         body: JSON.stringify({
@@ -485,17 +411,19 @@ export function useNodesWorkspace({
       }
       notify("success", `Created pending node ${result.node.name}`);
       await refreshApp();
-    } catch (error) {
-      notify("error", errorMessage(error, "Could not create the node."));
-    } finally {
-      finishPending();
-    }
+    });
   }
 
   function resetAddNode() {
     addRequests.invalidate();
     setAddNodeResult(null);
     setInstallMethod("run");
+  }
+
+  function closeAddNode() {
+    addRequests.invalidate();
+    setAddNodeOpen(false);
+    setAddNodeResult(null);
   }
 
   function openAddNode() {
@@ -517,15 +445,9 @@ export function useNodesWorkspace({
     installMethod,
     onInstallMethodChange: setInstallMethod,
     onOpenAddNode: openAddNode,
-    onCloseAddNode: () => {
-      addRequests.invalidate();
-      setAddNodeOpen(false);
-      setAddNodeResult(null);
-    },
+    onCloseAddNode: closeAddNode,
     onDoneAddNode: () => {
-      addRequests.invalidate();
-      setAddNodeOpen(false);
-      setAddNodeResult(null);
+      closeAddNode();
       void refreshApp();
     },
     onCreateNode: createNode,
