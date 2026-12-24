@@ -432,17 +432,18 @@ export function useExportWorkspace(
       const result = (finished.result ?? {}) as ImportOperationResult;
       const contentFailures = result.contentFailures ?? [];
       const jarFailures = result.runtimeJarFailures ?? [];
+      const importedCount = result.imported?.length ?? 0;
       const portConflicts = (result.warnings ?? []).filter((warning) => warning.code === "conflicting_port");
       // A missing runtime jar leaves a server that cannot start at all, so it outranks content that
       // merely failed to come back.
       if (jarFailures.length) {
         notify("error", `Imported, but the runtime could not be downloaded for ${jarFailures.map((failure) => failure.serverName).join(", ")}. Re-save the server's runtime settings to retry.`);
       } else if (contentFailures.length) {
-        notify("info", `Imported with ${contentFailures.length} mod/plugin file(s) that could not be re-downloaded.`);
+        notify("info", `Imported, but ${contentFailures.length} mod or plugin ${contentFailures.length === 1 ? "file" : "files"} could not be re-downloaded.`);
       } else if (portConflicts.length) {
-        notify("info", `Imported ${result.imported?.length ?? 0} server(s). Affected servers cannot start until their port conflict is resolved in Properties.`);
+        notify("info", `Imported ${importedCount} ${importedCount === 1 ? "server" : "servers"}. Affected servers cannot start until their port conflict is resolved in Properties.`);
       } else {
-        notify("success", `Imported ${result.imported?.length ?? 0} server(s).`);
+        notify("success", `Imported ${importedCount} ${importedCount === 1 ? "server" : "servers"}.`);
       }
       setImportOpen(false);
       // The panel releases the archive when the operation settles, so there is nothing left to delete.
