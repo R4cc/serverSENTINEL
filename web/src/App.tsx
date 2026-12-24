@@ -2150,10 +2150,7 @@ export default function App() {
               activePage={activePage}
               activeServer={activeServer}
               activeServerIsDemo={activeServerIsDemo}
-              activeServerUsesInternalNode={activeServerUsesInternalNode}
               activeNodeRuntimeBlocked={activeNodeRuntimeBlocked}
-              activeNodeBlockMessage={activeNodeBlockMessage}
-              demoMode={demoMode}
               demoInstalledMods={demoInstalledMods}
               setDemoInstalledMods={setDemoInstalledMods}
               modrinthConfigured={effectiveAppState.modrinthApiConfigured}
