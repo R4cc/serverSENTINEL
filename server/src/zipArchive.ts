@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { createWriteStream, type Stats } from "node:fs";
-import { lstat, mkdir, rename, rm, utimes } from "node:fs/promises";
+import { createReadStream, createWriteStream, type Stats } from "node:fs";
+import { lstat, mkdir, open, rename, rm, utimes, writeFile, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Readable, Transform } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { crc32 } from "node:zlib";
+import { crc32, createInflateRaw, inflateRawSync } from "node:zlib";
 import type { Entry, Options as YauzlOptions, ZipFile } from "yauzl";
-import { bulkStreamHighWaterMark, compareNames, mapWithConcurrency } from "./core.js";
+import { bulkStreamHighWaterMark, compareNames, mapWithConcurrency, wholeFileReadBytes } from "./core.js";
 import { httpError } from "./http/errors.js";
 
 type ZipArchiveLimits = {
@@ -232,42 +232,63 @@ export async function indexZipArchive(archivePath: string, limits: ZipArchiveLim
 }
 
 /**
- * Opens an entry read stream on an already-open `ZipFile`. `yauzl` uses positioned reads (`pread`)
- * on a shared ref-counted descriptor, so keeping one `ZipFile` open across the entire extraction
- * avoids re-opening the archive and re-parsing the EOCD record per file while safely supporting
- * bounded-concurrency extraction.
+ * Streams one member through its own descriptor. yauzl's shared reader throws an uncaught exception
+ * when a stream is destroyed while its read is queued behind another member's.
  */
-function openEntryStreamOnZip(zip: ZipFile, entryPath: string, rawEntry: Entry) {
-  return new Promise<Readable>((resolvePromise, reject) => {
-    zip.openReadStream(rawEntry, (error, stream) => {
-      if (error || !stream) return reject(error ?? zipError("Could not read archive entry"));
-      const verified = crcVerifier(entryPath, rawEntry.crc32);
-      stream.once("error", (streamError) => verified.destroy(streamError));
-      // `pipe` does not carry a consumer's teardown back to the source, so an aborted extraction
-      // would leave the entry stream open against the shared archive handle.
-      verified.once("close", () => {
-        if (!stream.destroyed) stream.destroy();
+async function openEntryStream(zip: ZipFile, archivePath: string, entryPath: string, entry: Entry): Promise<Readable> {
+  const { fileDataStart } = await zip.readLocalFileHeaderPromise(entry, { minimal: true });
+  const raw = entry.compressedSize === 0
+    ? Readable.from([])
+    : createReadStream(archivePath, {
+        start: fileDataStart,
+        end: fileDataStart + entry.compressedSize - 1,
+        highWaterMark: bulkStreamHighWaterMark
       });
-      resolvePromise(stream.pipe(verified));
-    });
-  });
+  const verified = entryVerifier(entryPath, entry);
+  const piped = entry.compressionMethod === 8
+    ? pipeline(raw, createInflateRaw({ chunkSize: bulkStreamHighWaterMark }), verified)
+    : pipeline(raw, verified);
+  // The pipeline destroys `verified` with the cause, which is where the consumer sees it.
+  piped.catch(() => undefined);
+  return verified;
 }
 
-/**
- * yauzl checks entry sizes but never the CRC-32, so a member corrupted without changing length was
- * written out as a successful extraction. The check runs before the stream ends, so the caller's
- * pipeline rejects before it publishes the file.
- */
-function crcVerifier(path: string, expected: number) {
-  let actual = 0;
+/** Same checks as the streamed read, without the cost of three streams per small member. */
+async function readSmallEntry(zip: ZipFile, archive: FileHandle, entryPath: string, entry: Entry) {
+  const { fileDataStart } = await zip.readLocalFileHeaderPromise(entry, { minimal: true });
+  const packed = Buffer.allocUnsafe(entry.compressedSize);
+  const { bytesRead } = await archive.read(packed, 0, packed.length, fileDataStart);
+  if (bytesRead !== packed.length) throw wrongEntrySize(entryPath);
+  let body = packed;
+  if (entry.compressionMethod === 8) {
+    try {
+      body = inflateRawSync(packed, { maxOutputLength: Math.max(entry.uncompressedSize, 1) });
+    } catch (error) {
+      throw (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" ? wrongEntrySize(entryPath) : error;
+    }
+  }
+  if (body.length !== entry.uncompressedSize) throw wrongEntrySize(entryPath);
+  if (crc32(body) !== entry.crc32 >>> 0) throw wrongEntryCrc(entryPath);
+  return body;
+}
+
+const wrongEntrySize = (path: string) => zipError(`Archive entry ${path} is corrupted (size mismatch)`, "zip_entry_corrupted");
+const wrongEntryCrc = (path: string) => zipError(`Archive entry ${path} is corrupted (CRC-32 mismatch)`, "zip_entry_corrupted");
+
+/** Fails before the stream ends, so the caller's pipeline rejects before it publishes the file. */
+function entryVerifier(path: string, entry: Entry) {
+  let crc = 0;
+  let size = 0;
   return new Transform({
     highWaterMark: bulkStreamHighWaterMark,
     transform(chunk: Buffer, _encoding, callback) {
-      actual = crc32(chunk, actual);
-      callback(null, chunk);
+      crc = crc32(chunk, crc);
+      size += chunk.byteLength;
+      callback(size > entry.uncompressedSize ? wrongEntrySize(path) : null, chunk);
     },
     flush(callback) {
-      callback((actual >>> 0) === (expected >>> 0) ? null : zipError(`Archive entry ${path} is corrupted (CRC-32 mismatch)`, "zip_entry_corrupted"));
+      if (size !== entry.uncompressedSize) callback(wrongEntrySize(path));
+      else callback(crc === entry.crc32 >>> 0 ? null : wrongEntryCrc(path));
     }
   });
 }
@@ -311,7 +332,7 @@ export async function readZipEntryBuffer(archivePath: string, entryPath: string,
       throw zipError(`Archive entry ${entryPath} is larger than ${maxBytes} bytes`, "zip_entry_too_large");
     }
 
-    const stream = await openEntryStreamOnZip(zip, entryPath, targetRaw);
+    const stream = await openEntryStream(zip, archivePath, entryPath, targetRaw);
     const chunks: Buffer[] = [];
     let total = 0;
     try {
@@ -463,8 +484,10 @@ export async function extractZipArchive(input: {
     if (!extractAbort.signal.aborted) extractAbort.abort(error);
   };
   zip.on("error", onZipError);
+  let archive: FileHandle | undefined;
 
   try {
+    const smallMembers = archive = await open(input.archivePath, "r");
     const rawEntries = await readZipEntries(zip, input.limits.maxEntries, false);
     const index = buildZipIndexFromEntries(rawEntries, input.limits);
     const plan = await planZipExtractionFromIndex(index, input.archivePath, input.destinationPath);
@@ -538,42 +561,27 @@ export async function extractZipArchive(input: {
         ensuredDirectories.add(resolvedParent);
       }
 
-      const suffix = randomUUID();
-      const temporary = join(parentDir, `.${basename(target)}.extract-${suffix}.tmp`);
-      const backup = join(parentDir, `.${basename(target)}.extract-${suffix}.bak`);
+      const temporary = join(parentDir, `.${basename(target)}.extract-${randomUUID()}.tmp`);
       let published = false;
-      let backupCreated = false;
       try {
         if (entry.encrypted) throw zipError(`Archive entry ${entry.path} is encrypted`, "zip_encrypted");
         if (entry.unsupported) throw zipError(`Archive entry ${entry.path} uses an unsupported compression method`, "zip_compression_unsupported");
         if (!entry.rawEntry) throw zipError("Archive file was not found", "zip_entry_not_found");
 
-        const entryStream = await openEntryStreamOnZip(zip, entry.path, entry.rawEntry);
-        await pipeline(
-          entryStream,
-          createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }),
-          { signal: extractAbort.signal }
-        );
+        if (Math.max(entry.size, entry.compressedSize) <= wholeFileReadBytes) {
+          await writeFile(temporary, await readSmallEntry(zip, smallMembers, entry.path, entry.rawEntry), { flag: "wx", signal: extractAbort.signal });
+        } else {
+          const entryStream = await openEntryStream(zip, input.archivePath, entry.path, entry.rawEntry);
+          await pipeline(
+            entryStream,
+            createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }),
+            { signal: extractAbort.signal }
+          );
+        }
 
-        if (conflict) {
-          await rename(target, backup);
-          backupCreated = true;
-        }
-        try {
-          await rename(temporary, target);
-          published = true;
-        } catch (error) {
-          if (backupCreated) {
-            await rename(backup, target).catch(() => undefined);
-            backupCreated = false;
-          }
-          throw error;
-        }
-        if (backupCreated) {
-          await rm(backup, { force: true });
-          backupCreated = false;
-          replacedFiles += 1;
-        }
+        await rename(temporary, target);
+        published = true;
+        if (conflict) replacedFiles += 1;
         const modified = new Date(entry.modifiedAt);
         if (!Number.isNaN(modified.getTime())) await utimes(target, modified, modified).catch(() => undefined);
         extractedFiles += 1;
@@ -586,17 +594,19 @@ export async function extractZipArchive(input: {
         if (!published) {
           await rm(temporary, { force: true }).catch(() => undefined);
         }
-        if (backupCreated) {
-          await rename(backup, target).catch(() => rm(backup, { force: true }).catch(() => undefined));
-        }
       }
     });
 
     input.report?.(100, "Extraction complete");
     return { destinationPath: input.destinationPath, extractedFiles, createdDirectories, replacedFiles, skippedFiles, totalBytes: completedBytes };
+  } catch (error) {
+    // A failing file aborts its siblings, whose AbortError may arrive first and hide the cause.
+    if (extractAbort.signal.aborted && !input.signal?.aborted) throw extractAbort.signal.reason;
+    throw error;
   } finally {
     if (input.signal) input.signal.removeEventListener("abort", onExternalAbort);
     zip.off("error", onZipError);
     zip.close();
+    await archive?.close();
   }
 }

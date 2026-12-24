@@ -1,5 +1,5 @@
 import { constants as fsConstants } from "node:fs";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -52,6 +52,18 @@ describe("contained file reads", () => {
     const { stream, size } = await openContainedReadStream(join(root, "world.dat"));
     expect(size).toBe(7);
     expect(await readStreamToString(stream)).toBe("payload");
+  });
+
+  it("sends only the bytes it announced for a log that grows while it is downloaded", async () => {
+    const root = await temporaryRoot();
+    const path = join(root, "latest.log");
+    await writeFile(path, "announced", "utf8");
+
+    const { stream, size } = await openContainedReadStream(path);
+    await appendFile(path, " and written later", "utf8");
+
+    expect(size).toBe(9);
+    expect(await readStreamToString(stream)).toBe("announced");
   });
 
   it("enforces a byte ceiling against the opened file", async () => {

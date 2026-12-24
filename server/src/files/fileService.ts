@@ -411,12 +411,11 @@ export async function prepareDownload(
 ): Promise<PreparedDownload> {
   const entries: FileArchiveEntry[] = [];
   const total = { size: 0 };
-  const multiple = selections.length > 1;
   const usedNames = new Set<string>();
   const state: ArchiveCollectionState = { checkedPermissions: new Map(), budgetCount: 0 };
   for (const selection of selections) {
     const topLevelName = selection.path === "/" ? archiveSegment(server.displayName || "server-files") : archiveSegment(selection.name);
-    const archivePath = uniqueArchiveSegment(multiple || selection.type === "directory" ? topLevelName : archiveSegment(selection.name), usedNames);
+    const archivePath = uniqueArchiveSegment(topLevelName, usedNames);
     await collectArchiveEntries(request, runtime, server, selection, archivePath, entries, total, 0, state);
   }
   const baseName = selections.length === 1

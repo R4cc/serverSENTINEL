@@ -97,10 +97,9 @@ export async function estimateExport(serverIds: string[] | undefined, selection:
 
   const [estimates, freeBytes] = await Promise.all([
     mapWithConcurrency(servers, 4, async (server): Promise<ExportSizeServerEstimate> => {
-      const [collected, running] = await Promise.all([
-        collectServerCategories(runtimeForServer(server), server, selection.categories),
-        serverIsRunning(server)
-      ]);
+      const collected = await collectServerCategories(runtimeForServer(server), server, selection.categories);
+      // After the walk: a server that started meanwhile has an inventory that must not be reused.
+      const running = await serverIsRunning(server);
       inventoryByServer.set(server.id, collected);
       // A lockfile export leaves out the jars it can name, so counting the whole content directory
       // would inflate the figure the modal shows and could trip the disk precheck on a selection that

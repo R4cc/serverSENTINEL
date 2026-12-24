@@ -67,6 +67,23 @@ describe("path safety", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it("sees a server root replaced by a symlink right after a shared lookup", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "ss-root-swap-"));
+    try {
+      const serverDir = join(parent, "server");
+      const outsideDir = join(parent, "outside");
+      await expect(Promise.all([1, 2].map(() => validateExistingInsideServer({ serverDir })))).rejects.toThrow();
+      await mkdir(serverDir);
+      await mkdir(outsideDir);
+      await expect(Promise.all([1, 2].map(() => validateExistingInsideServer({ serverDir })))).resolves.toEqual([serverDir, serverDir]);
+      await rm(serverDir, { recursive: true });
+      await symlink(outsideDir, serverDir, process.platform === "win32" ? "junction" : "dir");
+      await expect(validateExistingInsideServer({ serverDir })).rejects.toThrow("symbolic link");
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
   it("rejects writes through a symlinked parent directory", async () => {
     const root = await mkdtemp(join(tmpdir(), "serversentinel-write-"));
     try {
@@ -141,6 +158,34 @@ describe("cron parsing and matching", () => {
     const zoned = nextCronRunsInTimeZone("0 0 29 2 *", "UTC", new Date("2026-03-01T00:00:00.000Z"), 1);
     expect(zoned.map((date) => date.toISOString())).toEqual(["2028-02-29T00:00:00.000Z"]);
     expect(nextCronRun("0 0 31 2 *", new Date(2026, 0, 1))).toBeNull();
+  });
+
+  // Vienna, 2026-10-25: 02:00-02:59 happens twice, first at 00:xxZ and again at 01:xxZ.
+  it("predicts runs inside a repeated DST hour from the instant asked about", () => {
+    const runs = (cron: string, from: string, count: number) =>
+      nextCronRunsInTimeZone(cron, "Europe/Vienna", new Date(from), count).map((date) => date.toISOString());
+    expect(runs("*/20 * * * *", "2026-10-25T01:30:00.000Z", 2)).toEqual(["2026-10-25T01:40:00.000Z", "2026-10-25T02:00:00.000Z"]);
+    expect(runs("*/30 * * * *", "2026-10-25T00:30:00.000Z", 3)).toEqual(["2026-10-25T01:00:00.000Z", "2026-10-25T01:30:00.000Z", "2026-10-25T02:00:00.000Z"]);
+    // The scheduler's duplicate guard runs a daily time once, on the first pass.
+    expect(runs("30 2 * * *", "2026-10-24T12:00:00.000Z", 2)).toEqual(["2026-10-25T00:30:00.000Z", "2026-10-26T01:30:00.000Z"]);
+    expect(runs("30 2 * * *", "2026-10-25T00:45:00.000Z", 1)).toEqual(["2026-10-26T01:30:00.000Z"]);
+  });
+
+  // Vienna, 2026-03-29: 02:00-02:59 does not exist, and the scheduler never sees it.
+  it("does not predict a run at a wall time that DST skips", () => {
+    const runs = (cron: string, from: string, count: number) =>
+      nextCronRunsInTimeZone(cron, "Europe/Vienna", new Date(from), count).map((date) => date.toISOString());
+    expect(runs("30 2 * * *", "2026-03-28T12:00:00.000Z", 1)).toEqual(["2026-03-30T00:30:00.000Z"]);
+    expect(runs("0 2,3 * * *", "2026-03-29T00:00:00.000Z", 2)).toEqual(["2026-03-29T01:00:00.000Z", "2026-03-30T00:00:00.000Z"]);
+    // Cairo springs forward at midnight, so 2026-04-24 starts at 01:00.
+    expect(nextCronRunsInTimeZone("0 1 24 4 *", "Africa/Cairo", new Date("2026-04-01T00:00:00.000Z"), 1).map((date) => date.toISOString()))
+      .toEqual(["2026-04-23T22:00:00.000Z"]);
+  });
+
+  it("rejects malformed field parts instead of reading a prefix of them", () => {
+    for (const cron of ["-5 * * * *", "1-5-9 * * * *", "*/5/7 * * * *", "0x5 * * * *", "1e1 * * * *", "*/ * * * *"]) {
+      expect(() => validateCron(cron), cron).toThrow("invalid field");
+    }
   });
 
   it("identifies the same configured wall-clock minute across a DST overlap", () => {

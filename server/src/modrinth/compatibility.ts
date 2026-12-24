@@ -59,7 +59,6 @@ const versionRequestCache = new Map<string, Promise<ModrinthVersion | undefined>
 const projectVersionsCache = new Map<string, TimedCacheEntry<ModrinthVersion[]>>();
 const projectVersionsRequestCache = new Map<string, Promise<ModrinthVersion[]>>();
 const cacheNextSweepAt = new WeakMap<Map<string, TimedCacheEntry<unknown>>, number>();
-const bulkChunkConcurrency = 4;
 
 /**
  * Strips Modrinth's large unused markdown `body`, screenshot `gallery`, and extra metadata before
@@ -150,19 +149,79 @@ export function cacheModrinthVersions(versions: Iterable<ModrinthVersion>) {
   }
 }
 
-async function runBulkChunks<T>(chunks: readonly T[], worker: (chunk: T) => Promise<void>) {
-  if (chunks.length === 0) return;
-  if (chunks.length === 1) {
-    await worker(chunks[0]);
-    return;
+/**
+ * Loads the ids that are neither cached nor already being fetched, in batches of 100. Falls back to
+ * expired cache entries when Modrinth fails, and rejects only when there are none.
+ */
+async function fetchBulk<T>(ids: readonly string[], source: {
+  endpoint: "projects" | "versions";
+  cache: Map<string, TimedCacheEntry<T>>;
+  requests: Map<string, Promise<T | undefined>>;
+  ttlMs: number;
+  compact: (raw: T) => T;
+  idOf: (value: T) => string | undefined;
+  forceRefresh?: boolean;
+}): Promise<Map<string, T>> {
+  const { cache, requests } = source;
+  const resolved = new Map<string, T>();
+  const stale = new Map<string, T>();
+  const pending = new Map<string, Promise<T | undefined>>();
+  const missing: string[] = [];
+  const now = Date.now();
+  for (const id of new Set(ids.filter(Boolean))) {
+    const hit = source.forceRefresh ? undefined : getBoundedCache(cache, id, now);
+    if (hit) {
+      resolved.set(id, hit);
+      continue;
+    }
+    const expired = cache.get(id);
+    if (expired) stale.set(id, expired.value);
+    const inFlight = source.forceRefresh ? undefined : requests.get(id);
+    if (inFlight) pending.set(id, inFlight);
+    else missing.push(id);
   }
-  let cursor = 0;
-  await Promise.all(Array.from({ length: Math.min(bulkChunkConcurrency, chunks.length) }, async () => {
-    while (cursor < chunks.length) {
-      const chunk = chunks[cursor++];
-      await worker(chunk);
+
+  const loadChunk = async (chunk: string[]) => {
+    const url = new URL(`https://api.modrinth.com/v2/${source.endpoint}`);
+    url.searchParams.set("ids", JSON.stringify(chunk));
+    const response = await modrinthFetch(url.toString());
+    const loaded = new Map<string, T>();
+    const loadedAt = Date.now();
+    for (const raw of await response.json() as T[]) {
+      const value = source.compact(raw);
+      const id = source.idOf(value);
+      if (!id) continue;
+      loaded.set(id, value);
+      setBoundedCache(cache, id, { value, expiresAt: loadedAt + source.ttlMs }, modrinthMetadataCacheMaxEntries, loadedAt);
+    }
+    return loaded;
+  };
+  missing.sort();
+  for (let index = 0; index < missing.length; index += 100) {
+    const chunk = missing.slice(index, index + 100);
+    const load = loadChunk(chunk);
+    for (const id of chunk) {
+      const request: Promise<T | undefined> = load.then((loaded) => loaded.get(id)).finally(() => {
+        if (requests.get(id) === request) requests.delete(id);
+      });
+      requests.set(id, request);
+      pending.set(id, request);
+    }
+  }
+
+  let failure: unknown;
+  await Promise.all([...pending].map(async ([id, request]) => {
+    try {
+      const value = await request;
+      if (value) resolved.set(id, value);
+    } catch (error) {
+      failure ??= error;
+      const expired = stale.get(id);
+      if (expired) resolved.set(id, expired);
     }
   }));
+  if (failure !== undefined && stale.size === 0) throw failure;
+  return resolved;
 }
 
 export async function fetchProject(projectId: string): Promise<ModrinthProject> {
@@ -200,95 +259,14 @@ export async function fetchProject(projectId: string): Promise<ModrinthProject> 
 }
 
 export async function fetchProjects(projectIds: string[]): Promise<Map<string, ModrinthProject>> {
-  const ids = Array.from(new Set(projectIds.filter(Boolean)));
-  const resolved = new Map<string, ModrinthProject>();
-  const missing: string[] = [];
-  const inFlight: Array<[string, Promise<ModrinthProject | undefined>]> = [];
-  const stale = new Map<string, ModrinthProject>();
-  const now = Date.now();
-  for (const id of ids) {
-    const hit = getBoundedCache(projectCache, id, now);
-    if (hit) {
-      resolved.set(id, hit);
-      continue;
-    }
-    const cached = projectCache.get(id);
-    if (cached) stale.set(id, cached.value);
-    const pending = projectRequestCache.get(id);
-    if (pending) {
-      inFlight.push([id, pending]);
-    } else {
-      missing.push(id);
-    }
-  }
-
-  missing.sort();
-  const chunks: string[][] = [];
-  for (let index = 0; index < missing.length; index += 100) {
-    chunks.push(missing.slice(index, index + 100));
-  }
-
-  const chunkTasks = chunks.map((chunk) => {
-    let resolveChunk!: (map: Map<string, ModrinthProject>) => void;
-    let rejectChunk!: (error: unknown) => void;
-    const chunkPromise = new Promise<Map<string, ModrinthProject>>((resolve, reject) => {
-      resolveChunk = resolve;
-      rejectChunk = reject;
-    });
-    // Prevent unhandled rejections if no external waiter attaches to a per-ID promise.
-    chunkPromise.catch(() => undefined);
-    const registered: Array<[string, Promise<ModrinthProject | undefined>]> = [];
-    for (const id of chunk) {
-      const perId = chunkPromise.then((map) => map.get(id));
-      perId.catch(() => undefined);
-      projectRequestCache.set(id, perId);
-      registered.push([id, perId]);
-    }
-    return {
-      chunk,
-      run: async () => {
-        try {
-          const url = new URL("https://api.modrinth.com/v2/projects");
-          url.searchParams.set("ids", JSON.stringify(chunk));
-          const response = await modrinthFetch(url.toString());
-          const projects = await response.json() as ModrinthProject[];
-          const chunkMap = new Map<string, ModrinthProject>();
-          const writeNow = Date.now();
-          const expiresAt = writeNow + projectCacheTtlMs;
-          for (const rawProject of projects) {
-            const project = compactModrinthProject(rawProject);
-            const id = project.id || project.project_id;
-            if (!id) continue;
-            chunkMap.set(id, project);
-            resolved.set(id, project);
-            setBoundedCache(projectCache, id, { value: project, expiresAt }, modrinthMetadataCacheMaxEntries, writeNow);
-          }
-          resolveChunk(chunkMap);
-        } catch (error) {
-          rejectChunk(error);
-          throw error;
-        } finally {
-          for (const [id, perId] of registered) {
-            if (projectRequestCache.get(id) === perId) projectRequestCache.delete(id);
-          }
-        }
-      }
-    };
+  return fetchBulk(projectIds, {
+    endpoint: "projects",
+    cache: projectCache,
+    requests: projectRequestCache,
+    ttlMs: projectCacheTtlMs,
+    compact: compactModrinthProject,
+    idOf: (project) => project.id || project.project_id
   });
-
-  try {
-    await Promise.all([
-      runBulkChunks(chunkTasks, (task) => task.run()),
-      ...inFlight.map(async ([id, pending]) => {
-        const project = await pending;
-        if (project) resolved.set(id, project);
-      })
-    ]);
-  } catch (error) {
-    if (stale.size === 0) throw error;
-    for (const [id, project] of stale) if (!resolved.has(id)) resolved.set(id, project);
-  }
-  return resolved;
 }
 
 async function fetchProjectVersion(versionId: string): Promise<ModrinthVersion> {
@@ -302,100 +280,21 @@ export async function fetchVersions(
   versionIds: string[],
   options: { cacheOnly?: boolean; forceRefresh?: boolean } = {}
 ): Promise<Map<string, ModrinthVersion>> {
-  const ids = Array.from(new Set(versionIds.filter(Boolean)));
-  const resolved = new Map<string, ModrinthVersion>();
-  const stale = new Map<string, ModrinthVersion>();
-  const inFlight: Array<[string, Promise<ModrinthVersion | undefined>]> = [];
-  const missing: string[] = [];
-  const now = Date.now();
-  for (const id of ids) {
-    if (!options.forceRefresh) {
-      const hit = getBoundedCache(versionCache, id, now);
-      if (hit) {
-        resolved.set(id, hit);
-        continue;
-      }
-    }
-    const cached = versionCache.get(id);
-    if (options.cacheOnly) {
-      if (cached) resolved.set(id, cached.value);
-      continue;
-    }
-    if (cached) stale.set(id, cached.value);
-    const pending = !options.forceRefresh ? versionRequestCache.get(id) : undefined;
-    if (pending) {
-      inFlight.push([id, pending]);
-    } else {
-      missing.push(id);
-    }
+  if (options.cacheOnly) {
+    return new Map(versionIds.flatMap((id) => {
+      const cached = versionCache.get(id);
+      return cached ? [[id, cached.value] as const] : [];
+    }));
   }
-  if (options.cacheOnly || (missing.length === 0 && inFlight.length === 0)) return resolved;
-
-  missing.sort();
-  const chunks: string[][] = [];
-  for (let index = 0; index < missing.length; index += 100) {
-    chunks.push(missing.slice(index, index + 100));
-  }
-
-  const chunkTasks = chunks.map((chunk) => {
-    let resolveChunk!: (map: Map<string, ModrinthVersion>) => void;
-    let rejectChunk!: (error: unknown) => void;
-    const chunkPromise = new Promise<Map<string, ModrinthVersion>>((resolve, reject) => {
-      resolveChunk = resolve;
-      rejectChunk = reject;
-    });
-    chunkPromise.catch(() => undefined);
-    const registered: Array<[string, Promise<ModrinthVersion | undefined>]> = [];
-    for (const id of chunk) {
-      const perId = chunkPromise.then((map) => map.get(id));
-      perId.catch(() => undefined);
-      versionRequestCache.set(id, perId);
-      registered.push([id, perId]);
-    }
-    return {
-      chunk,
-      run: async () => {
-        try {
-          const url = new URL("https://api.modrinth.com/v2/versions");
-          url.searchParams.set("ids", JSON.stringify(chunk));
-          const response = await modrinthFetch(url.toString());
-          const versions = await response.json() as ModrinthVersion[];
-          const chunkMap = new Map<string, ModrinthVersion>();
-          const writeNow = Date.now();
-          const expiresAt = writeNow + projectVersionsCacheTtlMs;
-          for (const rawVersion of versions) {
-            const version = compactModrinthVersion(rawVersion);
-            if (!version.id) continue;
-            chunkMap.set(version.id, version);
-            resolved.set(version.id, version);
-            setBoundedCache(versionCache, version.id, { value: version, expiresAt }, modrinthMetadataCacheMaxEntries, writeNow);
-          }
-          resolveChunk(chunkMap);
-        } catch (error) {
-          rejectChunk(error);
-          throw error;
-        } finally {
-          for (const [id, perId] of registered) {
-            if (versionRequestCache.get(id) === perId) versionRequestCache.delete(id);
-          }
-        }
-      }
-    };
+  return fetchBulk(versionIds, {
+    endpoint: "versions",
+    cache: versionCache,
+    requests: versionRequestCache,
+    ttlMs: projectVersionsCacheTtlMs,
+    compact: compactModrinthVersion,
+    idOf: (version) => version.id,
+    forceRefresh: options.forceRefresh
   });
-
-  try {
-    await Promise.all([
-      runBulkChunks(chunkTasks, (task) => task.run()),
-      ...inFlight.map(async ([id, pending]) => {
-        const version = await pending;
-        if (version) resolved.set(id, version);
-      })
-    ]);
-  } catch (error) {
-    if (stale.size === 0) throw error;
-    for (const [id, version] of stale) if (!resolved.has(id)) resolved.set(id, version);
-  }
-  return resolved;
 }
 
 export async function resolveSelectedProjectVersion(input: {
@@ -701,4 +600,31 @@ export async function latestCompatibleVersionFor(
 ): Promise<ModrinthVersion | undefined> {
   return latestCompatibleProjectVersion(await fetchProjectVersions(projectId, options, fetchOptions), options)
     ?? latestCompatibleProjectVersion(await fetchProjectVersions(projectId, undefined, fetchOptions), options);
+}
+
+/** Bulk `latestCompatibleVersionFor` by file hash. A file missing from the answer needs the per-project lookup. */
+export async function fetchLatestVersionsByHash(hashes: readonly string[], options: VersionCompatibilityOptions) {
+  const latest = new Map<string, ModrinthVersion>();
+  const unique = Array.from(new Set(hashes));
+  const chunks = Array.from({ length: Math.ceil(unique.length / 100) }, (_, index) => unique.slice(index * 100, (index + 1) * 100));
+  await Promise.all(chunks.map(async (chunk) => {
+    try {
+      const response = await modrinthFetch("https://api.modrinth.com/v2/version_files/update", {
+        method: "POST",
+        json: {
+          hashes: chunk,
+          algorithm: "sha1",
+          loaders: compatibilityLoaders(options),
+          game_versions: minecraftVersionFacetValues(options.minecraftVersion),
+          version_types: (["release", "beta", "alpha"] as const).filter((channel) => channelRank[channel] <= channelRank[options.channel])
+        }
+      });
+      for (const [hash, version] of Object.entries(await response.json() as Record<string, ModrinthVersion>)) {
+        if (latestCompatibleProjectVersion([version], options)) latest.set(hash, compactModrinthVersion(version));
+      }
+    } catch {
+      // The per-project lookup answers for this chunk, or reports why Modrinth cannot.
+    }
+  }));
+  return latest;
 }

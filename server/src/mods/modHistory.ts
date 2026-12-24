@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { runtimeForServer, services } from "../appServices.js";
-import { safeInstalledModFilename } from "../core.js";
+import { mapWithConcurrency, safeInstalledModFilename } from "../core.js";
 import { throwHttp } from "../http/errors.js";
 import { managedContentRuntime } from "../servers/versions.js";
 import { ModHistoryRepository, type ModHistorySnapshot, type StoredModHistoryEntry } from "../storage/modHistoryRepository.js";
@@ -59,17 +59,6 @@ export async function readModHistorySnapshot(server: ManagedServer): Promise<Mod
 const archiveConcurrency = 4;
 const pruneConcurrency = 8;
 
-async function runWithConcurrency<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>) {
-  if (items.length === 0) return;
-  let cursor = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (cursor < items.length) {
-      const item = items[cursor++];
-      await worker(item);
-    }
-  }));
-}
-
 export async function archiveModSnapshot(server: ManagedServer, snapshots: ModHistorySnapshot[]) {
   if (snapshots.length === 0) return;
   const dir = archiveDirectory(server);
@@ -78,7 +67,7 @@ export async function archiveModSnapshot(server: ManagedServer, snapshots: ModHi
   const runtime = runtimeForServer(server);
   const inFlightBySha1 = new Map<string, Promise<void>>();
 
-  await runWithConcurrency(snapshots, archiveConcurrency, async (snapshot) => {
+  await mapWithConcurrency(snapshots, archiveConcurrency, async (snapshot) => {
     const hasValidSha1 = /^[a-f0-9]{40}$/.test(snapshot.sha1);
     if (hasValidSha1 && existsSync(archivePath(server, snapshot.sha1))) return;
     if (hasValidSha1) {
@@ -192,7 +181,7 @@ export async function pruneModHistoryArchives(server: ManagedServer, current: Mo
   const retained = new Set([...current, ...modHistoryRepository().list(server.id).flatMap((entry) => [entry.before, entry.after])]
     .filter((snapshot) => snapshot !== null).map((snapshot) => snapshot.sha1));
   const unreferenced = (await readdir(dir)).filter((file) => /^[a-f0-9]{40}\.jar$/.test(file) && !retained.has(file.slice(0, -4)));
-  await runWithConcurrency(unreferenced, pruneConcurrency, (file) => rm(join(dir, file)));
+  await mapWithConcurrency(unreferenced, pruneConcurrency, (file) => rm(join(dir, file)));
 }
 
 async function restoreSnapshot(server: ManagedServer, snapshot: ModHistorySnapshot, content: Buffer) {

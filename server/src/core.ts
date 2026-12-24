@@ -2,7 +2,7 @@ import { type Stats, constants as fsConstants } from "node:fs";
 import { lstat, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 
 export type ServerPathScope = {
   serverDir: string;
@@ -53,6 +53,8 @@ function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string)
 }
 
 export const bulkStreamHighWaterMark = 256 * 1024;
+/** Up to this size, reading a file in one call is cheaper than setting up a stream for it. */
+export const wholeFileReadBytes = 64 * 1024;
 
 const nameCollator = new Intl.Collator();
 
@@ -100,7 +102,18 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function realServerDir(server: ServerPathScope) {
+// Only lookups still in flight are shared, so a root swapped afterwards is always seen.
+const realServerDirLookups = new Map<string, Promise<string>>();
+
+function realServerDir(server: ServerPathScope) {
+  const pending = realServerDirLookups.get(server.serverDir);
+  if (pending) return pending;
+  const lookup = resolveRealServerDir(server).finally(() => realServerDirLookups.delete(server.serverDir));
+  realServerDirLookups.set(server.serverDir, lookup);
+  return lookup;
+}
+
+async function resolveRealServerDir(server: ServerPathScope) {
   const [linkResult, realResult] = await Promise.allSettled([
     lstat(server.serverDir),
     realpath(server.serverDir)
@@ -305,17 +318,25 @@ export async function openContainedReadStream(target: string): Promise<{ stream:
   try {
     stats = await handle.stat();
     if (!stats.isFile()) notRegularFileRefusal();
+    if (stats.size > 0 && stats.size <= wholeFileReadBytes) {
+      const buffer = Buffer.allocUnsafe(stats.size);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead === buffer.length) {
+        await handle.close();
+        return { stream: Readable.from(buffer, { objectMode: false }), size: stats.size, mtime: stats.mtime };
+      }
+    }
   } catch (error) {
     await handle.close();
     throw error;
   }
   // The stream owns the handle and closes it when it ends or is destroyed, so the descriptor is never
-  // reopened by name and never double-closed.
-  return {
-    stream: handle.createReadStream({ highWaterMark: bulkStreamHighWaterMark }),
-    size: stats.size,
-    mtime: stats.mtime
-  };
+  // reopened by name and never double-closed. A growing log must not exceed the announced size.
+  const stream = handle.createReadStream({
+    highWaterMark: bulkStreamHighWaterMark,
+    ...(stats.size > 0 ? { start: 0, end: stats.size - 1 } : {})
+  });
+  return { stream, size: stats.size, mtime: stats.mtime };
 }
 
 export function normalizePublicFilePath(path: string) {
