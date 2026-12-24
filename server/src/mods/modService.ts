@@ -15,7 +15,7 @@ import { ModHashCache } from "../modHashCache.js";
 import { ModUpdatePlanRepository } from "../storage/modUpdatePlanRepository.js";
 import { runtimeRunning } from "../runtime/runningState.js";
 import { modsFromListResult, normalizeInstalledModMetadata, remoteModMetadata } from "../installedModMetadata.js";
-import { findCachedIconFile } from "../iconFileCache.js";
+import { findCachedIconFile, isMissingPathError } from "../iconFileCache.js";
 import { diffModSnapshots, snapshotMods } from "../modRestartState.js";
 import { downloadModrinthJar, downloadModrinthJarStream } from "../modrinth/jarDownload.js";
 import { modrinthFetch } from "../modrinth/modrinthClient.js";
@@ -25,7 +25,7 @@ import { createModUpdatePlan } from "../modrinth/updatePlan.js";
 import type { ModUpdateScan } from "../modrinth/updatePlanCoordinator.js";
 import { assertDownloadableModrinthFile, assertVersionInstallable, compatibilityFromSelectedVersion } from "../modrinth/installPolicy.js";
 import { allowedForChannel, cacheModrinthVersions, fetchLatestVersionsByHash, fetchProject, latestCompatibleVersionFor, fetchProjects, fetchProjectVersions, fetchVersions, latestCompatibleProjectVersion, minecraftVersionFacetValues, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, modrinthVersionIsNewer, normalizeReleaseChannel, resolveSelectedProjectVersion, versionChannel } from "../modrinth/compatibility.js";
-import { createModIconDirIndex, deleteModIcon, ensureModrinthIconForFile, hasIndexedModIcon, iconContentType, isMissingPathError, modIconKey, modrinthIconProxyUrl, saveModIcon, type ModIconDirIndex } from "./icons.js";
+import { createModIconDirIndex, deleteModIcon, ensureModrinthIconForFile, hasIndexedModIcon, iconContentType, modIconKey, modrinthIconProxyUrl, saveModIcon, type ModIconDirIndex } from "./icons.js";
 import { activeModMutations, assertJarBuffer, modFileSizeLimit, uploadManagedContentBuffer, withModMutationLock } from "./managedContent.js";
 import { managedContentRuntime } from "../servers/versions.js";
 

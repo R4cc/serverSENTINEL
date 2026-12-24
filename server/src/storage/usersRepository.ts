@@ -2,6 +2,7 @@ import { inferRolePreset, isFullAccessUser, normalizePermissions, rolePresetFrom
 import type { Permission, Session, StoredUser } from "../types.js";
 import { asArray, asObject, optionalString, requiredString } from "./valueValidation.js";
 import { badRequest, notFound, throwHttp } from "../http/errors.js";
+import { LruCache } from "../lruCache.js";
 import type { StorageDatabase } from "./database.js";
 
 type UserRow = {
@@ -26,8 +27,7 @@ type CachedUserRow = {
   user: StoredUser;
 };
 
-const maxUserRowCacheEntries = 256;
-const userRowCache = new Map<string, CachedUserRow>();
+const userRowCache = new LruCache<string, CachedUserRow>(256);
 
 function badUserRequest(message: string): never {
   badRequest(message);
@@ -97,10 +97,6 @@ function userFromRow(row: UserRow): StoredUser {
     createdAt: row.created_at,
     updatedAt: row.updated_at
   });
-  if (userRowCache.size >= maxUserRowCacheEntries && !userRowCache.has(row.id)) {
-    const oldest = userRowCache.keys().next().value;
-    if (oldest !== undefined) userRowCache.delete(oldest);
-  }
   userRowCache.set(row.id, {
     username: row.username,
     passwordHash: row.password_hash,

@@ -1,5 +1,6 @@
 import { modrinthFetch } from "./modrinthClient.js";
 import { errorLogFields, logWarn } from "../logging.js";
+import { LruCache } from "../lruCache.js";
 import type { ModCompatibility, ModrinthProject, ModrinthVersion, ReleaseChannel } from "../types.js";
 
 const channelRank: Record<ReleaseChannel, number> = { release: 0, beta: 1, alpha: 2 };
@@ -51,13 +52,12 @@ const projectVersionsRefreshReuseMs = 60_000;
 const modrinthMetadataCacheMaxEntries = 500;
 const modrinthProjectVersionsCacheMaxEntries = 150;
 
-const projectCache = new Map<string, TimedCacheEntry<ModrinthProject>>();
+const projectCache = new LruCache<string, TimedCacheEntry<ModrinthProject>>(modrinthMetadataCacheMaxEntries);
 const projectRequestCache = new Map<string, Promise<ModrinthProject | undefined>>();
-const versionCache = new Map<string, TimedCacheEntry<ModrinthVersion>>();
+const versionCache = new LruCache<string, TimedCacheEntry<ModrinthVersion>>(modrinthMetadataCacheMaxEntries);
 const versionRequestCache = new Map<string, Promise<ModrinthVersion | undefined>>();
-const projectVersionsCache = new Map<string, TimedCacheEntry<ModrinthVersion[]>>();
+const projectVersionsCache = new LruCache<string, TimedCacheEntry<ModrinthVersion[]>>(modrinthProjectVersionsCacheMaxEntries);
 const projectVersionsRequestCache = new Map<string, Promise<ModrinthVersion[]>>();
-const cacheNextSweepAt = new WeakMap<Map<string, TimedCacheEntry<unknown>>, number>();
 
 function compactModrinthProject(project: ModrinthProject): ModrinthProject {
   const compacted: ModrinthProject = {};
@@ -91,45 +91,11 @@ export function resetModrinthMetadataCachesForTests() {
   versionRequestCache.clear();
   projectVersionsCache.clear();
   projectVersionsRequestCache.clear();
-  cacheNextSweepAt.delete(projectCache as Map<string, TimedCacheEntry<unknown>>);
-  cacheNextSweepAt.delete(versionCache as Map<string, TimedCacheEntry<unknown>>);
-  cacheNextSweepAt.delete(projectVersionsCache as Map<string, TimedCacheEntry<unknown>>);
 }
 
-function getBoundedCache<T>(cache: Map<string, TimedCacheEntry<T>>, key: string, now: number): T | undefined {
-  const cached = cache.get(key);
-  if (!cached || cached.expiresAt <= now) return undefined;
-  cache.delete(key);
-  cache.set(key, cached);
-  return cached.value;
-}
-
-function setBoundedCache<T>(
-  cache: Map<string, TimedCacheEntry<T>>,
-  key: string,
-  value: TimedCacheEntry<T>,
-  maxEntries = modrinthMetadataCacheMaxEntries,
-  now = Date.now()
-) {
-  const typedCache = cache as Map<string, TimedCacheEntry<unknown>>;
-  cache.delete(key);
-  cache.set(key, value);
-  if (cache.size > maxEntries) {
-    const nextSweep = cacheNextSweepAt.get(typedCache) ?? 0;
-    if (now >= nextSweep) {
-      let earliestExpiry = Number.POSITIVE_INFINITY;
-      for (const [entryKey, entry] of cache) {
-        if (entry.expiresAt <= now) cache.delete(entryKey);
-        else if (entry.expiresAt < earliestExpiry) earliestExpiry = entry.expiresAt;
-      }
-      cacheNextSweepAt.set(typedCache, earliestExpiry);
-    }
-    while (cache.size > maxEntries) {
-      const oldest = cache.keys().next().value as string | undefined;
-      if (oldest === undefined) break;
-      cache.delete(oldest);
-    }
-  }
+function freshValue<T>(cache: LruCache<string, TimedCacheEntry<T>>, key: string, now: number) {
+  const cached = cache.peek(key);
+  return cached && cached.expiresAt > now ? cache.get(key)!.value : undefined;
 }
 
 export function cacheModrinthVersions(versions: Iterable<ModrinthVersion>) {
@@ -138,13 +104,13 @@ export function cacheModrinthVersions(versions: Iterable<ModrinthVersion>) {
   for (const rawVersion of versions) {
     if (!rawVersion?.id) continue;
     const version = compactModrinthVersion(rawVersion);
-    setBoundedCache(versionCache, version.id, { value: version, expiresAt }, modrinthMetadataCacheMaxEntries, now);
+    versionCache.set(version.id, { value: version, expiresAt });
   }
 }
 
 async function fetchBulk<T>(ids: readonly string[], source: {
   endpoint: "projects" | "versions";
-  cache: Map<string, TimedCacheEntry<T>>;
+  cache: LruCache<string, TimedCacheEntry<T>>;
   requests: Map<string, Promise<T | undefined>>;
   ttlMs: number;
   compact: (raw: T) => T;
@@ -158,12 +124,12 @@ async function fetchBulk<T>(ids: readonly string[], source: {
   const missing: string[] = [];
   const now = Date.now();
   for (const id of new Set(ids.filter(Boolean))) {
-    const hit = source.forceRefresh ? undefined : getBoundedCache(cache, id, now);
+    const hit = source.forceRefresh ? undefined : freshValue(cache, id, now);
     if (hit) {
       resolved.set(id, hit);
       continue;
     }
-    const expired = cache.get(id);
+    const expired = cache.peek(id);
     if (expired) stale.set(id, expired.value);
     const inFlight = source.forceRefresh ? undefined : requests.get(id);
     if (inFlight) pending.set(id, inFlight);
@@ -181,7 +147,7 @@ async function fetchBulk<T>(ids: readonly string[], source: {
       const id = source.idOf(value);
       if (!id) continue;
       loaded.set(id, value);
-      setBoundedCache(cache, id, { value, expiresAt: loadedAt + source.ttlMs }, modrinthMetadataCacheMaxEntries, loadedAt);
+      cache.set(id, { value, expiresAt: loadedAt + source.ttlMs });
     }
     return loaded;
   };
@@ -215,9 +181,9 @@ async function fetchBulk<T>(ids: readonly string[], source: {
 
 export async function fetchProject(projectId: string): Promise<ModrinthProject> {
   const now = Date.now();
-  const hit = getBoundedCache(projectCache, projectId, now);
+  const hit = freshValue(projectCache, projectId, now);
   if (hit) return hit;
-  const cached = projectCache.get(projectId);
+  const cached = projectCache.peek(projectId);
   const pending = projectRequestCache.get(projectId);
   if (pending) {
     try {
@@ -234,7 +200,7 @@ export async function fetchProject(projectId: string): Promise<ModrinthProject> 
       const response = await modrinthFetch(url);
       const data = compactModrinthProject(await response.json() as ModrinthProject);
       const writeNow = Date.now();
-      setBoundedCache(projectCache, projectId, { value: data, expiresAt: writeNow + projectCacheTtlMs }, modrinthMetadataCacheMaxEntries, writeNow);
+      projectCache.set(projectId, { value: data, expiresAt: writeNow + projectCacheTtlMs });
       return data;
     } catch (error) {
       if (cached) return cached.value;
@@ -271,7 +237,7 @@ export async function fetchVersions(
 ): Promise<Map<string, ModrinthVersion>> {
   if (options.cacheOnly) {
     return new Map(versionIds.flatMap((id) => {
-      const cached = versionCache.get(id);
+      const cached = versionCache.peek(id);
       return cached ? [[id, cached.value] as const] : [];
     }));
   }
@@ -499,12 +465,10 @@ export async function fetchProjectVersions(projectId: string, filters?: { loader
   const loaders = filters ? compatibilityLoaders(filters) : [];
   const cacheKey = `${projectId}|${loaders.slice().sort().join(",")}|${filters?.minecraftVersion ?? ""}`;
   const now = Date.now();
-  const cached = projectVersionsCache.get(cacheKey);
+  const cached = projectVersionsCache.peek(cacheKey);
   const reuseUntil = cached ? cached.expiresAt - projectVersionsCacheTtlMs + projectVersionsRefreshReuseMs : 0;
   if (cached && (options.forceRefresh ? reuseUntil : cached.expiresAt) > now) {
-    projectVersionsCache.delete(cacheKey);
-    projectVersionsCache.set(cacheKey, cached);
-    return cached.value;
+    return projectVersionsCache.get(cacheKey)!.value;
   }
   const pending = projectVersionsRequestCache.get(cacheKey);
   if (pending) return pending;
@@ -525,9 +489,9 @@ export async function fetchProjectVersions(projectId: string, filters?: { loader
       const limit = Math.min(versions.length, modrinthMetadataCacheMaxEntries);
       for (let index = limit - 1; index >= 0; index -= 1) {
         const version = versions[index];
-        if (version.id) setBoundedCache(versionCache, version.id, { value: version, expiresAt }, modrinthMetadataCacheMaxEntries, writeNow);
+        if (version.id) versionCache.set(version.id, { value: version, expiresAt });
       }
-      setBoundedCache(projectVersionsCache, cacheKey, { value: versions, expiresAt }, modrinthProjectVersionsCacheMaxEntries, writeNow);
+      projectVersionsCache.set(cacheKey, { value: versions, expiresAt });
       return versions;
     } catch (error) {
       if (cached && !options.forceRefresh) return cached.value;

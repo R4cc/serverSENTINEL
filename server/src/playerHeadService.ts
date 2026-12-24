@@ -1,3 +1,4 @@
+import { LruCache } from "./lruCache.js";
 import type { SettingsRepository } from "./storage/settingsRepository.js";
 import type { PlayerHeadCacheEntry, PlayerHeadCacheRepository } from "./storage/playerHeadCacheRepository.js";
 
@@ -110,7 +111,7 @@ export class PlayerHeadService {
   private readonly backgroundQueue: QueueItem[] = [];
   private backgroundHead = 0;
   private readonly pending = new Map<string, QueueItem>();
-  private readonly hotCache = new Map<string, PlayerHeadCacheEntry>();
+  private readonly hotCache = new LruCache<string, PlayerHeadCacheEntry>(playerHeadHotCacheMaxEntries);
   private readonly controllers = new Set<AbortController>();
   private activeRequests = 0;
   private nextStartAt = 0;
@@ -162,14 +163,14 @@ export class PlayerHeadService {
     const key = cacheKey(name);
     if (!key) return undefined;
     const now = this.now();
-    const hot = this.getHotCached(key);
+    const hot = this.hotCache.get(key);
     if (hot) {
       if (hot.refreshAfter <= now) void this.enqueue(name, hot, "background");
       return hot.bytes;
     }
     const cached = this.options.cache.get(key, now);
     if (cached) {
-      this.setHotCached(cached);
+      this.hotCache.set(cached.key, cached);
       if (cached.refreshAfter <= now) void this.enqueue(name, cached, "background");
       return cached.bytes;
     }
@@ -203,23 +204,6 @@ export class PlayerHeadService {
   close() {
     this.cancelPending();
     this.hotCache.clear();
-  }
-
-  private getHotCached(key: string) {
-    const entry = this.hotCache.get(key);
-    if (!entry) return undefined;
-    this.hotCache.delete(key);
-    this.hotCache.set(key, entry);
-    return entry;
-  }
-
-  private setHotCached(entry: PlayerHeadCacheEntry) {
-    this.hotCache.delete(entry.key);
-    this.hotCache.set(entry.key, entry);
-    if (this.hotCache.size > playerHeadHotCacheMaxEntries) {
-      const oldest = this.hotCache.keys().next().value as string | undefined;
-      if (oldest !== undefined) this.hotCache.delete(oldest);
-    }
   }
 
   private maybeEnforceLimits(writtenBytes: number) {
@@ -365,7 +349,7 @@ export class PlayerHeadService {
         const refreshAfter = playerHeadRefreshAfter(item.key, now, item.cached);
         const etag = response.headers.get("etag") ?? item.cached.etag;
         this.options.cache.markRefreshed(item.key, now, refreshAfter, response.headers.get("etag") ?? undefined);
-        this.setHotCached({ ...item.cached, etag, fetchedAt: now, refreshAfter, lastAccessedAt: now });
+        this.hotCache.set(item.cached.key, { ...item.cached, etag, fetchedAt: now, refreshAfter, lastAccessedAt: now });
         this.markSuccess();
         return item.cached.bytes;
       }
@@ -396,7 +380,7 @@ export class PlayerHeadService {
         lastAccessedAt: now
       };
       this.options.cache.set(entry);
-      this.setHotCached(entry);
+      this.hotCache.set(entry.key, entry);
       this.maybeEnforceLimits(bytes.length);
       this.markSuccess();
       return bytes;

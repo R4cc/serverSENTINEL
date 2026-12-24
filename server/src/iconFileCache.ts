@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { LruCache } from "./lruCache.js";
 
 const cachedIconExtensions = [".webp", ".jpg", ".jpeg", ".png", ".gif"] as const;
 const maxExtensionHints = 4_096;
@@ -9,24 +10,10 @@ type ExtensionHint = {
   path: string;
 };
 
-const extensionHints = new Map<string, ExtensionHint>();
+const extensionHints = new LruCache<string, ExtensionHint>(maxExtensionHints);
 
-function isMissingPathError(error: unknown) {
+export function isMissingPathError(error: unknown) {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
-}
-
-function hintKey(directory: string, key: string) {
-  return `${directory}\0${key}`;
-}
-
-function rememberHint(cacheKey: string, hint: ExtensionHint) {
-  if (extensionHints.has(cacheKey)) {
-    extensionHints.delete(cacheKey);
-  } else if (extensionHints.size >= maxExtensionHints) {
-    const oldest = extensionHints.keys().next().value;
-    if (oldest !== undefined) extensionHints.delete(oldest);
-  }
-  extensionHints.set(cacheKey, hint);
 }
 
 export function cachedIconFilenames(key: string) {
@@ -34,7 +21,7 @@ export function cachedIconFilenames(key: string) {
 }
 
 export async function findCachedIconFile(directory: string, key: string) {
-  const cacheKey = hintKey(directory, key);
+  const cacheKey = `${directory}\0${key}`;
   const hint = extensionHints.get(cacheKey);
   if (hint) {
     try {
@@ -61,7 +48,7 @@ export async function findCachedIconFile(directory: string, key: string) {
   for (const probe of probes) {
     if (!probe) continue;
     if (!probe.ok) throw probe.error;
-    rememberHint(cacheKey, { filename: probe.filename, path: probe.path });
+    extensionHints.set(cacheKey, { filename: probe.filename, path: probe.path });
     return { filename: probe.filename, path: probe.path, mtimeMs: probe.mtimeMs };
   }
   return null;
