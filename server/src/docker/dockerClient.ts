@@ -14,7 +14,7 @@ const dockerHttpAgent = new http.Agent({
   keepAlive: true,
   keepAliveMsecs: 15_000,
   maxSockets: 64,
-  maxFreeSockets: 16,
+  maxFreeSockets: 64,
   scheduling: "lifo"
 });
 
@@ -76,6 +76,8 @@ async function dockerSocketRequest(
   const payload = options.payload;
   const statuses = okStatuses(expectedStatus);
   const maxBytes = options.maxBytes ?? config.dockerResponseMaxBytes;
+  // A read that started before a change must not answer a caller that asks after it.
+  if (method !== "GET") pendingReads.clear();
   // Only reads share the pool: repeating a mutation after a dead socket is unsafe.
   const send = (agent: http.Agent | false) => new Promise<Buffer>((resolveRequest, rejectRequest) => {
     const request = http.request(
@@ -130,7 +132,20 @@ async function dockerSocketRequest(
     if (payload !== undefined) request.write(payload);
     request.end();
   });
-  return send(method === "GET" ? dockerHttpAgent : false);
+  return method === "GET" ? send(dockerHttpAgent) : send(false).finally(() => pendingReads.clear());
+}
+
+const pendingReads = new Map<string, Promise<Buffer>>();
+
+function sharedRead(path: string, expectedStatus: number | number[]) {
+  const key = `${expectedStatus} ${path}`;
+  const pending = pendingReads.get(key);
+  if (pending) return pending;
+  const read = dockerSocketRequest("GET", path, expectedStatus).finally(() => {
+    if (pendingReads.get(key) === read) pendingReads.delete(key);
+  });
+  pendingReads.set(key, read);
+  return read;
 }
 
 export async function dockerRequest<T>(
@@ -140,7 +155,10 @@ export async function dockerRequest<T>(
   signal?: AbortSignal,
   timeoutMs?: number
 ): Promise<T> {
-  return dockerJsonBody<T>((await dockerSocketRequest(method, path, expectedStatus, { signal, timeoutMs })).toString("utf8"));
+  const body = method === "GET" && !signal && timeoutMs === undefined
+    ? await sharedRead(path, expectedStatus)
+    : await dockerSocketRequest(method, path, expectedStatus, { signal, timeoutMs });
+  return dockerJsonBody<T>(body.toString("utf8"));
 }
 
 export async function dockerBufferRequest(method: "GET" | "POST", path: string, expectedStatus: number | number[] = 200, timeoutMs = 15000, signal?: AbortSignal, maxBytes?: number) {

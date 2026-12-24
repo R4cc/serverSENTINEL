@@ -176,11 +176,11 @@ describe("ZIP extraction", () => {
     const index = await indexZipArchive(archive, { maxEntries: 10, maxExpandedBytes: 1024 * 1024 });
     expect(index.entries.filter((entry) => entry.type === "file")).toHaveLength(10);
   });
-  it("rejects a member whose bytes do not match its CRC-32", async () => {
+  it.each([1, 10_000])("rejects a member whose bytes do not match its CRC-32 (payload x%i)", async (copies) => {
     const root = await temporaryRoot();
     const archivePath = join(root, "corrupt.zip");
     const zip = new ZipFile();
-    zip.addBuffer(Buffer.from("integrity-check-payload"), "data.txt", { compress: false });
+    zip.addBuffer(Buffer.from("integrity-check-payload".repeat(copies)), "data.txt", { compress: false });
     zip.end();
     await pipeline(zip.outputStream, createWriteStream(archivePath));
     const bytes = await readFile(archivePath);
@@ -243,17 +243,17 @@ describe("ZIP extraction", () => {
     })).rejects.toThrow("CRC-32");
   });
 
-  it("rejects a member that inflates to more bytes than it declares", async () => {
+  it.each([5000, 500_000])("rejects a member that inflates to more bytes than it declares (%i bytes)", async (length) => {
     const root = await temporaryRoot();
     const archivePath = join(root, "lying.zip");
-    await writeZip(archivePath, [{ name: "data.txt", content: "x".repeat(5000) }]);
+    await writeZip(archivePath, [{ name: "data.txt", content: "x".repeat(length) }]);
     const bytes = await readFile(archivePath);
-    bytes.writeUInt32LE(100, bytes.indexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
+    bytes.writeUInt32LE(length - 100, bytes.indexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
     await writeFile(archivePath, bytes);
 
     await expect(extractZipArchive({ archivePath, destinationPath: join(root, "out"), conflictPolicy: "replace", limits }))
       .rejects.toThrow("size mismatch");
-    await expect(readZipEntryBuffer(archivePath, "data.txt", 1000, limits)).rejects.toThrow("size mismatch");
+    await expect(readZipEntryBuffer(archivePath, "data.txt", length, limits)).rejects.toThrow("size mismatch");
   });
 
   it("extracts many nested files concurrently and verifies readZipEntryBuffer limits", async () => {

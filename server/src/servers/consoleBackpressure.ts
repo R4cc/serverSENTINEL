@@ -15,7 +15,8 @@ type CachedLogBatch = {
   payload: string;
 };
 
-const serializedLogBatchCache = new WeakMap<ConsoleLine, CachedLogBatch>();
+// Replaced after every shared flush: the ring keeps the leading lines, and so every payload, for hours.
+let serializedLogBatchCache = new WeakMap<ConsoleLine, CachedLogBatch>();
 
 function serializeLogBatch(epoch: ConsoleEpoch, lines: readonly ConsoleLine[]): string {
   const first = lines[0];
@@ -59,6 +60,7 @@ function scheduleBucketFlush(batchMs: number, flushFn: () => void) {
       current.timer = undefined;
       sharedFlushBuckets.delete(batchMs);
       for (const run of current.pending) run();
+      serializedLogBatchCache = new WeakMap();
     }, batchMs);
     bucket.timer.unref?.();
   }

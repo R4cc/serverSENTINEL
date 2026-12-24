@@ -43,20 +43,6 @@ describe("timeline chart option scheduling", () => {
     scheduler.finishInteraction();
     expect(apply).not.toHaveBeenCalled();
   });
-
-  it("skips redundant setOption calls for the same option reference", () => {
-    const apply = vi.fn();
-    const scheduler = createChartOptionScheduler(apply);
-    const option = { xAxis: { min: 0, max: 100 } } satisfies EChartsCoreOption;
-
-    scheduler.update(option);
-    scheduler.update(option);
-    expect(apply).toHaveBeenCalledTimes(1);
-
-    scheduler.cancel();
-    scheduler.update(option);
-    expect(apply).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe("timeline chart interaction tracking", () => {

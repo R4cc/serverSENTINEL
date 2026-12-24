@@ -447,32 +447,12 @@ export function createTransferChunkEncoder(id: string) {
   };
 }
 
-let lastDecodedUuid0 = 0;
-let lastDecodedUuid1 = 0;
-let lastDecodedUuid2 = 0;
-let lastDecodedUuid3 = 0;
-let lastDecodedUuidId = "";
-
 export function decodeTransferChunk(frame: Buffer) {
   if (frame.byteLength < 17 || frame[0] !== 0x01 || frame.byteLength > 17 + nodeProtocolTransferChunkBytes) {
     throw new Error("Invalid binary transfer frame");
   }
-  const u0 = frame.readUInt32BE(1);
-  const u1 = frame.readUInt32BE(5);
-  const u2 = frame.readUInt32BE(9);
-  const u3 = frame.readUInt32BE(13);
-  let id: string;
-  if (lastDecodedUuidId && u0 === lastDecodedUuid0 && u1 === lastDecodedUuid1 && u2 === lastDecodedUuid2 && u3 === lastDecodedUuid3) {
-    id = lastDecodedUuidId;
-  } else {
-    const hex = frame.subarray(1, 17).toString("hex");
-    id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-    lastDecodedUuid0 = u0;
-    lastDecodedUuid1 = u1;
-    lastDecodedUuid2 = u2;
-    lastDecodedUuid3 = u3;
-    lastDecodedUuidId = id;
-  }
+  const hex = frame.subarray(1, 17).toString("hex");
+  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   return { id, payload: frame.subarray(17) };
 }
 

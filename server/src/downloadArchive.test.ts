@@ -148,6 +148,46 @@ describe("exportCompression and streaming ZIP writer", () => {
     await expect(pipeline(stream, createWriteStream(archivePath))).rejects.toThrow("unexpected number of bytes");
   });
 
+  it("streams a member that turned out much larger than declared", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "grown.zip");
+    const grown = Buffer.from("log line\n".repeat(50_000));
+    const contents: Record<string, Buffer> = { "a.txt": Buffer.from("a"), "grown.log": grown, "b.txt": Buffer.from("b") };
+    const entries = Object.keys(contents).map((name): FileArchiveEntry => ({ sourcePath: name, archivePath: name, type: "file", size: 1 }));
+    await pipeline(
+      createZipArchiveStream(entries, async (entry) => Readable.from([contents[entry.sourcePath]]), { compressionLevel: 6, sizesMayChange: true }),
+      createWriteStream(archivePath)
+    );
+
+    const limits = { maxEntries: 10, maxExpandedBytes: 1024 * 1024 };
+    for (const [name, content] of Object.entries(contents)) {
+      expect(await readZipEntryBuffer(archivePath, name, 1024 * 1024, limits)).toEqual(content);
+    }
+  });
+
+  it("opens only small, allowed members early and releases them on abort", async () => {
+    const entry = (name: string, size = 1): FileArchiveEntry => ({ sourcePath: name, archivePath: name, type: "file", size });
+    const entries = [entry("stuck"), entry("early-1"), entry("early-2"), entry("large", 10_000_000), entry("early-3")];
+    const opened = new Map<string, Readable>();
+    const open = async ({ sourcePath }: FileArchiveEntry) => {
+      const stream = new Readable({ read() {} });
+      opened.set(sourcePath, stream);
+      return stream;
+    };
+
+    const local = createZipArchiveStream(entries, open, { readAhead: () => true });
+    await expect.poll(() => [...opened.keys()]).toEqual(["stuck", "early-1", "early-2"]);
+    local.destroy();
+    await expect.poll(() => [...opened.values()].map((stream) => stream.destroyed)).toEqual([true, true, true]);
+
+    opened.clear();
+    const remote = createZipArchiveStream(entries, open);
+    await expect.poll(() => opened.size).toBe(1);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect([...opened.keys()]).toEqual(["stuck"]);
+    remote.destroy();
+  });
+
   it("handles large multi-hundred-file trees end-to-end with high throughput and exact integrity", async () => {
     const root = await temporaryRoot();
     const sourceDir = join(root, "source");

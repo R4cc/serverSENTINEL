@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type {
   ResourceStatsSample
 } from "./resourceStatsCollector.js";
@@ -315,7 +316,27 @@ function aggregate(points: ServerTimelineResourcePoint[], maxPoints: number) {
   return output;
 }
 
-export function timelineResourcePoints(samples: ResourceStatsSample[], from: number, to: number, maxPoints: number, fallbackCpuCapacityCores?: number) {
+const samplesPerTurn = 5_000;
+
+export function timelineResourcePoints(...input: Parameters<typeof resourcePointSteps>) {
+  const steps = resourcePointSteps(...input);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same points, letting other work run between slices of a wide window. */
+export async function timelineResourcePointsPaged(...input: Parameters<typeof resourcePointSteps>) {
+  const steps = resourcePointSteps(...input);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await nextTurn();
+  }
+}
+
+function* resourcePointSteps(samples: ResourceStatsSample[], from: number, to: number, maxPoints: number, fallbackCpuCapacityCores?: number): Generator<void, ServerTimelineResourcePoint[]> {
   const output: ServerTimelineResourcePoint[] = [];
   let cpuCapacityCores = fallbackCpuCapacityCores;
   for (let index = samples.length - 1; index >= 0; index -= 1) {
@@ -334,6 +355,7 @@ export function timelineResourcePoints(samples: ResourceStatsSample[], from: num
     const sample = samples[index];
     const previous = samples[index - 1];
     if (sample.sampledAt > to) break;
+    if (index > 0 && index % samplesPerTurn === 0) yield;
     const containsLongGap = Boolean(previous && sample.sampledAt - previous.sampledAt > gapThresholdMs);
     const running = sample.available && sample.running;
     if (containsLongGap || !running) {

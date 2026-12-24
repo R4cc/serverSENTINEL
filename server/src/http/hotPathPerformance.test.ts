@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 describe("static frontend and icon cache hot paths", () => {
-  it("serves preloaded SPA index.html variants with ETag/304 negotiation and preserves API 404s", async () => {
+  it("serves SPA index.html variants with ETag/304 negotiation, follows a rebuild, and preserves API 404s", async () => {
     const dist = await mkdtemp(join(tmpdir(), "serversentinel-static-hot-"));
     temporaryDirectories.push(dist);
     const html = "<!doctype html><html><body><div id='root'>serverSENTINEL</div></body></html>";
@@ -37,7 +37,7 @@ describe("static frontend and icon cache hot paths", () => {
       expect(brResponse.statusCode).toBe(200);
       expect(brResponse.headers["content-encoding"]).toBe("br");
       expect(brResponse.headers["cache-control"]).toBe(htmlCacheControl);
-      expect(brResponse.headers.vary).toBe("Accept-Encoding");
+      expect(String(brResponse.headers.vary).toLowerCase()).toBe("accept-encoding");
       expect(brResponse.rawPayload.equals(br)).toBe(true);
 
       const notModified = await app.inject({
@@ -68,6 +68,11 @@ describe("static frontend and icon cache hot paths", () => {
       expect(headResponse.statusCode).toBe(200);
       expect(headResponse.rawPayload.byteLength).toBe(0);
       expect(Number(headResponse.headers["content-length"])).toBe(Buffer.byteLength(html));
+
+      const rebuilt = brotliCompressSync(Buffer.from(html.replace("serverSENTINEL", "rebuilt")));
+      await writeFile(join(dist, "index.html.br"), rebuilt);
+      const afterRebuild = await app.inject({ method: "GET", url: "/servers/abc/console", headers: { "accept-encoding": "br" } });
+      expect(afterRebuild.rawPayload.equals(rebuilt)).toBe(true);
 
       const api404 = await app.inject({ method: "GET", url: "/api/does-not-exist" });
       expect(api404.statusCode).toBe(404);

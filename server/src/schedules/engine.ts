@@ -419,25 +419,11 @@ const minecraftStartupCompletePattern = /Done \([^)]+\)! For help, type ["']help
 const scheduleStartupTimeoutMs = 10 * 60_000;
 
 function latestStartupCompleteLine(text: string | undefined) {
-  if (!text) return undefined;
-  let end = text.length;
-  while (end > 0) {
-    let start = end - 1;
-    while (start >= 0) {
-      const code = text.charCodeAt(start);
-      if (code === 10 || code === 13) break;
-      start -= 1;
-    }
-    const line = text.slice(start + 1, end);
-    if (line.length > 0 && minecraftStartupCompletePattern.test(line)) {
-      return line.trim();
-    }
-    end = start;
-    if (end > 0 && text.charCodeAt(end) === 10 && text.charCodeAt(end - 1) === 13) {
-      end -= 1;
-    }
-  }
-  return undefined;
+  return text
+    ?.replace(/\r\n?/g, "\n")
+    .split("\n")
+    .findLast((line) => minecraftStartupCompletePattern.test(line))
+    ?.trim();
 }
 
 export function scheduleStartupWasValidated(before: string | undefined, after: string | undefined) {
@@ -639,40 +625,11 @@ export function resumeWaitingScheduleExecutions(operations: readonly OperationRe
 }
 
 const sameWallMinuteWindowMs = 2 * 60 * 60 * 1000;
-let cachedMinuteBucket = -1;
-let cachedMinuteTimeZone = "";
-let cachedRunKey = "";
-let cachedCronLocalMinute = "";
-const cachedCronMatches = new Map<string, boolean>();
-
-function minuteRunKeyFor(now: Date, timeZone: string) {
-  const bucket = Math.floor(now.getTime() / 60_000);
-  if (bucket === cachedMinuteBucket && timeZone === cachedMinuteTimeZone) {
-    return cachedRunKey;
-  }
-  cachedRunKey = timeZoneMinuteKey(now, timeZone);
-  cachedMinuteBucket = bucket;
-  cachedMinuteTimeZone = timeZone;
-  return cachedRunKey;
-}
-
-function cronMatchesForMinute(cron: string, now: Date, localMinuteKey: string) {
-  if (localMinuteKey !== cachedCronLocalMinute) {
-    cachedCronLocalMinute = localMinuteKey;
-    cachedCronMatches.clear();
-  }
-  const cached = cachedCronMatches.get(cron);
-  if (cached !== undefined) return cached;
-  const matched = cronMatches(cron, now);
-  cachedCronMatches.set(cron, matched);
-  return matched;
-}
 
 export async function tickSchedules() {
   const now = new Date();
   const nowMs = now.getTime();
-  const runKey = minuteRunKeyFor(now, config.timeZone);
-  const localMinuteKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
+  const runKey = timeZoneMinuteKey(now, config.timeZone);
   const servers = await listManagedServers();
   for (const server of servers) {
     const schedules = server.schedules;
@@ -687,7 +644,7 @@ export async function tickSchedules() {
         && timeZoneMinuteKey(new Date(lastRunMs), config.timeZone) === runKey;
       if (alreadyRanThisWallMinute) continue;
       try {
-        if (!cronMatchesForMinute(schedule.cron, now, localMinuteKey)) continue;
+        if (!cronMatches(schedule.cron, now)) continue;
       } catch {
         logWarn({ ...serverLogFields(server), scheduleId: schedule.id, cron: schedule.cron, reason: "invalid_cron" }, "Schedule skipped");
         continue;

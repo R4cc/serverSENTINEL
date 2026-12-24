@@ -59,3 +59,27 @@ describe("resource stats slices", () => {
     expect(repository.latestPerSlice("a", 0, 10_000, 96)).toEqual([sample(5_000, 1, [10])]);
   });
 });
+
+describe("paged resource stats ranges", () => {
+  it("returns the same samples as a single read across page boundaries", async () => {
+    const history = Array.from({ length: 4_100 }, (_, index) => sample(1_000 + index * 5, index % 7, [index]));
+    const repository = repositoryWith({ a: history, b: [sample(1_000, 1, [1])] });
+    const at = (index: number) => history[index].sampledAt;
+    for (const [from, to] of [[at(0), at(4_099)], [at(1), at(2_000)], [at(1), at(2_001)], [at(50) + 1, at(4_050)], [at(4_099) + 1, at(4_099) + 9], [0, 10]]) {
+      for (const includePrevious of [false, true]) {
+        expect(await repository.listRangePaged("a", from, to, includePrevious)).toEqual(repository.listRange("a", from, to, includePrevious));
+      }
+    }
+  });
+
+  it("lets other work run while a wide window is read", async () => {
+    const repository = repositoryWith({ a: Array.from({ length: 4_100 }, (_, index) => sample(index, 1, [])) });
+    let turns = 0;
+    let reading = true;
+    const count = () => { if (reading) { turns += 1; setImmediate(count); } };
+    setImmediate(count);
+    await repository.listRangePaged("a", 0, 5_000);
+    reading = false;
+    expect(turns).toBeGreaterThanOrEqual(2);
+  });
+});

@@ -1,7 +1,6 @@
 import type { PlayerSnapshot, PlayerSnapshotErrorCode } from "./types.js";
 import type { ManagedServer } from "./types.js";
 import type { NodeRuntime } from "./nodes/types.js";
-import { forEachSettled } from "./core.js";
 
 export type PlayerObservation =
   | {
@@ -53,8 +52,6 @@ function unavailable(code: PlayerSnapshotErrorCode, message: string, attemptedAt
 function validTimestamp(value: unknown) {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
-
-const pollConcurrency = 8;
 
 const allowedUnavailableCodes = new Set<PlayerSnapshotErrorCode>([
   "NODE_UNAVAILABLE",
@@ -169,7 +166,7 @@ export class PlayerSnapshotCoordinator {
     for (const serverId of this.generations.keys()) {
       if (!serverIds.has(serverId)) this.generations.delete(serverId);
     }
-    await forEachSettled(servers, pollConcurrency, (server) => this.collect(server));
+    await Promise.allSettled(servers.map((server) => this.collect(server)));
   }
 
   collect(server: ManagedServer) {
@@ -186,7 +183,7 @@ export class PlayerSnapshotCoordinator {
 
   async snapshots(servers: ManagedServer[]) {
     const missing = servers.filter((server) => !this.snapshotsByServer.has(server.id));
-    await forEachSettled(missing, pollConcurrency, (server) => this.collect(server));
+    await Promise.allSettled(missing.map((server) => this.collect(server)));
     return Object.fromEntries(servers.map((server) => [server.id, this.snapshotsByServer.get(server.id)
       ?? unavailable("NODE_UNAVAILABLE", "Player data has not been collected yet")]));
   }

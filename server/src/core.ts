@@ -2,7 +2,7 @@ import { type Stats, constants as fsConstants } from "node:fs";
 import { lstat, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 import { httpError } from "./http/errors.js";
 
 export type ServerPathScope = {
@@ -51,21 +51,13 @@ function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string)
 }
 
 export const bulkStreamHighWaterMark = 256 * 1024;
+/** Up to this size, reading a file in one call is cheaper than setting up a stream for it. */
+export const wholeFileReadBytes = 64 * 1024;
 
 const nameCollator = new Intl.Collator();
 
 export function compareNames(left: string, right: string) {
   return nameCollator.compare(left, right);
-}
-
-export async function forEachSettled<T>(items: readonly T[], limit: number, work: (item: T) => Promise<unknown>) {
-  await mapWithConcurrency(items, limit, async (item) => {
-    try {
-      await work(item);
-    } catch {
-      return;
-    }
-  });
 }
 
 export async function mapWithConcurrency<T, R>(
@@ -102,7 +94,18 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function realServerDir(server: ServerPathScope) {
+// Only lookups still in flight are shared, so a root swapped afterwards is always seen.
+const realServerDirLookups = new Map<string, Promise<string>>();
+
+function realServerDir(server: ServerPathScope) {
+  const pending = realServerDirLookups.get(server.serverDir);
+  if (pending) return pending;
+  const lookup = resolveRealServerDir(server).finally(() => realServerDirLookups.delete(server.serverDir));
+  realServerDirLookups.set(server.serverDir, lookup);
+  return lookup;
+}
+
+async function resolveRealServerDir(server: ServerPathScope) {
   const [linkResult, realResult] = await Promise.allSettled([
     lstat(server.serverDir),
     realpath(server.serverDir)
@@ -277,6 +280,14 @@ export async function openContainedReadStream(target: string): Promise<{ stream:
   try {
     stats = await handle.stat();
     if (!stats.isFile()) notRegularFileRefusal();
+    if (stats.size > 0 && stats.size <= wholeFileReadBytes) {
+      const buffer = Buffer.allocUnsafe(stats.size);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead === buffer.length) {
+        await handle.close();
+        return { stream: Readable.from(buffer, { objectMode: false }), size: stats.size, mtime: stats.mtime };
+      }
+    }
   } catch (error) {
     await handle.close();
     throw error;

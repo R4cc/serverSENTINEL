@@ -45,7 +45,6 @@ export type TimelineDataZoomEvent = {
 export function createChartOptionScheduler(apply: (option: EChartsCoreOption) => void) {
   let interacting = false;
   let pending: EChartsCoreOption | undefined;
-  let lastApplied: EChartsCoreOption | undefined;
   return {
     startInteraction() {
       interacting = true;
@@ -55,8 +54,6 @@ export function createChartOptionScheduler(apply: (option: EChartsCoreOption) =>
         pending = option;
         return;
       }
-      if (option === lastApplied) return;
-      lastApplied = option;
       apply(option);
     },
     finishInteraction() {
@@ -64,14 +61,11 @@ export function createChartOptionScheduler(apply: (option: EChartsCoreOption) =>
       if (!pending) return;
       const next = pending;
       pending = undefined;
-      if (next === lastApplied) return;
-      lastApplied = next;
       apply(next);
     },
     cancel() {
       interacting = false;
       pending = undefined;
-      lastApplied = undefined;
     }
   };
 }

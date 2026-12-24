@@ -1,7 +1,6 @@
 import type { ManagedServer } from "./types.js";
 import type { NodeRuntime } from "./nodes/types.js";
 import type { ResourceStatsRepository } from "./storage/resourceStatsRepository.js";
-import { forEachSettled } from "./core.js";
 
 export type ResourceStatsSample = {
   available: boolean;
@@ -25,7 +24,6 @@ type ResourceStatsHistory = {
 };
 
 const defaultHistoryWindowMs = 60 * 60 * 1000;
-const pollConcurrency = 8;
 
 type CollectorOptions = {
   pollMs: number;
@@ -115,7 +113,7 @@ export class ResourceStatsCollector {
     if (this.closed) return;
     const servers = await this.options.readServers();
     if (this.closed) return;
-    await forEachSettled(servers, pollConcurrency, (server) => this.collectServer(server));
+    await Promise.allSettled(servers.map((server) => this.collectServer(server)));
   }
 
   async collectServer(server: ManagedServer) {

@@ -56,6 +56,25 @@ describe("RuntimeStateCoordinator", () => {
     expect(setLifecycle).not.toHaveBeenCalled();
   });
 
+  it("does not recover a server the user stopped while other servers were slow to answer", async () => {
+    const crashed = { ...server("running"), id: "crashed", crashNextRetryAt: new Date(0).toISOString() };
+    const slow = Array.from({ length: 20 }, (_, index) => ({ ...server("running"), id: `slow-${index}` }));
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const restoreServer = vi.fn(async (_server: ManagedServer) => status(true));
+    const coordinator = new RuntimeStateCoordinator({
+      readServers: async () => [...slow, crashed],
+      serverStatus: async () => { await pending; return status(false); },
+      connectionEpoch: async () => "local", restoreServer, setLifecycle: vi.fn(), setRuntimeIntent: vi.fn()
+    });
+    const poll = coordinator.poll();
+    await Promise.resolve();
+    coordinator.noteStopped(crashed.id);
+    release();
+    await poll;
+    expect(restoreServer.mock.calls.map(([restored]) => restored.id)).not.toContain(crashed.id);
+  });
+
   it("does not persist recovery failure after shutdown", async () => {
     const managed = { ...server("running"), crashNextRetryAt: new Date(0).toISOString() };
     let reject!: (error: Error) => void;

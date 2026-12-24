@@ -1715,7 +1715,7 @@ async function prepareBinaryDownload(message: NodeTransferStartMessage) {
     const stream = createZipArchiveStream(entries, async (entry) => {
       if (entry.archivePath === EXPORT_MANIFEST_ENTRY) return Readable.from([manifestBuffer]);
       return (await openContainedReadStream(await inside(server, entry.sourcePath))).stream;
-    }, { compressionLevel: exportArchiveCompressionLevel });
+    }, { compressionLevel: exportArchiveCompressionLevel, readAhead: () => true });
     return { filename: safeArchiveFilename(String(payload.filename ?? "serversentinel-export.zip")), size: undefined, stream };
   }
   throw new Error(`Unsupported download transfer ${message.command}`);

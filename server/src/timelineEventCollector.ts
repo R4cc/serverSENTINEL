@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ManagedServer, ServerEvent } from "./types.js";
 import type { TimelineEventsRepository } from "./storage/timelineEventsRepository.js";
-import { forEachSettled } from "./core.js";
 
 type RecentLogs = { text?: string; source?: ServerEvent["source"] };
 
@@ -17,7 +16,6 @@ type TimelineEventCollectorOptions = {
 };
 
 const futureEventToleranceMs = 5 * 60 * 1000;
-const pollConcurrency = 8;
 
 export type ServerLogObserver = (input: {
   server: ManagedServer;
@@ -93,7 +91,7 @@ export class TimelineEventCollector {
           if (!activeIds.has(serverId)) this.lastProcessed.delete(serverId);
         }
       }
-      await forEachSettled(servers, pollConcurrency, (server) => this.collectServer(server));
+      await Promise.allSettled(servers.map((server) => this.collectServer(server)));
       if (!this.closed) this.options.repository.prune(Date.now() - this.options.retentionMs);
     } catch (error) {
       this.options.onError?.(error);

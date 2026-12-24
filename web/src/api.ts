@@ -37,35 +37,23 @@ async function apiErrorFromResponse(response: Response, fallback?: string) {
   return new ApiError(message, response.status, code, details);
 }
 
-export type ApiRequestInit = RequestInit & { timeoutMs?: number; dedupe?: boolean };
+export type ApiRequestInit = RequestInit & { timeoutMs?: number };
 
-type InFlightGetEntry = {
-  controller: AbortController;
-  promise: Promise<unknown>;
-  activeCallers: number;
-};
-
-const inFlightGets = new Map<string, InFlightGetEntry>();
-
-function toApiRequestError(error: unknown) {
-  if (error instanceof ApiError) return error;
-  if (error instanceof DOMException && error.name === "TimeoutError") {
-    return new ApiError("The panel did not respond before the request deadline. Try again.", 0, "REQUEST_TIMEOUT");
-  }
-  if (error instanceof DOMException && error.name === "AbortError") {
-    return new Error("The request was cancelled.");
-  }
-  return new Error("Could not reach the serverSENTINEL backend. Check that the panel is running and try again.");
-}
-
-async function executeApiFetch<T>(
-  path: string,
-  requestInit: RequestInit,
-  headers: Record<string, string>,
-  signal: AbortSignal | undefined
-): Promise<T> {
+export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
+  const { timeoutMs = (!init?.method || init.method.toUpperCase() === "GET") ? 30_000 : undefined, ...requestInit } = init ?? {};
+  const multipartBody = typeof FormData !== "undefined" && init?.body instanceof FormData;
+  const headers = {
+    "X-Requested-With": "XMLHttpRequest",
+    ...(init?.body === undefined || multipartBody ? {} : { "Content-Type": "application/json" }),
+    ...(init?.headers as Record<string, string> | undefined)
+  };
+  let response: Response;
   try {
-    const response = await fetch(path, {
+    const timeoutSignal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
+    const signal = timeoutSignal && requestInit.signal
+      ? AbortSignal.any([requestInit.signal, timeoutSignal])
+      : timeoutSignal ?? requestInit.signal;
+    response = await fetch(path, {
       ...requestInit,
       headers,
       credentials: "same-origin",
@@ -89,127 +77,13 @@ async function executeApiFetch<T>(
       throw new ApiError("The panel returned an invalid response. Try again.", response.status, "INVALID_RESPONSE");
     }
   } catch (error) {
-    throw toApiRequestError(error);
-  }
-}
-
-function canDedupeGet(init: ApiRequestInit | undefined, isGet: boolean) {
-  if (!isGet || init?.dedupe === false) return false;
-  if (init?.body !== undefined || init?.headers !== undefined) return false;
-  if (init?.cache !== undefined || init?.mode !== undefined || init?.credentials !== undefined) return false;
-  return true;
-}
-
-function attachToInFlightGet<T>(
-  path: string,
-  entry: InFlightGetEntry,
-  callerSignal: AbortSignal | undefined,
-  timeoutMs: number | undefined
-): Promise<T> {
-  entry.activeCallers += 1;
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-    const cleanup = () => {
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
-        timeoutId = undefined;
-      }
-      callerSignal?.removeEventListener("abort", onCallerAbort);
-    };
-
-    const detachCaller = (reason: unknown) => {
-      entry.activeCallers -= 1;
-      if (entry.activeCallers <= 0) {
-        if (inFlightGets.get(path) === entry) inFlightGets.delete(path);
-        entry.controller.abort(reason);
-      }
-    };
-
-    const onCallerAbort = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      detachCaller(callerSignal?.reason ?? new DOMException("Aborted", "AbortError"));
-      reject(new Error("The request was cancelled."));
-    };
-
-    if (callerSignal) {
-      if (callerSignal.aborted) {
-        onCallerAbort();
-        return;
-      }
-      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    if (error instanceof ApiError) throw error;
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ApiError("The panel did not respond before the request deadline. Try again.", 0, "REQUEST_TIMEOUT");
     }
-
-    if (timeoutMs !== undefined) {
-      timeoutId = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        const timeoutReason = new DOMException("Timed out", "TimeoutError");
-        detachCaller(timeoutReason);
-        reject(new ApiError("The panel did not respond before the request deadline. Try again.", 0, "REQUEST_TIMEOUT"));
-      }, timeoutMs);
-    }
-
-    entry.promise.then(
-      (value) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve(value as T);
-      },
-      (error) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(error);
-      }
-    );
-  });
-}
-
-export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
-  const isGet = !init?.method || init.method.toUpperCase() === "GET";
-  if (!isGet && inFlightGets.size > 0) {
-    inFlightGets.clear();
-  }
-  const { timeoutMs = isGet ? 30_000 : undefined, dedupe: _dedupe, ...requestInit } = init ?? {};
-  const multipartBody = typeof FormData !== "undefined" && init?.body instanceof FormData;
-  const headers = {
-    "X-Requested-With": "XMLHttpRequest",
-    ...(init?.body === undefined || multipartBody ? {} : { "Content-Type": "application/json" }),
-    ...(init?.headers as Record<string, string> | undefined)
-  };
-
-  if (canDedupeGet(init, isGet)) {
-    if (requestInit.signal?.aborted) {
+    if (error instanceof DOMException && error.name === "AbortError") {
       throw new Error("The request was cancelled.");
     }
-    let entry = inFlightGets.get(path);
-    if (!entry) {
-      const controller = new AbortController();
-      const { signal: _callerSignal, ...sharedInit } = requestInit;
-      const promise = executeApiFetch<T>(path, sharedInit, headers, controller.signal).finally(() => {
-        if (inFlightGets.get(path) === entry) inFlightGets.delete(path);
-      });
-      promise.catch(() => undefined);
-      entry = { controller, promise, activeCallers: 0 };
-      inFlightGets.set(path, entry);
-    }
-    return attachToInFlightGet<T>(path, entry, requestInit.signal ?? undefined, timeoutMs);
-  }
-
-  const timeoutSignal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
-  const signal = timeoutSignal && requestInit.signal
-    ? AbortSignal.any([requestInit.signal, timeoutSignal])
-    : timeoutSignal ?? requestInit.signal;
-  try {
-    return await executeApiFetch<T>(path, requestInit, headers, signal ?? undefined);
-  } finally {
-    // A read that started while the mutation ran may predate its effect.
-    if (!isGet) inFlightGets.clear();
+    throw new Error("Could not reach the serverSENTINEL backend. Check that the panel is running and try again.");
   }
 }

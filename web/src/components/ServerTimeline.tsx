@@ -634,7 +634,7 @@ function readTimelinePalette(element: HTMLElement): TimelinePalette {
 function useTimelinePresentation(panelRef: React.RefObject<HTMLElement | null>) {
   const [palette, setPalette] = useState(defaultTimelinePalette);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
     const update = () => {
@@ -665,6 +665,7 @@ function PlayerSessionSectionContent({
   gridLeft,
   playerHeadSourceFor,
   interacting,
+  measured,
   onDataZoom,
   onInteractionChange,
   onPointerEnter,
@@ -680,6 +681,7 @@ function PlayerSessionSectionContent({
   gridLeft: number;
   playerHeadSourceFor?: (player: string) => string;
   interacting: boolean;
+  measured: boolean;
   onDataZoom: (event: TimelineDataZoomEvent) => void;
   onInteractionChange: (interacting: boolean) => void;
   onPointerEnter: React.PointerEventHandler<HTMLElement>;
@@ -773,12 +775,12 @@ function PlayerSessionSectionContent({
             className={`serverTimelinePlayerChart${expanded ? " is-expanded" : ""}`}
             style={{ height: playerTimelineChartHeight(lanes.length, expanded) }}
           >
-            <EChartsCanvas
+            {measured ? <EChartsCanvas
               option={option}
               onDataZoom={handleDataZoom}
               onInteractionChange={onInteractionChange}
               onWheel={onWheel}
-            />
+            /> : <div className="serverTimelineEChart" />}
           </div>
         </>
       ) : (
@@ -843,7 +845,9 @@ export function ServerTimeline({
   const [clockNow, setClockNow] = useState(Date.now());
   const [selectedCluster, setSelectedCluster] = useState<MarkerCluster | null>(null);
   const [annotationRailWidth, setAnnotationRailWidth] = useState(1_000);
-  const [visualizationWidth, setVisualizationWidth] = useState(1_400);
+  // Null until measured, before the first paint; charts wait so each is laid out once.
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const visualizationWidth = measuredWidth ?? 1_400;
   const [hoverTooltip, setHoverTooltip] = useState<TimelineHoverTooltip | null>(null);
   const [chartInteracting, setChartInteracting] = useState(false);
   const [enabled, setEnabled] = useState<Record<SeriesKey, boolean>>(() => readTimelineMetricLayers());
@@ -946,15 +950,30 @@ export function ServerTimeline({
     };
   }, [loadWindow, onLatestSample]);
 
+  const liveReadPendingRef = useRef(false);
+  const followLive = useCallback(async () => {
+    const next = liveTimelineWindow(viewportRef.current.to - viewportRef.current.from);
+    const advance = () => {
+      if (!liveRef.current) return;
+      setClockNow(Date.now());
+      setViewport(next);
+    };
+    if (liveReadPendingRef.current) advance();
+    let committed = false;
+    liveReadPendingRef.current = true;
+    const read = loadWindow(next, true, { incremental: true, onCommit: () => { committed = true; advance(); } });
+    const requestId = requestIdRef.current;
+    await read;
+    if (requestId !== requestIdRef.current) return;
+    liveReadPendingRef.current = false;
+    if (!committed) advance();
+  }, [loadWindow, setViewport]);
+
   useEffect(() => {
     if (!live || paused) return;
     const refreshLiveTimeline = () => {
       if (document.hidden || navigationPendingRef.current) return;
-      const span = viewportRef.current.to - viewportRef.current.from;
-      const next = liveTimelineWindow(span);
-      setClockNow(Date.now());
-      setViewport(next);
-      void loadWindow(next, true, { incremental: true });
+      void followLive();
     };
     const interval = window.setInterval(refreshLiveTimeline, 5_000);
     const unsubscribe = subscribeToPageReactivation(refreshLiveTimeline);
@@ -962,19 +981,15 @@ export function ServerTimeline({
       window.clearInterval(interval);
       unsubscribe();
     };
-  }, [live, paused, loadWindow, setViewport]);
+  }, [live, paused, followLive]);
 
   const wasPausedRef = useRef(paused);
   useEffect(() => {
     const resumed = wasPausedRef.current && !paused;
     wasPausedRef.current = paused;
     if (!resumed || !live) return;
-    const span = viewportRef.current.to - viewportRef.current.from;
-    const next = liveTimelineWindow(span);
-    setClockNow(Date.now());
-    setViewport(next);
-    void loadWindow(next, true, { incremental: true });
-  }, [paused, live, loadWindow, setViewport]);
+    void followLive();
+  }, [paused, live, followLive]);
 
   const popoverTriggerRef = useRef<HTMLElement | null>(null);
   const popoverOpen = Boolean(selectedCluster);
@@ -1028,7 +1043,7 @@ export function ServerTimeline({
     if (!element) return;
     const updateWidth = () => {
       const width = element.getBoundingClientRect().width;
-      if (width > 0) setVisualizationWidth((current) => Math.abs(current - width) < 0.5 ? current : width);
+      if (width > 0) setMeasuredWidth((current) => current !== null && Math.abs(current - width) < 0.5 ? current : width);
     };
     const observer = new ResizeObserver(updateWidth);
     observer.observe(element);
@@ -1502,6 +1517,7 @@ export function ServerTimeline({
             gridLeft={metricGrid.left}
             playerHeadSourceFor={playerHeadsEnabled ? playerHeadSourceFor : undefined}
             interacting={chartInteracting}
+            measured={measuredWidth !== null}
             onDataZoom={handleDataZoom}
             onInteractionChange={handleChartInteractionChange}
             onPointerEnter={clearHoverTooltip}
@@ -1516,7 +1532,7 @@ export function ServerTimeline({
             <section className={`serverTimelineMetricBand${band.prominent ? " is-prominent" : " is-compact"}`} key={band.key} aria-label={`${band.label} timeline`}>
               <strong className={`serverTimelineMetricBandLabel tone-${metricBandTone(band.key, band.series)}`}>{metricBandLabel(band.label, band.series)}</strong>
               <MetricBandSummary samples={data?.samples} seriesKeys={band.series} viewport={viewport} />
-              <EChartsCanvas
+              {measuredWidth !== null ? <EChartsCanvas
                 option={metricOptions.get(band.key)!}
                 onDataZoom={handleDataZoom}
                 onInteractionChange={handleChartInteractionChange}
@@ -1524,7 +1540,7 @@ export function ServerTimeline({
                 onPointerLeave={hideHoverTooltip}
                 onClick={pinHoverTooltip}
                 onWheel={handleTimelineWheel}
-              />
+              /> : <div className="serverTimelineEChart" />}
             </section>
           ))}
           {allLayersHidden && (

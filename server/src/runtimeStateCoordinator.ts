@@ -1,6 +1,5 @@
 import type { ManagedServer } from "./types.js";
 import { absentContainerMessage } from "./servers/mutableConfigurationGate.js";
-import { forEachSettled } from "./core.js";
 
 type RuntimeStatus = {
   docker?: {
@@ -44,7 +43,6 @@ type RuntimeStateCoordinatorOptions = {
 const stoppedStates = new Set(["created", "dead", "exited"]);
 const crashRetryDelaysMs = [5_000, 15_000, 30_000] as const;
 const crashRetryWindowMs = 10 * 60_000;
-const pollConcurrency = 8;
 
 function runningFromStatus(value: unknown) {
   if (!value || typeof value !== "object") return false;
@@ -136,7 +134,8 @@ export class RuntimeStateCoordinator {
     for (const id of this.observations.keys()) {
       if (!activeIds.has(id)) this.observations.delete(id);
     }
-    await forEachSettled(servers, pollConcurrency, (server) => this.reconcileLocked(server));
+    // All at once: queueing would reconcile the later servers from records read before a user acted.
+    await Promise.allSettled(servers.map((server) => this.reconcileLocked(server)));
   }
 
   private observation(serverId: string) {

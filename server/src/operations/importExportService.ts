@@ -92,10 +92,9 @@ export async function estimateExport(serverIds: string[] | undefined, selection:
 
   const [estimates, freeBytes] = await Promise.all([
     mapWithConcurrency(servers, 4, async (server): Promise<ExportSizeServerEstimate> => {
-      const [collected, running] = await Promise.all([
-        collectServerCategories(runtimeForServer(server), server, selection.categories),
-        serverIsRunning(server)
-      ]);
+      const collected = await collectServerCategories(runtimeForServer(server), server, selection.categories);
+      // After the walk: a server that started meanwhile has an inventory that must not be reused.
+      const running = await serverIsRunning(server);
       inventoryByServer.set(server.id, collected);
       const omitted = lockfileMode
         ? lockfileOmittedFilenames(services.modPreferencesRepository.list(server.id))
