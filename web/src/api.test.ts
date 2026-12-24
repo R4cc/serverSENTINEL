@@ -238,4 +238,21 @@ describe("in-flight GET deduplication", () => {
     resolveOldGet(Response.json({ version: 1 }));
     await expect(oldGet).resolves.toEqual({ version: 1 });
   });
+
+  it("does not share a GET that started while a mutation was still running", async () => {
+    let finishMutation!: (response: Response) => void;
+    let reads = 0;
+    globalThis.fetch = vi.fn((_path: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") return new Promise<Response>((resolve) => { finishMutation = resolve; });
+      reads += 1;
+      return reads === 1 ? new Promise<Response>(() => undefined) : Promise.resolve(Response.json({ version: 2 }));
+    }) as unknown as typeof fetch;
+
+    const mutation = api("/api/servers/a/start", { method: "POST" });
+    void api("/api/servers/a/mods");
+    finishMutation(Response.json({ ok: true }));
+    await mutation;
+
+    await expect(api("/api/servers/a/mods")).resolves.toEqual({ version: 2 });
+  });
 });

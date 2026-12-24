@@ -210,5 +210,10 @@ export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const signal = timeoutSignal && requestInit.signal
     ? AbortSignal.any([requestInit.signal, timeoutSignal])
     : timeoutSignal ?? requestInit.signal;
-  return executeApiFetch<T>(path, requestInit, headers, signal ?? undefined);
+  try {
+    return await executeApiFetch<T>(path, requestInit, headers, signal ?? undefined);
+  } finally {
+    // A read that started while the mutation ran may predate its effect.
+    if (!isGet) inFlightGets.clear();
+  }
 }
