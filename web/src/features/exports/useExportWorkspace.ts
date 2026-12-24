@@ -139,8 +139,12 @@ export function useExportWorkspace(
       }
     } catch (error) {
       if (isCurrent()) {
-        setExportStatus({ scope, data: emptyExportState, loading: false,
-          error: errorMessage(error, "Export status is temporarily unavailable.") });
+        const refused = error instanceof ApiError && [401, 403, 404].includes(error.status);
+        const message = errorMessage(error, "Export status is temporarily unavailable.");
+        setExportStatus((current) => ({
+          scope, loading: false, error: message,
+          data: current.scope === scope && !refused ? current.data : emptyExportState
+        }));
       }
     }
   }, [activeServerId, enabled, scope]);
@@ -211,12 +215,14 @@ export function useExportWorkspace(
     serverId: string,
     nextContentStrategy: ExportContentStrategy
   ) => {
-    if (!nextCategories.length || !serverId) {
-      setEstimate(null);
-      return;
-    }
     const requestId = estimateRequestRef.current + 1;
     estimateRequestRef.current = requestId;
+    setExportError("");
+    if (!nextCategories.length || !serverId) {
+      setEstimate(null);
+      setEstimating(false);
+      return;
+    }
     setEstimating(true);
     try {
       const result = await api<ExportSizeEstimate>("/api/exports/estimate", {
