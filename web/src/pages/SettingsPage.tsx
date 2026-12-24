@@ -302,7 +302,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <CategoryHeader category="integrations" />
         <div className="settingsHubRows">
           {isModuleEnabled(props.modules, "managedContent") && (
-            <PreferenceRow title="Modrinth API key" description="Enable mod search, compatibility checks, and installs." className="settingsHubIntegrationRow" descriptionTooltip>
+            <PreferenceRow title="Modrinth" description="Enable mod search, compatibility checks, and installs." className="settingsHubIntegrationRow" descriptionTooltip>
               <ModrinthKeyForm onSubmit={props.onSubmitModrinthKey} configured={props.modrinthConfigured} disabled={!props.canManageIntegrations} loading={props.loading} />
             </PreferenceRow>
           )}
