@@ -72,8 +72,6 @@ type PlayerTimelineChartItem = {
   durationLabel: string;
   startLabel: string | null;
   endLabel: string | null;
-  fullStartLabel: string | null;
-  fullEndLabel: string | null;
   reconnects: Array<{
     at: number;
     offlineMs: number;
@@ -86,19 +84,6 @@ type CartesianRect = {
   y: number;
   width: number;
   height: number;
-};
-
-type TextAlignment = "left" | "center" | "right";
-
-type PlayerTimelineLabelLayout = {
-  durationX: number;
-  showDuration: boolean;
-  startX: number;
-  startAlign: TextAlignment;
-  endX: number;
-  endAlign: TextAlignment;
-  showStart: boolean;
-  showEnd: boolean;
 };
 
 const playerTimelineRowHeight = 40;
@@ -250,65 +235,16 @@ export function formatTimelineDuration(milliseconds: number) {
   return "<1m";
 }
 
-export function playerTimelineLabelLayout({
-  startX,
-  endX,
-  plotLeft,
-  plotRight,
-  durationWidth,
-  startWidth,
-  endWidth,
-  hasStart,
-  hasEnd
-}: {
+export function playerTimelineDurationLabel({ startX, endX, plotLeft, plotRight, width }: {
   startX: number;
   endX: number;
   plotLeft: number;
   plotRight: number;
-  durationWidth: number;
-  startWidth: number;
-  endWidth: number;
-  hasStart: boolean;
-  hasEnd: boolean;
-}): PlayerTimelineLabelLayout {
-  const segmentWidth = Math.max(0, endX - startX);
-  const durationHalfWidth = durationWidth / 2;
-  const showDuration = durationWidth <= plotRight - plotLeft;
-  const durationX = Math.max(plotLeft + durationHalfWidth, Math.min(plotRight - durationHalfWidth, (startX + endX) / 2));
-  const roomy = segmentWidth >= startWidth + endWidth + 20;
-
-  if (roomy) {
-    return {
-      durationX,
-      showDuration,
-      startX,
-      startAlign: startX - startWidth / 2 < plotLeft ? "left" : "center",
-      endX,
-      endAlign: endX + endWidth / 2 > plotRight ? "right" : "center",
-      showStart: hasStart,
-      showEnd: hasEnd
-    };
-  }
-
-  const startFitsOutside = hasStart && startX - startWidth - 7 >= plotLeft;
-  const endFitsOutside = hasEnd && endX + endWidth + 7 <= plotRight;
-  const startLabelX = startFitsOutside ? startX - 7 : startX;
-  const endLabelX = endFitsOutside ? endX + 7 : endX;
-  const startLabelRight = startFitsOutside ? startLabelX : startLabelX + startWidth;
-  const endLabelLeft = endFitsOutside ? endLabelX : endLabelX - endWidth;
-  const showEnd = hasEnd
-    && endLabelLeft >= plotLeft && (endFitsOutside ? endLabelX + endWidth : endLabelX) <= plotRight;
+  width: number;
+}) {
   return {
-    durationX,
-    showDuration,
-    startX: startLabelX,
-    startAlign: startFitsOutside ? "right" : "left",
-    endX: endLabelX,
-    endAlign: endFitsOutside ? "left" : "right",
-    showStart: hasStart && (startFitsOutside || !hasEnd)
-      && startLabelRight <= plotRight && (startFitsOutside ? startLabelX - startWidth : startLabelX) >= plotLeft
-      && (!showEnd || startLabelRight + 8 <= endLabelLeft),
-    showEnd
+    x: Math.max(plotLeft + width / 2, Math.min(plotRight - width / 2, (startX + endX) / 2)),
+    visible: width <= plotRight - plotLeft
   };
 }
 
@@ -403,8 +339,6 @@ export function playerTimelineChartItems(
         durationLabel,
         startLabel,
         endLabel,
-        fullStartLabel,
-        fullEndLabel,
         reconnects,
         accessibleLabel: `${row.player}: ${accessibleStart} – ${accessibleEnd}; ${durationLabel}${reconnectSummary}`
       }];
@@ -597,16 +531,12 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     const labelRight = neighbors?.next
       ? Math.min(plotRight, (endX + api.coord([neighbors.next.visibleStart, item.laneKey])[0]) / 2 - 4)
       : plotRight;
-    const labels = playerTimelineLabelLayout({
+    const durationLabel = playerTimelineDurationLabel({
       startX,
       endX,
       plotLeft: labelLeft,
       plotRight: labelRight,
-      durationWidth: format.getTextRect(item.durationLabel, durationFont).width + 10,
-      startWidth: 0,
-      endWidth: 0,
-      hasStart: false,
-      hasEnd: false
+      width: format.getTextRect(item.durationLabel, durationFont).width + 10
     });
     const children: CustomElementOption[] = [
       {
@@ -675,10 +605,10 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
       });
     }
 
-    if (labels.showDuration) children.push({
+    if (durationLabel.visible) children.push({
       type: "text",
       style: {
-        x: labels.durationX,
+        x: durationLabel.x,
         y: y - 6,
         text: item.durationLabel,
         align: "center",

@@ -2,7 +2,7 @@ import { isDemoServerId } from "../demoRuntime";
 
 const playerHeadCacheWindowMs = 60 * 60 * 1000;
 
-export const demoPlayerHeadNames = [
+const demoPlayerHeadNames = [
   "jeb_", "Dinnerbone", "slicedlime", "kingbdogz", "LadyAgnes", "Xilefian", "Cojomax99", "Grum", "Boq", "peterix", "Mega_Spud", "CornerHard", "Keso", "Gegy",
   "Sapnap", "Ranboo", "Technoblade", "CaptainSparklez", "DanTDM", "stampylonghead", "Ph1LzA", "BadBoyHalo", "Skeppy", "Quackity", "KarlJacobs", "Purpled", "Antfrost", "Punz", "Hannahxxrose", "awesamdude",
   "Grian", "MumboJumbo", "GoodTimeWithScar", "xisumavoid", "EthosLab", "Docm77", "BdoubleO100", "impulseSV", "Tango", "cubfan135", "falsesymmetry", "GeminiTay", "PearlescentMoon", "ZombieCleo", "iJevin", "Keralis", "VintageBeef", "hypnotizd", "Zedaph",
@@ -22,7 +22,7 @@ function demoPlayerHeadIndex(playerName: string) {
   return (hash >>> 0) % demoPlayerHeadNames.length;
 }
 
-export function demoPlayerHeadSource(playerName: string) {
+function demoPlayerHeadSource(playerName: string) {
   const sourceName = demoPlayerHeadNames[demoPlayerHeadIndex(playerName)];
   return `/demo-player-heads/${sourceName.toLowerCase()}.png`;
 }

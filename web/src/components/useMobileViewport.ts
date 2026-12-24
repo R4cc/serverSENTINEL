@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 const phoneLayoutQuery = "(max-width: 720px)";
-export const overviewTimelineQuery = "(min-width: 981px), (orientation: landscape)";
+const overviewTimelineQuery = "(min-width: 981px), (orientation: landscape)";
 
 function viewportHeight() {
   return Math.round(window.visualViewport?.height ?? window.innerHeight);

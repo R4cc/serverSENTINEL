@@ -149,7 +149,7 @@ function createDemoTimelineEvent(
   };
 }
 
-export function createDemoSession(random: () => number = Math.random, startedAt = Date.now()): DemoSession {
+function createDemoSession(random: () => number = Math.random, startedAt = Date.now()): DemoSession {
   const playerCount = randomInteger(10, 40, random);
   const nicknames = createDemoNicknames(playerCount + 8, random);
   const timelineScenarioPlayers = {
@@ -317,7 +317,7 @@ export function demoConsoleMessages(serverId = demoServerId) {
 
 export { demoServerId };
 
-export const initialDemoSchedules: ScheduledExecution[] = [{
+const initialDemoSchedules: ScheduledExecution[] = [{
   id: "demo-schedule-backup",
   name: "Nightly backup",
   cron: "0 4 * * *",
@@ -525,7 +525,7 @@ export function demoStatus(server: ManagedServer, running: boolean): ServerStatu
   };
 }
 
-export function demoStats(running: boolean, sampledAt = Date.now(), serverId = demoServerId): ResourceSample {
+function demoStats(running: boolean, sampledAt = Date.now(), serverId = demoServerId): ResourceSample {
   const session = demoSession(serverId);
   const elapsed = (sampledAt - session.startedAt) / 1000;
   const historyElapsed = Math.max(0, (sampledAt - (session.startedAt - 60 * 60 * 1000)) / 1000);
@@ -676,10 +676,6 @@ export function demoTimelineData(running: boolean, schedules: ScheduledExecution
   };
 }
 
-function demoEvent(event: ServerEvent): ServerEvent {
-  return event;
-}
-
 export function recordDemoRuntimeEvent(serverId: string, action: "stop" | "restart", reason: string) {
   const session = demoSession(serverId);
   const occurredAt = Date.now();
@@ -721,7 +717,7 @@ export function demoOverviewData(running: boolean, serverId = demoServerId): Ser
       javaRuntime: "Temurin 21",
       autosaveStatus: running ? "Recently saved" : "Unavailable"
     },
-    events: events.map(demoEvent)
+    events
   };
 }
 
