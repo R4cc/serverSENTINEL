@@ -24,7 +24,7 @@ import { assessRequiredModDependencies } from "../modrinth/dependencyHealth.js";
 import { createModUpdatePlan } from "../modrinth/updatePlan.js";
 import type { ModUpdateScan } from "../modrinth/updatePlanCoordinator.js";
 import { assertDownloadableModrinthFile, assertVersionInstallable, compatibilityFromSelectedVersion } from "../modrinth/installPolicy.js";
-import { allowedForChannel, cacheModrinthVersions, fetchProject, latestCompatibleVersionFor, fetchProjects, fetchProjectVersions, fetchVersions, latestCompatibleProjectVersion, minecraftVersionFacetValues, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, modrinthVersionIsNewer, normalizeReleaseChannel, resolveSelectedProjectVersion, versionChannel } from "../modrinth/compatibility.js";
+import { allowedForChannel, cacheModrinthVersions, fetchLatestVersionsByHash, fetchProject, latestCompatibleVersionFor, fetchProjects, fetchProjectVersions, fetchVersions, latestCompatibleProjectVersion, minecraftVersionFacetValues, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, modrinthVersionIsNewer, normalizeReleaseChannel, resolveSelectedProjectVersion, versionChannel } from "../modrinth/compatibility.js";
 import { createModIconDirIndex, deleteModIcon, ensureModrinthIconForFile, hasIndexedModIcon, iconContentType, isMissingPathError, modIconKey, modrinthIconProxyUrl, saveModIcon, type ModIconDirIndex } from "./icons.js";
 import { activeModMutations, assertJarBuffer, modFileSizeLimit, uploadManagedContentBuffer, withModMutationLock } from "./managedContent.js";
 import { managedContentRuntime } from "../servers/versions.js";
@@ -273,7 +273,36 @@ type InstalledModUpdateInfo = {
   upToDate: boolean;
 };
 
-async function lookupModrinthUpdateForCurrent(server: ManagedServer, current: InstalledModUpdateCurrent | undefined, preferredChannel: ReleaseChannel, options: { forceRefresh?: boolean } = {}) {
+type InstalledModVersion = { sha1: string; projectId: string; versionId: string; channel: ReleaseChannel };
+
+/** The versions an update check compares, by channel and file hash, without a request per mod. */
+async function fetchUpdateCandidates(server: ManagedServer, installed: InstalledModVersion[]) {
+  const candidates = new Map<string, ModrinthVersion[]>();
+  const { minecraftVersion } = runtimeTarget(server);
+  if (!minecraftVersion) return candidates;
+  const content = managedContentRuntime(server);
+  for (const channel of new Set(installed.map((mod) => mod.channel))) {
+    const mods = installed.filter((mod) => mod.channel === channel);
+    const latest = await fetchLatestVersionsByHash(mods.map((mod) => mod.sha1), {
+      loaders: content.loaders, runtimeName: content.definition.displayName, contentKind: content.singular, minecraftVersion, channel
+    });
+    for (const { sha1, projectId } of mods) {
+      const version = latest.get(sha1);
+      if (version?.project_id === projectId) candidates.set(`${channel}:${sha1}`, [version]);
+    }
+  }
+  const outdated = installed.filter((mod) => candidates.get(`${mod.channel}:${mod.sha1}`)?.every((version) => version.id !== mod.versionId));
+  const current = await fetchVersions(outdated.map((mod) => mod.versionId)).catch(() => new Map<string, ModrinthVersion>());
+  for (const { channel, sha1, projectId, versionId } of outdated) {
+    const version = current.get(versionId);
+    if (version?.project_id === projectId) candidates.get(`${channel}:${sha1}`)!.push(version);
+  }
+  return candidates;
+}
+
+type UpdateLookupOptions = { forceRefresh?: boolean; candidates?: ModrinthVersion[] };
+
+async function lookupModrinthUpdateForCurrent(server: ManagedServer, current: InstalledModUpdateCurrent | undefined, preferredChannel: ReleaseChannel, options: UpdateLookupOptions = {}) {
   const targetRuntime = runtimeTarget(server);
   const content = managedContentRuntime(server);
   if (!targetRuntime.minecraftVersion) return null;
@@ -284,7 +313,7 @@ async function lookupModrinthUpdateForCurrent(server: ManagedServer, current: In
     contentKind: content.singular,
     minecraftVersion: targetRuntime.minecraftVersion
   };
-  const versions = await fetchProjectVersions(current.project_id, versionFilter, options);
+  const versions = options.candidates ?? await fetchProjectVersions(current.project_id, versionFilter, options);
   let target = latestCompatibleProjectVersion(versions, { ...versionFilter, channel: preferredChannel });
   let allVersions: ModrinthVersion[] | undefined;
   if (!target) {
@@ -327,7 +356,7 @@ async function lookupModrinthUpdateForCurrent(server: ManagedServer, current: In
   } satisfies InstalledModUpdateInfo;
 }
 
-async function lookupModrinthUpdateFromMetadata(server: ManagedServer, metadata: InstalledModMetadata, preferredChannel: ReleaseChannel, options: { forceRefresh?: boolean } = {}) {
+async function lookupModrinthUpdateFromMetadata(server: ManagedServer, metadata: InstalledModMetadata, preferredChannel: ReleaseChannel, options: UpdateLookupOptions = {}) {
   return lookupModrinthUpdateForCurrent(server, {
     project_id: metadata.projectId,
     version_id: metadata.versionId,
@@ -493,6 +522,16 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
     }
   }
 
+  const updateCandidates = options.forceRefresh ? await fetchUpdateCandidates(server, base.mods.flatMap((mod) => {
+    const sha1 = typeof mod.sha1 === "string" ? mod.sha1 : "";
+    const preference = prefs[String(mod.filename)];
+    const version = versions.get(sha1);
+    const metadata = remoteModMetadata(mod.modrinth) ?? preference?.modrinth;
+    const projectId = version?.project_id ?? metadata?.projectId;
+    const versionId = version?.project_id ? version.id : metadata?.versionId;
+    return sha1 && projectId && versionId ? [{ sha1, projectId, versionId, channel: normalizeReleaseChannel(preference?.channel) }] : [];
+  })) : undefined;
+
   let prefsModified = false;
   let checked = 0;
   options.onProgress?.({ checked, total: base.mods.length });
@@ -541,7 +580,7 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
     const preferredChannel = normalizeReleaseChannel(existingPreference?.channel);
     let versionInfo = mod.versionInfo;
     if (options.forceRefresh) {
-      try { versionInfo = await lookupModrinthUpdateFromMetadata(server, metadata, preferredChannel, options); } catch { /* retain existing */ }
+      try { versionInfo = await lookupModrinthUpdateFromMetadata(server, metadata, preferredChannel, { ...options, candidates: updateCandidates?.get(`${preferredChannel}:${sha1}`) }); } catch { /* retain existing */ }
     }
     return {
       ...mod,
@@ -697,6 +736,12 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
       logWarn({ ...serverLogFields(server), hashCount: missingHashes.length, action: "local_mod_metadata_reconcile", ...errorLogFields(error) }, "Local mod metadata refresh failed; retaining last-known metadata");
     }
   }
+  const updateCandidates = options.forceRefresh ? await fetchUpdateCandidates(server, prepared.flatMap(({ entry, sha1 }) => {
+    const saved = identityChanged(entry.name, sha1) ? undefined : prefs[entry.name]?.modrinth;
+    const projectId = saved?.projectId ?? identified.get(sha1)?.project_id;
+    const versionId = saved?.versionId ?? identified.get(sha1)?.id;
+    return projectId && versionId ? [{ sha1, projectId, versionId, channel: normalizeReleaseChannel(prefs[entry.name]?.channel) }] : [];
+  })) : undefined;
   let iconDirIndex: ModIconDirIndex | undefined;
   if (!options.cachedMetadataOnly) {
     iconDirIndex = await createModIconDirIndex(server);
@@ -750,7 +795,7 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
           : await ensureModrinthIconForFile(server, entry.name, modPath, metadata, { skipIdentification: options.forceRefresh, sha1, iconDirIndex });
         let versionInfo: any = null;
         if (options.forceRefresh) {
-          try { versionInfo = metadata ? await lookupModrinthUpdateFromMetadata(server, metadata, preferredChannel, options) : null; } catch { versionInfo = null; }
+          try { versionInfo = metadata ? await lookupModrinthUpdateFromMetadata(server, metadata, preferredChannel, { ...options, candidates: updateCandidates?.get(`${preferredChannel}:${sha1}`) }) : null; } catch { versionInfo = null; }
         }
         return {
           filename: entry.name,
@@ -975,11 +1020,16 @@ export async function buildModUpdatePlan(server: ManagedServer, options: ModList
     });
   }
   if (options.channel) {
+    const channel = options.channel;
+    const candidates = await fetchUpdateCandidates(server, mods.flatMap((mod) => {
+      const metadata = remoteModMetadata(mod.modrinth);
+      return metadata && typeof mod.sha1 === "string" ? [{ sha1: mod.sha1, projectId: metadata.projectId, versionId: metadata.versionId, channel }] : [];
+    }));
     mods = await Promise.all(mods.map(async (mod) => {
       const metadata = remoteModMetadata(mod.modrinth);
       if (!metadata) return { ...mod, preferredChannel: options.channel };
       try {
-        const versionInfo = await lookupModrinthUpdateFromMetadata(server, metadata, options.channel!, { forceRefresh: options.forceRefresh });
+        const versionInfo = await lookupModrinthUpdateFromMetadata(server, metadata, channel, { forceRefresh: options.forceRefresh, candidates: candidates.get(`${channel}:${mod.sha1}`) });
         return { ...mod, preferredChannel: options.channel, versionInfo };
       } catch {
         return { ...mod, preferredChannel: options.channel, versionInfo: null };

@@ -702,3 +702,30 @@ export async function latestCompatibleVersionFor(
   return latestCompatibleProjectVersion(await fetchProjectVersions(projectId, options, fetchOptions), options)
     ?? latestCompatibleProjectVersion(await fetchProjectVersions(projectId, undefined, fetchOptions), options);
 }
+
+/** Bulk `latestCompatibleVersionFor` by file hash. A file missing from the answer needs the per-project lookup. */
+export async function fetchLatestVersionsByHash(hashes: readonly string[], options: VersionCompatibilityOptions) {
+  const latest = new Map<string, ModrinthVersion>();
+  const unique = Array.from(new Set(hashes));
+  const chunks = Array.from({ length: Math.ceil(unique.length / 100) }, (_, index) => unique.slice(index * 100, (index + 1) * 100));
+  await Promise.all(chunks.map(async (chunk) => {
+    try {
+      const response = await modrinthFetch("https://api.modrinth.com/v2/version_files/update", {
+        method: "POST",
+        json: {
+          hashes: chunk,
+          algorithm: "sha1",
+          loaders: compatibilityLoaders(options),
+          game_versions: minecraftVersionFacetValues(options.minecraftVersion),
+          version_types: (["release", "beta", "alpha"] as const).filter((channel) => channelRank[channel] <= channelRank[options.channel])
+        }
+      });
+      for (const [hash, version] of Object.entries(await response.json() as Record<string, ModrinthVersion>)) {
+        if (latestCompatibleProjectVersion([version], options)) latest.set(hash, compactModrinthVersion(version));
+      }
+    } catch {
+      // The per-project lookup answers for this chunk, or reports why Modrinth cannot.
+    }
+  }));
+  return latest;
+}

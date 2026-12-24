@@ -151,6 +151,38 @@ describe("local batched mod identification", () => {
     expect(progress.map(current => current.checked)).toEqual(Array.from({ length: count + 1 }, (_, index) => index));
   });
 
+  it("settles update checks in bulk with the answers of the per-project lookup", async () => {
+    const hashes: string[] = [];
+    for (let index = 0; index < 4; index++) hashes.push((await addJar(index)).hash);
+    const release = (index: number, over: Partial<ModrinthVersion>) => ({ ...versions.get(hashes[index])!, id: `newer-${index}`, version_number: "2", date_published: "2026-05-01T00:00:00Z", ...over });
+    // 0 has an update, 1 has none, 2 has only a beta update, 3 is answered with another project's version.
+    versions.set("newer-0", release(0, {}));
+    versions.set("newer-2", release(2, { version_type: "beta" }));
+    const perProject = (await localListMods(server, { forceRefresh: true })).mods.map((mod) => mod.versionInfo);
+    resetModrinthMetadataCachesForTests();
+    vi.mocked(modrinthFetch).mockClear().mockImplementation(async (url, options) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname === "/v2/versions") {
+        const ids = JSON.parse(searchParams.get("ids")!) as string[];
+        return new Response(JSON.stringify([...versions.values()].filter((version) => ids.includes(version.id))));
+      }
+      if (pathname !== "/v2/version_files/update") return respond(url, options);
+      return new Response(JSON.stringify({
+        [hashes[0]]: versions.get("newer-0"),
+        [hashes[1]]: versions.get(hashes[1]),
+        [hashes[2]]: versions.get("newer-2"),
+        [hashes[3]]: versions.get("newer-0")
+      }));
+    });
+
+    const bulk = (await localListMods(server, { forceRefresh: true })).mods.map((mod) => mod.versionInfo);
+
+    expect(bulk).toEqual(perProject);
+    expect(bulk[0]).toMatchObject({ currentVersion: "1", latestVersion: "2", upToDate: false });
+    const lookedUp = vi.mocked(modrinthFetch).mock.calls.map(([url]) => new URL(url).pathname).filter((path) => path.endsWith("/version"));
+    expect(lookedUp).toEqual(["/v2/project/project-2/version", "/v2/project/project-3/version"]);
+  });
+
   it("leaves unknown jars unmanaged without repeating individual identification", async () => {
     await addJar(0);
     await addJar(1, false);
