@@ -136,7 +136,7 @@ async function remoteRig(options: { olderNode?: boolean } = {}) {
     await vi.waitFor(() => expect(connections.isConnected(node.id)).toBe(true));
   };
   await connect();
-  const runtime = new RemoteNodeRuntime(node.id, async () => node, connections, async (value) => value as never, async () => {}, async () => {}, async () => {});
+  const runtime = new RemoteNodeRuntime(node.id, { lookupNode: async () => node, connections, observations: {} as never, servers: {} as never });
   cleanups.push(() => { connections.close(); agent.terminate(); panel.close(); });
   return {
     hub: new ConsoleHub((target, upstream) => runtime.streamConsole(target, upstream)),

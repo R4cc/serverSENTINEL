@@ -33,15 +33,17 @@ function managedServer(overrides: Partial<ManagedServer> = {}): ManagedServer {
 function runtimeReturning(response: unknown) {
   const persisted: ManagedServer[] = [];
   const updated: ManagedServer[] = [];
-  const runtime = new RemoteNodeRuntime(
-    ownNodeId,
-    async () => ({ id: ownNodeId, name: "node-1" } as never),
-    { } as never,
-    async (server) => server as never,
-    async (server) => { persisted.push(server); },
-    async (server) => { updated.push(server); },
-    async () => undefined
-  );
+  const runtime = new RemoteNodeRuntime(ownNodeId, {
+    lookupNode: async () => ({ id: ownNodeId, name: "node-1" } as never),
+    connections: {} as never,
+    observations: { read: vi.fn(), readMany: vi.fn(), invalidate: vi.fn() },
+    servers: {
+      create: (server) => { persisted.push(server); },
+      replaceMetadata: (server) => { updated.push(server); },
+      delete: vi.fn(),
+      findForRuntime: () => undefined
+    }
+  });
   vi.spyOn(runtime as unknown as { command: () => Promise<unknown> }, "command").mockResolvedValue(response);
   return { runtime, persisted, updated };
 }

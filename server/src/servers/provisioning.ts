@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { defaultDockerImageForMinecraftVersion, serverRuntimeDefinition } from "@serversentinel/contracts";
 import { config } from "../config.js";
-import { runtimeForNodeId, runtimeForServer, services } from "../appServices.js";
+import { runtimeForNodeId, services } from "../appServices.js";
+import { publicServer } from "./publicViews.js";
 import { detailedError, detailedErrorMessage, durationSince, errorLogFields, logError, logInfo, logWarn } from "../logging.js";
 import { validateDockerContainerName, validateDockerImageName, validateJavaArgs } from "../http/validation.js";
 import { dockerReachable } from "../docker/dockerClient.js";
@@ -214,7 +215,7 @@ export async function startProvisionOperation(input: CreateServerInput, createdB
     failureTask: "Server setup failed",
     failureFallback: "Server setup failed",
     serverIdFromResult: (server) => server.id,
-    result: async (server) => ({ server: await runtimeForServer(server).publicServer(server) }),
+    result: async (server) => ({ server: await publicServer(server) }),
     onStarted: (operation) => {
       activeProvisionPortReservations.set(operation.id, {
         nodeId,

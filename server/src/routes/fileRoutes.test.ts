@@ -86,8 +86,6 @@ beforeEach(() => {
     publicPath: (_server: ManagedServer, path: string) => `/${path}`,
     isServerSettingsFile: (_server: ManagedServer, path: string) => path === "server.properties",
     isModsPath: () => false,
-    fileRenamePermission: (_server: ManagedServer, source: string, target: string) =>
-      [source, target].some(path => context.runtime!.isServerSettingsFile(_server, path)) ? "servers.editSettings" : "files.edit",
     readFile,
     writeFile,
     duplicateFile,

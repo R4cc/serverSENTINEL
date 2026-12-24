@@ -19,7 +19,7 @@ import { watchSocketAuthorization } from "../auth/socketAuthorization.js";
 import { getServer, listManagedServers } from "../servers/store.js";
 import { applyServerSettingsUpdate } from "../servers/serverSettingsUpdate.js";
 import { applyMinecraftVersionSwitch, parseVersionSwitchRequest, planMinecraftVersionSwitch } from "../servers/versionSwitch.js";
-import { publicServerStatus } from "../servers/publicViews.js";
+import { publicServer, publicServerStatus } from "../servers/publicViews.js";
 import { serverJarProvider, startProvisionOperation } from "../servers/provisioning.js";
 import { type CreateServerInput } from "../servers/ports.js";
 import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, runtimeResultRunning, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
@@ -76,7 +76,7 @@ app.post<{
     result: (createdServer: ManagedServer) => ({ serverId: createdServer.id })
   }, (operation) => runtimeForNodeId(nodeId).createServer({ ...request.body, nodeId }, undefined, operation.id));
   logInfo(serverLogFields(server), "Managed server created");
-  return runtimeForServer(server).publicServer(server);
+  return publicServer(server);
 });
 
 app.post<{ Body: CreateServerInput }>("/api/servers/provision", provisionRateLimit, async (request) => {
@@ -107,7 +107,7 @@ app.put<{
     const server = await getServer(request.params.id);
     await requireServerStoppedForMutableConfiguration(server);
     const updatedServer = await applyServerSettingsUpdate(server, request.body);
-    return runtimeForServer(updatedServer).publicServer(updatedServer);
+    return publicServer(updatedServer);
   });
 });
 
@@ -125,7 +125,7 @@ app.post<{ Params: { id: string }; Body: { minecraftVersion?: string; runtimeVer
     await requireServerStoppedForMutableConfiguration(server);
     requireNoActiveModMutation(server.id);
     const { server: updatedServer, result } = await applyMinecraftVersionSwitch(server, switchRequest, user);
-    return { ...result, server: await runtimeForServer(updatedServer).publicServer(updatedServer) };
+    return { ...result, server: await publicServer(updatedServer) };
   });
 });
 
@@ -173,7 +173,7 @@ app.post<{ Params: { id: string }; Body: { refresh?: boolean } }>("/api/servers/
   return {
     serverId: server.id,
     runtimeProfile: nextProfile,
-    server: await runtimeForServer(updatedServer).publicServer(updatedServer, undefined, await listManagedServers()),
+    server: await publicServer(updatedServer, undefined, await listManagedServers()),
     warnings: []
   };
   });
