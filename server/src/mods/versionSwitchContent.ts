@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from "../core.js";
 import { sortVersionSwitchContent, type VersionSwitchContentEntry } from "@serversentinel/contracts";
 import { modrinthJarFile, normalizeReleaseChannel, versionChannel, widerReleaseChannel } from "../modrinth/compatibility.js";
 import type { ModrinthProject, ModrinthVersion, ReleaseChannel } from "../types.js";
@@ -40,17 +41,6 @@ export type VersionSwitchContentContext = {
 
 const maxDependencyPasses = 8;
 const dependencyLookupConcurrency = 4;
-
-async function runWithBoundedConcurrency<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>) {
-  if (items.length === 0) return;
-  let cursor = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (cursor < items.length) {
-      const item = items[cursor++];
-      await worker(item);
-    }
-  }));
-}
 
 /**
  * The channel a jar is switched within. The stored preference defaults to release, but a jar that
@@ -173,7 +163,7 @@ export async function planVersionSwitchContent(
   // new version may require one that is not installed. Disabling cascades, so repeat until stable.
   const installedByProject = new Map<string, VersionSwitchContentEntry>();
   for (const entry of entries) {
-    if (entry.projectId && entry.action !== "install" && !installedByProject.has(entry.projectId)) {
+    if (entry.projectId && (!installedByProject.has(entry.projectId) || entry.enabled)) {
       installedByProject.set(entry.projectId, entry);
     }
   }
@@ -196,7 +186,7 @@ export async function planVersionSwitchContent(
   const blockedBy = new Map<VersionSwitchContentEntry, { projectId: string; installed?: VersionSwitchContentEntry }>();
   const resolveMissingInstalls = async (projectIds: readonly string[]) => {
     const resolved = new Map<string, ModrinthVersion | undefined>();
-    await runWithBoundedConcurrency(projectIds, dependencyLookupConcurrency, async (projectId) => {
+    await mapWithConcurrency(projectIds, dependencyLookupConcurrency, async (projectId) => {
       try {
         resolved.set(projectId, await lookups.latestForTarget(projectId, "release"));
       } catch {
@@ -283,20 +273,20 @@ export async function planVersionSwitchContent(
     if (!changed) break;
   }
 
-  // Record who needs each new dependency in one pass; drop any whose dependents all ended up disabled.
-  if (installs.size > 0) {
-    for (const install of installs.values()) install.requiredBy = [];
-    for (const entry of entries) {
-      if (removedInstalls.has(entry) || !enabledAfter(entry)) continue;
-      for (const depProjectId of requiredIdsFor(entry)) {
-        const install = installs.get(depProjectId);
-        if (install && entry !== install && !install.requiredBy!.includes(entry.displayName)) {
-          install.requiredBy!.push(entry.displayName);
-        }
+  // Keep only the installs that something staying enabled needs, directly or through another install.
+  const pruned = entries.filter((entry) => entry.action !== "install");
+  const needing = pruned.filter(enabledAfter);
+  for (const entry of needing) {
+    for (const projectId of requiredIdsFor(entry)) {
+      const install = installs.get(projectId);
+      if (!install || install === entry) continue;
+      if (!pruned.includes(install)) {
+        pruned.push(install);
+        needing.push(install);
       }
+      if (!install.requiredBy!.includes(entry.displayName)) install.requiredBy!.push(entry.displayName);
     }
   }
-  const pruned = entries.filter((entry) => !removedInstalls.has(entry) && (entry.action !== "install" || (entry.requiredBy?.length ?? 0) > 0));
 
   const projectIds = [...new Set([
     ...pruned.flatMap((entry) => entry.projectId ? [entry.projectId] : []),
