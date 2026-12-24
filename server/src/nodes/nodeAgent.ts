@@ -21,7 +21,7 @@ import { isValidServerPort, queryPortEntry } from "../servers/ports.js";
 import { planServerUpdate } from "../servers/serverUpdatePlan.js";
 import { storageSpaceForPath } from "../servers/storageSpace.js";
 import { mutableServerConfigurationBlockedReason } from "../servers/mutableConfigurationGate.js";
-import { appBuildId, appUserAgentFor, appVersion } from "../buildInfo.js";
+import { appBuildId, appVersion } from "../buildInfo.js";
 import { consoleLogLineLimit, latestLogStat, readLatestServerLog, readLogBytes, recentLogTailBytes } from "../consoleLogs.js";
 import { ensureInsideServer, ensureWritableInsideServer, ensureWritableResolvedInsideServer, openContainedFile, openContainedReadStream, readContainedFile, parseDockerPorts, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, writeContainedFile } from "../core.js";
 import { readServerConfiguration, updateServerProperties, writeServerConfiguration } from "../runtime/local/configurationFiles.js";
@@ -33,7 +33,7 @@ import { requireStrictBoolean, validateDockerContainerName, validateDockerImageN
 import { ModHashCache } from "../modHashCache.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { registerShutdownHandlers } from "../shutdown.js";
-import { assertRuntimeArtifactUrl, maxRuntimeArtifactBytes, readRuntimeArtifact, verifyRuntimeArtifact } from "../runtime/artifact.js";
+import { downloadRuntimeArtifact } from "../runtime/artifact.js";
 import {
   copyServerFile,
   createServerFolder,
@@ -65,7 +65,7 @@ import {
   type DockerContainerInspect,
   type DockerNetworkingConfig
 } from "../runtime/managedContainer.js";
-import { detailedError, detailedErrorMessage } from "../logging.js";
+import { detailedErrorMessage } from "../logging.js";
 import { runtimeProfileForServer, runtimeTarget } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
 import { consoleCommandLine, minecraftTerminalConfigFingerprint } from "../runtime/terminal.js";
@@ -371,27 +371,13 @@ async function startContainer(server: ManagedServer, action: "start" | "restart"
 async function downloadServerJar(server: ManagedServer, signal?: AbortSignal) {
   const profile = runtimeProfileForServer(server);
   const runtime = serverRuntimeDefinition(profile.runtimeType);
-  const artifact = profile?.jarArtifact;
-  if (!artifact?.downloadUrl) throw new Error(`A resolved ${runtime.displayName} runtime profile is required before downloading the server jar`);
-  const safeDownloadUrl = assertRuntimeArtifactUrl(profile, config.mcjarsBaseUrl);
-  const res = await fetch(safeDownloadUrl, {
-    headers: { "User-Agent": appUserAgentFor(`node ${runtime.displayName} runtime downloader`) },
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
-    redirect: "error"
+  if (!profile.jarArtifact?.downloadUrl) throw new Error(`A resolved ${runtime.displayName} runtime profile is required before downloading the server jar`);
+  const content = await downloadRuntimeArtifact(profile, {
+    downloader: `node ${runtime.displayName} runtime downloader`,
+    signal,
+    onRejected: ({ details }) => console.error(details)
   });
-  if (!res.ok || !res.body) {
-    const body = !res.ok ? await res.text().catch(() => "") : "";
-    const details = `${runtime.displayName} server runtime download failed\nurl=${artifact.downloadUrl}\nstatus=${res.status} ${res.statusText}\nbody=${body || "(empty)"}`;
-    console.error(details);
-    throw detailedError(new Error(`${runtime.displayName} server download failed: ${res.status} ${res.statusText}`), details);
-  }
-  const declaredSize = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declaredSize) && declaredSize > maxRuntimeArtifactBytes) {
-    throw new Error(`Downloaded ${runtime.displayName} server artifact exceeds ${Math.floor(maxRuntimeArtifactBytes / 1024 / 1024)} MiB`);
-  }
-  const content = await readRuntimeArtifact(res);
-  verifyRuntimeArtifact(profile, content);
-  await writeContainedFile({ serverDir: await serverRoot(server) }, artifact.filename, content);
+  await writeContainedFile({ serverDir: await serverRoot(server) }, profile.jarArtifact.filename, content);
 }
 
 function createdServerRecord(input: CreateInput, resolvedRuntime: ServerRuntimeProfile, now = new Date().toISOString()) {
