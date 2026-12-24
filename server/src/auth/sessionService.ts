@@ -1,6 +1,6 @@
 import { services } from "../appServices.js";
 import { currentUserForRequest, type AuthenticatedRequest } from "./requestAuthentication.js";
-import { inferRolePreset, permissionsForRolePreset, requirePermission as requireUserPermission, rolePresetFromUnknown, ROLE_PRESETS, normalizePermissions } from "../permissions.js";
+import { hasPermission, inferRolePreset, permissionsForRolePreset, requirePermission as requireUserPermission, rolePresetFromUnknown, ROLE_PRESETS, normalizePermissions } from "../permissions.js";
 import { normalizeStoredUser } from "../storage/usersRepository.js";
 import { config } from "../config.js";
 import { badRequest, unauthorized } from "../http/errors.js";
@@ -168,6 +168,15 @@ export async function requireRequestPermission(request: AuthenticatedRequest, pe
 export async function isDemoModeRequest(request: AuthenticatedRequest) {
   if (!config.enableDemo) return false;
   return isDemoUser(await currentUserForRequest(request, currentUserFromCookie));
+}
+
+/**
+ * The bootstrap payloads embed each server's schedules -- definitions, console command text, and run
+ * summaries -- which the schedule endpoints only serve to `schedules.view` while the module is on.
+ * Without this, any `servers.view` user read them here instead.
+ */
+export function schedulesVisibleTo(user: Pick<StoredUser, "permissions"> | null) {
+  return services.moduleRegistry.isServing("schedules") && Boolean(user && hasPermission(user, "schedules.view"));
 }
 
 // Upstream runtime/version catalogs back both the create and the edit-properties

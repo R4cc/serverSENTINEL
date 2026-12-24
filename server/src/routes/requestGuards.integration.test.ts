@@ -138,6 +138,19 @@ describe("discarding an import", () => {
   });
 });
 
+describe("a disabled schedules module", () => {
+  it("is not annotated on the timeline either", async () => {
+    const annotated = async () => JSON.parse((await send("GET", `/api/servers/${serverId}/timeline`)).body).scheduleAnnotationsAvailable;
+    expect(await annotated()).toBe(true);
+    await services.moduleRegistry.setEnabled("schedules", false);
+    try {
+      expect(await annotated()).toBe(false);
+    } finally {
+      await services.moduleRegistry.setEnabled("schedules", true);
+    }
+  });
+});
+
 describe("nodes", () => {
   async function createNode(id: string, joinToken?: string) {
     const { hashNodeSecret } = await import("../nodes/nodeService.js");

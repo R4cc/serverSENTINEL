@@ -6,7 +6,6 @@ import { commandRateLimit, destructiveRateLimit, provisionRateLimit, runtimeActi
 import { badRequest, validateRuntimeActionReason } from "../http/validation.js";
 import { apiErrorResponse, throwHttp } from "../http/errors.js";
 import { consoleLogLineLimit } from "../consoleLogs.js";
-import { hasPermission } from "../permissions.js";
 import { optionalString } from "../storage/valueValidation.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { activeScheduledRunsFor } from "../schedules/activeRuns.js";
@@ -14,7 +13,8 @@ import { requireNoActiveModMutation } from "../mods/modService.js";
 import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { assertNodePortsAvailable, normalizeCreateServerPorts } from "../servers/ports.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";
-import { currentSessionUser, requireRequestPermission } from "../auth/sessionService.js";
+import { hasPermission } from "../permissions.js";
+import { currentSessionUser, requireRequestPermission, schedulesVisibleTo } from "../auth/sessionService.js";
 import { watchSocketAuthorization } from "../auth/socketAuthorization.js";
 import { getServer, listManagedServers } from "../servers/store.js";
 import { applyServerSettingsUpdate } from "../servers/serverSettingsUpdate.js";
@@ -438,7 +438,7 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
         latestRaw.cpuCapacityCores
       ).at(-1)
     : undefined;
-  const scheduleAnnotationsAvailable = hasPermission(user, "schedules.view");
+  const scheduleAnnotationsAvailable = schedulesVisibleTo(user);
   const scheduleResult = scheduleAnnotationsAvailable
     ? timelineScheduleMarkers({
         runs: services.serversRepository.scheduledRunsInRange(server.id, from, to),
@@ -483,7 +483,7 @@ app.get<{ Params: { id: string } }>("/api/servers/:id/events", async (request) =
     timelineEvents: services.timelineEventsRepository.list(server.id, from, now),
     transientEvents: overview.events,
     operations: services.operationsRepository.listRecentRuntimeActions(server.id, new Date(from).toISOString()),
-    scheduledRuns: hasPermission(user, "schedules.view")
+    scheduledRuns: schedulesVisibleTo(user)
       ? services.serversRepository.scheduledRunsInRange(server.id, from, now)
       : []
   });

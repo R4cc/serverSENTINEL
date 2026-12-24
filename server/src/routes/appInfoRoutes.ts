@@ -7,7 +7,7 @@ import { dockerReachable } from "../docker/dockerClient.js";
 import { destructiveRateLimit } from "../http/rateLimits.js";
 import { badRequest, throwHttp } from "../http/errors.js";
 import { optionalString } from "../storage/valueValidation.js";
-import { isDemoModeRequest, publicUser, requireRequestPermission } from "../auth/sessionService.js";
+import { isDemoModeRequest, publicUser, requireRequestPermission, schedulesVisibleTo } from "../auth/sessionService.js";
 
 import { publicNodes, readNodes } from "../nodes/nodeService.js";
 import { listScheduleServers } from "../servers/store.js";
@@ -18,8 +18,6 @@ import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
 import { requireStrictBoolean } from "../http/validation.js";
 import { runtimeForServer } from "../appServices.js";
 import { logInfo } from "../logging.js";
-import { hasPermission } from "../permissions.js";
-import type { StoredUser } from "../types.js";
 import { completeOnboarding, onboardingCurrentVersion, publicOnboardingState } from "../onboarding.js";
 
 /** Whether a GeoLite2 download can be authorized at all, from Settings or from the environment. */
@@ -41,15 +39,6 @@ function publicPlayerHeadsState(demoMode = false) {
     cacheEntries: cache.entries,
     cacheBytes: cache.bytes
   };
-}
-
-/**
- * The bootstrap payloads embed each server's schedules -- definitions, console command text, and run
- * summaries -- which the schedule endpoints only serve to `schedules.view` while the module is on.
- * Without this, any `servers.view` user read them here instead.
- */
-function schedulesVisibleTo(user: Pick<StoredUser, "permissions"> | null) {
-  return services.moduleRegistry.isServing("schedules") && Boolean(user && hasPermission(user, "schedules.view"));
 }
 
 function withVisibleSchedules<T extends { schedules?: unknown }>(server: T, visible: boolean): T {
