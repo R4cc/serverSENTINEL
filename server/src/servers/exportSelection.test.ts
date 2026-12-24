@@ -133,6 +133,44 @@ describe("export selection", () => {
     expect(world.files.find((file) => file.relativePath === "world/nested/level.dat")?.sourcePath).toBe("/world/nested/level.dat");
   });
 
+  it("bounds total resolve concurrency globally across multiple nested world directories", async () => {
+    let active = 0;
+    let peak = 0;
+    const runtime = {
+      resolveExistingPath: async (_server: ManagedServer, path: string) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        try {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          return path;
+        } finally {
+          active -= 1;
+        }
+      },
+      listFiles: async (_server: ManagedServer, path: string) => {
+        if (path === "/world" || path === "/world_nether" || path === "/world_the_end") {
+          return {
+            path,
+            entries: Array.from({ length: 40 }, (_, index) => ({
+              name: `r.${index}.mca`,
+              path: `${path}/r.${index}.mca`,
+              type: "file" as const,
+              size: 10
+            }))
+          };
+        }
+        return { path, entries: [] };
+      },
+      readFile: async () => ({ content: "level-name=world\n" })
+    } as unknown as Parameters<typeof collectServerCategories>[0];
+
+    const [world] = await collectServerCategories(runtime, server("fabric"), ["world"]);
+    expect(peak).toBe(32);
+    expect(active).toBe(0);
+    expect(world.files).toHaveLength(120);
+    expect(world.totalBytes).toBe(1200);
+  });
+
   it("settles the current batch before rejecting a real path-safety error", async () => {
     let active = 0;
     let resolved = 0;

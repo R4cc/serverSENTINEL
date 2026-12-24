@@ -21,7 +21,7 @@ import { defaultServerContainerName, serverDirectory, serverStorageName } from "
 import type { ServersRepository } from "./storage/serversRepository.js";
 import type { ModPreferencesRepository } from "./storage/modPreferencesRepository.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
-import { parseDockerPorts } from "./core.js";
+import { bulkStreamHighWaterMark, compareNames, mapWithConcurrency, parseDockerPorts } from "./core.js";
 import { assertRuntimeProvider, runtimeTarget } from "./runtime/profile.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "./downloadArchive.js";
 import { extractZipArchive, readZipEntryBuffer } from "./zipArchive.js";
@@ -192,47 +192,65 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
   const manifestServers: ExportManifestServer[] = [];
   const warnings: string[] = [];
   let totalBytes = 0;
+  let collectedCount = 0;
 
-  for (const [index, server] of input.servers.entries()) {
+  // Collect per-server filesystem inventories and lockfile content plans with bounded concurrency,
+  // then assemble entries and manifest records in deterministic server order.
+  const serverPlans = await mapWithConcurrency(input.servers, 4, async (server, index) => {
     throwIfExportAborted(input.signal);
-    const progress = 10 + Math.floor((index / Math.max(input.servers.length, 1)) * 70);
-    input.report?.(progress, `Collecting ${server.displayName}`);
     const key = serverArchiveKey(index, server);
     const runtime = input.runtimeForServer(server);
-    const collected = input.inventoryByServer?.get(server.id)
-      ?? await collectServerCategories(runtime, server, input.selection.categories);
+    const [collected, contentPlan] = await Promise.all([
+      input.inventoryByServer?.get(server.id)
+        ? Promise.resolve(input.inventoryByServer.get(server.id)!)
+        : collectServerCategories(runtime, server, input.selection.categories),
+      includeContent && input.selection.contentStrategy === "lockfile"
+        ? planServerContent(server, "lockfile")
+        : Promise.resolve(undefined)
+    ]);
     throwIfExportAborted(input.signal);
 
-    let lockfile: ExportLockfileEntry[] = [];
-    let shipped: Set<string> | undefined;
-    if (includeContent && input.selection.contentStrategy === "lockfile") {
-      const plan = await planServerContent(server, "lockfile");
-      lockfile = plan.lockfile;
-      // `undefined` keeps every jar. Only a plan that actually enumerated the content may narrow the
-      // set, so a failed enumeration ships everything instead of quietly excluding all of it.
-      shipped = plan.shipAll ? undefined : new Set(plan.shippedFilenames);
-      for (const warning of plan.warnings) warnings.push(`${server.displayName}: ${warning}`);
-    }
+    collectedCount += 1;
+    const progress = 10 + Math.floor((collectedCount / Math.max(input.servers.length, 1)) * 70);
+    input.report?.(progress, `Collecting ${server.displayName}`);
+
+    const lockfile = contentPlan?.lockfile ?? [];
+    // `undefined` keeps every jar. Only a plan that actually enumerated the content may narrow the
+    // set, so a failed enumeration ships everything instead of quietly excluding all of it.
+    const shipped = contentPlan
+      ? (contentPlan.shipAll ? undefined : new Set(contentPlan.shippedFilenames))
+      : undefined;
+    const serverWarnings = (contentPlan?.warnings ?? []).map((warning) => `${server.displayName}: ${warning}`);
 
     const collectedFiles = filesForServer(server, collected, includeContent, shipped);
     // A backslash is a legal character in a Linux filename but a path separator inside a ZIP member,
     // so the archive stored such a file under a different path than the manifest recorded — and the
     // import-side path check rejects the mismatch, making the whole artifact unrestorable. Skipping
     // the file keeps the rest of the export usable and says so.
-    const files = collectedFiles.filter((file) => !file.relativePath.includes("\\"));
+    const files: CollectedCategory["files"] = [];
+    let serverBytes = 0;
     for (const file of collectedFiles) {
       if (file.relativePath.includes("\\")) {
-        warnings.push(`${server.displayName}: skipped ${file.relativePath} because a backslash in the name cannot be represented in a ZIP archive`);
+        serverWarnings.push(`${server.displayName}: skipped ${file.relativePath} because a backslash in the name cannot be represented in a ZIP archive`);
+      } else {
+        files.push(file);
+        serverBytes += file.size;
       }
     }
-    totalBytes += files.reduce((total, file) => total + file.size, 0);
+    return { key, server, runtime, lockfile, files, serverBytes, serverWarnings };
+  });
+
+  for (const item of serverPlans) {
+    throwIfExportAborted(input.signal);
+    for (const warning of item.serverWarnings) warnings.push(warning);
+    totalBytes += item.serverBytes;
     if (totalBytes > config.exportMaxBytes) {
       throw new Error(`Export exceeds the ${Math.floor(config.exportMaxBytes / 1024 / 1024 / 1024)} GiB limit. Deselect the world or export fewer servers.`);
     }
-    entries.push(...archiveEntriesForFiles(`servers/${key}`, files));
-    openers.set(`servers/${key}`, async (sourcePath) => {
+    entries.push(...archiveEntriesForFiles(`servers/${item.key}`, item.files));
+    openers.set(`servers/${item.key}`, async (sourcePath) => {
       throwIfExportAborted(input.signal);
-      const downloaded = await runtime.downloadFile(server, sourcePath);
+      const downloaded = await item.runtime.downloadFile(item.server, sourcePath);
       if (input.signal?.aborted) {
         downloaded.stream.destroy(input.signal.reason instanceof Error ? input.signal.reason : undefined);
         throwIfExportAborted(input.signal);
@@ -240,11 +258,11 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
       return downloaded.stream;
     });
     manifestServers.push({
-      key,
-      server: exportableServerRecord(server, includePanelSettings),
-      modPreferences: includePanelSettings ? input.modPreferencesForServer(server.id) : {},
-      lockfile,
-      files: files.map((file) => ({ path: file.relativePath, size: file.size }))
+      key: item.key,
+      server: exportableServerRecord(item.server, includePanelSettings),
+      modPreferences: includePanelSettings ? input.modPreferencesForServer(item.server.id) : {},
+      lockfile: item.lockfile,
+      files: item.files.map((file) => ({ path: file.relativePath, size: file.size }))
     });
   }
 
@@ -303,7 +321,7 @@ function filesForServer(
       files.push(file);
     }
   }
-  return files.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
+  return files.sort((left, right) => compareNames(left.relativePath, right.relativePath));
 }
 
 export async function writeExportArchive(path: string, plan: ExportPlan, report?: (progress: number, task: string) => void, signal?: AbortSignal) {
@@ -336,6 +354,7 @@ export async function writeExportArchive(path: string, plan: ExportPlan, report?
     );
   };
   const digest = new Transform({
+    highWaterMark: bulkStreamHighWaterMark,
     transform(chunk, _encoding, callback) {
       hash.update(chunk);
       callback(null, chunk);
@@ -348,26 +367,26 @@ export async function writeExportArchive(path: string, plan: ExportPlan, report?
       plan.entries,
       async (entry) => {
         const generated = plan.synthetic.get(entry.archivePath);
-        let source: Readable;
-        if (generated) {
-          source = Readable.from([generated]);
-        } else {
-          const prefix = entry.archivePath.split("/").slice(0, 2).join("/");
-          const open = plan.openers.get(prefix);
-          if (!open) throw new Error(`No reader is registered for archive member ${entry.archivePath}`);
-          source = await open(entry.sourcePath);
-        }
-        return Readable.from((async function* () {
-          for await (const chunk of source) {
-            processedBytes += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(chunk);
-            reportArchiveProgress();
-            yield chunk;
-          }
-        })());
+        if (generated) return Readable.from([generated]);
+        const prefix = entry.archivePath.split("/").slice(0, 2).join("/");
+        const open = plan.openers.get(prefix);
+        if (!open) throw new Error(`No reader is registered for archive member ${entry.archivePath}`);
+        return open(entry.sourcePath);
       },
-      { compressionLevel: exportArchiveCompressionLevel }
+      {
+        compressionLevel: exportArchiveCompressionLevel,
+        onInputBytes: (bytes) => {
+          processedBytes += bytes;
+          reportArchiveProgress();
+        }
+      }
     );
-    await pipeline(archive, digest, createWriteStream(temporaryPath, { flags: "wx", mode: 0o600 }), { signal });
+    await pipeline(
+      archive,
+      digest,
+      createWriteStream(temporaryPath, { flags: "wx", mode: 0o600, highWaterMark: bulkStreamHighWaterMark }),
+      { signal }
+    );
     reportArchiveProgress(true);
     throwIfExportAborted(signal);
     await rename(temporaryPath, path);
@@ -433,6 +452,7 @@ export async function writeDownloadedExportArchive(
     );
   };
   const digest = new Transform({
+    highWaterMark: bulkStreamHighWaterMark,
     transform(chunk, _encoding, callback) {
       receivedBytes += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(chunk);
       hash.update(chunk);
@@ -443,7 +463,12 @@ export async function writeDownloadedExportArchive(
   try {
     throwIfExportAborted(signal);
     reportProgress(true);
-    await pipeline(download.stream, digest, createWriteStream(temporaryPath, { flags: "wx", mode: 0o600 }), { signal });
+    await pipeline(
+      download.stream,
+      digest,
+      createWriteStream(temporaryPath, { flags: "wx", mode: 0o600, highWaterMark: bulkStreamHighWaterMark }),
+      { signal }
+    );
     reportProgress(true);
     throwIfExportAborted(signal);
     await rename(temporaryPath, path);
@@ -468,7 +493,7 @@ export async function writeDownloadedExportArchive(
 }
 
 export function exportDownloadStream(path: string) {
-  return createReadStream(path);
+  return createReadStream(path, { highWaterMark: bulkStreamHighWaterMark });
 }
 
 export async function readExportManifest(archivePath: string): Promise<ExportManifest> {
@@ -939,8 +964,7 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
       report: (progress, task) => context.report?.(10 + Math.round(progress * 0.5), task)
     });
 
-    const prepared: Array<{ entry: ExportManifestServer; remapped: ManagedServer }> = [];
-    for (const [index, entry] of manifest.servers.entries()) {
+    const prepared = await mapWithConcurrency(manifest.servers, 4, async (entry, index) => {
       const plan = validation.plan.servers[index];
       const staged = join(stagingDir, "servers", entry.key);
       assertPathInside(stagingDir, staged, "Import staging path escapes the staging directory");
@@ -949,7 +973,7 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
       await mkdir(staged, { recursive: true });
       await moveStagedServer(staged, plan.serverDir);
       writtenDirs.push(plan.serverDir);
-      prepared.push({
+      return {
         entry,
         remapped: remapImportedServer(entry.server, {
           id: plan.newId,
@@ -960,8 +984,8 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
           portConflictUnresolved: plan.portConflicts.length > 0,
           now: new Date().toISOString()
         })
-      });
-    }
+      };
+    });
 
     context.report?.(70, "Registering imported servers");
     context.storage.transaction(() => {
@@ -979,16 +1003,19 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
 
     for (const [index, item] of prepared.entries()) {
       const base = 70 + Math.floor((index / Math.max(prepared.length, 1)) * 25);
+      const tasks: Array<Promise<void>> = [];
       if (context.restoreRuntimeJar) {
         context.report?.(base, `Downloading the runtime for ${item.remapped.displayName}`);
-        try {
-          await context.restoreRuntimeJar(item.remapped);
-        } catch (error) {
-          runtimeJarFailures.push({
-            serverName: item.remapped.displayName,
-            reason: error instanceof Error ? error.message : "The runtime jar could not be downloaded"
-          });
-        }
+        tasks.push((async () => {
+          try {
+            await context.restoreRuntimeJar!(item.remapped);
+          } catch (error) {
+            runtimeJarFailures.push({
+              serverName: item.remapped.displayName,
+              reason: error instanceof Error ? error.message : "The runtime jar could not be downloaded"
+            });
+          }
+        })());
       }
       if (context.restoreContent && item.entry.lockfile.length) {
         context.report?.(base + 3, `Restoring content for ${item.remapped.displayName}`);
@@ -996,19 +1023,22 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
         // already committed — the server rows exist — so letting it escape ran the catch below,
         // which deletes the imported directories and leaves the panel listing servers whose files
         // are gone, permanently and across restarts.
-        try {
-          const report = await context.restoreContent(item.remapped, item.entry.lockfile);
-          for (const failure of report.failures) {
-            contentFailures.push({ serverName: item.remapped.displayName, ...failure });
+        tasks.push((async () => {
+          try {
+            const report = await context.restoreContent!(item.remapped, item.entry.lockfile);
+            for (const failure of report.failures) {
+              contentFailures.push({ serverName: item.remapped.displayName, ...failure });
+            }
+          } catch (error) {
+            contentFailures.push({
+              serverName: item.remapped.displayName,
+              filename: "",
+              reason: error instanceof Error ? error.message : "Content could not be restored"
+            });
           }
-        } catch (error) {
-          contentFailures.push({
-            serverName: item.remapped.displayName,
-            filename: "",
-            reason: error instanceof Error ? error.message : "Content could not be restored"
-          });
-        }
+        })());
       }
+      if (tasks.length > 0) await Promise.all(tasks);
     }
   } catch (error) {
     await Promise.all(writtenDirs.map((directory) => rm(directory, { recursive: true, force: true })));
