@@ -62,6 +62,7 @@ export class ConsoleSession {
   private lastFrameAt = 0;
   private liveSince = 0;
   private attempt = 0;
+  private refused = false;
   private pollRequest: AbortController | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -102,6 +103,7 @@ export class ConsoleSession {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     this.attempt = 0;
+    this.refused = false;
   }
 
   /** Opens a new stream now. It resumes from the cursor, so no line is lost or repeated. */
@@ -220,12 +222,14 @@ export class ConsoleSession {
     if (frame.type === "backlog") {
       this.stopPolling();
       this.applyBacklog(frame);
-      // A failing stream still sends its backlog, so after a failure only a later frame proves it works.
-      if (this.snapshot.connection !== "connecting" && this.snapshot.connection !== "live") return;
     }
-    this.stopFallback();
-    this.liveSince ||= Date.now();
-    this.set({ connection: "live", error: "" });
+    // The server sends both before it knows that its log source works, so they prove nothing after a refusal.
+    if (!this.refused || (frame.type !== "backlog" && frame.type !== "status")) {
+      this.refused = false;
+      this.stopFallback();
+      this.liveSince ||= Date.now();
+      this.set({ connection: "live", error: "" });
+    }
     if (frame.type === "log") this.ingest(frame.epoch, frame.lines);
     else if (frame.type === "truncated") this.print([`[serverSENTINEL] ${frame.message ?? "Console output was dropped because this viewer fell behind."}`]);
     else if (frame.type === "status") this.events.statusChanged(this.target.serverId);
@@ -233,6 +237,7 @@ export class ConsoleSession {
 
   private fail(connection?: "offline" | "error", message = "") {
     if (this.liveSince && Date.now() - this.liveSince >= stableConnectionMs) this.attempt = 0;
+    this.refused = message !== "";
     this.closeSocket();
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
@@ -256,7 +261,8 @@ export class ConsoleSession {
       this.noticeTimer = undefined;
       if (this.snapshot.connection !== "polling") this.set({ connection: "reconnecting" });
     }, reconnectNoticeDelayMs);
-    if (this.pollTimer !== undefined) return;
+    // Polling reads the source that was just refused.
+    if (this.refused || this.pollTimer !== undefined) return;
     this.pollTimer = setInterval(() => void this.poll(), pollIntervalMs);
     void this.poll();
   }

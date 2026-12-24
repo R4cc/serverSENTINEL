@@ -154,8 +154,7 @@ describe("console reconnect", () => {
     open();
     backlogFrame("a", 1);
     FakeSocket.last.frame({ type: "unavailable", message: "Docker is busy", retryable: true });
-    await requests[0].reply({ body: backlog("a") });
-    expect(connection()).toBe("polling");
+    expect(requests).toEqual([]);
 
     const states: string[] = [];
     session.subscribe(() => states.push(connection()));
@@ -166,11 +165,18 @@ describe("console reconnect", () => {
       while (FakeSocket.all.length === known) await vi.advanceTimersByTimeAsync(500);
       delays.push(Date.now() - opened);
       opened = Date.now();
-      backlogFrame("a", 1);
+      goLive(1);
       FakeSocket.last.frame({ type: "unavailable", message: "Docker is busy", retryable: true });
     }
     expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 10_000]);
-    expect(states).not.toContain("live");
+    expect(states).toEqual(["reconnecting"]);
+    expect(session.getSnapshot().error).toBe("Docker is busy");
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    goLive(1);
+    expect(connection()).toBe("reconnecting");
+    FakeSocket.last.frame({ type: "heartbeat" });
+    expect(session.getSnapshot()).toMatchObject({ connection: "live", error: "" });
   });
 
   it("retries quickly again after a connection that held", async () => {
@@ -242,10 +248,12 @@ describe("console reconnect", () => {
       FakeSocket.last.frame({ type: "unavailable", message: "Node A is offline", code: "NODE_OFFLINE" });
       expect(session.getSnapshot()).toMatchObject({ connection: "offline", error: "Node A is offline", readyServerId: "one" });
       await vi.advanceTimersByTimeAsync(10_000);
+      goLive(1);
+      expect(connection()).toBe("offline");
     }
     expect(requests).toEqual([]);
     expect(events.nodeOffline).toHaveBeenCalledTimes(1);
-    goLive(1);
+    logFrame("a", 2);
     expect(session.getSnapshot()).toMatchObject({ connection: "live", error: "" });
   });
 
@@ -257,6 +265,7 @@ describe("console reconnect", () => {
     expect(FakeSocket.all).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1_000);
     goLive(1);
+    logFrame("a", 2);
     expect(connection()).toBe("live");
   });
 

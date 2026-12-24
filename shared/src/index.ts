@@ -800,9 +800,8 @@ export type ConsoleBacklog = {
 export type ConsoleStreamFrame =
   | ({ type: "backlog" } & ConsoleBacklog)
   | { type: "log"; epoch: ConsoleEpoch; lines: ConsoleLine[] }
-  | { type: "truncated"; message: string; droppedFrames?: number; at?: string }
+  | { type: "truncated"; message: string; at?: string }
   | { type: "unavailable"; message: string; code?: string; retryable?: boolean }
-  | { type: "empty"; message?: string }
   | { type: "status"; status?: unknown }
   | { type: "heartbeat"; at?: string };
 
