@@ -225,7 +225,7 @@ async function assertPlayerSectionDisclosure(page) {
 
   const toggle = section.locator(".serverTimelinePlayerToggle");
   assert.equal(await toggle.count(), 1, "The demo roster should overflow the collapsed player section");
-  assert.equal((await toggle.innerText()).replace(/\s+/g, " ").trim(), "Show more players ▾", "The collapsed player disclosure promises more than the capped expansion can show");
+  assert.equal((await toggle.innerText()).replace(/\s+/g, " ").trim(), "Show more players", "The collapsed player disclosure promises more than the capped expansion can show");
   const collapsedHeight = (await chart.boundingBox())?.height ?? 0;
   await toggle.click();
   await page.waitForFunction(() => document.querySelector(".serverTimelinePlayerChart")?.classList.contains("is-expanded"));

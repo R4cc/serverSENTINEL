@@ -95,6 +95,7 @@
 
 .overviewCardRow {
   min-width: 0;
+  margin-inline: calc(-1 * var(--space-2));
   min-height: 52px;
   border: var(--border-subtle) solid transparent;
   border-bottom-color: var(--border-muted);
@@ -114,7 +115,7 @@
   grid-template-columns: 36px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--space-3);
-  padding: 7px 2px;
+  padding: 7px;
 }
 
 .overviewCardStateItem:not(button) {
@@ -448,7 +449,7 @@ button.overviewCardRow:focus-visible {
   background: currentColor;
 }
 
-.serverTimelineMode.tone-live { color: var(--sentinel-success); }
+.serverTimelineMode.tone-live { color: var(--status-success-foreground); }
 
 .serverTimelineRangeControls {
   gap: 2px;
@@ -507,11 +508,10 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineLayerHeading {
   min-width: 48px;
-  padding-top: 8px;
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: var(--weight-title);
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  font-weight: var(--weight-meta);
+  line-height: 32px;
 }
 
 .serverTimelineSeries {
@@ -554,12 +554,10 @@ button.overviewCardRow:focus-visible {
   border: 2px solid var(--timeline-toggle-color);
   border-radius: 3px;
   background: transparent;
-  color: var(--surface-raised);
-  font-size: 9px;
-  line-height: 1;
+  color: var(--swiss-white);
 }
 
-.timelineSeriesToggle > span::after { content: "✓"; opacity: 0; }
+.timelineSeriesToggle > span::after { content: ""; width: 4px; height: 7px; margin-top: -2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: 0; transform: rotate(45deg); }
 .timelineSeriesToggle.active { border-color: color-mix(in srgb, var(--timeline-toggle-color) 32%, var(--border-row)); background: color-mix(in srgb, var(--timeline-toggle-color) 8%, var(--surface-raised)); color: var(--text); }
 .timelineSeriesToggle.active > span { background: var(--timeline-toggle-color); }
 .timelineSeriesToggle.active > span::after { opacity: 1; }
@@ -751,7 +749,7 @@ button.overviewCardRow:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) 18px;
   border-bottom: var(--border-subtle) solid var(--border-row);
   color: var(--text-muted);
   font-size: 12px;
@@ -764,8 +762,6 @@ button.overviewCardRow:focus-visible {
   .serverTimelinePanel .timelineSeriesToggle,
   .serverTimelinePanel .timelineAnnotationCluster { min-height: 44px; min-width: 44px; }
 }
-
-.serverTimelinePlayerToggleGlyph { font-size: 9px; line-height: 1; }
 
 .serverTimelinePlayerChart {
   position: relative;
@@ -1014,13 +1010,13 @@ button.overviewCardRow:focus-visible {
 .timelineActiveScheduleLabel strong {
   flex: 0 1 auto;
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .timelineActiveScheduleLabel small {
   flex: 1 1 auto;
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .timelineActiveScheduleRun:hover:not(:disabled),
@@ -1142,15 +1138,10 @@ button.overviewCardRow:focus-visible {
   stroke-width: 2.5;
 }
 
-.timelineAnnotationClusterCount {
-  color: var(--text);
-  font-size: 10px;
-  font-weight: var(--weight-title);
-}
-
+.timelineAnnotationClusterCount,
 .timelineAnnotationClusterLabel {
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: var(--weight-title);
 }
 
@@ -1253,7 +1244,6 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineAnnotationPopoverHeader strong { color: var(--text); font-size: 13px; }
 .serverTimelineAnnotationPopoverHeader span { color: var(--text-muted); font-size: 11px; }
-.serverTimelineAnnotationPopoverHeader .uiButton { min-width: 30px; font-size: 18px; line-height: 1; }
 
 .serverTimelineAnnotationPopoverList {
   display: grid;
@@ -1321,14 +1311,14 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineAnnotationPopoverItem small {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .serverTimelineAnnotationPopoverTimestamp {
   flex: 0 0 auto;
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -1356,7 +1346,7 @@ button.overviewCardRow:focus-visible {
 .serverTimelineTooltip > span small {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .serverTimelineTooltip .timelineTooltipEvent {
@@ -1420,7 +1410,7 @@ button.overviewCardRow:focus-visible {
   grid-template-columns: 36px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--space-3);
-  padding: 7px 2px;
+  padding: 7px;
 }
 
 .overviewSupportListItem > .buttonIcon {
@@ -1683,8 +1673,8 @@ button.overviewCardRow:focus-visible {
   border-radius: 999px;
   padding: 2px 7px;
   color: inherit;
-  font-size: 10px;
-  font-weight: var(--weight-heading);
+  font-size: 11px;
+  font-weight: var(--weight-meta);
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -1917,7 +1907,7 @@ button.overviewCardRow:focus-visible {
 
 .serverEventCategory.tone-player {
   border-color: color-mix(in srgb, var(--sentinel-success) 30%, var(--border-muted));
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
 .serverEventCategory.tone-automation {
@@ -2482,10 +2472,6 @@ button.overviewCardRow:focus-visible {
 
   .overviewSummary > .summaryTile .uiMetricTileCopy {
     gap: 2px;
-  }
-
-  .overviewSummary > .summaryTile .uiMetricTileLabel {
-    font-size: 10px;
   }
 
   .overviewSummary > .summaryTile .uiMetricTileCopy > strong,
