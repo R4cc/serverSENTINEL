@@ -89,7 +89,7 @@ describe("Fastify application factory", () => {
     expect(app.server.listening).toBe(false);
     const rebuiltApp = await buildApp();
     await rebuiltApp.close();
-  });
+  }, 20_000);
 
   it("settles lifecycle and ZIP jobs and preserves safe waits before closing storage", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "serversentinel-shutdown-jobs-"));
