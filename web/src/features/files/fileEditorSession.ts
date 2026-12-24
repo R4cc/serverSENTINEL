@@ -1,6 +1,7 @@
-import { ApiError, isTransientFailure } from "../../api";
+import { ApiError } from "../../api";
 import type { FileEditLease, FileEntry } from "../../types";
 import { errorMessage } from "../../utils/appHelpers";
+import { isTransientFailure } from "../../utils/operationPolling";
 import { isServerPropertiesPath } from "../../utils/permissions";
 
 /** The panel drops a lease after 60 s without a heartbeat; stop short of that. */

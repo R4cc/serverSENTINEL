@@ -1,7 +1,11 @@
-import { api, isTransientFailure } from "../api";
+import { ApiError, api } from "../api";
 import type { OperationRecord } from "../types";
 
 const giveUpAfterMs = 2 * 60_000;
+
+export function isTransientFailure(error: unknown) {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
 
 export async function followOperation(
   operationId: string,
