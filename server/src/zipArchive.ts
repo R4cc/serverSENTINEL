@@ -392,23 +392,13 @@ export async function extractZipArchive(input: {
     await mkdir(dirname(target), { recursive: true });
     const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const temporary = join(dirname(target), `.${basename(target)}.extract-${suffix}.tmp`);
-    const backup = join(dirname(target), `.${basename(target)}.extract-${suffix}.bak`);
     try {
       if (entry.encrypted) throw zipError(`Archive entry ${entry.path} is encrypted`, "zip_encrypted");
       if (entry.unsupported) throw zipError(`Archive entry ${entry.path} uses an unsupported compression method`, "zip_compression_unsupported");
       const entryStream = await openIndexedZipEntryStream(input.archivePath, entry);
       await pipeline(entryStream, createWriteStream(temporary, { flags: "wx" }), { signal: input.signal });
-      if (conflict) await rename(target, backup);
-      try {
-        await rename(temporary, target);
-      } catch (error) {
-        if (conflict) await rename(backup, target).catch(() => undefined);
-        throw error;
-      }
-      if (conflict) {
-        await rm(backup, { force: true });
-        replacedFiles += 1;
-      }
+      await rename(temporary, target);
+      if (conflict) replacedFiles += 1;
       const modified = new Date(entry.modifiedAt);
       if (!Number.isNaN(modified.getTime())) await utimes(target, modified, modified).catch(() => undefined);
       extractedFiles += 1;
@@ -416,7 +406,6 @@ export async function extractZipArchive(input: {
       input.report?.(Math.round((completedBytes / Math.max(plan.totalBytes, 1)) * 100), `Extracting ${entry.path}`);
     } finally {
       await rm(temporary, { force: true }).catch(() => undefined);
-      if (await existingStat(backup)) await rename(backup, target).catch(() => rm(backup, { force: true }));
     }
   }
   input.report?.(100, "Extraction complete");

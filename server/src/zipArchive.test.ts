@@ -3,9 +3,22 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZipFile } from "yazl";
 import { extractZipArchive, indexZipArchive, planZipExtraction } from "./zipArchive.js";
+
+const renamedPaths = vi.hoisted(() => [] as string[]);
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    rename: async (source: string, target: string) => {
+      renamedPaths.push(String(source));
+      return actual.rename(source, target);
+    }
+  };
+});
 
 const roots: string[] = [];
 const limits = { maxEntries: 100, maxExpandedBytes: 1024 * 1024 };
@@ -111,6 +124,22 @@ describe("ZIP extraction", () => {
     const replaced = await extractZipArchive({ archivePath: archive, destinationPath: destination, conflictPolicy: "replace", limits });
     expect(replaced.replacedFiles).toBe(2);
     expect(await readFile(join(destination, "config", "server.yml"), "utf8")).toBe("new\n");
+  });
+
+  it("replaces an existing file in one step", async () => {
+    const root = await temporaryRoot();
+    const archive = join(root, "server.zip");
+    const destination = join(root, "destination");
+    await mkdir(destination);
+    await writeFile(join(destination, "level.dat"), "old", "utf8");
+    await writeZip(archive, [{ name: "level.dat", content: "new" }]);
+    renamedPaths.length = 0;
+
+    await extractZipArchive({ archivePath: archive, destinationPath: destination, conflictPolicy: "replace", limits });
+
+    expect(renamedPaths).toHaveLength(1);
+    expect(renamedPaths[0]).not.toBe(join(destination, "level.dat"));
+    expect(await readFile(join(destination, "level.dat"), "utf8")).toBe("new");
   });
 
   // The count is enforced while walking the central directory, so an over-limit archive is rejected
