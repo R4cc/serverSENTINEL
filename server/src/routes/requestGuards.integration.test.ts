@@ -97,6 +97,7 @@ describe("malformed bodies are the caller's error", () => {
     ["POST", "/api/servers", { serverPort: "25570" }],
     ["POST", "/api/servers", { serverPort: 25570 }],
     ["POST", "/api/servers/provision", { nodeId: 7 }],
+    ["POST", "/api/nodes/local/update", { image: 5 }],
     ["POST", "/api/users", [1]]
   ] as const)("%s %s %j answers 400", async (method, url, payload) => {
     const response = await send(method, url, payload);
@@ -117,6 +118,23 @@ describe("import uploads", () => {
     const missing = "22222222-2222-4222-8222-222222222222";
     expect(await send("POST", `/api/imports/${missing}/complete`)).toMatchObject({ status: 404, code: "IMPORT_NOT_FOUND" });
     expect(await send("POST", "/api/imports/validate", { importId: missing })).toMatchObject({ status: 404, code: "IMPORT_NOT_FOUND" });
+  });
+});
+
+describe("discarding an import", () => {
+  it("keeps the archive a running restore reads from", async () => {
+    const importId = "44444444-4444-4444-8444-444444444444";
+    const staged = join(dataDir, "imports", `import-${importId}.zip`);
+    await mkdir(join(dataDir, "imports"), { recursive: true });
+    await writeFile(staged, "zip");
+    const enqueue = vi.spyOn(services.operationService, "enqueue").mockReturnValue({ id: "running" } as never);
+    try {
+      expect((await send("POST", "/api/imports/apply", { importId, targetNodeId: "local" })).status).toBe(200);
+      expect((await send("DELETE", `/api/imports/${importId}`)).status).toBe(200);
+      expect(existsSync(staged)).toBe(true);
+    } finally {
+      enqueue.mockRestore();
+    }
   });
 });
 

@@ -15,6 +15,7 @@ import { activeNodeUpdates, cleanupNodeServerContainers, createJoinToken, hashNo
 import { setNodeUpdateNotificationsEnabled } from "../nodes/nodeUpdateNotifications.js";
 import { clearNodeUpdateFailure, setNodeUpdateFailure } from "../nodes/nodeUpdateStatus.js";
 
+import { optionalString } from "../storage/valueValidation.js";
 import { listManagedServers } from "../servers/store.js";
 import { consoleHub } from "../servers/consoleService.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
@@ -131,6 +132,7 @@ app.put<{ Params: { nodeId: string }; Body: { enabled?: boolean } }>("/api/nodes
 app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:nodeId/update", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
   const body = request.body ?? {};
+  optionalString(body.image, "image");
   const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
   if (!node) nodeNotFound(request.params.nodeId);
   if (node.isInternal) {
