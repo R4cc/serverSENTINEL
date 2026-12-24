@@ -1,10 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, type Hash } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
 import { decodeTransferChunk, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolMaxDeadlineMs, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError, utf8ExceedsBytes } from "./protocol.js";
 import { NodeReadBackpressure, sendTransferBody } from "./transport.js";
-import type { NodeCancelMessage, NodeCapability, NodeRequestMessage, NodeResponseMessage, NodeStreamDataMessage, NodeStreamEndMessage, NodeStreamEvent, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferReadyMessage, NodeTransferResultMessage, NodeTransferStartMessage } from "./protocol.js";
+import type { NodeCancelMessage, NodeCapability, NodeRequestMessage, NodeStreamEvent, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferReadyMessage, NodeTransferResultMessage, NodeTransferStartMessage, NodeWireError } from "./protocol.js";
 
 const heartbeatIntervalMs = 15_000;
 const heartbeatTimeoutMs = 35_000;
@@ -21,31 +21,70 @@ type ConnectedNode = {
     reject: (error: Error) => void;
     cleanup: () => void;
   }>;
-  streams: Map<string, {
-    onData: (event: NodeStreamEvent) => void;
-    onClose?: (error?: Error) => void;
-    timeout?: NodeJS.Timeout;
-  }>;
+  streams: Map<string, StreamState>;
   transfers: Map<string, TransferState>;
   lastPongAt: number;
   lastPingAt: number;
   backpressure: NodeReadBackpressure;
 };
 
-type TransferState = {
-  direction: "upload" | "download";
+type StreamState = {
+  onData: (event: NodeStreamEvent) => void;
+  onClose?: (error?: Error) => void;
+  timeout?: NodeJS.Timeout;
+};
+
+type TransferBody =
+  | { direction: "upload"; source: Readable }
+  | { direction: "download"; stream: PassThrough; hash: Hash; received: number; maxBytes: number };
+
+type TransferState = TransferBody & {
   ready: (message: NodeTransferReadyMessage) => void;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timeout: NodeJS.Timeout;
-  stream?: PassThrough;
-  source?: Readable;
-  hash?: ReturnType<typeof createHash>;
-  received?: number;
-  maxBytes?: number;
 };
 
 export type BinaryDownloadResult = { filename: string; size?: number; stream: Readable };
+
+function wireError(error: NodeWireError | undefined, code = "command_failed", message = "Node command failed") {
+  return structuredNodeProtocolError(error?.code ?? code, error?.message ?? message, error?.details, error?.retryable);
+}
+
+function isOpen(socket: WebSocket) {
+  return socket.readyState === socket.OPEN;
+}
+
+function takeStream(connected: ConnectedNode, id: string) {
+  const stream = connected.streams.get(id);
+  connected.streams.delete(id);
+  clearTimeout(stream?.timeout);
+  return stream;
+}
+
+function takeTransfer(connected: ConnectedNode, id: string) {
+  const transfer = connected.transfers.get(id);
+  connected.transfers.delete(id);
+  clearTimeout(transfer?.timeout);
+  return transfer;
+}
+
+function transferStream(transfer: TransferState) {
+  return transfer.direction === "download" ? transfer.stream : transfer.source;
+}
+
+function failTransfer(transfer: TransferState, error: Error) {
+  transferStream(transfer).destroy(error);
+  transfer.reject(error);
+}
+
+function serializeControlMessage(message: NodeRequestMessage | NodeStreamStartMessage) {
+  const serialized = JSON.stringify(message);
+  if (utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)) {
+    throw structuredNodeProtocolError("message_too_large", "Protocol 3.1 control messages are limited to 8 MiB; use a streamed transfer");
+  }
+  return serialized;
+}
 
 export class PanelNodeConnections {
   private readonly connected = new Map<string, ConnectedNode>();
@@ -54,7 +93,7 @@ export class PanelNodeConnections {
   connect(node: ManagedNode, socket: WebSocket) {
     const previous = this.connected.get(node.id);
     this.disconnect(node.id);
-    if (previous && previous.socket.readyState === previous.socket.OPEN) previous.socket.close(4000, "Replaced by a newer node session");
+    if (previous && isOpen(previous.socket)) previous.socket.close(4000, "Replaced by a newer node session");
     const connectedAt = Date.now();
     const backpressure = new NodeReadBackpressure(socket, () => { connected.lastPongAt = Date.now(); });
     const connected: ConnectedNode = {
@@ -73,7 +112,7 @@ export class PanelNodeConnections {
     socket.on("message", (raw, isBinary) => {
       if (this.connected.get(node.id) !== connected) return;
       const buffer = Array.isArray(raw) ? Buffer.concat(raw) : Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
-      this.onMessage(node.id, buffer, isBinary);
+      this.onMessage(connected, buffer, isBinary);
     });
     socket.on("pong", () => { connected.lastPongAt = Date.now(); });
     socket.on("close", () => this.disconnect(node.id, socket));
@@ -92,29 +131,24 @@ export class PanelNodeConnections {
     }
     connected.pending.clear();
     for (const stream of connected.streams.values()) {
-      if (stream.timeout) clearTimeout(stream.timeout);
-      const error = structuredNodeProtocolError("node_offline", `Node ${connected.node.name} disconnected during stream`);
-      stream.onClose?.(error);
+      clearTimeout(stream.timeout);
+      stream.onClose?.(structuredNodeProtocolError("node_offline", `Node ${connected.node.name} disconnected during stream`));
     }
     connected.streams.clear();
     for (const transfer of connected.transfers.values()) {
       clearTimeout(transfer.timeout);
-      const error = structuredNodeProtocolError("node_offline", `Node ${connected.node.name} disconnected during transfer`);
-      transfer.stream?.destroy(error);
-      transfer.source?.destroy(error);
-      transfer.reject(error);
+      failTransfer(transfer, structuredNodeProtocolError("node_offline", `Node ${connected.node.name} disconnected during transfer`));
     }
     connected.transfers.clear();
   }
 
   isConnected(nodeId: string) {
-    const connected = this.connected.get(nodeId);
-    return Boolean(connected && connected.socket.readyState === connected.socket.OPEN);
+    return this.connectedNode(nodeId) !== undefined;
   }
 
   connectedNode(nodeId: string) {
     const connected = this.connected.get(nodeId);
-    return connected && connected.socket.readyState === connected.socket.OPEN ? connected.node : undefined;
+    return connected && isOpen(connected.socket) ? connected.node : undefined;
   }
 
   close() {
@@ -128,28 +162,20 @@ export class PanelNodeConnections {
 
   async request(node: ManagedNode, command: NodeCapability, payload?: unknown, timeoutMs = 15000, signal?: AbortSignal) {
     if (signal?.aborted) throw structuredNodeProtocolError("command_cancelled", `Node command ${command} was cancelled`);
-    const connected = this.connected.get(node.id);
-    if (!connected || connected.socket.readyState !== connected.socket.OPEN) {
-      throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
-    }
-    this.assertConnectedSupports(connected, requireNodeCapability(command));
+    const connected = this.requireConnection(node, command);
     if (connected.pending.size >= nodeProtocolMaxActiveRequests) {
       throw structuredNodeProtocolError("node_overloaded", `Node ${node.name} already has ${nodeProtocolMaxActiveRequests} active commands`);
     }
 
-    const supportsCancel = connected.node.protocolVersion === nodeProtocolVersion && connected.features.has("request-cancel");
+    const supportsCancel = connected.features.has("request-cancel");
     const id = randomUUID();
-    const message: NodeRequestMessage = {
+    const serialized = serializeControlMessage({
       type: "request",
       id,
       command,
       payload,
       deadlineMs: supportsCancel ? Math.min(timeoutMs, nodeProtocolMaxDeadlineMs) : undefined
-    };
-    const serialized = JSON.stringify(message);
-    if (connected.node.protocolVersion === nodeProtocolVersion && utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)) {
-      throw structuredNodeProtocolError("message_too_large", "Protocol 3.1 control messages are limited to 8 MiB; use a streamed transfer");
-    }
+    });
     return new Promise<unknown>((resolve, reject) => {
       const cleanup = () => {
         clearTimeout(timeout);
@@ -159,10 +185,7 @@ export class PanelNodeConnections {
       const cancel = (code: string, reason: string) => {
         if (!connected.pending.has(id)) return;
         cleanup();
-        if (supportsCancel && connected.socket.readyState === connected.socket.OPEN) {
-          const message: NodeCancelMessage = { type: "cancel", id, reason };
-          void this.send(connected.socket, JSON.stringify(message)).catch(() => undefined);
-        }
+        if (supportsCancel) this.notify(connected, { type: "cancel", id, reason });
         reject(structuredNodeProtocolError(code, reason));
       };
       const onAbort = () => cancel("command_cancelled", `Node command ${command} was cancelled`);
@@ -171,7 +194,7 @@ export class PanelNodeConnections {
       connected.pending.set(id, { command, resolve, reject, cleanup });
       signal?.addEventListener("abort", onAbort, { once: true });
       if (signal?.aborted) { onAbort(); return; }
-      void this.send(connected.socket, serialized).catch((error) => {
+      void this.send(connected, serialized).catch((error) => {
         cleanup();
         reject(structuredNodeProtocolError("command_failed", error.message));
       });
@@ -186,54 +209,30 @@ export class PanelNodeConnections {
     onClose?: (error?: Error) => void,
     timeoutMs?: number
   ) {
-    const connected = this.connected.get(node.id);
-    if (!connected || connected.socket.readyState !== connected.socket.OPEN) {
-      throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
-    }
-    this.assertConnectedSupports(connected, requireNodeCapability(command));
+    const connected = this.requireConnection(node, command);
     if (connected.streams.size >= nodeProtocolMaxActiveStreams) {
       throw structuredNodeProtocolError("node_overloaded", `Node ${node.name} already has ${nodeProtocolMaxActiveStreams} active streams`);
     }
 
     const id = randomUUID();
-    const message: NodeStreamStartMessage = { type: "streamStart", id, command, payload };
-    const serialized = JSON.stringify(message);
-    if (connected.node.protocolVersion === nodeProtocolVersion && utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)) {
-      throw structuredNodeProtocolError("message_too_large", "Protocol 3.1 control messages are limited to 8 MiB; use a streamed transfer");
+    const serialized = serializeControlMessage({ type: "streamStart", id, command, payload });
+    const stop = () => {
+      const stream = takeStream(connected, id);
+      if (stream) this.notify(connected, { type: "streamStop", id });
+      return stream;
+    };
+    const timeout = timeoutMs === undefined ? undefined : setTimeout(() => {
+      stop()?.onClose?.(structuredNodeProtocolError("stream_timeout", `Node stream ${command} timed out`));
+    }, timeoutMs);
+    timeout?.unref?.();
+    connected.streams.set(id, { onData, onClose, timeout });
+    try {
+      await this.send(connected, serialized);
+    } catch (error) {
+      takeStream(connected, id);
+      throw structuredNodeProtocolError("stream_failed", (error as Error).message);
     }
-    return new Promise<() => void>((resolve, reject) => {
-      const timeout = timeoutMs === undefined ? undefined : setTimeout(() => {
-        const current = this.connected.get(node.id);
-        const stream = current?.streams.get(id);
-        if (!current || !stream) return;
-        current.streams.delete(id);
-        if (current.socket.readyState === current.socket.OPEN) {
-          const stop: NodeStreamStopMessage = { type: "streamStop", id };
-          void this.send(current.socket, JSON.stringify(stop)).catch(() => undefined);
-        }
-        stream.onClose?.(structuredNodeProtocolError("stream_timeout", `Node stream ${command} timed out`));
-      }, timeoutMs);
-      timeout?.unref?.();
-      connected.streams.set(id, { onData, onClose, timeout });
-      const cleanup = () => {
-        const current = this.connected.get(node.id);
-        const stream = current?.streams.get(id);
-        if (!current || !stream) return;
-        current.streams.delete(id);
-        if (stream.timeout) clearTimeout(stream.timeout);
-        if (current.socket.readyState === current.socket.OPEN) {
-          const stop: NodeStreamStopMessage = { type: "streamStop", id };
-          void this.send(current.socket, JSON.stringify(stop)).catch(() => undefined);
-        }
-      };
-      void this.send(connected.socket, serialized).then(() => {
-        resolve(cleanup);
-      }, (error) => {
-        if (timeout) clearTimeout(timeout);
-        connected.streams.delete(id);
-        reject(structuredNodeProtocolError("stream_failed", error.message));
-      });
-    });
+    return () => { stop(); };
   }
 
   async upload(
@@ -246,22 +245,13 @@ export class PanelNodeConnections {
   ) {
     const connected = this.transferConnection(node, command);
     const id = randomUUID();
-    let readyResolve!: (message: NodeTransferReadyMessage) => void;
-    const ready = new Promise<NodeTransferReadyMessage>((resolve) => { readyResolve = resolve; });
-    let resultResolve!: (value: unknown) => void;
-    let resultReject!: (error: Error) => void;
-    const result = new Promise<unknown>((resolve, reject) => { resultResolve = resolve; resultReject = reject; });
-    void result.catch(() => undefined);
-    const timeout = this.transferTimeout(connected, id, command, timeoutMs, resultReject);
-    connected.transfers.set(id, { direction: "upload", ready: readyResolve, resolve: resultResolve, reject: resultReject, timeout, source });
-    const start: NodeTransferStartMessage = { type: "transferStart", id, direction: "upload", command, payload, size };
     try {
-      await this.send(connected.socket, JSON.stringify(start));
-      await Promise.race([ready, result.then(() => { throw new Error("Transfer completed before it became ready"); })]);
-      const observed = await sendTransferBody(source, id, size, (frame) => this.send(connected.socket, frame, true));
+      const { ready, result } = this.startTransfer(connected, { type: "transferStart", id, direction: "upload", command, payload, size }, { direction: "upload", source }, timeoutMs);
+      await ready;
+      const observed = await sendTransferBody(source, id, size, (frame) => this.send(connected, frame));
       if (observed.size !== size) throw new Error(`Upload declared ${size} bytes but streamed ${observed.size}`);
       const finish: NodeTransferFinishMessage = { type: "transferFinish", id, ...observed };
-      await this.send(connected.socket, JSON.stringify(finish));
+      await this.send(connected, JSON.stringify(finish));
       return await result;
     } catch (error) {
       this.cancelTransfer(connected, id, (error as Error).message);
@@ -287,18 +277,14 @@ export class PanelNodeConnections {
       connected.backpressure.resume(stream);
       if (connected.transfers.has(id)) this.cancelTransfer(connected, id, "Download consumer closed");
     });
-    let readyResolve!: (message: NodeTransferReadyMessage) => void;
-    const ready = new Promise<NodeTransferReadyMessage>((resolve) => { readyResolve = resolve; });
-    let resultResolve!: (value: unknown) => void;
-    let resultReject!: (error: Error) => void;
-    const result = new Promise<unknown>((resolve, reject) => { resultResolve = resolve; resultReject = reject; });
-    void result.catch((error) => stream.destroy(error));
-    const timeout = this.transferTimeout(connected, id, command, timeoutMs, resultReject);
-    connected.transfers.set(id, { direction: "download", ready: readyResolve, resolve: resultResolve, reject: resultReject, timeout, stream, hash: createHash("sha256"), received: 0, maxBytes });
-    const start: NodeTransferStartMessage = { type: "transferStart", id, direction: "download", command, payload, maxBytes };
     try {
-      await this.send(connected.socket, JSON.stringify(start));
-      const metadata = await Promise.race([ready, result.then(() => { throw new Error("Transfer completed before it became ready"); })]);
+      const { ready } = this.startTransfer(
+        connected,
+        { type: "transferStart", id, direction: "download", command, payload, maxBytes },
+        { direction: "download", stream, hash: createHash("sha256"), received: 0, maxBytes },
+        timeoutMs
+      );
+      const metadata = await ready;
       if ((requireSize && metadata.size === undefined) || !metadata.filename) throw new Error("Node omitted transfer metadata");
       if (metadata.size !== undefined && metadata.size > maxBytes) throw new Error("Remote file exceeds the configured download limit");
       return { filename: metadata.filename, size: metadata.size, stream };
@@ -308,151 +294,145 @@ export class PanelNodeConnections {
     }
   }
 
-  private onMessage(nodeId: string, raw: Buffer, isBinary: boolean) {
-    const connected = this.connected.get(nodeId);
-    if (!connected) return;
+  private onMessage(connected: ConnectedNode, raw: Buffer, isBinary: boolean) {
     if (isBinary) {
-      try {
-        const { id, payload } = decodeTransferChunk(raw);
-        const transfer = connected.transfers.get(id);
-        if (!transfer || transfer.direction !== "download" || !transfer.stream || !transfer.hash) return;
-        transfer.received = (transfer.received ?? 0) + payload.byteLength;
-        if (transfer.received > (transfer.maxBytes ?? 0)) throw new Error("Remote transfer exceeded its limit");
-        transfer.hash.update(payload);
-        if (!transfer.stream.write(payload) && connected.backpressure.pause(transfer.stream)) {
-          transfer.stream.once("drain", () => connected.backpressure.resume(transfer.stream!));
-        }
-      } catch (error) {
-        connected.socket.close(1002, "Invalid binary transfer frame");
-      }
+      this.onTransferChunk(connected, raw);
       return;
     }
     if (raw.byteLength > nodeProtocolControlMessageMaxBytes) {
       connected.socket.close(1009, "Node protocol control message is too large");
       return;
     }
-    let message: NodeResponseMessage | NodeStreamDataMessage | NodeStreamEndMessage | NodeTransferReadyMessage | NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
+    let message: ReturnType<typeof normalizeNodeToPanelMessage>;
     try {
-      message = normalizeNodeToPanelMessage(JSON.parse(raw.toString("utf8"))) as typeof message;
+      message = normalizeNodeToPanelMessage(JSON.parse(raw.toString("utf8")));
     } catch {
       if (connected.node.protocolVersion === nodeProtocolVersion) connected.socket.close(1002, "Invalid node protocol message");
       return;
     }
-    if (message.type === "transferReady") {
-      connected.transfers.get(message.id)?.ready(message);
-      return;
-    }
-    if (message.type === "transferFinish") {
-      const transfer = connected.transfers.get(message.id);
-      if (!transfer || transfer.direction !== "download" || !transfer.hash || !transfer.stream) return;
-      const actualHash = transfer.hash.digest("hex");
-      const actualSize = transfer.received ?? 0;
-      const ok = actualSize === message.size && actualHash === message.sha256;
-      connected.socket.send(JSON.stringify({ type: "transferResult", id: message.id, ok, error: ok ? undefined : { code: "transfer_integrity_failed", message: "Transfer size or SHA-256 did not match" } } satisfies NodeTransferResultMessage));
-      clearTimeout(transfer.timeout);
-      connected.transfers.delete(message.id);
-      if (ok) {
-        transfer.stream.end();
-        transfer.resolve({ ok: true });
-      } else {
-        const error = structuredNodeProtocolError("transfer_integrity_failed", "Transfer size or SHA-256 did not match");
-        transfer.stream.destroy(error);
-        transfer.reject(error);
+    switch (message.type) {
+      case "response": {
+        const pending = connected.pending.get(message.id);
+        pending?.cleanup();
+        if (message.ok) pending?.resolve(message.result);
+        else pending?.reject(wireError(message.error));
+        return;
       }
-      return;
+      case "streamData":
+        connected.streams.get(message.id)?.onData(message.event);
+        return;
+      case "streamEnd":
+        takeStream(connected, message.id)?.onClose?.(message.error && wireError(message.error));
+        return;
+      case "transferReady":
+        connected.transfers.get(message.id)?.ready(message);
+        return;
+      case "transferFinish":
+        this.finishDownload(connected, message);
+        return;
+      case "transferResult": {
+        const transfer = takeTransfer(connected, message.id);
+        if (!transfer) return;
+        if (!message.ok) failTransfer(transfer, wireError(message.error, "transfer_failed", "Node transfer failed"));
+        else if (transfer.direction === "upload") transfer.resolve(message.result);
+        else failTransfer(transfer, structuredNodeProtocolError("unexpected_transfer_result", "Node completed a download without transfer integrity metadata"));
+        return;
+      }
+      case "transferCancel": {
+        const transfer = takeTransfer(connected, message.id);
+        if (transfer) failTransfer(transfer, structuredNodeProtocolError("transfer_cancelled", message.reason ?? "Node cancelled the transfer"));
+        return;
+      }
     }
-    if (message.type === "transferResult") {
-      const transfer = connected.transfers.get(message.id);
-      if (!transfer) return;
-      clearTimeout(transfer.timeout);
-      connected.transfers.delete(message.id);
-      if (message.ok && transfer.direction === "download") {
-        const error = structuredNodeProtocolError("unexpected_transfer_result", "Node completed a download without transfer integrity metadata");
-        transfer.stream?.destroy(error);
-        transfer.reject(error);
-      } else if (message.ok) transfer.resolve(message.result);
-      else transfer.reject(structuredNodeProtocolError(message.error?.code ?? "transfer_failed", message.error?.message ?? "Node transfer failed", message.error?.details, message.error?.retryable));
-      return;
-    }
-    if (message.type === "transferCancel") {
-      const transfer = connected.transfers.get(message.id);
-      if (!transfer) return;
-      clearTimeout(transfer.timeout);
-      connected.transfers.delete(message.id);
-      const error = structuredNodeProtocolError("transfer_cancelled", message.reason ?? "Node cancelled the transfer");
-      transfer.stream?.destroy(error);
-      transfer.source?.destroy(error);
-      transfer.reject(error);
-      return;
-    }
-    if (message.type === "streamData") {
-      const stream = connected.streams.get(message.id);
-      if (stream) stream.onData(message.event);
-      return;
-    }
-    if (message.type === "streamEnd") {
-      const stream = connected.streams.get(message.id);
-      if (!stream) return;
-      connected.streams.delete(message.id);
-      if (stream.timeout) clearTimeout(stream.timeout);
-      stream.onClose?.(message.error ? structuredNodeProtocolError(message.error.code, message.error.message, message.error.details, message.error.retryable) : undefined);
-      return;
-    }
-    if (message.type !== "response") return;
-    const pending = connected.pending.get(message.id);
-    if (!pending) return;
-    pending.cleanup();
-    if (message.ok) {
-      pending.resolve(message.result);
-      return;
-    }
-    pending.reject(structuredNodeProtocolError(message.error?.code ?? "command_failed", message.error?.message ?? "Node command failed", message.error?.details, message.error?.retryable));
   }
 
-  private assertConnectedSupports(connected: ConnectedNode, command: NodeCapability) {
+  private onTransferChunk(connected: ConnectedNode, frame: Buffer) {
+    try {
+      const { id, payload } = decodeTransferChunk(frame);
+      const transfer = connected.transfers.get(id);
+      if (transfer?.direction !== "download") return;
+      transfer.received += payload.byteLength;
+      if (transfer.received > transfer.maxBytes) throw new Error("Remote transfer exceeded its limit");
+      transfer.hash.update(payload);
+      const { stream } = transfer;
+      if (!stream.write(payload) && connected.backpressure.pause(stream)) {
+        stream.once("drain", () => connected.backpressure.resume(stream));
+      }
+    } catch {
+      connected.socket.close(1002, "Invalid binary transfer frame");
+    }
+  }
+
+  private finishDownload(connected: ConnectedNode, { id, size, sha256 }: NodeTransferFinishMessage) {
+    const transfer = connected.transfers.get(id);
+    if (transfer?.direction !== "download") return;
+    takeTransfer(connected, id);
+    if (transfer.received === size && transfer.hash.digest("hex") === sha256) {
+      this.notify(connected, { type: "transferResult", id, ok: true });
+      transfer.stream.end();
+      transfer.resolve({ ok: true });
+      return;
+    }
+    const error = { code: "transfer_integrity_failed", message: "Transfer size or SHA-256 did not match" };
+    this.notify(connected, { type: "transferResult", id, ok: false, error });
+    failTransfer(transfer, wireError(error));
+  }
+
+  private requireConnection(node: ManagedNode, command: NodeCapability) {
+    const connected = this.connected.get(node.id);
+    if (!connected || !isOpen(connected.socket)) throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
+    const capability = requireNodeCapability(command);
     if (connected.node.protocolVersion !== nodeProtocolVersion) {
       throw structuredNodeProtocolError("node_incompatible", `Node ${connected.node.name} uses unsupported protocol ${connected.node.protocolVersion ?? "unknown"}; protocol ${nodeProtocolVersion} is required`);
     }
-    if (!connected.capabilities.has(command)) {
+    if (!connected.capabilities.has(capability)) {
       throw structuredNodeProtocolError("missing_capability", `Node ${connected.node.name} does not advertise ${command}`);
     }
+    return connected;
   }
 
   private transferConnection(node: ManagedNode, command: NodeCapability) {
-    const connected = this.connected.get(node.id);
-    if (!connected || connected.socket.readyState !== connected.socket.OPEN) throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
-    this.assertConnectedSupports(connected, requireNodeCapability(command));
-    if (connected.node.protocolVersion !== nodeProtocolVersion || !connected.features.has("binary-transfer")) throw structuredNodeProtocolError("missing_feature", `Node ${node.name} does not support streamed binary transfers`);
+    const connected = this.requireConnection(node, command);
+    if (!connected.features.has("binary-transfer")) throw structuredNodeProtocolError("missing_feature", `Node ${node.name} does not support streamed binary transfers`);
     if (connected.transfers.size >= nodeProtocolMaxActiveTransfers) throw structuredNodeProtocolError("node_overloaded", `Node ${node.name} already has ${nodeProtocolMaxActiveTransfers} active transfers`);
     return connected;
   }
 
-  private transferTimeout(connected: ConnectedNode, id: string, command: string, timeoutMs: number, reject: (error: Error) => void) {
+  private startTransfer(connected: ConnectedNode, start: NodeTransferStartMessage, body: TransferBody, timeoutMs: number) {
+    const ready = Promise.withResolvers<NodeTransferReadyMessage>();
+    const result = Promise.withResolvers<unknown>();
+    result.promise.catch(() => undefined);
     const timeout = setTimeout(() => {
-      const transfer = connected.transfers.get(id);
-      connected.transfers.delete(id);
-      const error = structuredNodeProtocolError("transfer_timeout", `Node transfer ${command} timed out`);
-      transfer?.stream?.destroy(error);
-      transfer?.source?.destroy(error);
-      if (connected.socket.readyState === connected.socket.OPEN) connected.socket.send(JSON.stringify({ type: "transferCancel", id, reason: `${command} timed out` }));
-      reject(error);
+      const transfer = takeTransfer(connected, start.id);
+      if (!transfer) return;
+      this.notify(connected, { type: "transferCancel", id: start.id, reason: `${start.command} timed out` });
+      failTransfer(transfer, structuredNodeProtocolError("transfer_timeout", `Node transfer ${start.command} timed out`));
     }, timeoutMs);
     timeout.unref?.();
-    return timeout;
+    connected.transfers.set(start.id, { ...body, ready: ready.resolve, resolve: result.resolve, reject: result.reject, timeout });
+    return {
+      ready: this.send(connected, JSON.stringify(start)).then(() => Promise.race([
+        ready.promise,
+        result.promise.then((): never => { throw new Error("Transfer completed before it became ready"); })
+      ])),
+      result: result.promise
+    };
   }
 
   private cancelTransfer(connected: ConnectedNode, id: string, reason: string) {
-    const transfer = connected.transfers.get(id);
+    const transfer = takeTransfer(connected, id);
     if (!transfer) return;
-    clearTimeout(transfer.timeout);
-    connected.transfers.delete(id);
-    transfer.stream?.destroy();
-    transfer.source?.destroy();
-    if (connected.socket.readyState === connected.socket.OPEN) connected.socket.send(JSON.stringify({ type: "transferCancel", id, reason }));
+    transferStream(transfer).destroy();
+    this.notify(connected, { type: "transferCancel", id, reason });
   }
 
-  private send(socket: WebSocket, payload: string | Buffer, binary = false) {
-    return new Promise<void>((resolve, reject) => socket.send(payload, { binary }, (error) => error ? reject(error) : resolve()));
+  private send(connected: ConnectedNode, payload: string | Buffer) {
+    return new Promise<void>((resolve, reject) => connected.socket.send(payload, { binary: typeof payload !== "string" }, (error) => error ? reject(error) : resolve()));
+  }
+
+  /** For messages whose loss does not matter: the socket is then closing and takes the work with it. */
+  private notify(connected: ConnectedNode, message: NodeCancelMessage | NodeStreamStopMessage | NodeTransferCancelMessage | NodeTransferResultMessage) {
+    if (isOpen(connected.socket)) this.send(connected, JSON.stringify(message)).catch(() => undefined);
   }
 
   private startHeartbeat() {
@@ -461,7 +441,7 @@ export class PanelNodeConnections {
       const now = Date.now();
       for (const [nodeId, connected] of this.connected) {
         const stalePong = !connected.backpressure.paused && now - connected.lastPongAt >= heartbeatTimeoutMs;
-        if (connected.socket.readyState !== connected.socket.OPEN || stalePong) {
+        if (!isOpen(connected.socket) || stalePong) {
           connected.socket.terminate();
           this.disconnect(nodeId, connected.socket);
           continue;
