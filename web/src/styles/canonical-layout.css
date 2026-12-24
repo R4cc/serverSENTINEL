@@ -435,14 +435,8 @@
 }
 
 @media (max-width: 860px) {
-  .workspaceHeader,
   .activeServerStrip {
     align-items: stretch;
-  }
-
-  .workspaceActions {
-    width: 100%;
-    justify-content: flex-start;
   }
 
   .usersSettings {

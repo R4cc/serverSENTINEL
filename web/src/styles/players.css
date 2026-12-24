@@ -955,7 +955,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 }
 
 .playerIdentity {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
@@ -1382,7 +1382,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  flex-wrap: wrap;
   color: var(--text-soft);
   font-size: var(--type-meta-size);
 }
@@ -1425,6 +1424,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 
   .playerSummaryGrid .uiMetricTile {
     grid-template-columns: minmax(0, 1fr);
+    align-items: start;
     padding: var(--space-3);
   }
 

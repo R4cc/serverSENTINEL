@@ -82,6 +82,13 @@ describe("schedule step summaries", () => {
     ]))).toBe("1 command, Restart action, 1 delayed");
   });
 
+  it("names every action step", () => {
+    expect(scheduleDescription(schedule([
+      { type: "action", procedure: "stop", delaySeconds: 0 },
+      { type: "action", procedure: "start", delaySeconds: 0 }
+    ]))).toBe("Stop + Start actions");
+  });
+
   it("shows a single command verbatim", () => {
     expect(scheduleDescription(schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]))).toBe("save-all");
   });

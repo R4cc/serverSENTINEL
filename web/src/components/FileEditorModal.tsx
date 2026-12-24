@@ -159,11 +159,6 @@ export function FileEditorModal({
                 </span>
                 <span className="fileEditorMetaDivider" aria-hidden="true" />
                 <span className="fileEditorLanguage">{editorLanguage}</span>
-                {editingRestriction && (
-                  <span className="fileEditorRestriction" role="status" title={editingRestriction} aria-label={`Editing unavailable: ${editingRestriction}`}>
-                    Editing unavailable
-                  </span>
-                )}
                 <Button iconOnly compact variant="ghost" className="fileEditorCopyButton" onClick={onCopy} disabled={fileOpening || fileOpenFailed} aria-label="Copy entire file" title="Copy entire file">
                   <AppIcon name="copy" />
                 </Button>

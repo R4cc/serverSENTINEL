@@ -815,14 +815,9 @@
 }
 
 .modInstallStepIntro h3 {
-  margin: 0 0 var(--space-2);
-  font-size: 20px;
-}
-
-.modInstallStepIntro p {
   margin: 0;
-  color: var(--text-muted);
-  font-weight: var(--weight-strong);
+  outline: none;
+  scroll-margin-top: 96px;
 }
 
 /* The install drawer's version step, standing in for itself while Modrinth answers.
@@ -1006,20 +1001,6 @@
   height: 7px;
   border-radius: 50%;
   background: var(--sentinel-warning);
-}
-
-.fileEditorRestriction {
-  flex: 0 1 auto;
-  max-width: min(240px, 32vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid color-mix(in srgb, var(--sentinel-warning) 38%, var(--border-row));
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: color-mix(in srgb, var(--sentinel-warning) 8%, var(--surface));
-  color: color-mix(in srgb, var(--sentinel-warning) 82%, var(--text));
-  font-weight: var(--weight-strong);
 }
 
 .fileEditorMode.unavailable .fileEditorModeDot {
@@ -1410,10 +1391,6 @@
 
   .fileEditorMetaRow {
     align-items: center;
-  }
-
-  .fileEditorRestriction {
-    max-width: min(220px, 58vw);
   }
 
   .fileEditorBody {

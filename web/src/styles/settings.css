@@ -828,11 +828,6 @@
     padding: var(--space-3) var(--space-4);
   }
 
-  .settingsHubSectionHeader .uiPanelHeaderActions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
   .settingsHubSystemActions {
     justify-content: flex-start;
     flex-wrap: nowrap;

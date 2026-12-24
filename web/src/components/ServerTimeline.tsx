@@ -205,8 +205,8 @@ type TimelineHoverTooltip = {
 const seriesOptions: Array<{ key: SeriesKey; label: string }> = [
   { key: "cpuUtilizationPercent", label: "CPU" },
   { key: "memoryUsageBytes", label: "Memory" },
-  { key: "networkRxBytesPerSecond", label: "Network In" },
-  { key: "networkTxBytesPerSecond", label: "Network Out" },
+  { key: "networkRxBytesPerSecond", label: "Network in" },
+  { key: "networkTxBytesPerSecond", label: "Network out" },
   { key: "playersOnline", label: "Players" }
 ];
 
@@ -1323,7 +1323,7 @@ export function ServerTimeline({
     <section ref={panelRef} className="panel serverTimelinePanel" aria-busy={loading}>
       <PanelHeader
         compact
-        title="Server Timeline"
+        title="Server timeline"
         help={<HelpTooltip label="server timeline">Compare resource use with players, events, and schedules. Drag or scroll horizontally to pan; hold Ctrl or Command while scrolling to zoom.</HelpTooltip>}
         actions={<div className="serverTimelineHeaderControls">
           <span className={`serverTimelineMode tone-${live ? "live" : "history"}`} aria-live="polite"><i aria-hidden="true" />{live ? "Live" : "Historical"}</span>
@@ -1391,7 +1391,7 @@ export function ServerTimeline({
           <Button variant="secondary" compact onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}>›</Button>
         </div>
       </div>
-      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error}. Previously loaded data is still shown.`} />}
+      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error.replace(/\.$/, "")}. Previously loaded data is still shown.`} />}
       {data?.truncated.schedules && <Banner tone="warning" compact title="Schedule markers were limited" message="Some high-frequency markers were omitted because this window exceeds the annotation limit." />}
       {!loading && resourceState === "unavailable" && <Banner tone="warning" compact title="Resource history is unavailable" message="Event and schedule annotations are still shown for this window." />}
       <div

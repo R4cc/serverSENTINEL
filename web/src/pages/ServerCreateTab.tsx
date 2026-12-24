@@ -38,7 +38,7 @@ export function ServerCreateTab({
   totalMemory?: number;
   provisioning: boolean;
   disabledReason: string;
-  /** Why the final Create Server action is unavailable while the steps stay explorable. */
+  /** Why the final Create server action is unavailable while the steps stay explorable. */
   createDisabledReason?: string;
   onRefreshNodes: () => Promise<void> | void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;

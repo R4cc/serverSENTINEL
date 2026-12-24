@@ -418,8 +418,8 @@ export function timelineHoverTooltipHtml(
   const names: Record<SeriesKey, string> = {
     cpuUtilizationPercent: "CPU",
     memoryUsageBytes: "Memory",
-    networkRxBytesPerSecond: "Network In",
-    networkTxBytesPerSecond: "Network Out",
+    networkRxBytesPerSecond: "Network in",
+    networkTxBytesPerSecond: "Network out",
     playersOnline: "Players"
   };
   const entries: TooltipEntry[] = (Object.keys(names) as SeriesKey[]).flatMap((key) => {
@@ -551,8 +551,8 @@ export function buildTimelineChartOption({
   const metricSeries: Array<{ key: SeriesKey; name: string; yAxisId: string; color: string; width: number; opacity: number; dash?: "solid" | "dashed"; step?: "end" }> = [
     { key: "cpuUtilizationPercent", name: "CPU", yAxisId: cpuAxis, color: palette.cpu, width: 2.4, opacity: 0.96 },
     { key: "memoryUsageBytes", name: "Memory", yAxisId: memoryAxis, color: palette.memory, width: 2.2, opacity: 0.9 },
-    { key: "networkRxBytesPerSecond", name: "Network In", yAxisId: networkAxis, color: palette.networkIn, width: 1.25, opacity: 0.52 },
-    { key: "networkTxBytesPerSecond", name: "Network Out", yAxisId: networkAxis, color: palette.networkOut, width: 1.25, opacity: 0.52 },
+    { key: "networkRxBytesPerSecond", name: "Network in", yAxisId: networkAxis, color: palette.networkIn, width: 1.25, opacity: 0.52 },
+    { key: "networkTxBytesPerSecond", name: "Network out", yAxisId: networkAxis, color: palette.networkOut, width: 1.25, opacity: 0.52 },
     { key: "playersOnline", name: "Players", yAxisId: playersAxis, color: palette.players, width: 1.6, opacity: 0.72, step: "end" }
   ];
   const markerLines: Array<{

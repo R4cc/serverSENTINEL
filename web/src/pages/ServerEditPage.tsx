@@ -419,9 +419,9 @@ export function ServerEditForm({
                     its help text and its control line up the same way everywhere. */}
                 <div className="propertiesFieldGrid two">
                   <FormField
-                    label="Docker runtime image"
+                    label="Docker image"
                     htmlFor="edit-docker-image"
-                    help={<HelpTooltip label="Docker runtime image" id="edit-docker-image-description">Java runtime image used for the server container.</HelpTooltip>}
+                    help={<HelpTooltip label="Docker image" id="edit-docker-image-description">Java runtime image used for the server container.</HelpTooltip>}
                   >
                     <select id="edit-docker-image" name="dockerImage" value={dockerImage} onChange={(event) => setDockerImage(event.target.value)} aria-describedby="edit-docker-image-description">
                       <option value="eclipse-temurin:21-jre">Java 21 runtime</option>
@@ -430,9 +430,9 @@ export function ServerEditForm({
                     </select>
                   </FormField>
                   <FormField
-                    label="Server jar filename"
+                    label="Server JAR filename"
                     htmlFor="edit-server-jar"
-                    help={<HelpTooltip label="server jar filename" id="edit-server-jar-description">Use a local .jar filename, not a path.</HelpTooltip>}
+                    help={<HelpTooltip label="server JAR filename" id="edit-server-jar-description">Use a local .jar filename, not a path.</HelpTooltip>}
                   >
                     <input id="edit-server-jar" name="serverJar" value={serverJar} onChange={(event) => setServerJar(event.target.value)} pattern={runtimeJarFilenameInputPattern} title="Use a local .jar filename, not a path." aria-describedby="edit-server-jar-description" />
                   </FormField>

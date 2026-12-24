@@ -294,7 +294,7 @@ export function AddNodeModal({
     event.preventDefault();
     if (busy) return;
     const input = { name: name.trim(), panelUrl: panelUrl.trim(), dataMount: dataMount.trim() };
-    const error = validateAddNodeInput(input);
+    const error = input.name ? validateAddNodeInput(input) : "Enter a node name.";
     if (error) {
       setFormError(error);
       return;
@@ -691,7 +691,7 @@ export function NodesPage({
                   <header className="nodeServersHeader">
                     <div>
                       <strong>{node.servers.length} {node.servers.length === 1 ? "server" : "servers"}</strong>
-                      <span><Users aria-hidden="true" />{nodePlayers} players</span>
+                      <span><Users aria-hidden="true" />{nodePlayers} {nodePlayers === 1 ? "player" : "players"}</span>
                     </div>
                   </header>
                   {visibleServers.length > 0 ? (
@@ -720,7 +720,7 @@ export function NodesPage({
                       })}
                     </div>
                   ) : (
-                    <EmptyState compact title="No servers on this node yet." />
+                    <EmptyState compact title="No servers on this node yet" />
                   )}
                   {node.servers.length > collapsedServerLimit && !search && (
                     <Button
@@ -805,7 +805,7 @@ export function NodesPage({
           <header className="nodeModalHeader">
             <div className="nodeModalTitle">
               <span className="nodeModalGlyph" aria-hidden="true"><Network /></span>
-              <h2 id="install-node-title">Node Install</h2>
+              <h2 id="install-node-title">Install node</h2>
             </div>
             <Button variant="secondary" iconOnly className="iconButton modalCloseButton" onClick={onClearInstall} aria-label="Close install instructions" title="Close install instructions"><AppIcon name="x" /></Button>
           </header>

@@ -15,7 +15,6 @@
 .propertiesSettingsSurface { min-width: 0; }
 .propertiesSection { display: grid; gap: var(--space-5); align-content: start; min-width: 0; padding: var(--space-5); }
 .propertiesSection .uiPanelHeaderCopy { flex: 1; gap: var(--space-1); }
-.propertiesSection .uiPanelHeaderCopy p { margin-left: 44px; }
 .propertiesSection .uiPanelHeader h2,
 .propertiesSideCard .uiPanelHeader h2 { display: flex; align-items: center; gap: var(--space-3); }
 .propertiesSectionIcon {
@@ -207,10 +206,9 @@
   .exportArtifactActions { flex-wrap: wrap; }
 }
 @media (max-width: 520px) {
-  .propertiesSection .uiPanelHeaderCopy p { margin-left: 0; margin-top: var(--space-2); }
   /* Header actions (runtime badge, Switch version) take their own row so the description keeps the full width. */
   .propertiesSection .uiPanelHeaderCopy { flex: 1 1 100%; }
-  .propertiesSection .uiPanelHeaderActions { justify-content: flex-start; }
+  .propertiesSection .uiPanelHeaderActions { justify-content: flex-start; margin-left: 44px; }
   .propertiesSaveDock { right: var(--space-3); bottom: var(--space-3); left: var(--space-3); width: auto; align-items: stretch; flex-direction: column; gap: var(--space-2); }
   .propertiesActionButtons { width: 100%; }
   .propertiesActionButtons .uiButton { flex: 1 1 0; min-width: 0; }

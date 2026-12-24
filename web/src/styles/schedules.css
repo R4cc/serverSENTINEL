@@ -131,6 +131,11 @@
   background: var(--fill-subtle);
 }
 
+.scheduleTableHeader .uiSortHeaderButton {
+  width: calc(100% + var(--space-2));
+  margin-left: calc(-1 * var(--space-2));
+}
+
 .scheduleTableBody {
   max-height: none;
   flex: 0 1 auto;

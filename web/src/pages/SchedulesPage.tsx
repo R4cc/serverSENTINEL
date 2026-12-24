@@ -216,6 +216,7 @@ export function SchedulePage({
   // Applying a template has to move the player policy too, and those radios are uncontrolled; this
   // seeds them and remounts the group so the choice a template makes is the one shown.
   const [policySeed, setPolicySeed] = useState<Pick<ScheduledExecution, "onlyWhenNoPlayers" | "waitForPlayersToLeave"> | null>(null);
+  const [policySeedRevision, setPolicySeedRevision] = useState(0);
   const [appliedTemplateId, setAppliedTemplateId] = useState("");
   const [stepReorderMessage, setStepReorderMessage] = useState("");
   const [selectedRun, setSelectedRun] = useState<ScheduledRun | null>(null);
@@ -404,10 +405,7 @@ export function SchedulePage({
   function moveStep(movedId: string, targetId: string) {
     const targetIndex = stepDrafts.findIndex((step) => step.id === targetId);
     if (targetIndex < 0 || movedId === targetId) return;
-    setStepDrafts((steps) => {
-      const reordered = reorderScheduleSteps(steps, movedId, targetId);
-      return reordered;
-    });
+    setStepDrafts((steps) => reorderScheduleSteps(steps, movedId, targetId));
     setStepReorderMessage(`Step moved to position ${targetIndex + 1}.`);
   }
 
@@ -443,6 +441,7 @@ export function SchedulePage({
     setCronMode(schedulePlanFromCron(template.cron).mode);
     setStepDrafts(template.steps.map(stepDraftFromStep));
     setPolicySeed({ onlyWhenNoPlayers: template.onlyWhenNoPlayers, waitForPlayersToLeave: template.waitForPlayersToLeave });
+    setPolicySeedRevision((revision) => revision + 1);
     setAppliedTemplateId(templateId);
     setFormError("");
   }
@@ -902,7 +901,7 @@ export function SchedulePage({
                 {/* One feedback line in every state: the format hint holds the slot until the
                     expression parses, so the section never changes height as it is edited. */}
                 {cronError
-                  ? <span id="schedule-cron-error" className="fieldErrorBubble scheduleCronFeedback" role="tooltip">{cronError}</span>
+                  ? <span id="schedule-cron-error" className="fieldError scheduleCronFeedback">{cronError}</span>
                   : <span id="schedule-cron-description" className="scheduleCronFeedback valid">{cronDescription}</span>}
               </section>
 
@@ -1009,7 +1008,7 @@ export function SchedulePage({
                   </small>
                   {totalStepSeconds > 0 && (
                     <small className="scheduleStepTotal">
-                      The last step runs {formatScheduleOffset(totalStepSeconds)} after the scheduled time.
+                      The last step runs {formatScheduleOffset(totalStepSeconds).slice(1)} after the scheduled time.
                     </small>
                   )}
                 </div>
@@ -1025,7 +1024,7 @@ export function SchedulePage({
                     <input name="enabled" type="checkbox" defaultChecked={modalSchedule?.enabled ?? true} />
                     <span className="scheduleOptionCopy"><strong>Enabled</strong></span>
                   </label>
-                  <SchedulePlayerPolicyOptions key={appliedTemplateId} schedule={policySeed ?? modalSchedule ?? undefined} />
+                  <SchedulePlayerPolicyOptions key={policySeedRevision} schedule={policySeed ?? modalSchedule ?? undefined} />
                 </div>
               </section>
               </div>
@@ -1329,10 +1328,10 @@ export function scheduleDescription(schedule: ScheduledExecution) {
     ? "waits until no players are online"
     : schedule.onlyWhenNoPlayers ? "skips while players are online" : "";
   if (schedule.steps.length > 1 || actions.length) {
-    const action = actions[0];
+    const actionNames = actions.map((step) => step.type === "action" ? scheduleProcedureName(step.procedure) : "");
     const parts = [
       commands.length ? `${commands.length} command${commands.length === 1 ? "" : "s"}` : "",
-      action?.type === "action" ? `${scheduleProcedureName(action.procedure)} action` : ""
+      actionNames.length ? `${actionNames.join(" + ")} action${actionNames.length === 1 ? "" : "s"}` : ""
     ].filter(Boolean);
     const steps = `${parts.join(", ")}${delayed ? `, ${delayed} delayed` : ""}`;
     return playerPolicy ? `${steps} · ${playerPolicy}` : steps;

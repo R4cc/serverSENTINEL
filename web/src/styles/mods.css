@@ -126,7 +126,7 @@
 .modsWorkspaceUpdate button { padding: 5px 10px; border: 1px solid color-mix(in srgb, currentColor 34%, var(--border)); background: color-mix(in srgb, currentColor 7%, transparent); box-shadow: none; font-size: .76rem; }
 .modsWorkspaceUpdate button:hover:not(:disabled) { transform: none; background: color-mix(in srgb, currentColor 11%, transparent); }
 .modsUpdateActionLabel { font-weight: var(--weight-button); }
-.modsUpdateCell .uiButton { flex: 0 0 auto; border-radius: 999px; }
+.modsUpdateCell .uiButton { flex: 0 0 auto; }
 .modsWorkspaceSwitch { justify-content: center; }
 .modsWorkspaceSwitchVersionButton { display: grid; place-items: center; justify-self: center; width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; color: var(--text-muted); background: transparent; box-shadow: none; }
 .modsWorkspaceSwitchVersionButton:hover:not(:disabled) { transform: none; color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
@@ -291,7 +291,7 @@
 .modsRiskAcknowledgement { display: flex; align-items: flex-start; justify-content: flex-start; gap: var(--space-2); margin-top: var(--space-4); padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--sentinel-warning) 32%, var(--border)); }
 .modsRiskAcknowledgement input { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0 0; }
 .modsRiskAcknowledgement > span { display: block; flex: 1 1 auto; min-width: 0; color: var(--text-muted); font-size: .8rem; line-height: 1.45; }
-.modsRiskAcknowledgement > span strong { margin-right: 4px; color: var(--text); }
+.modsRiskAcknowledgement > span strong { color: var(--text); }
 .modsReviewSection { margin-top: var(--space-4); }
 .modsReviewSection h3 { margin: 0 0 var(--space-2); font-size: .88rem; }
 .modsReviewLine { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding: var(--space-3); border: 1px solid var(--border); }
@@ -744,7 +744,6 @@
   color: var(--sentinel-accent-strong);
 }
 .modsSectionIcon svg { width: 17px; height: 17px; }
-.modsWorkspaceListHeader .uiPanelHeaderCopy > p { margin-left: calc(32px + var(--space-3)); }
 .modsWorkspaceInstalled .modsWorkspaceTable { padding: 0 var(--space-2) var(--space-2); }
 .modsWorkspaceInstalled .modsWorkspaceTableHead { margin-inline: calc(0px - var(--space-2)); background: var(--glass-surface); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
 .modsWorkspaceInstalled .modsWorkspaceRow { margin-block: var(--space-1); padding-inline: var(--space-2); border: 1px solid transparent; border-bottom-color: var(--border-row); border-radius: var(--radius-sm); background: transparent; }

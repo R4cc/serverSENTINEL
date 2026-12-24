@@ -132,6 +132,7 @@ export function UserManagement({
                   <ActionMenu
                     label={`Actions for ${user.username}`}
                     className="userActionMenu"
+                    portal
                     triggerClassName="userActionMenuTrigger"
                     disabled={busy}
                     items={[

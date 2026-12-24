@@ -208,7 +208,7 @@
   display: grid;
   /* Name takes about half of a wide table rather than everything the metadata
      columns leave over, so a file's date, type and size stay near its name. */
-  grid-template-columns: 42px minmax(280px, 2.4fr) minmax(150px, 1fr) minmax(115px, .8fr) minmax(86px, .6fr);
+  grid-template-columns: 42px minmax(240px, 2.4fr) minmax(172px, 1fr) minmax(115px, .8fr) minmax(86px, .6fr);
   min-width: 680px;
   padding-inline: var(--space-2);
 }
@@ -689,6 +689,7 @@
 }
 
 .filesPage .fileNavBar {
+  padding-inline: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -793,8 +794,8 @@
   }
 
   .workspacePage-files .filesPanel {
-    padding: 6px;
-    gap: 6px;
+    padding: var(--space-2);
+    gap: var(--space-2);
   }
 
   .workspacePage-files .fileDetailsPanel {
@@ -1010,7 +1011,7 @@
       "navigation breadcrumbs"
       "actions actions";
     gap: var(--space-2);
-    padding: var(--space-2);
+    padding: 0;
     overflow: visible;
   }
 
