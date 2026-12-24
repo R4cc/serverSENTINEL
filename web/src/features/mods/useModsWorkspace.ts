@@ -612,7 +612,10 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   function setInstalledModEnabled(mod: InstalledMod, enabled: boolean) {
     if (toggleLocked || !canManage || !activeServer) return;
     setNotice("");
-    updateInstalledMods((current) => current.map((candidate) => candidate.filename === mod.filename ? { ...candidate, enabled } : candidate));
+    const applyEnabled = (current: InstalledMod[]) => current.map((candidate) => candidate.filename === mod.filename ? { ...candidate, enabled } : candidate);
+    // Without the direct update the switch flips back until the demo list has been copied into view.
+    setInstalledMods(applyEnabled);
+    if (activeServerIsDemo) setDemoInstalledMods(applyEnabled);
     const queueKey = modFilenameIdentity(mod.filename);
     const queued = toggleQueueRef.current[queueKey];
     if (queued) queued.targetEnabled = enabled;
