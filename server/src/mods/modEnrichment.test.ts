@@ -180,7 +180,7 @@ describe("local batched mod identification", () => {
     expect(bulk).toEqual(perProject);
     expect(bulk[0]).toMatchObject({ currentVersion: "1", latestVersion: "2", upToDate: false });
     const lookedUp = vi.mocked(modrinthFetch).mock.calls.map(([url]) => new URL(url).pathname).filter((path) => path.endsWith("/version"));
-    expect(lookedUp).toEqual(["/v2/project/project-2/version", "/v2/project/project-3/version"]);
+    expect(lookedUp.sort()).toEqual(["/v2/project/project-2/version", "/v2/project/project-3/version"]);
   });
 
   it("leaves unknown jars unmanaged without repeating individual identification", async () => {
