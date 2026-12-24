@@ -880,6 +880,7 @@
   font-size: 13px;
   font-weight: var(--weight-strong);
   line-height: 1.35;
+  white-space: normal;
 }
 
 .runtimeLoaderCheck {
