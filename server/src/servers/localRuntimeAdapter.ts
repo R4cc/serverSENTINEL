@@ -7,11 +7,14 @@ import { durationSince, logInfo, logOperationFailure, logWarn } from "../logging
 import { optionalStrictBoolean } from "../http/validation.js";
 import { ensureManagedServerDirectory, readServers } from "./store.js";
 import { allocateQueryPort, assertUniqueDockerHostPorts, dockerPortsWithManagedEntries, findExistingServerPortConflict, findProvisionPortConflict, normalizeManagedPorts, portConflictMessage, queryPortEntry, type CreateServerInput } from "./ports.js";
-import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, inspectDockerContainer, minecraftContainerNetworkingConfig, readLatestServerLog, removeManagedDockerContainer, sendDockerStdinCommand, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, removeManagedDockerContainer, sendDockerStdinCommand } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer, minecraftContainerNetworkingConfig } from "../runtime/managedContainer.js";
+import { readLatestServerLog } from "../consoleLogs.js";
+import { updateServerProperties } from "../runtime/local/configurationFiles.js";
 import { serverLogFields } from "./serverLogFields.js";
 import { dockerAvailable } from "../docker/dockerClient.js";
 import { publicServerStatus } from "./publicViews.js";
-import { streamDockerLogs, streamLatestServerLog } from "./overview.js";
+import { streamDockerLogs, streamLatestServerLog } from "./localConsole.js";
 import type { ConsoleUpstream } from "./consoleChannel.js";
 import { basename, dirname } from "node:path";
 import { copyServerFile, createServerFolder, deleteServerEntry, fileUploadSizeLimit, listServerDirectory, moveServerEntry, previewServerFile, publicZipExtractionPlan, readServerTextFile, renameServerEntry, resolveUploadTarget, writeRuntimeUpload, writeServerTextFile } from "../runtime/local/fileService.js";
@@ -64,9 +67,7 @@ export async function localUpdateServer(serverId: string, input: unknown) {
     const { runtimeProfile, dockerContainer, dockerImage, javaArgs, serverPort, requestedDockerPorts, startOnNodeStart } = plan;
     const currentQueryPort = current.managedPorts?.find((port) => port.type === "query")?.externalPort;
     const queryPortInput = body.queryPort?.trim() || (currentQueryPort ? String(currentQueryPort) : undefined);
-    const queryPort = queryPortInput
-      ? allocateQueryPort(servers, current.nodeId, requestedDockerPorts || "", queryPortInput, { ignoreServerId: current.id })
-      : allocateQueryPort(servers, current.nodeId, requestedDockerPorts || "", undefined, { ignoreServerId: current.id });
+    const queryPort = allocateQueryPort(servers, current.nodeId, requestedDockerPorts || "", queryPortInput, { ignoreServerId: current.id });
     const managedPorts = normalizeManagedPorts(requestedDockerPorts || "", [queryPortEntry(queryPort)]);
     const dockerPorts = dockerPortsWithManagedEntries(requestedDockerPorts || "", managedPorts);
     if (dockerPorts) assertUniqueDockerHostPorts(dockerPorts);
@@ -109,7 +110,7 @@ export async function localUpdateServer(serverId: string, input: unknown) {
         "query.port": String(queryPort)
       });
     }
-    if (containerConfigChanged && dockerAvailable() && !status.running) {
+    if (containerConfigChanged && dockerAvailable()) {
       const networkingConfig = minecraftContainerNetworkingConfig(await inspectDockerContainer(current).catch(() => null));
       await removeManagedDockerContainer(current);
       await ensureDockerContainer(updated, networkingConfig);

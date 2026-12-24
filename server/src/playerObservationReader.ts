@@ -1,6 +1,9 @@
 import { MinecraftQueryError, queryMinecraftServer } from "./minecraftQuery.js";
 import type { PlayerObservation } from "./playerSnapshots.js";
-import type { MinecraftQueryEndpoint } from "./queryEndpoint.js";
+import { resolveMinecraftQueryEndpoints, type MinecraftQueryEndpoint } from "./queryEndpoint.js";
+import { currentContainerInspect, type DockerContainerInspect } from "./runtime/managedContainer.js";
+import { parseServerProperties } from "./runtime/serverProperties.js";
+import type { ManagedServer } from "./types.js";
 
 type ObservationInput = {
   running: boolean;
@@ -130,4 +133,13 @@ export async function readMinecraftPlayerObservation(input: ObservationInput): P
     code,
     message: lastError instanceof Error ? lastError.message : "Minecraft Query failed"
   };
+}
+
+export async function readContainerPlayerObservation(server: ManagedServer, propertiesText: string, details: DockerContainerInspect | null) {
+  const props = parseServerProperties(propertiesText);
+  const running = details?.State?.Running === true;
+  const caller = running ? await currentContainerInspect().catch(() => null) : null;
+  const [endpoint = null, ...fallbackEndpoints] = running ? resolveMinecraftQueryEndpoints(server, props, details, caller) : [];
+  const instanceId = details?.Id ? `${details.Id}:${details.State?.StartedAt ?? "not-started"}` : undefined;
+  return readMinecraftPlayerObservation({ running, instanceId, props, endpoint, fallbackEndpoints });
 }

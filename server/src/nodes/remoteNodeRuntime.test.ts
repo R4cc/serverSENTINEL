@@ -2,6 +2,7 @@ import { config } from "../config.js";
 import { describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
+import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
 import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
 import { parseLogEvent } from "../servers/logEvents.js";
@@ -48,7 +49,7 @@ function testNode(): ManagedNode {
     status: "online",
     isInternal: false,
     protocolVersion: nodeProtocolVersion,
-    capabilities: [...nodeCapabilities],
+    capabilities: nodeCapabilities.filter((capability) => capability !== "server.observe"),
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z"
   };
@@ -85,6 +86,28 @@ function paperServer(): ManagedServer {
   };
 }
 
+function remoteRuntime(node: ManagedNode, connections: PanelNodeConnections, records: {
+  stored?: ManagedServer;
+  persist?: (server: ManagedServer) => unknown;
+  observations?: Pick<RemoteObservationCoordinator, "read" | "readMany" | "invalidate">;
+} = {}) {
+  let stored = records.stored;
+  return new RemoteNodeRuntime(node.id, {
+    lookupNode: async () => node,
+    connections: Object.assign({ connectedNode: () => undefined }, connections),
+    observations: records.observations ?? { read: vi.fn(), readMany: vi.fn(), invalidate: vi.fn() },
+    servers: {
+      create: vi.fn(),
+      delete: vi.fn(),
+      findForRuntime: () => stored,
+      replaceMetadata: (server) => {
+        records.persist?.(server);
+        stored = server;
+      }
+    }
+  });
+}
+
 function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}) {
   const calls: Array<{ command: string; timeoutMs?: number; requireSize?: boolean }> = [];
   const node = { ...testNode(), ...nodeOverrides };
@@ -104,15 +127,7 @@ function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Part
       return result;
     },
   } as unknown as PanelNodeConnections;
-  const runtime = new RemoteNodeRuntime(
-    node.id,
-    async () => node,
-    connections,
-    async (server) => server as never,
-    async () => undefined,
-    async () => undefined,
-    async () => undefined
-  );
+  const runtime = remoteRuntime(node, connections);
   return { runtime, calls };
 }
 
@@ -221,15 +236,7 @@ describe("RemoteNodeRuntime payload projection", () => {
         return { filename: "world.zip", size: 0, stream: Readable.from([]) };
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
     return { runtime, payloads };
   }
 
@@ -267,6 +274,31 @@ describe("RemoteNodeRuntime payload projection", () => {
   });
 });
 
+describe("RemoteNodeRuntime batched observations", () => {
+  it("reads polled sections from the coordinator when the connected node supports it", async () => {
+    const node = { ...testNode(), capabilities: [...nodeCapabilities] };
+    const request = vi.fn(async () => ({ ok: true }));
+    const observations = {
+      read: vi.fn(async (_server: ManagedServer, section: string) => ({ section })),
+      readMany: vi.fn(),
+      invalidate: vi.fn()
+    };
+    const runtime = remoteRuntime(node, { connectedNode: () => node, request } as unknown as PanelNodeConnections, { observations });
+    const server = testServer();
+
+    expect(await runtime.serverStatus(server)).toEqual({ section: "status" });
+    expect(await runtime.serverStats(server)).toEqual({ section: "stats" });
+    expect(await runtime.readPlayerObservation(server)).toEqual({ section: "players" });
+    expect(await runtime.serverLogs(server)).toEqual({ section: "logs" });
+    expect(request).not.toHaveBeenCalled();
+
+    await runtime.serverLogs(server, 500);
+    await runtime.writeFile(server, "server.properties", "motd=hi");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(observations.invalidate).toHaveBeenCalledWith(server.id, ["overviewFiles", "logs"]);
+  });
+});
+
 describe("RemoteNodeRuntime command timeouts", () => {
   it("keeps a confirmed start successful when only its delayed verification loses the node", async () => {
     vi.useFakeTimers();
@@ -279,15 +311,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
           throw Object.assign(new Error("Node disconnected"), { code: "node_offline" });
         }
       } as unknown as PanelNodeConnections;
-      const runtime = new RemoteNodeRuntime(
-        node.id,
-        async () => node,
-        connections,
-        async (value) => value as never,
-        async () => undefined,
-        async () => undefined,
-        async () => undefined
-      );
+      const runtime = remoteRuntime(node, connections);
 
       const started = runtime.lifecycle(server, "start");
       const result = expect(started).resolves.toEqual({ docker: { running: true } });
@@ -312,15 +336,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
       },
       request: async () => { throw new Error("streamed upload fell back to a control message"); }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      storedNode.id,
-      async () => storedNode,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(storedNode, connections);
     const content = Buffer.alloc(17 * 1024 * 1024);
     Buffer.from("PK\x03\x04").copy(content);
 
@@ -354,15 +370,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return { text: "", source: "logs/latest.log" };
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     await runtime.serverLogs(testServer(), 5_000);
 
@@ -381,15 +389,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return { ok: true };
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     await runtime.moveFile(testServer(), "/config/app.yml", "/archive");
 
@@ -415,15 +415,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     await expect(runtime.readPlayerObservation(testServer())).resolves.toEqual(observation);
   });
@@ -438,15 +430,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     const overview = await runtime.serverOverview(testServer());
 
@@ -470,15 +454,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     const overview = await runtime.serverOverview(testServer());
 
@@ -504,15 +480,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     const overview = await runtime.serverOverview(testServer());
     const collectorEvents = logLines
@@ -614,7 +582,7 @@ describe("remote update reconciliation", () => {
       return { previousFingerprint: serverConfigurationFingerprint(server), server: applied };
     });
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     await expect(runtime.updateServer(server, {})).rejects.toBe(failure);
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ id: server.id, nodeId: server.nodeId, dockerImage: "new:image", createdAt: server.createdAt }));
   });
@@ -624,7 +592,7 @@ describe("remote update reconciliation", () => {
     const applied = { ...server, dockerImage: "new:image", updatedAt: "2026-10-03T20:00:00.000Z" };
     const request = vi.fn(async () => ({ docker: { running: false }, configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: applied } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     expect(await runtime.serverStatus(server)).toEqual({ docker: { running: false } });
     expect(persist).toHaveBeenCalledOnce();
     expect(server.dockerImage).toBe("new:image");
@@ -635,7 +603,7 @@ describe("remote update reconciliation", () => {
     const newer = { ...server, updatedAt: "newer", dockerImage: "newer:image" };
     const request = vi.fn(async () => ({ docker: { running: false }, configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "stale:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {}, undefined, () => newer);
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: newer, persist });
     await runtime.serverStatus(server);
     expect(persist).not.toHaveBeenCalled();
   });
@@ -644,7 +612,7 @@ describe("remote update reconciliation", () => {
     const server = testServer();
     const request = vi.fn(async () => ({ docker: { running: false }, configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "applied:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     expect(await runtime.lifecycle(server, "stop")).toEqual({ docker: { running: false } });
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ dockerImage: "applied:image" }));
   });
@@ -654,7 +622,7 @@ describe("remote update reconciliation", () => {
     const newer = { ...server, configurationRevision: "explicit-revert" };
     const request = vi.fn(async () => ({ configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "stale:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {}, undefined, () => newer);
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: newer, persist });
     await runtime.serverStatus(server);
     expect(persist).not.toHaveBeenCalled();
   });
@@ -664,7 +632,7 @@ describe("remote update reconciliation", () => {
     const stored = { ...server, updatedAt: "bookkeeping timestamp", runtimeIntent: "running" as const };
     const request = vi.fn(async () => ({ configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "applied:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {}, undefined, () => stored);
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: stored, persist });
     await runtime.serverStatus(server);
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ dockerImage: "applied:image", runtimeIntent: "running" }));
   });
@@ -673,7 +641,7 @@ describe("remote update reconciliation", () => {
     const server = testServer();
     const request = vi.fn(async () => ({ configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, id: "44444444-4444-4444-8444-444444444444" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     await expect(runtime.serverStatus(server)).rejects.toThrow("for a request about server");
     expect(persist).not.toHaveBeenCalled();
   });

@@ -1,3 +1,4 @@
+import { runtimeResultRunning } from "./runtime/runningState.js";
 import type { ManagedServer } from "./types.js";
 import { absentContainerMessage } from "./servers/mutableConfigurationGate.js";
 
@@ -27,16 +28,15 @@ type RuntimeStateCoordinatorOptions = {
   pollMs?: number;
   exitConfirmationMs?: number;
   readServers: () => Promise<ManagedServer[]>;
-  isServerActive?: (serverId: string) => boolean;
+  isServerActive: (serverId: string) => boolean;
   serverStatus: (server: ManagedServer) => Promise<unknown>;
   connectionEpoch: (server: ManagedServer) => Promise<string>;
-  canRestore?: (server: ManagedServer) => boolean;
+  canRestore: (server: ManagedServer) => boolean;
   restoreServer: (server: ManagedServer) => Promise<unknown>;
-  setRuntimeIntent: (serverId: string, state: "running" | "stopped") => void;
-  setLifecycle?: (serverId: string, patch: Partial<ManagedServer>) => void;
-  clearRestartRequired?: (serverId: string) => void;
-  restartServer?: (server: ManagedServer) => Promise<unknown>;
-  stopServer?: (server: ManagedServer) => Promise<unknown>;
+  restartServer: (server: ManagedServer) => Promise<unknown>;
+  stopServer: (server: ManagedServer) => Promise<unknown>;
+  setLifecycle: (serverId: string, patch: Partial<ManagedServer>) => void;
+  clearRestartRequired: (serverId: string) => void;
   onError?: (error: unknown, server?: ManagedServer) => void;
 };
 
@@ -44,13 +44,7 @@ const stoppedStates = new Set(["created", "dead", "exited"]);
 const crashRetryDelaysMs = [5_000, 15_000, 30_000] as const;
 const crashRetryWindowMs = 10 * 60_000;
 
-function runningFromStatus(value: unknown) {
-  if (!value || typeof value !== "object") return false;
-  const status = value as RuntimeStatus & { running?: boolean };
-  return status.running === true || status.docker?.running === true;
-}
-
-function authoritativeStatus(value: unknown) {
+export function authoritativeStatus(value: unknown) {
   const status = value && typeof value === "object" ? value as RuntimeStatus : {};
   const docker = status.docker;
   if (!docker || docker.available !== true) return { available: false, running: false, stopped: false };
@@ -159,7 +153,7 @@ export class RuntimeStateCoordinator {
     observation.inFlight = true;
     const generation = observation.generation;
     const current = () => !this.closed && observation.generation === generation
-      && this.observations.get(server.id) === observation && this.options.isServerActive?.(server.id) !== false;
+      && this.observations.get(server.id) === observation && this.options.isServerActive(server.id);
     try {
       await this.reconcile(server, observation, current);
     } catch (error) {
@@ -189,7 +183,7 @@ export class RuntimeStateCoordinator {
       server.restartRequiredSince = undefined;
       server.restartRequiredChanges = undefined;
       server.restartRequiredModBaseline = undefined;
-      this.options.clearRestartRequired?.(server.id);
+      this.options.clearRestartRequired(server.id);
     }
 
     if (observation.unavailable || observation.epoch !== epoch) {
@@ -205,12 +199,8 @@ export class RuntimeStateCoordinator {
     const intent = server.runtimeIntent;
     if (actual.running) {
       if (intent === "restarting") {
-        if (server.restartPhase === "stopping" && !observation.restoreAttempted && this.options.restartServer && this.options.canRestore?.(server) !== false) {
-          observation.restoreAttempted = true;
-          const result = await this.options.restartServer(server);
-          if (!current()) return;
-          if (!runningFromStatus(result)) throw new Error("Resumed restart did not remain running");
-          this.persistLifecycle(server, { runtimeIntent: "running", restartPhase: undefined, crashStableSince: new Date().toISOString() });
+        if (server.restartPhase === "stopping" && !observation.restoreAttempted && this.options.canRestore(server)) {
+          if (!await this.resumeRestart(server, observation, current)) return;
         } else if (server.restartPhase === "starting") {
           this.persistLifecycle(server, { runtimeIntent: "running", restartPhase: undefined, crashStableSince: new Date().toISOString() });
         }
@@ -219,7 +209,7 @@ export class RuntimeStateCoordinator {
         return;
       }
       if (intent === "stopped") {
-        if (!observation.restoreAttempted && this.options.stopServer && this.options.canRestore?.(server) !== false) {
+        if (!observation.restoreAttempted && this.options.canRestore(server)) {
           observation.restoreAttempted = true;
           await this.options.stopServer(server);
           if (!current()) return;
@@ -256,13 +246,8 @@ export class RuntimeStateCoordinator {
     }
 
     if (intent === "restarting") {
-      if (observation.restoreAttempted || this.options.canRestore?.(server) === false || !this.options.restartServer) return;
-      observation.restoreAttempted = true;
-      const result = await this.options.restartServer(server);
-      if (!current()) return;
-      if (!runningFromStatus(result)) throw new Error("Resumed restart did not remain running");
-      this.persistLifecycle(server, { runtimeIntent: "running", restartPhase: undefined, crashStableSince: new Date().toISOString() });
-      observation.observedRunning = true;
+      if (observation.restoreAttempted || !this.options.canRestore(server)) return;
+      if (await this.resumeRestart(server, observation, current)) observation.observedRunning = true;
       return;
     }
 
@@ -278,12 +263,12 @@ export class RuntimeStateCoordinator {
     }
 
     if (!observation.observedRunning) {
-      if (observation.restoreAttempted || this.options.canRestore?.(server) === false) return;
+      if (observation.restoreAttempted || !this.options.canRestore(server)) return;
       observation.restoreAttempted = true;
       try {
         const result = await this.options.restoreServer(server);
         if (!current()) return;
-        if (!runningFromStatus(result)) throw new Error("Restored Minecraft runtime did not remain running");
+        if (!runtimeResultRunning(result)) throw new Error("Restored Minecraft runtime did not remain running");
         observation.observedRunning = true;
         observation.pendingExitAt = undefined;
       } catch (error) {
@@ -316,6 +301,15 @@ export class RuntimeStateCoordinator {
     observation.pendingExitAt = undefined;
   }
 
+  private async resumeRestart(server: ManagedServer, observation: RuntimeObservation, current: () => boolean) {
+    observation.restoreAttempted = true;
+    const result = await this.options.restartServer(server);
+    if (!current()) return false;
+    if (!runtimeResultRunning(result)) throw new Error("Resumed restart did not remain running");
+    this.persistLifecycle(server, { runtimeIntent: "running", restartPhase: undefined, crashStableSince: new Date().toISOString() });
+    return true;
+  }
+
   private recentCrashAttempts(server: ManagedServer) {
     const threshold = Date.now() - crashRetryWindowMs;
     return (server.crashAttemptTimestamps ?? []).filter((value) => {
@@ -333,14 +327,14 @@ export class RuntimeStateCoordinator {
     }
     const retryAt = server.crashNextRetryAt ? Date.parse(server.crashNextRetryAt) : Date.now() + crashRetryDelaysMs[Math.min(attempts.length, crashRetryDelaysMs.length - 1)];
     if (!server.crashNextRetryAt) this.persistLifecycle(server, { crashNextRetryAt: new Date(retryAt).toISOString() });
-    if (Date.now() < retryAt || this.options.canRestore?.(server) === false) return;
+    if (Date.now() < retryAt || !this.options.canRestore(server)) return;
 
     const nextAttempts = [...attempts, new Date().toISOString()];
     this.persistLifecycle(server, { crashAttemptTimestamps: nextAttempts, crashNextRetryAt: undefined });
     try {
       const result = await this.options.restoreServer(server);
       if (!current()) return;
-      if (!runningFromStatus(result)) throw new Error("Crash recovery did not remain running");
+      if (!runtimeResultRunning(result)) throw new Error("Crash recovery did not remain running");
       this.persistLifecycle(server, { crashStableSince: new Date().toISOString() });
       observation.observedRunning = true;
       observation.restoreAttempted = false;
@@ -358,9 +352,6 @@ export class RuntimeStateCoordinator {
 
   private persistLifecycle(server: ManagedServer, patch: Partial<ManagedServer>) {
     Object.assign(server, patch);
-    if (this.options.setLifecycle) this.options.setLifecycle(server.id, patch);
-    else if (patch.runtimeIntent && patch.runtimeIntent !== "restarting") this.options.setRuntimeIntent(server.id, patch.runtimeIntent);
+    this.options.setLifecycle(server.id, patch);
   }
 }
-
-export const __runtimeStateCoordinatorTestHooks = { authoritativeStatus, runningFromStatus };

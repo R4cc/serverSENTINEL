@@ -104,9 +104,9 @@ export function isServerSettingsFile(server: ManagedServer, absolutePath: string
   return publicPath === "/server.properties";
 }
 
-export function fileRenamePermission(server: ManagedServer, source: string, target: string): Permission {
-  if (isServerSettingsFile(server, source) || isServerSettingsFile(server, target)) return "servers.editSettings";
-  if (isModsPath(server, source) || isModsPath(server, target)) return "mods.enableDisable";
+export function fileRenamePermission(runtime: Pick<NodeRuntime, "isServerSettingsFile" | "isModsPath">, server: ManagedServer, source: string, target: string): Permission {
+  if (runtime.isServerSettingsFile(server, source) || runtime.isServerSettingsFile(server, target)) return "servers.editSettings";
+  if (runtime.isModsPath(server, source) || runtime.isModsPath(server, target)) return "mods.enableDisable";
   return "files.edit";
 }
 

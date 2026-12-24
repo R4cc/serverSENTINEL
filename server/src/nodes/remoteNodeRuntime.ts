@@ -3,18 +3,18 @@ import { serverMutations } from "../servers/mutationCoordinator.js";
 import { basename, dirname } from "node:path";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
-import type { ManagedNode, ManagedServer, Permission, PublicServer, ServerActivity, ServerEvent } from "../types.js";
+import type { ManagedNode, ManagedServer, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
+import type { ServersRepository } from "../storage/serversRepository.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
 import { compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolControlMessageMaxBytes, type ServerObservationSection } from "./protocol.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { ExportArchiveDownloadResult, FileDownloadResult, ModIconResult, NodeRuntime, RuntimeAction, RuntimeProgressReporter, RuntimeUploadSource } from "./types.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
 import { summarizeRuntimeExit } from "../runtimeErrors.js";
-import { compactRecentEvents, parseLogEvent } from "../servers/logEvents.js";
-import { parseServerProperties } from "../runtime/serverProperties.js";
-import { configuredServerPort, normalizeJavaRuntime, validDockerTimestamp } from "../runtime/local/dockerContainers.js";
+import { buildServerOverview } from "../servers/overview.js";
 import { runtimeTarget } from "../runtime/profile.js";
+import { runtimeResultRunning } from "../runtime/runningState.js";
 import { config } from "../config.js";
 import { validateServerId } from "../http/validation.js";
 import type { DockerLogAttachment } from "../docker/dockerLogResume.js";
@@ -22,11 +22,13 @@ import type { ConsoleFailure, ConsoleUpstream } from "../servers/consoleChannel.
 import { consoleFailure, followConsole } from "../servers/consoleFollower.js";
 import type { PlayerConnectionObservation } from "../players/dockerPlayerConnections.js";
 
-type NodeLookup = (nodeId: string) => Promise<ManagedNode | undefined>;
-type PublicServerFn = (server: ManagedServer, nodes?: ManagedNode[], servers?: ManagedServer[]) => Promise<PublicServer>;
-type PersistServerFn = (server: ManagedServer) => Promise<void>;
-type UpdateServerRecordFn = (server: ManagedServer) => Promise<void>;
-type DeleteServerRecordFn = (serverId: string) => Promise<void>;
+type RemoteNodeRuntimeOptions = {
+  lookupNode: (nodeId: string) => Promise<ManagedNode | undefined>;
+  connections: PanelNodeConnections;
+  observations: Pick<RemoteObservationCoordinator, "read" | "readMany" | "invalidate">;
+  servers: Pick<ServersRepository, "create" | "replaceMetadata" | "delete" | "findForRuntime">;
+};
+type ContentOperation = "list" | "enableDisable" | "remove" | "upload" | "install";
 
 const defaultRemoteCommandTimeoutMs = 15_000;
 const provisioningCommandTimeoutMs = 10 * 60 * 1000;
@@ -45,7 +47,6 @@ const lifecycleTimeoutMs = {
   restart: lifecycleCommandTimeoutMs + provisioningCommandTimeoutMs
 } satisfies Record<RuntimeAction, number>;
 const retryableStreamErrors = new Set(["node_offline", "node_overloaded", "stream_failed"]);
-const eulaAcceptedPattern = /^eula\s*=\s*true\s*$/im;
 
 function normalizeRemotePath(path: string) {
   const value = path || ".";
@@ -65,24 +66,16 @@ function publicRemotePath(path: string) {
 }
 
 export class RemoteNodeRuntime implements NodeRuntime {
-  readonly nodeId: string;
+  private readonly lookupNode: RemoteNodeRuntimeOptions["lookupNode"];
+  private readonly connections: RemoteNodeRuntimeOptions["connections"];
+  private readonly observations: RemoteNodeRuntimeOptions["observations"];
+  private readonly servers: RemoteNodeRuntimeOptions["servers"];
 
-  constructor(
-    nodeId: string,
-    private readonly lookupNode: NodeLookup,
-    private readonly connections: PanelNodeConnections,
-    private readonly publicServerFn: PublicServerFn,
-    private readonly persistServer: PersistServerFn,
-    private readonly updateServerRecord: UpdateServerRecordFn,
-    private readonly deleteServerRecord: DeleteServerRecordFn,
-    private readonly observations?: RemoteObservationCoordinator,
-    private readonly readServerRecord?: (serverId: string) => ManagedServer | undefined
-  ) {
-    this.nodeId = nodeId;
-  }
-
-  publicServer(server: ManagedServer, nodes?: ManagedNode[], servers?: ManagedServer[]) {
-    return this.publicServerFn(server, nodes, servers);
+  constructor(readonly nodeId: string, options: RemoteNodeRuntimeOptions) {
+    this.lookupNode = options.lookupNode;
+    this.connections = options.connections;
+    this.observations = options.observations;
+    this.servers = options.servers;
   }
 
   async command(
@@ -96,29 +89,33 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return this.connections.request(node, command, { server: compactNodeServerSpec(server), ...(payload as Record<string, unknown> | undefined) }, timeoutMs);
   }
 
-  private async supportsObservations(server: ManagedServer) {
-    const live = typeof this.connections.connectedNode === "function" ? this.connections.connectedNode(server.nodeId) : undefined;
-    if (live) return nodeAdvertisesCapability(live, "server.observe");
-    const node = await this.lookupNode(server.nodeId);
-    return Boolean(node && this.connections.isConnected(node.id) && nodeAdvertisesCapability(node, "server.observe"));
+  private supportsObservations(server: ManagedServer) {
+    const node = this.connections.connectedNode(server.nodeId);
+    return Boolean(node && nodeAdvertisesCapability(node, "server.observe"));
   }
 
-  private invalidateObservations(server: ManagedServer, sections?: ServerObservationSection[]) {
-    this.observations?.invalidate(server.id, sections);
-  }
-
-  private async binaryTransferNode(server: ManagedServer) {
+  private binaryTransferNode(server: ManagedServer) {
     const node = this.connections.connectedNode(server.nodeId);
     if (!node) throw new Error(`Node ${server.nodeId} is not connected`);
     if (!nodeAdvertisesFeature(node, "binary-transfer")) throw new Error(`Node ${node.name} does not advertise binary-transfer`);
     return node;
   }
 
+  private async upload(server: ManagedServer, command: "files.upload" | "mods.upload" | "content.upload", payload: Record<string, unknown>, content: RuntimeUploadSource) {
+    const node = this.binaryTransferNode(server);
+    if (content.size === undefined) throw new Error("Streamed uploads require a declared size");
+    return this.connections.upload(node, command, { server: compactNodeServerSpec(server), ...payload }, content.stream, content.size, transferCommandTimeoutMs);
+  }
+
+  private contentCommand<T extends ContentOperation>(server: ManagedServer, operation: T) {
+    return `${runtimeTarget(server).runtimeType === "fabric" ? "mods" as const : "content" as const}.${operation}` as const;
+  }
+
   private async mutation<T>(server: ManagedServer, sections: ServerObservationSection[], operation: Promise<T>) {
     try {
       return await operation;
     } finally {
-      this.invalidateObservations(server, sections);
+      this.observations.invalidate(server.id, sections);
     }
   }
 
@@ -143,7 +140,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
       updatedAt: bound.updatedAt || new Date().toISOString(),
       runtimeIntent: "stopped"
     };
-    await this.persistServer(server);
+    this.servers.create(server);
     return server;
   }
 
@@ -162,12 +159,12 @@ export class RemoteNodeRuntime implements NodeRuntime {
     const update = value as AppliedServerUpdate;
     if (typeof update.previousFingerprint !== "string" || !update.server) throw new Error("Node returned a malformed configuration update");
     await serverMutations.run(server.id, async () => {
-      const stored = this.readServerRecord ? this.readServerRecord(server.id) : server;
+      const stored = this.servers.findForRuntime(server.id);
       if (!stored || serverConfigurationFingerprint(stored) !== update.previousFingerprint) return;
       const updated = this.applyNodeServerUpdate(stored, update.server);
-      await this.updateServerRecord(updated);
-      Object.assign(server, this.readServerRecord?.(server.id) ?? updated);
-      this.invalidateObservations(server);
+      this.servers.replaceMetadata(updated);
+      Object.assign(server, this.servers.findForRuntime(server.id) ?? updated);
+      this.observations.invalidate(server.id);
     });
   }
 
@@ -175,25 +172,25 @@ export class RemoteNodeRuntime implements NodeRuntime {
     try {
       const result = await this.command(server, "server.update", { input }, provisioningCommandTimeoutMs) as ManagedServer;
       const updated = this.applyNodeServerUpdate(server, result);
-      await this.updateServerRecord(updated);
-      return this.readServerRecord?.(server.id) ?? updated;
+      this.servers.replaceMetadata(updated);
+      return this.servers.findForRuntime(server.id) ?? updated;
     } catch (error) {
       try {
         const node = await this.lookupNode(server.nodeId);
         if (node && nodeAdvertisesCapability(node, "server.configuration.read")) await this.reconcileConfiguration(server, await this.command(server, "server.configuration.read"));
       } catch { }
       throw error;
-    } finally { this.invalidateObservations(server); }
+    } finally { this.observations.invalidate(server.id); }
   }
 
   async deleteServer(server: ManagedServer, input: unknown) {
     const result = await this.command(server, "server.delete", { input }, provisioningCommandTimeoutMs);
-    await this.deleteServerRecord(server.id);
+    this.servers.delete(server.id);
     return result;
   }
 
   async serverStatus(server: ManagedServer) {
-    const status = this.observations && await this.supportsObservations(server)
+    const status = this.supportsObservations(server)
       ? await this.observations.read(server, "status", 6_000)
       : await this.command(server, "server.inspect");
     return this.reconciledStatus(server, status);
@@ -214,22 +211,17 @@ export class RemoteNodeRuntime implements NodeRuntime {
 
   async lifecycle(server: ManagedServer, action: RuntimeAction) {
     const command = action === "start" ? "server.start" : action === "stop" ? "server.stop" : "server.restart";
-    this.invalidateObservations(server, ["status", "stats", "players", "logs"]);
+    this.observations.invalidate(server.id, ["status", "stats", "players", "logs"]);
     const result = await this.reconciledStatus(server, await this.command(server, command, undefined, lifecycleTimeoutMs[action]));
-    this.invalidateObservations(server, ["status", "stats", "players", "logs"]);
-    if (action !== "start" && action !== "restart") return result;
-    const commandConfirmedRunning = Boolean((result as { running?: boolean; docker?: { running?: boolean } } | undefined)?.running
-      || (result as { docker?: { running?: boolean } } | undefined)?.docker?.running);
+    this.observations.invalidate(server.id, ["status", "stats", "players", "logs"]);
+    if (action === "stop") return result;
 
     await new Promise((resolve) => setTimeout(resolve, 500));
-    let status: { docker?: { running?: boolean } };
-    try {
-      status = await this.serverStatus(server) as { docker?: { running?: boolean } };
-    } catch (error) {
-      if (commandConfirmedRunning) return result;
+    const status = await this.serverStatus(server).catch((error) => {
+      if (runtimeResultRunning(result)) return result;
       throw error;
-    }
-    if (status.docker?.running) return status;
+    });
+    if (runtimeResultRunning(status)) return status;
 
     const logs = await this.serverLogs(server).catch(() => ({ text: "" })) as { text?: string };
     throw new Error(summarizeRuntimeExit(action, logs.text ?? ""));
@@ -284,25 +276,22 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async serverLogs(server: ManagedServer, lineLimit?: number) {
-    if (this.observations && lineLimit === undefined && await this.supportsObservations(server)) {
+    if (lineLimit === undefined && this.supportsObservations(server)) {
       return this.observations.read(server, "logs", 11_000);
     }
     return this.command(server, "server.logs.recent", lineLimit === undefined ? undefined : { limit: lineLimit });
   }
 
   async readPlayerObservation(server: ManagedServer) {
-    if (this.observations && await this.supportsObservations(server)) {
+    if (this.supportsObservations(server)) {
       return this.observations.read(server, "players", 11_000) as Promise<PlayerObservation>;
     }
     return this.command(server, "server.players.read") as Promise<PlayerObservation>;
   }
 
   async readPlayerConnections(server: ManagedServer): Promise<PlayerConnectionObservation> {
-    const live = typeof this.connections.connectedNode === "function" ? this.connections.connectedNode(server.nodeId) : undefined;
-    const node = live ?? await this.lookupNode(server.nodeId);
-    if (!node || (!live && !this.connections.isConnected(node.id))) {
-      return { status: "unavailable", connections: [] };
-    }
+    const node = this.connections.connectedNode(server.nodeId);
+    if (!node) return { status: "unavailable", connections: [] };
     if (!nodeAdvertisesCapability(node, "server.connections.read")) {
       return { status: "unsupported", connections: [] };
     }
@@ -310,82 +299,38 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async serverStats(server: ManagedServer) {
-    if (this.observations && await this.supportsObservations(server)) {
+    if (this.supportsObservations(server)) {
       return this.observations.read(server, "stats", 6_000);
     }
     return this.command(server, "server.stats");
   }
 
   async serverOverview(server: ManagedServer) {
-    if (this.observations && await this.supportsObservations(server)) {
-      const observed = await this.observations.readMany(server, ["logs", "status", "overviewFiles"], 11_000);
-      const logs = (observed.logs ?? { text: "", source: "docker" }) as { text?: string; source?: ServerEvent["source"] };
-      const status = (observed.status ?? {}) as { docker?: { running?: boolean; startedAt?: string; finishedAt?: string } };
-      const files = (observed.overviewFiles ?? {}) as { properties?: string; eula?: string };
-      return this.buildOverview(server, logs, status, files.properties ?? "", files.eula ?? "", observed.logs !== undefined);
-    }
-    const [logsResult, statusResult, propertiesResult, eulaResult] = await Promise.allSettled([
-      this.serverLogs(server) as Promise<{ text?: string; source?: ServerEvent["source"] }>,
-      this.serverStatus(server) as Promise<{ docker?: { running?: boolean; startedAt?: string; finishedAt?: string } }>,
-      this.readFile(server, "server.properties") as Promise<{ content?: string }>,
-      this.readFile(server, "eula.txt") as Promise<{ content?: string }>
-    ]);
-    const logs = logsResult.status === "fulfilled" ? logsResult.value : { text: "", source: "docker" as const };
-    const status = statusResult.status === "fulfilled" ? statusResult.value : {};
-    return this.buildOverview(
-      server,
-      logs,
-      status,
-      propertiesResult.status === "fulfilled" ? propertiesResult.value.content ?? "" : "",
-      eulaResult.status === "fulfilled" ? eulaResult.value.content ?? "" : "",
-      logsResult.status === "fulfilled"
-    );
+    const { logs, status, properties, eula } = await this.overviewSources(server);
+    return buildServerOverview(server, {
+      logs: logs ? [{ source: logs.source === "logs/latest.log" ? "logs/latest.log" : "docker", text: logs.text ?? "" }] : [],
+      properties: properties ?? "",
+      eula: eula || undefined,
+      container: status?.docker
+    });
   }
 
-  private buildOverview(
-    server: ManagedServer,
-    logs: { text?: string; source?: ServerEvent["source"] },
-    status: { docker?: { running?: boolean; startedAt?: string; finishedAt?: string } },
-    propertiesText: string,
-    eulaText: string,
-    eventsAvailable: boolean
-  ) {
-    const logText = logs.text ?? "";
-    const source = logs.source === "logs/latest.log" ? "logs/latest.log" : "docker";
-    const parsedEvents: ServerEvent[] = [];
-    if (logText) {
-      const referenceDate = new Date();
-      let offset = 0;
-      let lineIndex = 0;
-      const length = logText.length;
-      while (offset <= length) {
-        const nl = logText.indexOf("\n", offset);
-        const end = nl === -1 ? length : nl;
-        const lineEnd = end > offset && logText.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        const line = offset === 0 && lineEnd === length ? logText : logText.slice(offset, lineEnd);
-        const event = parseLogEvent(line, source, lineIndex, referenceDate);
-        if (event) parsedEvents.push(event);
-        lineIndex += 1;
-        if (nl === -1) break;
-        offset = nl + 1;
-      }
+  private async overviewSources(server: ManagedServer) {
+    type Logs = { text?: string; source?: ServerEvent["source"] };
+    type Status = { docker?: { startedAt?: string; finishedAt?: string } };
+    if (this.supportsObservations(server)) {
+      const observed = await this.observations.readMany(server, ["logs", "status", "overviewFiles"], 11_000);
+      const files = observed.overviewFiles as { properties?: string; eula?: string } | undefined;
+      return { logs: observed.logs as Logs | undefined, status: observed.status as Status | undefined, properties: files?.properties, eula: files?.eula };
     }
-    const props = parseServerProperties(propertiesText);
-    const eulaAccepted = eulaText ? eulaAcceptedPattern.test(eulaText) : undefined;
-    const activity: ServerActivity = {
-      lastStartedAt: validDockerTimestamp(status.docker?.startedAt) ?? parsedEvents.findLast((event) => event.eventType === "server_started")?.timestamp,
-      lastStoppedAt: validDockerTimestamp(status.docker?.finishedAt) ?? parsedEvents.findLast((event) => event.eventType === "server_stopped")?.timestamp,
-      currentWorld: props["level-name"],
-      serverPort: configuredServerPort(server, props),
-      eulaAccepted,
-      javaRuntime: normalizeJavaRuntime(server)
-    };
-    return {
-      events: compactRecentEvents(parsedEvents, 20),
-      eventsStatus: eventsAvailable ? "ok" : "unavailable",
-      activity,
-      logSources: logText ? [{ source, text: logText }] : []
-    };
+    const optional = <T>(read: Promise<unknown>) => (read as Promise<T>).catch(() => undefined);
+    const [logs, status, properties, eula] = await Promise.all([
+      optional<Logs>(this.serverLogs(server)),
+      optional<Status>(this.serverStatus(server)),
+      optional<{ content?: string }>(this.readFile(server, "server.properties")),
+      optional<{ content?: string }>(this.readFile(server, "eula.txt"))
+    ]);
+    return { logs, status, properties: properties?.content, eula: eula?.content };
   }
 
   async resolveExistingPath(_server: ManagedServer, path: string): Promise<string> {
@@ -414,13 +359,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return basename(absolutePath).toLowerCase() === "server.properties";
   }
 
-  fileRenamePermission(server: ManagedServer, source: string, target: string): Permission {
-    // Keep in step with files/fileService.ts: server.properties needs the settings permission.
-    if (this.isServerSettingsFile(server, source) || this.isServerSettingsFile(server, target)) return "servers.editSettings";
-    if (this.isModsPath(server, source) || this.isModsPath(server, target)) return "mods.enableDisable";
-    return "files.edit";
-  }
-
   listFiles(server: ManagedServer, target: string) {
     return this.command(server, "files.list", { path: normalizeRemotePath(target) });
   }
@@ -430,8 +368,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult> {
-    const binaryNode = await this.binaryTransferNode(server);
-    const download = await this.connections.download(binaryNode, "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileDownloadTransferTimeoutMs);
+    const download = await this.connections.download(this.binaryTransferNode(server), "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileDownloadTransferTimeoutMs);
     if (download.size === undefined) throw new Error("Node omitted file download size");
     return { ...download, size: download.size };
   }
@@ -492,11 +429,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async uploadFile(server: ManagedServer, parent: string, filename: unknown, content: RuntimeUploadSource) {
-    const binaryNode = await this.binaryTransferNode(server);
-    if (content.size === undefined) throw new Error("Streamed uploads require a declared size");
-    const result = await this.connections.upload(binaryNode, "files.upload", { server: compactNodeServerSpec(server), parent: normalizeRemotePath(parent), filename }, content.stream, content.size, transferCommandTimeoutMs);
-    this.invalidateObservations(server, ["overviewFiles", "logs"]);
-    return result;
+    return this.mutation(server, ["overviewFiles", "logs"], this.upload(server, "files.upload", { parent: normalizeRemotePath(parent), filename }, content));
   }
 
   renameFile(server: ManagedServer, source: string, name: unknown) {
@@ -516,8 +449,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   listMods(server: ManagedServer, options?: { forceRefresh?: boolean }) {
-    const prefix = runtimeTarget(server).runtimeType === "fabric" ? "mods" : "content";
-    return this.command(server, `${prefix}.list`, options?.forceRefresh ? { forceRefresh: true } : undefined, modsListCommandTimeoutMs);
+    return this.command(server, this.contentCommand(server, "list"), options?.forceRefresh ? { forceRefresh: true } : undefined, modsListCommandTimeoutMs);
   }
 
   async modIcon(): Promise<ModIconResult | null> {
@@ -525,24 +457,18 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   toggleMod(server: ManagedServer, filename: unknown, enabled: unknown) {
-    const prefix = runtimeTarget(server).runtimeType === "fabric" ? "mods" : "content";
-    return this.mutation(server, ["logs"], this.command(server, `${prefix}.enableDisable`, { filename, enabled }));
+    return this.mutation(server, ["logs"], this.command(server, this.contentCommand(server, "enableDisable"), { filename, enabled }));
   }
 
   removeMod(server: ManagedServer, filename: unknown) {
-    const prefix = runtimeTarget(server).runtimeType === "fabric" ? "mods" : "content";
-    return this.mutation(server, ["logs"], this.command(server, `${prefix}.remove`, { filename }));
+    return this.mutation(server, ["logs"], this.command(server, this.contentCommand(server, "remove"), { filename }));
   }
 
   async uploadMod(server: ManagedServer, filename: unknown, content: RuntimeUploadSource) {
-    const prefix = runtimeTarget(server).runtimeType === "fabric" ? "mods" : "content";
-    const binaryNode = await this.binaryTransferNode(server);
-    if (content.size === undefined) throw new Error("Streamed uploads require a declared size");
-    return this.mutation(server, ["logs"], this.connections.upload(binaryNode, `${prefix}.upload`, { server: compactNodeServerSpec(server), filename }, content.stream, content.size, transferCommandTimeoutMs));
+    return this.mutation(server, ["logs"], this.upload(server, this.contentCommand(server, "upload"), { filename }, content));
   }
 
   installMod(server: ManagedServer, input: unknown) {
-    const prefix = runtimeTarget(server).runtimeType === "fabric" ? "mods" : "content";
-    return this.mutation(server, ["logs"], this.command(server, `${prefix}.install`, input, modrinthCommandTimeoutMs));
+    return this.mutation(server, ["logs"], this.command(server, this.contentCommand(server, "install"), input, modrinthCommandTimeoutMs));
   }
 }

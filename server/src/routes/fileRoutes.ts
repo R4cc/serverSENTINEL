@@ -11,7 +11,7 @@ import { multipartUpload } from "../http/multipart.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
 import { getServer } from "../servers/store.js";
 import { operationErrorMessage, requireServerStoppedForMutableConfiguration } from "../servers/lifecycle.js";
-import { archiveDownloadTokens, assertFileRevision, cleanupArchiveDownloadTokens, createArchiveDownloadToken, dedupeDownloadSelections, downloadSelection, fileContentRevision, fileDownloadIntentMode, fileEditLockPath, fileLeaseOwner, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission, prepareDownload, type DownloadSelection } from "../files/fileService.js";
+import { archiveDownloadTokens, assertFileRevision, cleanupArchiveDownloadTokens, createArchiveDownloadToken, dedupeDownloadSelections, downloadSelection, fileContentRevision, fileDownloadIntentMode, fileEditLockPath, fileRenamePermission, fileLeaseOwner, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission, prepareDownload, type DownloadSelection } from "../files/fileService.js";
 import { withTrackedModMutation } from "../mods/modService.js";
 import { fileUploadSizeLimit, safeFileManagerName } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
@@ -65,7 +65,7 @@ async function requireRelocationPermissions(
 ) {
   const sourceIsMod = runtime.isModsPath(server, source), targetIsMod = runtime.isModsPath(server, target);
   if (!sourceIsMod && !targetIsMod) {
-    await requireFilePathPermission(request, runtime, server, source, runtime.fileRenamePermission(server, source, target));
+    await requireFilePathPermission(request, runtime, server, source, fileRenamePermission(runtime, server, source, target));
     return;
   }
   const from = runtime.publicPath(server, source), to = runtime.publicPath(server, target);

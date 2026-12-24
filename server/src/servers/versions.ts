@@ -3,7 +3,8 @@ import { writeServerConfiguration } from "../runtime/local/configurationFiles.js
 import { inflateRawSync } from "node:zlib";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 
-import { dockerControlConfigured, dockerRecentLogs, readLatestServerLog } from "../runtime/local/dockerContainers.js";
+import { dockerControlConfigured, dockerRecentLogs } from "../runtime/local/dockerContainers.js";
+import { readLatestServerLog } from "../consoleLogs.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { managedContentNaming } from "../modrinth/installPolicy.js";

@@ -8,11 +8,12 @@ import WebSocket, { WebSocketServer } from "ws";
 import { config } from "../config.js";
 import { managedContainerLabels } from "../runtime/containerLabels.js";
 import { ConsoleHub } from "../servers/consoleHub.js";
-import { streamDockerLogs } from "../servers/overview.js";
+import { streamDockerLogs } from "../servers/localConsole.js";
 import type { ManagedNode, ManagedServer } from "../types.js";
 import { PanelNodeConnections } from "./panelConnections.js";
 import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
 import { RemoteNodeRuntime } from "./remoteNodeRuntime.js";
+import { startConsoleStream } from "./agent/consoleStream.js";
 
 const server = { id: "server-1", nodeId: "node-1", displayName: "Survival", dockerContainer: "serversentinel-server-1" } as ManagedServer;
 const node: ManagedNode = {
@@ -93,7 +94,6 @@ class FakeDocker {
 
 let directory: string;
 let docker: FakeDocker;
-let hooks: typeof import("./nodeAgent.js").__nodeAgentTestHooks;
 let cleanups: Array<() => void> = [];
 const originalSocket = config.dockerSocket;
 
@@ -102,7 +102,6 @@ beforeEach(async () => {
   config.dockerSocket = join(directory, "docker.sock");
   docker = new FakeDocker();
   await docker.listen(config.dockerSocket);
-  hooks = (await import("./nodeAgent.js")).__nodeAgentTestHooks;
 });
 
 afterEach(async () => {
@@ -130,14 +129,14 @@ async function remoteRig(options: { olderNode?: boolean } = {}) {
       if (message.type === "streamStop") active.get(message.id)?.();
       if (message.type !== "streamStart") return;
       streams += 1;
-      active.set(message.id, hooks.startConsoleStream(message.payload.server, message.id, socket, () => active.delete(message.id), options.olderNode ? undefined : message.payload.cursor));
+      active.set(message.id, startConsoleStream(message.payload.server, message.id, socket, () => active.delete(message.id), options.olderNode ? undefined : message.payload.cursor));
     });
     socket.on("close", () => { for (const stop of [...active.values()]) stop(); });
     await once(socket, "open");
     await vi.waitFor(() => expect(connections.isConnected(node.id)).toBe(true));
   };
   await connect();
-  const runtime = new RemoteNodeRuntime(node.id, async () => node, connections, async (value) => value as never, async () => {}, async () => {}, async () => {});
+  const runtime = new RemoteNodeRuntime(node.id, { lookupNode: async () => node, connections, observations: {} as never, servers: {} as never });
   cleanups.push(() => { connections.close(); agent.terminate(); panel.close(); });
   return {
     hub: new ConsoleHub((target, upstream) => runtime.streamConsole(target, upstream)),
@@ -237,12 +236,12 @@ describe("remote console across node sessions", () => {
     const events: Array<Record<string, any>> = [];
     const socket = { readyState: 1, bufferedAmount: 0, send: (payload: string) => { events.push(JSON.parse(payload)); } } as unknown as WebSocket;
     const missing = vi.fn();
-    hooks.startConsoleStream(server, "stream-1", socket, missing);
+    startConsoleStream(server, "stream-1", socket, missing);
     await settle(() => expect(missing).toHaveBeenCalled());
     expect(events[0].event).toMatchObject({ type: "unavailable", message: "Runtime container was not found" });
     docker.create("container-a");
     docker.print("plain");
-    cleanups.push(hooks.startConsoleStream(server, "stream-2", socket, () => {}));
+    cleanups.push(startConsoleStream(server, "stream-2", socket, () => {}));
     await settle(() => expect(events.at(-1)?.event).toEqual({ type: "log", source: "docker", text: "plain\r\n", at: expect.any(String) }));
   });
 });

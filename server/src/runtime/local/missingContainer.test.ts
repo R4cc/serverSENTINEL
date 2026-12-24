@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isMissingContainerError } from "./dockerContainers.js";
+import { isMissingContainerError } from "../managedContainer.js";
 
 it("only treats Docker's own answer as a missing container, not a name or id containing 404", () => {
   expect(isMissingContainerError(new Error("No such container: serversentinel-survival"))).toBe(true);

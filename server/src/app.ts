@@ -8,13 +8,11 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { config } from "./config.js";
 import { panelNodeConnections, runtimeForServer, services } from "./appServices.js";
-import { dockerAction, dockerResourceStats, dockerStatus } from "./runtime/local/dockerContainers.js";
+import { dockerStatus } from "./runtime/local/dockerContainers.js";
 import { serverLogFields } from "./servers/serverLogFields.js";
 import { parseLogEvent } from "./servers/logEvents.js";
 import { getServer, listManagedServers, listRuntimeServers, normalizeManagedServer, publicSchedule } from "./servers/store.js";
-import { publicServer } from "./servers/publicViews.js";
 import { supportsManagedMods } from "./servers/versions.js";
-import { fileRenamePermission, isModsPath, isServerSettingsFile, localResolveExistingPath, localResolveWritablePath, toPublicPath } from "./files/fileService.js";
 import { activeScheduleExecutionForOperation, cancelActiveScheduleRun, cancelActiveScheduleRunsForSchedule } from "./schedules/activeRuns.js";
 import { localNodeId, readNodes } from "./nodes/nodeService.js";
 import { buildUserPermissions, currentUserFromCookie, isDemoModeRequest, normalizeRolePreset, parseCookies, publicUser, readUsers, requireRequestPermission, sessionCookie, sessionCookieName, sessionMaxAgeSeconds, validatePassword } from "./auth/sessionService.js";
@@ -43,7 +41,7 @@ import { registerImportExportRoutes } from "./routes/importExportRoutes.js";
 import { sweepAbandonedImports } from "./operations/importExportService.js";
 import { registerServerRoutes } from "./routes/serverRoutes.js";
 import { registerFileRoutes } from "./routes/fileRoutes.js";
-import { buildModUpdatePlan, localInstallMod, localListMods, localModIcon, localRemoveMod, localToggleMod, localUploadMod, modrinthApiKey } from "./mods/modService.js";
+import { buildModUpdatePlan, modrinthApiKey } from "./mods/modService.js";
 import { registerOperationsRoutes } from "./routes/operationsRoutes.js";
 import { registerScheduleRoutes } from "./routes/scheduleRoutes.js";
 import { registerModuleRoutes } from "./routes/moduleRoutes.js";
@@ -54,7 +52,6 @@ import { createManagedContentModuleRuntime, modUpdateCheckIntervalMs } from "./m
 import { createPlayerInsightsModuleRuntime } from "./modules/playerInsightsModule.js";
 import { GeoDatabase } from "./players/geoDatabase.js";
 import { PlayerGeoCollector } from "./players/playerGeoCollector.js";
-import { readDockerPlayerConnections } from "./players/dockerPlayerConnections.js";
 import { PlayerPingCollector } from "./players/playerPingCollector.js";
 import { buildPlayerInsights, playerLatencyPoints } from "./players/playerInsights.js";
 import { PlayerActivityCache } from "./players/playerActivityCache.js";
@@ -88,12 +85,10 @@ import { requestRoute } from "./http/requestRoute.js";
 import { authRateLimit, destructiveRateLimit, globalRateLimit } from "./http/rateLimits.js";
 import { registerConditionalApiGet } from "./http/conditionalGet.js";
 import { registerResponseCompression } from "./http/responseCompression.js";
-import { ensureWritableResolvedInsideServer } from "./core.js";
-import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, runtimeResultRunning, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "./servers/lifecycle.js";
+import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "./servers/lifecycle.js";
+import { runtimeResultRunning } from "./runtime/runningState.js";
 import { activeModMutations } from "./mods/managedContent.js";
-import { readLocalPlayerObservation, resourceStatsHistoryWindow, serverOverviewData, timelineHistoryWindow } from "./servers/overview.js";
-import { localServerStorage } from "./servers/storageSpace.js";
-import { createManagedServer } from "./servers/provisioning.js";
+import { resourceStatsHistoryWindow, timelineHistoryWindow } from "./servers/overview.js";
 import { resumableScheduleWaitOperations, resumeWaitingScheduleExecutions, scheduleFromBody, startScheduleExecution, stopScheduleExecutions, tickSchedules } from "./schedules/engine.js";
 
 const resourceStatsPollMs = 5_000;
@@ -509,82 +504,22 @@ await services.moduleRegistry.registerRoutes(app, "playerInsights", (scope) => r
 }));
 
 const localRuntime = config.runtimeMode === "all-in-one"
-  ? await (async () => {
-      const [{ LocalNodeRuntime }, adapter] = await Promise.all([
-        import("./nodes/localNodeRuntime.js"),
-        import("./servers/localRuntimeAdapter.js")
-      ]);
-      return new LocalNodeRuntime({
-        publicServer,
-        createServer: createManagedServer,
-        updateServer: adapter.localUpdateServer,
-        deleteServer: adapter.localDeleteServer,
-        serverStatus: adapter.localServerStatus,
-        lifecycle: dockerAction,
-        sendConsoleCommand: adapter.localSendConsoleCommand,
-        streamConsole: adapter.localStreamConsole,
-        serverLogs: adapter.localServerLogs,
-        readPlayerObservation: readLocalPlayerObservation,
-        readPlayerConnections: readDockerPlayerConnections,
-        serverStats: dockerResourceStats,
-        serverStorage: localServerStorage,
-        serverOverview: serverOverviewData,
-        resolveExistingPath: localResolveExistingPath,
-        resolveWritablePath: localResolveWritablePath,
-        resolveWritableResolvedPath: ensureWritableResolvedInsideServer,
-        publicPath: toPublicPath,
-        isModsPath,
-        isServerSettingsFile,
-        fileRenamePermission,
-        listFiles: adapter.localListFiles,
-        previewFile: adapter.localPreviewFile,
-        downloadFile: adapter.localDownloadFile,
-        downloadArchive: adapter.localDownloadArchive,
-        planArchiveExtraction: adapter.localPlanArchiveExtraction,
-        extractArchive: adapter.localExtractArchive,
-        readFile: adapter.localReadEditableFile,
-        writeFile: adapter.localWriteEditableFile,
-        createFolder: adapter.localCreateFolder,
-        uploadFile: adapter.localUploadFile,
-        renameFile: adapter.localRenameFile,
-        moveFile: adapter.localMoveFile,
-        duplicateFile: adapter.localDuplicateFile,
-        deleteFile: adapter.localDeleteFile,
-        listMods: localListMods,
-        modIcon: localModIcon,
-        toggleMod: localToggleMod,
-        removeMod: localRemoveMod,
-        uploadMod: localUploadMod,
-        installMod: localInstallMod
-      });
-    })()
+  ? (await import("./nodes/localNodeRuntime.js")).localNodeRuntime
   : undefined;
+const lookupNode = async (nodeId: string) => (await readNodes()).find((node) => node.id === nodeId);
 services.remoteObservationCoordinator = new RemoteObservationCoordinator({
   readServers: listRuntimeServers,
   isServerActive: (serverId) => services.serversRepository.exists(serverId),
-  lookupNode: async (nodeId) => (await readNodes()).find((node) => node.id === nodeId),
+  lookupNode,
   connections: panelNodeConnections
 });
-services.runtimeRegistry = new NodeRuntimeRegistry(
-  localRuntime,
-  (nodeId) => new RemoteNodeRuntime(
-    nodeId,
-    async (id) => (await readNodes()).find((node) => node.id === id),
-    panelNodeConnections,
-    publicServer,
-    async (server) => {
-      services.serversRepository.create(server);
-    },
-    async (server) => {
-      services.serversRepository.replaceMetadata(server);
-    },
-    async (serverId) => {
-      services.serversRepository.delete(serverId);
-    },
-    services.remoteObservationCoordinator,
-    (serverId) => services.serversRepository.findForRuntime(serverId)
-  )
-);
+const remoteRuntimeOptions = {
+  lookupNode,
+  connections: panelNodeConnections,
+  observations: services.remoteObservationCoordinator,
+  servers: services.serversRepository
+};
+services.runtimeRegistry = new NodeRuntimeRegistry(localRuntime, (nodeId) => new RemoteNodeRuntime(nodeId, remoteRuntimeOptions));
 services.remoteObservationCoordinator.start();
 services.playerSnapshotCoordinator = new PlayerSnapshotCoordinator({
   pollMs: 10_000,
@@ -604,7 +539,7 @@ services.runtimeStateCoordinator = new RuntimeStateCoordinator({
     : runtimeForServer(server).serverStatus(server),
   connectionEpoch: async (server) => {
     if (server.nodeId === localNodeId) return "local";
-    const node = (await readNodes()).find((candidate) => candidate.id === server.nodeId);
+    const node = await lookupNode(server.nodeId);
     if (!node || !panelNodeConnections.isConnected(node.id)) throw new Error(`Node ${server.nodeId} is offline`);
     return `${node.id}:${node.connectedAt || "connected"}`;
   },
@@ -636,9 +571,6 @@ services.runtimeStateCoordinator = new RuntimeStateCoordinator({
     const server = services.serversRepository.findForRuntime(serverId);
     if (!server) return;
     setRuntimeLifecycle(server, patch);
-  },
-  setRuntimeIntent: (serverId, state) => {
-    services.serversRepository.setRuntimeIntent(serverId, state);
   },
   clearRestartRequired: (serverId) => {
     services.serversRepository.clearRestartRequired(serverId);

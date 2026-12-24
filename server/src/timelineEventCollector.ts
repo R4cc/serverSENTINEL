@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ManagedServer, ServerEvent } from "./types.js";
+import { forEachLogLine } from "./servers/logEvents.js";
 import type { TimelineEventsRepository } from "./storage/timelineEventsRepository.js";
 
 type RecentLogs = { text?: string; source?: ServerEvent["source"] };
@@ -138,28 +139,16 @@ export class TimelineEventCollector {
       const events: Array<{ eventKey: string; event: ServerEvent & { occurredAt: number } }> = [];
       const occurrences = new Map<string, number>();
 
-      let offset = 0;
-      let lineIndex = 0;
-      const length = text.length;
-      while (offset <= length) {
-        const nl = text.indexOf("\n", offset);
-        const end = nl === -1 ? length : nl;
-        const lineEnd = end > offset && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        const line = offset === 0 && lineEnd === length ? text : text.slice(offset, lineEnd);
-        const event = this.options.parseLine(line, source, lineIndex, referenceDate);
-        if (event?.timestamp) {
-          const occurredAt = Date.parse(event.timestamp);
-          if (Number.isFinite(occurredAt) && occurredAt >= cutoff && occurredAt <= maxFuture) {
-            const baseKey = eventIdentity(event);
-            const occurrence = occurrences.get(baseKey) ?? 0;
-            occurrences.set(baseKey, occurrence + 1);
-            if (offset >= recordFrom) events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
-          }
-        }
-        lineIndex += 1;
-        if (nl === -1) break;
-        offset = nl + 1;
-      }
+      forEachLogLine(text, (line, index, offset) => {
+        const event = this.options.parseLine(line, source, index, referenceDate);
+        if (!event?.timestamp) return;
+        const occurredAt = Date.parse(event.timestamp);
+        if (!Number.isFinite(occurredAt) || occurredAt < cutoff || occurredAt > maxFuture) return;
+        const baseKey = eventIdentity(event);
+        const occurrence = occurrences.get(baseKey) ?? 0;
+        occurrences.set(baseKey, occurrence + 1);
+        if (offset >= recordFrom) events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
+      });
 
       if (events.length > 0) this.options.repository.appendMany(server.id, events);
       if (this.current(server.id)) this.lastProcessed.set(server.id, { source, text });

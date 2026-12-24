@@ -10,10 +10,8 @@ import { managedContainerLabels } from "../runtime/containerLabels.js";
 import { config } from "../config.js";
 import { readZipEntryBuffer } from "../zipArchive.js";
 
-type NodeAgentTestHooks = typeof import("./nodeAgent.js").__nodeAgentTestHooks;
-
 let tempRoot: string;
-let hooks: NodeAgentTestHooks;
+let hooks: Awaited<ReturnType<typeof loadHooks>>;
 let mockDockerAvailable = false;
 let mockDockerRequest: ReturnType<typeof vi.fn>;
 let mockDockerBufferRequest: ReturnType<typeof vi.fn>;
@@ -266,7 +264,17 @@ async function loadHooks() {
     isMissingDockerNetworkError: (error: unknown) => /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i.test(error instanceof Error ? error.message : typeof error === "string" ? error : ""),
     sendDockerContainerStdinLine: mockSendDockerContainerStdinLine
   }));
-  return (await import("./nodeAgent.js")).__nodeAgentTestHooks;
+  return {
+    ...await import("./nodeAgent.js"),
+    ...await import("./agent/commands.js"),
+    ...await import("./agent/consoleStream.js"),
+    ...await import("./agent/containers.js"),
+    ...await import("./agent/selfUpdate.js"),
+    ...await import("./agent/servers.js"),
+    ...await import("./agent/storage.js"),
+    ...await import("./agent/transfers.js"),
+    ...await import("../runtime/minecraftRuntime.js")
+  };
 }
 
 beforeEach(async () => {
@@ -280,7 +288,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  hooks.closeStorage();
+  hooks.closeNodeStorage();
   vi.restoreAllMocks();
   delete process.env.SERVERSENTINEL_DATA_DIR;
   delete process.env.HOSTNAME;
@@ -323,10 +331,6 @@ describe("remote node create and Docker command safety", () => {
     expect(command[2]).not.toContain("-Dexample");
     expect(command).toContain("-Dexample=hello world");
     expect(command).toContain("-Xmx4G");
-  });
-
-  it("passes the configured time zone to managed Minecraft containers", () => {
-    expect(hooks.minecraftContainerEnvironment()).toContain(`TZ=${process.env.TZ}`);
   });
 });
 
@@ -596,7 +600,10 @@ describe("remote node Docker container recreation", () => {
       201
     );
     expect(mockDockerRequest).toHaveBeenCalledWith("POST", "/containers/serversentinel-survival/start", [204, 304], undefined, undefined);
-    expect(mockDockerJsonRequest.mock.calls[0][2]).toMatchObject({ StopTimeout: config.minecraftStopTimeoutSeconds });
+    expect(mockDockerJsonRequest.mock.calls[0][2]).toMatchObject({
+      StopTimeout: config.minecraftStopTimeoutSeconds,
+      Env: expect.arrayContaining([`TZ=${process.env.TZ}`])
+    });
   });
 
   it("stops a node-managed container with the configured Minecraft grace period", async () => {
@@ -1155,7 +1162,7 @@ describe("node self-update container cleanup", () => {
     return {
       Id: "old-node-id",
       Name: "/serversentinel-node",
-      State: { Running: true, Status: "running" },
+      State: { Running: true, Status: "running" as const },
       Config: {
         Image: "nl2109/serversentinel:old",
         Env: [

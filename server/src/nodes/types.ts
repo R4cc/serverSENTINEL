@@ -1,7 +1,7 @@
 import type { Readable } from "node:stream";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
-import type { ManagedNode, ManagedServer, Permission, PublicServer } from "../types.js";
+import type { ManagedServer } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
 import type { PlayerConnectionObservation } from "../players/dockerPlayerConnections.js";
 import type { ConsoleUpstream } from "../servers/consoleChannel.js";
@@ -30,7 +30,6 @@ export type ModIconResult = {
 
 export type NodeRuntime = {
   readonly nodeId: string;
-  publicServer(server: ManagedServer, nodes?: ManagedNode[], servers?: ManagedServer[]): Promise<PublicServer>;
   createServer(input: unknown, report?: RuntimeProgressReporter, jobId?: string): Promise<ManagedServer>;
   updateServer(server: ManagedServer, input: unknown): Promise<ManagedServer>;
   deleteServer(server: ManagedServer, input: unknown): Promise<unknown>;
@@ -50,7 +49,6 @@ export type NodeRuntime = {
   publicPath(server: ManagedServer, absolutePath: string): string;
   isModsPath(server: ManagedServer, absolutePath: string): boolean;
   isServerSettingsFile(server: ManagedServer, absolutePath: string): boolean;
-  fileRenamePermission(server: ManagedServer, source: string, target: string): Permission;
   listFiles(server: ManagedServer, target: string): Promise<unknown>;
   previewFile(server: ManagedServer, target: string): Promise<unknown>;
   downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult>;

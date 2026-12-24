@@ -45,3 +45,12 @@ export function connectConsoleViewer(channel: ConsoleChannel, client: ConsoleCli
     unsubscribe();
   };
 }
+
+export function startConsoleHeartbeat(client: ConsoleClient, intervalMs = 5_000) {
+  const timer = setInterval(() => {
+    if (client.readyState === 1) {
+      client.send(JSON.stringify({ type: "heartbeat", at: new Date().toISOString() }));
+    }
+  }, intervalMs);
+  return () => clearInterval(timer);
+}

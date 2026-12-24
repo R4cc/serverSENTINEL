@@ -14,9 +14,9 @@ import { listScheduleServers } from "../servers/store.js";
 
 import { playerHeadProvider } from "../playerHeadService.js";
 import { modrinthApiKey } from "../mods/modService.js";
-import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
+import { detectedTotalMemory } from "../docker/dockerDaemon.js";
 import { requireStrictBoolean } from "../http/validation.js";
-import { runtimeForServer } from "../appServices.js";
+import { publicServer } from "../servers/publicViews.js";
 import { logInfo } from "../logging.js";
 import { completeOnboarding, onboardingCurrentVersion, publicOnboardingState } from "../onboarding.js";
 
@@ -73,7 +73,7 @@ app.get("/api/app", async (request) => {
     modrinthApiKey()
   ]);
   const [publicServers, publicNodeList] = await Promise.all([
-    Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))),
+    Promise.all(servers.map((server) => publicServer(server, nodes, servers))),
     publicNodes(nodes, totalMemory)
   ]);
   const visibleSchedules = schedulesVisibleTo(user);
@@ -100,7 +100,7 @@ app.get("/api/context", async (request) => {
   const [servers, nodes] = await Promise.all([listScheduleServers(), readNodes()]);
   const visibleSchedules = schedulesVisibleTo(user);
   const [publicServersRaw, publicNodeList] = await Promise.all([
-    Promise.all(servers.map((server) => runtimeForServer(server).publicServer(server, nodes, servers))),
+    Promise.all(servers.map((server) => publicServer(server, nodes, servers))),
     publicNodes(nodes)
   ]);
   const publicServers = publicServersRaw.map((server) => withVisibleSchedules(server, visibleSchedules));

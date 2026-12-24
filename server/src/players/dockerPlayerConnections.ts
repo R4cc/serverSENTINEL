@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dockerBufferBodyRequest, dockerJsonRequest, dockerRequest } from "../docker/dockerClient.js";
 import { parseDockerPorts } from "../core.js";
 import { isManagedContainerFor } from "../runtime/containerLabels.js";
-import { inspectDockerContainer } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer } from "../runtime/managedContainer.js";
 import type { ManagedServer } from "../types.js";
 
 export type PlayerTcpConnection = {
