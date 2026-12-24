@@ -846,7 +846,7 @@ describe("remote node Docker container recreation", () => {
     mockDockerAvailable = true;
     const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
     const calls = runningStaleContainer(server);
-    const respond = mockDockerRequest.getMockImplementation()!;
+    const respond = mockDockerRequest.getMockImplementation() as (method: string, path: string) => Promise<unknown>;
     const failures = ["network 9c7a2a2e5e03dca3d89e9bac010850b4658bcfde2e91fd46877cca771984972c not found", "error setting rlimit type 7: operation not permitted"];
     mockDockerRequest.mockImplementation(async (method: string, path: string) => {
       if (path.includes("/restart") && failures.length) throw new Error(failures.shift());
