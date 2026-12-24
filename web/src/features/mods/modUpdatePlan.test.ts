@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstalledMod, ModUpdatePlan } from "../../types";
-import { applyUpdatePlanEntry, canUpdateAllSafe, createDemoUpdatePlan, modUpdateCheckProgressLabel, modUpdateCheckProgressPercent, retainNewestUpdatePlan, safeUpdateRequestGroups, updatePlanEntryForMod } from "./modUpdatePlan";
+import { applyUpdatePlanEntry, canUpdateAllSafe, createDemoUpdatePlan, modUpdateCheckProgressLabel, modUpdateCheckProgressPercent, renameUpdatePlanEntry, retainNewestUpdatePlan, safeUpdateRequestGroups, updatePlanEntryForMod } from "./modUpdatePlan";
 
 function mod(overrides: Partial<InstalledMod> = {}): InstalledMod {
   return {
@@ -83,6 +83,20 @@ describe("frontend mod update plan helpers", () => {
       { channel: "release", filenames: ["release.jar"] },
       { channel: "beta", filenames: ["beta.jar"] }
     ]);
+  });
+
+  it("splits a large batch into requests the panel accepts", () => {
+    const plan = createDemoUpdatePlan("demo", Array.from({ length: 205 }, (_, index) => mod({ filename: `mod-${index}.jar` })));
+    const groups = safeUpdateRequestGroups(plan);
+    expect(groups.map((group) => group.filenames.length)).toEqual([100, 100, 5]);
+    expect(new Set(groups.flatMap((group) => group.filenames)).size).toBe(205);
+  });
+
+  it("requests a switched-off file under its new name", () => {
+    const plan = createDemoUpdatePlan("demo", [mod(), mod({ filename: "other.jar" })]);
+    const renamed = renameUpdatePlanEntry(plan, "example.jar", "example.jar.disabled", false);
+    expect(safeUpdateRequestGroups(renamed)).toEqual([{ channel: "release", filenames: ["example.jar.disabled", "other.jar"] }]);
+    expect(renameUpdatePlanEntry(plan, "missing.jar", "missing.jar.disabled", false)).toBe(plan);
   });
 
   it("shows Update all safe only when changes are allowed", () => {

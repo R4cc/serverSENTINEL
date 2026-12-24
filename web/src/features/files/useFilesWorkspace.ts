@@ -404,6 +404,11 @@ export function useFilesWorkspace({
     return stillShown();
   }
 
+  /** For changes made elsewhere: refreshes the listing only when it shows the changed folder. */
+  async function refreshFolder(serverId: string, folder: string) {
+    if (publicPathContains(folder, shownPathRef.current)) await reloadShownFolder(serverId);
+  }
+
   async function navigateFiles(path: string) {
     if (!activeServer) return;
     await loadFiles(activeServer.id, path, "push");
@@ -1096,6 +1101,7 @@ export function useFilesWorkspace({
       ...editor.actions,
       loadFiles,
       refreshCurrentFiles,
+      refreshFolder,
       navigateFiles,
       navigateBackFiles,
       navigateForwardFiles,

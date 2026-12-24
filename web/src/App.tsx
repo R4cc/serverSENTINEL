@@ -2082,7 +2082,7 @@ export default function App() {
     openServerFromNode,
     notify,
     handleStaleSession,
-    loadFiles: filesWorkspace.actions.loadFiles
+    refreshFolder: filesWorkspace.actions.refreshFolder
   });
   latestShellActionsRef.current = {
     logout,
@@ -2093,7 +2093,7 @@ export default function App() {
     openServerFromNode,
     notify,
     handleStaleSession,
-    loadFiles: filesWorkspace.actions.loadFiles
+    refreshFolder: filesWorkspace.actions.refreshFolder
   };
   const toggleSidebarCollapsed = useCallback(() => setSidebarCollapsed((value) => !value), []);
   const openSidebarPage = useCallback((page: ActivePage) => {
@@ -2120,7 +2120,7 @@ export default function App() {
     latestShellActionsRef.current.notify(type, text, id);
   }, []);
   const stableHandleStaleSession = useCallback((error: unknown) => latestShellActionsRef.current.handleStaleSession(error), []);
-  const stableRefreshFiles = useCallback((serverId: string, path: string) => latestShellActionsRef.current.loadFiles(serverId, path), []);
+  const stableRefreshFiles = useCallback((serverId: string, path: string) => latestShellActionsRef.current.refreshFolder(serverId, path), []);
   const stableRefreshServerState = useCallback(() => latestShellActionsRef.current.refreshApp({ silent: true, requireFresh: true }), []);
 
   // A visitor who was signed in last time gets the workspace shell straight away, so the
