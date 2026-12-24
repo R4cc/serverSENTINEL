@@ -26,8 +26,15 @@ function readOctal(block: Buffer, offset: number, length: number) {
   return value ? Number.parseInt(value, 8) : 0;
 }
 
+function isZeroBlock(block: Buffer) {
+  for (let index = 0; index < blockSize; index += 1) {
+    if (block[index] !== 0) return false;
+  }
+  return true;
+}
+
 function parseHeader(block: Buffer): TarHeader | null {
-  if (block.every((byte) => byte === 0)) return null;
+  if (isZeroBlock(block)) return null;
   const prefix = readString(block, 345, 155);
   const name = readString(block, 0, 100);
   return {
@@ -54,7 +61,8 @@ export async function extractFirstTarMember(
   wanted: (name: string) => boolean,
   openSink: (header: { name: string; size: number }) => TarMemberSink
 ) {
-  let pending = Buffer.alloc(0);
+  const headerBlock = Buffer.allocUnsafe(blockSize);
+  let headerFilled = 0;
   let header: TarHeader | undefined;
   let remaining = 0;
   let padding = 0;
@@ -62,13 +70,19 @@ export async function extractFirstTarMember(
   let extracted: { name: string; size: number } | undefined;
 
   for await (const rawChunk of chunks) {
-    pending = pending.length === 0 ? Buffer.from(rawChunk) : Buffer.concat([pending, Buffer.from(rawChunk)]);
-    while (true) {
+    const chunk = Buffer.isBuffer(rawChunk)
+      ? rawChunk
+      : Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
+    let offset = 0;
+    const chunkLength = chunk.length;
+    while (offset < chunkLength) {
       if (remaining > 0) {
-        if (pending.length === 0) break;
-        const take = Math.min(remaining, pending.length);
-        if (sink) await sink.write(pending.subarray(0, take));
-        pending = pending.subarray(take);
+        const take = Math.min(remaining, chunkLength - offset);
+        if (sink) {
+          const slice = offset === 0 && take === chunkLength ? chunk : chunk.subarray(offset, offset + take);
+          await sink.write(slice);
+        }
+        offset += take;
         remaining -= take;
         if (remaining === 0 && sink) {
           await sink.finish();
@@ -80,15 +94,24 @@ export async function extractFirstTarMember(
         continue;
       }
       if (padding > 0) {
-        const take = Math.min(padding, pending.length);
-        pending = pending.subarray(take);
+        const take = Math.min(padding, chunkLength - offset);
+        offset += take;
         padding -= take;
-        if (padding > 0) break;
         continue;
       }
-      if (pending.length < blockSize) break;
-      const block = pending.subarray(0, blockSize);
-      pending = pending.subarray(blockSize);
+      let block: Buffer;
+      if (headerFilled === 0 && chunkLength - offset >= blockSize) {
+        block = chunk.subarray(offset, offset + blockSize);
+        offset += blockSize;
+      } else {
+        const take = Math.min(blockSize - headerFilled, chunkLength - offset);
+        chunk.copy(headerBlock, headerFilled, offset, offset + take);
+        offset += take;
+        headerFilled += take;
+        if (headerFilled < blockSize) break;
+        headerFilled = 0;
+        block = headerBlock;
+      }
       header = parseHeader(block) ?? undefined;
       if (!header) continue;
       remaining = header.size;

@@ -30,16 +30,66 @@ export function isMissingPathError(error: unknown) {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
-async function modIconUrl(server: ManagedServer, filename: string) {
+export type ModIconDirIndex = {
+  iconsDir: string | null;
+  filenames: ReadonlySet<string>;
+};
+
+/**
+ * Scans the server's `.serversentinel-icons` directory once for a mod-list pass so per-mod icon
+ * lookups avoid repeating directory validation and probing five extensions on missing icons.
+ */
+export async function createModIconDirIndex(server: ManagedServer): Promise<ModIconDirIndex> {
   const { directory } = managedContentRuntime(server);
   let iconsDir: string;
   try {
     iconsDir = await validateExistingInsideServer(server, `${directory}/.serversentinel-icons`);
   } catch (error) {
     if (!isMissingPathError(error)) throw error;
-    return undefined;
+    return { iconsDir: null, filenames: new Set() };
   }
-  const icon = await findCachedIconFile(iconsDir, modIconKey(filename));
+  try {
+    return { iconsDir, filenames: new Set(await readdir(iconsDir)) };
+  } catch (error) {
+    if (isMissingPathError(error)) return { iconsDir: null, filenames: new Set() };
+    throw error;
+  }
+}
+
+export function hasIndexedModIcon(index: ModIconDirIndex, filename: string) {
+  if (!index.iconsDir) return false;
+  for (const candidate of cachedIconFilenames(modIconKey(filename))) {
+    if (index.filenames.has(candidate)) return true;
+  }
+  return false;
+}
+
+async function modIconUrl(server: ManagedServer, filename: string, index?: ModIconDirIndex) {
+  let iconsDir: string;
+  let icon: { filename: string; path: string; mtimeMs: number } | null = null;
+  if (index) {
+    if (!index.iconsDir) return undefined;
+    iconsDir = index.iconsDir;
+    const match = cachedIconFilenames(modIconKey(filename)).find((candidate) => index.filenames.has(candidate));
+    if (!match) return undefined;
+    const path = join(iconsDir, match);
+    try {
+      const fileStat = await stat(path);
+      if (fileStat.isFile()) icon = { filename: match, path, mtimeMs: fileStat.mtimeMs };
+    } catch (error) {
+      if (!isMissingPathError(error)) throw error;
+      return undefined;
+    }
+  } else {
+    const { directory } = managedContentRuntime(server);
+    try {
+      iconsDir = await validateExistingInsideServer(server, `${directory}/.serversentinel-icons`);
+    } catch (error) {
+      if (!isMissingPathError(error)) throw error;
+      return undefined;
+    }
+    icon = await findCachedIconFile(iconsDir, modIconKey(filename));
+  }
   if (!icon) return undefined;
   await validateExistingResolvedInsideServer(server, icon.path);
   const version = Math.trunc(icon.mtimeMs).toString(36);
@@ -134,13 +184,13 @@ function modrinthIconNotFound(): never {
   notFound("Icon not found");
 }
 
-async function readCachedModrinthIcon(url: string, options: { allowStale?: boolean } = {}) {
+async function readCachedModrinthIconEntry(url: string) {
   const cacheDir = join(config.dataDir, "modrinth-icon-cache");
   const key = createHash("sha256").update(url).digest("hex");
   const entry = await findCachedIconFile(cacheDir, key);
   if (!entry) return null;
-  if (!options.allowStale && Date.now() - entry.mtimeMs > modrinthIconCacheMaxAgeMs) return null;
-  return { bytes: await readFile(entry.path), contentType: iconContentType(entry.filename) };
+  const stale = Date.now() - entry.mtimeMs > modrinthIconCacheMaxAgeMs;
+  return { bytes: await readFile(entry.path), contentType: iconContentType(entry.filename), stale };
 }
 
 /**
@@ -157,19 +207,35 @@ async function evictExcessCachedIcons(cacheDir: string) {
     throw error;
   }
   const cached = filenames.filter((name) => !name.endsWith(".tmp"));
-  if (cached.length <= config.modrinthIconCacheMaxEntries) return;
-  const stats = await Promise.all(cached.map(async (name) => {
-    const path = join(cacheDir, name);
-    try {
-      return { path, mtimeMs: (await stat(path)).mtimeMs };
-    } catch {
-      return undefined;
+  const excessCount = cached.length - config.modrinthIconCacheMaxEntries;
+  if (excessCount <= 0) return;
+
+  const present: Array<{ path: string; mtimeMs: number }> = [];
+  const statConcurrency = 16;
+  let cursor = 0;
+  await Promise.all(Array.from({ length: Math.min(statConcurrency, cached.length) }, async () => {
+    while (cursor < cached.length) {
+      const name = cached[cursor++];
+      const path = join(cacheDir, name);
+      try {
+        present.push({ path, mtimeMs: (await stat(path)).mtimeMs });
+      } catch {
+        // Removed concurrently.
+      }
     }
   }));
-  const present = stats.filter((entry): entry is { path: string; mtimeMs: number } => entry !== undefined);
+  const toRemoveCount = present.length - config.modrinthIconCacheMaxEntries;
+  if (toRemoveCount <= 0) return;
+  if (toRemoveCount === 1) {
+    let oldest = present[0];
+    for (let i = 1; i < present.length; i += 1) {
+      if (present[i].mtimeMs < oldest.mtimeMs) oldest = present[i];
+    }
+    await rm(oldest.path, { force: true });
+    return;
+  }
   present.sort((left, right) => left.mtimeMs - right.mtimeMs);
-  const excess = present.slice(0, Math.max(0, present.length - config.modrinthIconCacheMaxEntries));
-  await Promise.all(excess.map((entry) => rm(entry.path, { force: true })));
+  await Promise.all(present.slice(0, toRemoveCount).map((entry) => rm(entry.path, { force: true })));
 }
 
 export async function writeCachedModrinthIcon(url: string, bytes: Buffer, iconUrl: string, contentType: string) {
@@ -177,28 +243,31 @@ export async function writeCachedModrinthIcon(url: string, bytes: Buffer, iconUr
   await mkdir(cacheDir, { recursive: true });
   const key = createHash("sha256").update(url).digest("hex");
   const extension = iconExtension(iconUrl, contentType);
-  await Promise.all(cachedIconFilenames(key).map((entry) => rm(join(cacheDir, entry), { force: true })));
-  const destination = join(cacheDir, `${key}${extension}`);
+  const destinationName = `${key}${extension}`;
+  const destination = join(cacheDir, destinationName);
   const temporary = `${destination}.${randomUUID()}.tmp`;
-  await writeFile(temporary, bytes);
+  await Promise.all([
+    writeFile(temporary, bytes),
+    ...cachedIconFilenames(key)
+      .filter((entry) => entry !== destinationName)
+      .map((entry) => rm(join(cacheDir, entry), { force: true }))
+  ]);
   await rename(temporary, destination);
   await evictExcessCachedIcons(cacheDir);
 }
 
 async function loadModrinthIcon(normalizedUrl: string) {
-  const cached = await readCachedModrinthIcon(normalizedUrl);
-  if (cached) return cached;
-
-  const stale = await readCachedModrinthIcon(normalizedUrl, { allowStale: true });
-  if (stale) {
-    if (!modrinthIconRefreshRequests.has(normalizedUrl)) {
+  const cached = await readCachedModrinthIconEntry(normalizedUrl);
+  if (cached) {
+    const result = { bytes: cached.bytes, contentType: cached.contentType };
+    if (cached.stale && !modrinthIconRefreshRequests.has(normalizedUrl)) {
       const refresh = downloadModrinthIcon(normalizedUrl)
         .then(() => undefined)
         .catch(() => undefined)
         .finally(() => modrinthIconRefreshRequests.delete(normalizedUrl));
       modrinthIconRefreshRequests.set(normalizedUrl, refresh);
     }
-    return stale;
+    return result;
   }
 
   return downloadModrinthIcon(normalizedUrl);
@@ -214,13 +283,13 @@ async function downloadModrinthIcon(normalizedUrl: string) {
       redirect: "error"
     });
   } catch {
-    const stale = await readCachedModrinthIcon(normalizedUrl, { allowStale: true });
-    if (stale) return stale;
+    const stale = await readCachedModrinthIconEntry(normalizedUrl);
+    if (stale) return { bytes: stale.bytes, contentType: stale.contentType };
     modrinthIconNotFound();
   }
   if (!response.ok || !response.body) {
-    const stale = await readCachedModrinthIcon(normalizedUrl, { allowStale: true });
-    if (stale) return stale;
+    const stale = await readCachedModrinthIconEntry(normalizedUrl);
+    if (stale) return { bytes: stale.bytes, contentType: stale.contentType };
     modrinthIconNotFound();
   }
   const contentType = response.headers.get("content-type") ?? "";
@@ -275,28 +344,44 @@ export async function fetchModrinthIcon(iconUrl: unknown) {
 const unknownModrinthJarHashes = new Set<string>();
 const unknownModrinthJarHashLimit = 2_000;
 
-export async function ensureModrinthIconForFile(server: ManagedServer, filename: string, filePath: string, metadata?: InstalledModMetadata, options: { skipIdentification?: boolean } = {}) {
-  const cached = await modIconUrl(server, filename);
+export async function ensureModrinthIconForFile(
+  server: ManagedServer,
+  filename: string,
+  filePath: string,
+  metadata?: InstalledModMetadata,
+  options: { skipIdentification?: boolean; sha1?: string; iconDirIndex?: ModIconDirIndex } = {}
+) {
+  const cached = await modIconUrl(server, filename, options.iconDirIndex);
   if (cached) return cached;
   try {
     if (metadata?.projectId) {
       const project = await fetchProject(metadata.projectId);
       await saveModIcon(server, filename, project.icon_url);
     } else if (!options.skipIdentification) {
-      const safeFilePath = await validateExistingResolvedInsideServer(server, filePath);
-      // Streamed: an uploaded jar can be up to the managed-content size limit, and this runs for
-      // every unidentified mod on a list load.
-      const digest = createHash("sha1");
-      for await (const chunk of createReadStream(safeFilePath)) digest.update(chunk as Buffer);
-      const hash = digest.digest("hex");
-      if (unknownModrinthJarHashes.has(hash)) return undefined;
+      let hash = options.sha1;
+      if (!hash) {
+        const safeFilePath = await validateExistingResolvedInsideServer(server, filePath);
+        // Streamed: an uploaded jar can be up to the managed-content size limit, and this runs for
+        // every unidentified mod on a list load.
+        const digest = createHash("sha1");
+        for await (const chunk of createReadStream(safeFilePath)) digest.update(chunk as Buffer);
+        hash = digest.digest("hex");
+      }
+      if (unknownModrinthJarHashes.has(hash)) {
+        unknownModrinthJarHashes.delete(hash);
+        unknownModrinthJarHashes.add(hash);
+        return undefined;
+      }
       const versionResponse = await modrinthFetch(`https://api.modrinth.com/v2/version_file/${hash}?algorithm=sha1`);
       const version = await versionResponse.json() as { project_id?: string };
       if (version.project_id) {
         const project = await fetchProject(version.project_id);
         await saveModIcon(server, filename, project.icon_url);
       } else {
-        if (unknownModrinthJarHashes.size >= unknownModrinthJarHashLimit) unknownModrinthJarHashes.clear();
+        if (unknownModrinthJarHashes.size >= unknownModrinthJarHashLimit) {
+          const oldest = unknownModrinthJarHashes.values().next().value as string | undefined;
+          if (oldest !== undefined) unknownModrinthJarHashes.delete(oldest);
+        }
         unknownModrinthJarHashes.add(hash);
         return undefined;
       }

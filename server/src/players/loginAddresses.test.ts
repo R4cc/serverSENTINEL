@@ -55,6 +55,19 @@ describe("Minecraft login address parsing", () => {
     expect(parsePlayerLoginAddresses(text, referenceDate).map((login) => login.player)).toEqual(["AlexIsHodde", "NoobMiner"]);
   });
 
+  it("handles CRLF line endings, noisy windows, and duplicate keywords on one line", () => {
+    const noise = Array.from({ length: 500 }, (_, i) => `[11:50:00] [Server thread/INFO]: Chat message #${i}`);
+    const text = [
+      ...noise,
+      "[11:59:00] [Server thread/INFO]: DoubleCheck[/203.0.113.9:5555] logged in with entity id 7 (logged in)",
+      ...noise
+    ].join("\r\n");
+    expect(parsePlayerLoginAddresses(text, referenceDate)).toEqual([
+      expect.objectContaining({ player: "DoubleCheck", address: "203.0.113.9", port: 5555 })
+    ]);
+    expect(parsePlayerLoginAddresses(noise.join("\n"), referenceDate)).toEqual([]);
+  });
+
   describe("endpoint parsing", () => {
     it("returns a source port only when the endpoint syntax is unambiguous", () => {
       expect(addressEndpoint("/203.0.113.5:51234")).toEqual({ address: "203.0.113.5", port: 51234 });

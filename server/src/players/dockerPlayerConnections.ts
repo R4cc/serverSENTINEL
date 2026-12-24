@@ -58,6 +58,7 @@ export function executableTarArchive(name: string, content: Buffer) {
 /** Decode Docker's non-TTY stdout/stderr frame format without ever merging stderr into JSON. */
 export function dockerExecStdout(payload: Buffer) {
   const chunks: Buffer[] = [];
+  let totalLength = 0;
   let offset = 0;
   while (offset < payload.length) {
     if (payload.length - offset < 8) throw new Error("Docker exec returned a truncated stream frame");
@@ -65,11 +66,15 @@ export function dockerExecStdout(payload: Buffer) {
     const length = payload.readUInt32BE(offset + 4);
     offset += 8;
     if (length > payload.length - offset) throw new Error("Docker exec returned a truncated stream payload");
-    if (stream === 1) chunks.push(payload.subarray(offset, offset + length));
-    else if (stream !== 2) throw new Error("Docker exec returned an unknown stream type");
+    if (stream === 1) {
+      chunks.push(payload.subarray(offset, offset + length));
+      totalLength += length;
+    } else if (stream !== 2) throw new Error("Docker exec returned an unknown stream type");
     offset += length;
   }
-  return Buffer.concat(chunks).toString("utf8");
+  if (chunks.length === 0) return "";
+  if (chunks.length === 1) return chunks[0].toString("utf8");
+  return Buffer.concat(chunks, totalLength).toString("utf8");
 }
 
 function internalMinecraftPort(server: ManagedServer) {

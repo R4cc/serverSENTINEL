@@ -8,18 +8,27 @@ const staleTtlMs = 5 * 60_000;
 const maxEntries = 64;
 const cache = new Map<string, { value: ModrinthSearchBody; cachedAt: number }>();
 const requests = new Map<string, Promise<{ body: ModrinthSearchBody; cacheStatus: "miss" | "stale" }>>();
+let nextExpiredSweepAt = 0;
 
 function setCached(key: string, value: ModrinthSearchBody) {
   const now = Date.now();
   cache.delete(key);
   cache.set(key, { value, cachedAt: now });
-  for (const [entryKey, entry] of cache) {
-    if (now - entry.cachedAt > staleTtlMs) cache.delete(entryKey);
-  }
-  while (cache.size > maxEntries) {
-    const oldest = cache.keys().next().value as string | undefined;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
+  if (cache.size > maxEntries) {
+    if (now >= nextExpiredSweepAt) {
+      let earliestExpiry = Number.POSITIVE_INFINITY;
+      for (const [entryKey, entry] of cache) {
+        const expiresAt = entry.cachedAt + staleTtlMs;
+        if (expiresAt < now) cache.delete(entryKey);
+        else if (expiresAt < earliestExpiry) earliestExpiry = expiresAt;
+      }
+      nextExpiredSweepAt = earliestExpiry;
+    }
+    while (cache.size > maxEntries) {
+      const oldest = cache.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
   }
 }
 
@@ -52,4 +61,5 @@ export async function searchModrinth(url: string) {
 export function resetModrinthSearchCacheForTests() {
   cache.clear();
   requests.clear();
+  nextExpiredSweepAt = 0;
 }
