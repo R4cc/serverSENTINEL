@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import http from "node:http";
 import type WebSocket from "ws";
@@ -363,7 +363,7 @@ describe("remote node create and Docker command safety", () => {
     const nodeInspect = { NetworkSettings: { Networks: { panel: { Aliases: ["node"] } } } };
 
     expect(hooks.minecraftContainerNetworkingConfig(minecraftInspect, nodeInspect)).toEqual(hooks.minecraftContainerNetworkingConfig(minecraftInspect));
-    expect(hooks.minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, nodeInspect)).toEqual(hooks.minecraftContainerNetworkingConfig(nodeInspect));
+    expect(hooks.minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, nodeInspect)).toEqual({ EndpointsConfig: { panel: {} } });
   });
 });
 
@@ -437,6 +437,24 @@ describe("remote node recent server logs", () => {
     }
   });
 
+  it("resumes a log delta without breaking a character that was half written at the last read", async () => {
+    const server = testServer();
+    const logsDir = join(server.serverDir, "logs");
+    await mkdir(logsDir, { recursive: true });
+    const logPath = join(logsDir, "latest.log");
+    const line = Buffer.from("[12:00:00] [Server thread/INFO]: J\u00f6rg joined \u{1f389}\n", "utf8");
+    let cursor: unknown;
+    let text = "";
+    for (let length = 1; length <= line.length; length += 1) {
+      await writeFile(logPath, line.subarray(0, length));
+      const response = await hooks.handleCommand("server.observe", { items: [{ server, sections: ["logs"], logCursor: cursor }] }) as { items: Array<{ logs: { text: string; cursor: unknown; reset: boolean } }> };
+      const { logs } = response.items[0];
+      text = logs.reset ? logs.text : text + logs.text;
+      cursor = logs.cursor;
+    }
+    expect(text).toBe(line.toString("utf8"));
+  });
+
   it("prefers a bounded tail of logs/latest.log", async () => {
     const server = testServer();
     const logsDir = join(server.serverDir, "logs");
@@ -493,6 +511,21 @@ describe("remote node recent server logs", () => {
     mockDockerRequest.mockResolvedValue({ Id: "panel-or-sibling", Config: { Labels: labels } });
     await expect(hooks.handleCommand("server.logs.recent", { server: testServer() })).rejects.toThrow("refusing to access");
     expect(mockDockerBufferRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe("remote node server creation", () => {
+  it("removes the files and container of a creation that failed", async () => {
+    mockDockerAvailable = true;
+    vi.doMock("../runtime/serverJarProvider.js", () => ({ defaultServerJarProvider: { resolveServerJar: async () => paperRuntimeProfile() } }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("gone", { status: 404 }));
+
+    await expect(hooks.handleCommand("server.create", { input: { displayName: "Survival", runtime: { runtimeType: "paper", minecraftVersion: "1.21.11" }, acceptEula: true } })).rejects.toThrow("download failed");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(await readdir(join(tempRoot, "servers"))).toEqual([]);
+    vi.doUnmock("../runtime/serverJarProvider.js");
   });
 });
 
@@ -1184,6 +1217,18 @@ describe("node self-update container cleanup", () => {
       ...overrides
     };
   }
+
+  it("reports a pull the registry refused instead of recreating the node on its old image", async () => {
+    mockDockerAvailable = true;
+    mockDockerBufferRequest.mockResolvedValue(Buffer.from('{"status":"Pulling"}\n{"errorDetail":{"message":"toomanyrequests: rate limit"}}\n'));
+    mockDockerRequest.mockResolvedValue({});
+
+    await expect(hooks.selfUpdateContainer(nodeInspect(), "nl2109/serversentinel:latest", "serversentinel-node", join(tempRoot, "plan.json")))
+      .rejects.toMatchObject({ updateFailure: { stage: "pull", recovered: true, message: expect.stringContaining("rate limit") } });
+
+    expect(mockDockerJsonRequest).not.toHaveBeenCalled();
+    expect(mockDockerRequest.mock.calls.some(([, path]) => String(path).includes("/rename"))).toBe(false);
+  });
 
   it("removes the previous container after the replacement starts successfully", async () => {
     mockDockerAvailable = true;

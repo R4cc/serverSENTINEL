@@ -269,11 +269,14 @@ export function dockerNetworkingConfigFromInspect(inspect?: Pick<DockerContainer
 }
 
 export function minecraftContainerNetworkingConfig(existing?: Pick<DockerContainerInspect, "NetworkSettings"> | null, fallback?: Pick<DockerContainerInspect, "NetworkSettings"> | null) {
-  return dockerNetworkingConfigFromInspect(existing) ?? dockerNetworkingConfigFromInspect(fallback);
+  const networks = Object.keys(fallback?.NetworkSettings?.Networks ?? {});
+  // Join the panel's or node's networks without claiming its static address or DNS names.
+  return dockerNetworkingConfigFromInspect(existing)
+    ?? (networks.length ? { EndpointsConfig: Object.fromEntries(networks.map((name) => [name, {}])) } : undefined);
 }
 
 async function currentContainerNetworkingConfig() {
-  return dockerNetworkingConfigFromInspect(await currentContainerInspect().catch(() => null));
+  return minecraftContainerNetworkingConfig(null, await currentContainerInspect().catch(() => null));
 }
 
 export async function ensureDockerContainer(

@@ -1183,13 +1183,14 @@ describe("Minecraft Docker network preservation", () => {
       NetworkSettings: {
         Networks: {
           panel: {
-            Aliases: ["serversentinel"]
+            Aliases: ["serversentinel"],
+            IPAMConfig: { IPv4Address: "172.30.0.2" }
           }
         }
       }
     };
 
     expect(minecraftContainerNetworkingConfig(customNetworkInspect, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(customNetworkInspect));
-    expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(panelInspect));
+    expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual({ EndpointsConfig: { panel: {} } });
   });
 });
