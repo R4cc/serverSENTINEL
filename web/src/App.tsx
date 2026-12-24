@@ -132,7 +132,6 @@ export default function App() {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewError, setOverviewError] = useState("");
   const [statusError, setStatusError] = useState("");
-  const [consoleLoading, setConsoleLoading] = useState(false);
   const [consoleSnapshotReadyServerId, setConsoleSnapshotReadyServerId] = useState("");
   const [consoleError, setConsoleError] = useState("");
   const [consoleConnectionState, setConsoleConnectionState] = useState<ConsoleConnectionState>("connecting");
@@ -501,7 +500,6 @@ export default function App() {
     activePage,
     consoleConnectionState,
     consoleError,
-    consoleLoading,
     activeStatus,
     runtimeIssue: activeRuntimeIssue
   }), [
@@ -513,7 +511,6 @@ export default function App() {
     activePage,
     consoleConnectionState,
     consoleError,
-    consoleLoading,
     activeStatus,
     activeRuntimeIssue
   ]);
@@ -933,15 +930,11 @@ export default function App() {
       setOverviewError(activeNodeBlockMessage);
       setOverviewLoading(false);
       filesWorkspace.actions.setFilesLoading(false);
-      setConsoleLoading(false);
       setConsoleSnapshotReadyServerId(activeServer.id);
       return;
     }
     void refreshStatus(activeServer.id);
-    if (activePage !== "console") {
-      setConsoleLoading(false);
-      return;
-    }
+    if (activePage !== "console") return;
     if (consoleReconnectTimeoutRef.current !== null) {
       window.clearTimeout(consoleReconnectTimeoutRef.current);
       consoleReconnectTimeoutRef.current = null;
@@ -984,6 +977,8 @@ export default function App() {
             consoleReconnectNoticeTimeoutRef.current = null;
           }
           setConsoleConnectionState("polling");
+          // An error from an earlier attempt would otherwise outlive the recovery it describes.
+          setConsoleError("");
         }
       } finally {
         pollingInFlight = false;
@@ -1042,18 +1037,10 @@ export default function App() {
       if (message.type === "backlog" || message.type === "log") {
         markConsoleLive();
         if (message.type === "backlog") {
-          // A different epoch means the panel's buffer was rebuilt, so what this viewer holds
-          // describes a console that no longer exists and has to be replaced rather than extended.
-          if (message.epoch !== consoleCursorRef.current.epoch) resetConsoleBuffer(message.epoch);
-          if (message.truncated) {
-            queueConsoleLines(toDisplayLines(["[serverSENTINEL] Older console output was dropped while this viewer was away."]));
-          }
-          setConsoleSnapshotReadyServerId(serverId);
-          setConsoleLoading(false);
+          applyConsoleBacklog(serverId, message);
+        } else {
+          ingestConsoleLines(message.lines);
         }
-        ingestConsoleLines(message.lines);
-        // Commit a snapshot before the terminal's ready state can reveal an empty buffer.
-        if (message.type === "backlog") flushQueuedConsoleLines();
       }
       // The panel drops frames for a viewer that falls behind and reports the gap. Render it
       // inline: a silent hole in the console reads as a bug in the Minecraft server rather than as
@@ -1681,6 +1668,20 @@ export default function App() {
     return `&epoch=${encodeURIComponent(epoch)}&since=${since}`;
   }
 
+  /** Takes a buffer snapshot from either transport, which both answer a resume the same way. */
+  function applyConsoleBacklog(serverId: string, backlog: ConsoleBacklog) {
+    // A different epoch means the panel's buffer was rebuilt, so what this viewer holds
+    // describes a console that no longer exists and has to be replaced rather than extended.
+    if (backlog.epoch !== consoleCursorRef.current.epoch) resetConsoleBuffer(backlog.epoch);
+    if (backlog.truncated) {
+      queueConsoleLines(toDisplayLines(["[serverSENTINEL] Older console output was dropped while this viewer was away."]));
+    }
+    setConsoleSnapshotReadyServerId(serverId);
+    ingestConsoleLines(backlog.lines);
+    // Commit a snapshot before the terminal's ready state can reveal an empty buffer.
+    flushQueuedConsoleLines();
+  }
+
   /**
    * The polling fallback for viewers whose network blocks websockets. It reads the same buffer the
    * stream serves, so moving between the two transports is just another resume.
@@ -1692,10 +1693,7 @@ export default function App() {
     try {
       const backlog = await api<ConsoleBacklog>(`/api/servers/${serverId}/console?${consoleCursorQuery().slice(1)}`);
       if (activeServerIdRef.current !== serverId) return false;
-      if (backlog.epoch !== consoleCursorRef.current.epoch) resetConsoleBuffer(backlog.epoch);
-      ingestConsoleLines(backlog.lines);
-      flushQueuedConsoleLines();
-      setConsoleSnapshotReadyServerId(serverId);
+      applyConsoleBacklog(serverId, backlog);
       return true;
     } catch (error) {
       if (handleStaleSession(error)) return false;
@@ -1707,8 +1705,6 @@ export default function App() {
         }
       }
       return false;
-    } finally {
-      if (activeServerIdRef.current === serverId) setConsoleLoading(false);
     }
   }
 

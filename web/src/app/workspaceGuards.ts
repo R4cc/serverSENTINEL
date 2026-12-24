@@ -18,13 +18,12 @@ export function resolveServerStripStatus(input: {
   activePage: ActivePage;
   consoleConnectionState: ConsoleConnectionState;
   consoleError: string;
-  consoleLoading: boolean;
   activeStatus: ServerStatus | null;
   runtimeIssue?: ServerRuntimeIssue;
 }): { alert: ServerStripAlert; health: ServerStripHealth } {
   const {
     activeNodeRuntimeBlocked, activeNodeStatus, activeNodeBlockReason, activeNodeBlockMessage,
-    statusError, activePage, consoleConnectionState, consoleError, consoleLoading, activeStatus, runtimeIssue
+    statusError, activePage, consoleConnectionState, consoleError, activeStatus, runtimeIssue
   } = input;
 
   const blockDetail = activeNodeBlockReason && activeNodeBlockMessage.startsWith(`${activeNodeBlockReason}. `)
@@ -53,7 +52,7 @@ export function resolveServerStripStatus(input: {
           ? { tone: "warning", message: "Live stream unavailable — polling console logs." }
         : activePage === "console" && consoleConnectionState === "error"
           ? { tone: "error", message: consoleError || "Console stream is unavailable." }
-          : activePage === "console" && (consoleConnectionState === "connecting" || consoleLoading)
+          : activePage === "console" && consoleConnectionState === "connecting"
             ? { tone: "loading", message: "Connecting to live console…" }
             : !activeStatus
               ? { tone: "loading", message: "Loading server status…" }
