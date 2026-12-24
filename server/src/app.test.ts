@@ -37,7 +37,7 @@ import { modrinthSearchFacets } from "./mods/modService.js";
 import { assertSameOriginRequest } from "./http/requestOrigin.js";
 import { publicInstalledModsResult, publicServerStatus } from "./servers/publicViews.js";
 import { sanitizeScheduleSteps, waitForCommandDelay } from "./schedules/steps.js";
-import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig } from "./runtime/local/dockerContainers.js";
+import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "./runtime/local/dockerContainers.js";
 import { startConsoleHeartbeat } from "./servers/overview.js";
 import { detectVersionsFromLogText } from "./servers/versions.js";
 import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./nodes/protocol.js";
@@ -1210,5 +1210,17 @@ describe("Minecraft Docker network preservation", () => {
 
     expect(minecraftContainerNetworkingConfig(customNetworkInspect, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(customNetworkInspect));
     expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual({ EndpointsConfig: { panel: {} } });
+  });
+
+  it("drops the panel names and address an older release copied onto a server", () => {
+    const panel = { NetworkSettings: { Networks: { app: { Aliases: ["serversentinel", "panel"], IPAMConfig: { IPv4Address: "172.30.0.2" } } } } };
+    const inherited = { EndpointsConfig: { app: { Aliases: ["serversentinel", "survival"], IPAMConfig: { IPv4Address: "172.30.0.2" } }, other: { Aliases: ["panel"] } } };
+
+    expect(withoutCallerIdentity(inherited, panel)).toEqual({
+      EndpointsConfig: { app: { Aliases: ["survival"], IPAMConfig: undefined }, other: { Aliases: ["panel"] } }
+    });
+    expect(withoutCallerIdentity(inherited, null)).toEqual(inherited);
+    const own = dockerNetworkingConfigFromInspect(customNetworkInspect)!;
+    expect(withoutCallerIdentity(own, { NetworkSettings: { Networks: { minecraft: { Aliases: ["node"], IPAMConfig: null } } } })).toEqual(own);
   });
 });

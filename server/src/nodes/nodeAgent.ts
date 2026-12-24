@@ -54,7 +54,7 @@ import {
   writeServerTextFile,
   writeRuntimeUpload
 } from "../runtime/local/fileService.js";
-import { detectedTotalMemory, isMissingContainerError, minecraftContainerNetworkingConfig } from "../runtime/local/dockerContainers.js";
+import { detectedTotalMemory, isMissingContainerError, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "../runtime/local/dockerContainers.js";
 import { detailedError, detailedErrorMessage } from "../logging.js";
 import { runtimeProfileForServer, runtimeTarget } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
@@ -365,7 +365,10 @@ async function createContainer(server: ManagedServer, networkingConfig?: NodeNet
   const binds = [`${root}:/data`];
   const { exposedPorts, portBindings } = parseDockerPorts(server.dockerPorts ?? "25565:25565/tcp");
   const command = minecraftContainerCommand(server);
-  const resolvedNetworkingConfig = networkingConfig ?? minecraftContainerNetworkingConfig(null, await inspectCurrentContainer().catch(() => null));
+  const caller = await inspectCurrentContainer().catch(() => null);
+  const resolvedNetworkingConfig = networkingConfig
+    ? withoutCallerIdentity(networkingConfig, caller)
+    : minecraftContainerNetworkingConfig(null, caller);
   const baseHostConfig = { Binds: binds, PortBindings: portBindings, RestartPolicy: { Name: "no" } };
   const createPayload = (withHostTuning: boolean) => ({
     Image: image,

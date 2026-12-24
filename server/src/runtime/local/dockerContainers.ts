@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { ensureDockerImage } from "../../docker/dockerImages.js";
 import { minecraftContainerCreateSettings, reconcileContainerRestartPolicy } from "../containerPolicy.js";
 import { createHash } from "node:crypto";
@@ -277,8 +278,20 @@ export function minecraftContainerNetworkingConfig(existing?: Pick<DockerContain
     ?? (networks.length ? { EndpointsConfig: Object.fromEntries(networks.map((name) => [name, {}])) } : undefined);
 }
 
-async function currentContainerNetworkingConfig() {
-  return minecraftContainerNetworkingConfig(null, await currentContainerInspect().catch(() => null));
+// Releases up to 26.12.12 copied the panel's or node's own names and address, and recreation carries them over.
+export function withoutCallerIdentity(networking: DockerNetworkingConfig, caller?: Pick<DockerContainerInspect, "NetworkSettings"> | null): DockerNetworkingConfig {
+  return {
+    EndpointsConfig: Object.fromEntries(Object.entries(networking.EndpointsConfig).map(([name, endpoint]) => {
+      const own = caller?.NetworkSettings?.Networks?.[name];
+      if (!own) return [name, endpoint];
+      const sameAddress = own.IPAMConfig != null && isDeepStrictEqual(own.IPAMConfig, endpoint.IPAMConfig);
+      return [name, {
+        ...endpoint,
+        ...(sameAddress ? { IPAMConfig: undefined } : {}),
+        ...(endpoint.Aliases ? { Aliases: endpoint.Aliases.filter((alias) => !own.Aliases?.includes(alias)) } : {})
+      }];
+    }))
+  };
 }
 
 export async function ensureDockerContainer(
@@ -350,7 +363,10 @@ export async function ensureDockerContainer(
       }
     ]
   };
-  const resolvedNetworkingConfig = networkingConfig ?? await currentContainerNetworkingConfig();
+  const caller = await currentContainerInspect().catch(() => null);
+  const resolvedNetworkingConfig = networkingConfig
+    ? withoutCallerIdentity(networkingConfig, caller)
+    : minecraftContainerNetworkingConfig(null, caller);
   const createPayload = (withHostTuning: boolean) => ({
     Image: image,
     WorkingDir: workingDir,
