@@ -40,6 +40,25 @@ describe("Modrinth client", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it("lets a slow transfer with an idle timeout outlast it, but not a stalled one", async () => {
+    vi.useFakeTimers();
+    try {
+      let source!: ReadableStreamDefaultController<Uint8Array>;
+      fetchMock.mockImplementation(async () => new Response(new ReadableStream({ start(stream) { source = stream; } })));
+      const response = await modrinthFetch("https://cdn.modrinth.com/slow.jar", { timeoutMs: 100, bodyTimeout: "idle" });
+      const reader = response.body!.getReader();
+      for (let index = 0; index < 5; index += 1) {
+        const read = reader.read();
+        await vi.advanceTimersByTimeAsync(80);
+        source.enqueue(new Uint8Array([index]));
+        await expect(read).resolves.toMatchObject({ done: false });
+      }
+      const stalled = expect(reader.read()).rejects.toMatchObject({ code: "MODRINTH_REQUEST_TIMED_OUT" });
+      await vi.advanceTimersByTimeAsync(100);
+      await stalled;
+    } finally { vi.useRealTimers(); }
+  });
+
   it("clears a body deadline after EOF and after explicit cancellation", async () => {
     vi.useFakeTimers();
     try {
