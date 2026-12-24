@@ -216,6 +216,8 @@ export default function App() {
   const logFlushFrameRef = useRef<number | null>(null);
   const consoleScrollbackRef = useRef(consoleScrollback);
   const fileWorkspaceServerIdRef = useRef("");
+  /** Which server the overview last loaded for; the effect that loads it still sees the previous server's data. */
+  const overviewDataServerIdRef = useRef("");
   const refreshModsAfterFileMutationRef = useRef<() => Promise<unknown> | unknown>(() => undefined);
   const activeServerIdRef = useRef("");
   const panelFirstRunPromptedRef = useRef(false);
@@ -1195,7 +1197,10 @@ export default function App() {
     }
     const serverId = activeServer.id;
     let controller: AbortController | undefined;
-    setOverviewLoading(!overviewData.events.length && Object.keys(overviewData.activity).length === 0);
+    const hasOverviewData = overviewDataServerIdRef.current === serverId
+      && (overviewData.events.length > 0 || Object.keys(overviewData.activity).length > 0);
+    overviewDataServerIdRef.current = serverId;
+    setOverviewLoading(!hasOverviewData);
     setOverviewError("");
     async function loadOverviewData(replace = false) {
       if (document.hidden || (controller && !replace)) return;
