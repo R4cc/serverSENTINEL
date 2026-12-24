@@ -17,7 +17,7 @@ describe("schedule plan round trip", () => {
   // Opening a hand-tuned expression for editing must never quietly approximate it into a shape the
   // builder happens to have, because saving would then write back something else.
   it("keeps anything outside those shapes as an advanced expression", () => {
-    for (const cron of ["0 4 1 * *", "0 4 * 6 *", "*/15 4 * * *", "0 4-6 * * *", "0 4 * *", "not a cron"]) {
+    for (const cron of ["0 4 1 * *", "0 4 * 6 *", "*/15 4 * * *", "0 4-6 * * *", "0 4 * *", "not a cron", "*/90 * * * *", "0 */36 * * *"]) {
       expect(schedulePlanFromCron(cron)).toEqual({ mode: "advanced", cron });
     }
   });

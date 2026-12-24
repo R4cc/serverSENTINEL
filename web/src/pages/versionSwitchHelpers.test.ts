@@ -65,5 +65,7 @@ describe("version switch overview", () => {
     expect(compareMinecraftVersions("1.21", "1.21.0")).toBe(0);
     expect(compareMinecraftVersions("1.21.4-pre1", "1.21.4")).toBeLessThan(0);
     expect(compareMinecraftVersions("1.20.6", "1.21")).toBeLessThan(0);
+    expect(compareMinecraftVersions("1.21.4-pre10", "1.21.4-pre2")).toBeGreaterThan(0);
+    expect(compareMinecraftVersions("1.21.4-rc1", "1.21.4-pre2")).toBeGreaterThan(0);
   });
 });

@@ -456,7 +456,7 @@ export function compareMinecraftVersions(left: string, right: string) {
   if (a.suffix === b.suffix) return 0;
   if (!a.suffix) return 1;
   if (!b.suffix) return -1;
-  return a.suffix < b.suffix ? -1 : 1;
+  return a.suffix.localeCompare(b.suffix, "en", { numeric: true });
 }
 
 export function modUpdatePlanCounts(updates: readonly Pick<ModUpdatePlanEntry, "status">[]): ModUpdatePlan["counts"] {

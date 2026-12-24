@@ -21,6 +21,14 @@ describe("mod restart state", () => {
     ]);
   });
 
+  it("compares the enabled copy when a disabled one of the same project is present", () => {
+    const disabled = mod("lib-1.jar.disabled", "a", { projectId: "lib" });
+    const baseline = snapshotMods({ mods: [mod("lib-2.jar", "b", { projectId: "lib" }), disabled] });
+    expect(diffModSnapshots(baseline, snapshotMods({ mods: [disabled] }))).toEqual([
+      expect.objectContaining({ identity: "modrinth:lib", action: expect.any(String) })
+    ]);
+  });
+
   it("treats enable and disable renames as state changes", () => {
     const baseline = snapshotMods({ mods: [mod("example.jar", "a", { enabled: true })] });
     const current = snapshotMods({ mods: [mod("example.jar.disabled", "a", { enabled: false })] });

@@ -148,6 +148,16 @@ describe("Modrinth metadata caches", () => {
     expect(requestedIds).toEqual([["v1", "v2"], ["v3"]]);
   });
 
+  it("can load every project again after an outage failed a large batch", async () => {
+    const ids = Array.from({ length: 900 }, (_, index) => `p-${index}`);
+    fetchMock.mockRejectedValue(new Error("offline"));
+    await expect(fetchProjects(ids)).rejects.toThrow("offline");
+
+    fetchMock.mockImplementation(async (url) => new Response(JSON.stringify({ id: new URL(url).pathname.split("/").at(-1) })) as never);
+    await expect(Promise.all(ids.slice(-3).map(fetchProject))).resolves.toHaveLength(3);
+    await expect(fetchProject("p-450")).resolves.toMatchObject({ id: "p-450" });
+  });
+
   it("evicts least recently used project entries when capacity is exceeded", async () => {
     fetchMock.mockImplementation(async (url) => {
       const ids = JSON.parse(new URL(url).searchParams.get("ids")!) as string[];

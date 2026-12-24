@@ -24,4 +24,11 @@ describe("Modrinth dependency health", () => {
 
     expect(health.missing).toEqual([{ projectId: undefined, versionId: "fabric-v1", disabled: true }]);
   });
+
+  it("is satisfied by an enabled copy when a disabled one is also installed", () => {
+    expect(assessRequiredModDependencies([{ project_id: "lib", version_id: "v2", dependency_type: "required" }], [
+      { projectId: "lib", versionId: "v2", enabled: true },
+      { projectId: "lib", versionId: "v1", enabled: false }
+    ]).status).toBe("satisfied");
+  });
 });

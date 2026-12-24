@@ -155,7 +155,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
     if (schedule.waitForPlayersToLeave) {
       throwIfScheduleCancelled(active.controller.signal);
       const waitResult = await waitUntilServerIsEmpty(server, schedule, active);
-      if (waitResult === "stopped") {
+      if (waitResult === "stopped" && scheduleRequiresRunningServer(schedule)) {
         logInfo({ ...serverLogFields(server), scheduleId: schedule.id, reason: "server_offline_while_waiting" }, "Schedule skipped");
         return { status: "skipped", message: "Skipped because Minecraft server stopped while waiting for players to leave", details: details() };
       }
@@ -163,6 +163,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
 
     return await withScheduleMutation(server.id, active, schedule.waitForPlayersToLeave, async () => {
     throwIfScheduleCancelled(active.controller.signal);
+    server = currentServerRecord(server);
     active.message = "Checking server status";
     const status = await runtime.serverStatus(server) as { docker?: { running?: boolean } };
     throwIfScheduleCancelled(active.controller.signal);
@@ -170,8 +171,10 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
       logInfo({ ...serverLogFields(server), scheduleId: schedule.id, reason: "server_offline" }, "Schedule skipped");
       return { status: "skipped", message: "Skipped because Minecraft server is stopped", details: details() };
     }
-    // Players may have joined while this run waited for an export to finish.
-    if (schedule.onlyWhenNoPlayers) {
+    const serverStoppedAtStart = !status.docker?.running;
+    // Players may have joined while this run waited for an export to finish. A stopped server only
+    // gets this far when the run begins with Start; it has nobody online and no count to read.
+    if (schedule.onlyWhenNoPlayers && status.docker?.running) {
       throwIfScheduleCancelled(active.controller.signal);
       active.message = "Checking online players";
       const count = await services.playerSnapshotCoordinator!.freshOnlineCount(server);
@@ -216,8 +219,10 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
       throwIfScheduleCancelled(active.controller.signal);
       // The empty-server check above is only true at the moment it ran. A delay is exactly the window
       // in which players join, so an empty-only run checks again before acting on a stale answer.
-      // Skipped once an earlier step stopped the server on purpose: it is empty because it is off.
-      const serverStoppedByRun = schedule.steps.slice(0, index).some((previous) => previous.type === "action" && previous.procedure === "stop");
+      // Skipped while the run itself has the server stopped: it is empty because it is off. Once a
+      // later Start brings it back, players can join again and the check applies as before.
+      const lastAction = schedule.steps.slice(0, index).findLast((previous) => previous.type === "action");
+      const serverStoppedByRun = lastAction ? lastAction.procedure === "stop" : serverStoppedAtStart;
       if (schedule.onlyWhenNoPlayers && delaySeconds && !serverStoppedByRun) {
         active.message = "Checking online players";
         const count = await services.playerSnapshotCoordinator!.freshOnlineCount(server);
@@ -229,9 +234,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
         }
       }
       active.message = runningMessage;
-      // The record captured when the run began can be minutes or hours old by now: a settings change
-      // during a delay (a renamed container, new ports) must not be undone by acting on the old copy.
-      server = services.serversRepository.find(server.id) ?? server;
+      server = currentServerRecord(server);
       const stepDetails: ScheduledRunStepDetails = {
         stepIndex: index,
         type: step.type,
@@ -306,6 +309,14 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
   }
 }
 
+/**
+ * The record captured when a run began can be minutes or hours old by the time it is used: a settings
+ * change during a wait (a renamed container, new ports) must not be missed or undone by the old copy.
+ */
+function currentServerRecord(server: ManagedServer) {
+  return services.serversRepository.find(server.id) ?? server;
+}
+
 const scheduleProcedureLabel: Record<ScheduleProcedure, string> = {
   restart: "Restart",
   stop: "Stop",
@@ -350,6 +361,7 @@ export async function waitUntilServerIsEmpty(
   let lastMessage = "";
   while (true) {
     throwIfScheduleCancelled(active.controller.signal);
+    server = currentServerRecord(server);
     let status: { docker?: { running?: boolean } };
     try {
       status = await runtimeForServer(server).serverStatus(server) as { docker?: { running?: boolean } };

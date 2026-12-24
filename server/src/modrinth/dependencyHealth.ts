@@ -11,8 +11,10 @@ export function assessRequiredModDependencies(
   installed: InstalledDependencyIdentity[]
 ) {
   const required = dependencies.filter((dependency) => (dependency.dependency_type || "required") === "required");
-  const installedByProject = new Map(installed.flatMap((item) => item.projectId ? [[item.projectId, item] as const] : []));
-  const installedByVersion = new Map(installed.flatMap((item) => item.versionId ? [[item.versionId, item] as const] : []));
+  // An enabled copy wins over a disabled one of the same project.
+  const enabledLast = [...installed].sort((left, right) => Number(left.enabled) - Number(right.enabled));
+  const installedByProject = new Map(enabledLast.flatMap((item) => item.projectId ? [[item.projectId, item] as const] : []));
+  const installedByVersion = new Map(enabledLast.flatMap((item) => item.versionId ? [[item.versionId, item] as const] : []));
   const missing = required.flatMap((dependency) => {
     const matching = (dependency.project_id ? installedByProject.get(dependency.project_id) : undefined)
       ?? (dependency.version_id ? installedByVersion.get(dependency.version_id) : undefined);

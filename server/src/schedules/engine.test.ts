@@ -13,8 +13,8 @@ const operationsRepository = {
 };
 const serversRepository = { find: vi.fn(), recordScheduledRun: vi.fn() };
 const serverStatus = vi.fn(async () => ({ docker: { running: true } }));
-const sendConsoleCommand = vi.fn(async () => ({}));
-const freshOnlineCount = vi.fn(async (): Promise<number | null> => 0);
+const sendConsoleCommand = vi.fn(async (_command?: string) => ({}));
+const freshOnlineCount = vi.fn(async (_server?: unknown): Promise<number | null> => 0);
 const exportCoordinator = {
   activeOperationId: vi.fn((): string | undefined => undefined),
   assertMutationAllowed: vi.fn(),
@@ -25,9 +25,16 @@ const operationService = new OperationService(operationsRepository as never, {
   markRestartRequired: vi.fn(), clearRestartRequired: vi.fn(), errorDetails: String
 });
 
+const serverLogs = vi.fn(async () => ({ text: "" }));
+const startServerWithIntent = vi.fn(async () => ({}));
+const sendConsoleCommandWithIntent = vi.fn(async (_server: unknown, command: string) => sendConsoleCommand(command));
+vi.mock("../servers/lifecycle.js", () => ({
+  startServerWithIntent, sendConsoleCommandWithIntent, stopServerWithIntent: vi.fn(async () => ({})), restartServerGracefully: vi.fn(async () => ({}))
+}));
+
 vi.mock("../appServices.js", () => ({
   services: { operationService, operationsRepository, serversRepository, exportCoordinator, playerSnapshotCoordinator: { freshOnlineCount } },
-  runtimeForServer: () => ({ serverStatus, sendConsoleCommand, serverLogs: async () => ({ text: "" }) })
+  runtimeForServer: () => ({ serverStatus, sendConsoleCommand, serverLogs })
 }));
 
 const { executeMatchedSchedule, resumableScheduleWaitOperations, resumeWaitingScheduleExecutions, scheduleFromBody, scheduleRequiresRunningServer, scheduleStartupWasValidated, startScheduleExecution, stopScheduleExecutions, waitUntilServerIsEmpty } = await import("./engine.js");
@@ -392,6 +399,51 @@ describe("scheduled run bookkeeping", () => {
       { type: "command", command: "save-all", delaySeconds: 0 },
       { type: "action", procedure: "start", delaySeconds: 0 }
     ]))).toBe(true);
+  });
+
+  it.each([
+    { name: "only when nobody is online", waitForPlayersToLeave: false },
+    { name: "waiting for players to leave", waitForPlayersToLeave: true }
+  ])("starts a stopped server $name, since a stopped server has no players", async ({ waitForPlayersToLeave }) => {
+    serverStatus.mockResolvedValue({ docker: { running: false } });
+    // A stopped server has no live count.
+    freshOnlineCount.mockResolvedValue(null);
+    await executeMatchedSchedule(server, {
+      ...schedule, onlyWhenNoPlayers: true, waitForPlayersToLeave,
+      steps: [{ type: "action", procedure: "start", delaySeconds: 0 }]
+    });
+    expect(startServerWithIntent).toHaveBeenCalledOnce();
+    expect(serversRepository.recordScheduledRun).toHaveBeenCalledWith(server.id, schedule.id, expect.objectContaining({ status: "success" }));
+  });
+
+  it("checks for players again once a later Start has brought the server back", async () => {
+    serverLogs.mockResolvedValueOnce({ text: "" })
+      .mockResolvedValue({ text: '[03:05:00] [Server thread/INFO]: Done (5.1s)! For help, type "help"' });
+    freshOnlineCount.mockResolvedValueOnce(0).mockResolvedValue(2);
+    await executeMatchedSchedule(server, {
+      ...schedule, onlyWhenNoPlayers: true,
+      steps: [
+        { type: "action", procedure: "stop", delaySeconds: 0 },
+        { type: "action", procedure: "start", delaySeconds: 0 },
+        { type: "command", command: "say maintenance", delaySeconds: 0.001 }
+      ]
+    });
+    expect(startServerWithIntent).toHaveBeenCalledOnce();
+    expect(sendConsoleCommandWithIntent).not.toHaveBeenCalled();
+    expect(serversRepository.recordScheduledRun).toHaveBeenCalledWith(server.id, schedule.id, expect.objectContaining({
+      status: "skipped", message: expect.stringContaining("2 players joined")
+    }));
+  });
+
+  it("follows settings changed while it waits for players to leave", async () => {
+    const renamed = { ...server, dockerContainer: "renamed" };
+    freshOnlineCount.mockImplementationOnce(async () => {
+      serversRepository.find.mockReturnValue(renamed);
+      return 1;
+    }).mockResolvedValue(0);
+    const active = { controller: new AbortController(), operationId: "operation-1" } as never;
+    await waitUntilServerIsEmpty(server, schedule, active, 0);
+    expect(freshOnlineCount).toHaveBeenLastCalledWith(renamed);
   });
 
   it("recognizes only a new Minecraft startup completion line", () => {

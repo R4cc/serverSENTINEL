@@ -12,7 +12,7 @@ export async function downloadModrinthJarStream(file: JarFile, options: {
 } = {}) {
   const limits = { singular: options.singular ?? "mod", maximumBytes: options.maximumBytes ?? managedContentFileSizeLimit };
   assertDownloadableModrinthFile(file, limits);
-  const response = await modrinthFetch(file.url, { signal: options.signal });
+  const response = await modrinthFetch(file.url, { signal: options.signal, bodyTimeout: "idle" });
   try {
     if (!response.ok) throw new Error(`Modrinth JAR download failed: ${response.statusText}`);
     assertModrinthDownloadSize(Number(response.headers.get("content-length")), limits);

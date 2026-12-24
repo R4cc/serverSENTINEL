@@ -28,6 +28,7 @@ import { extractZipArchive, readZipEntryBuffer } from "./zipArchive.js";
 import { archiveEntriesForFiles, collectServerCategories, type CollectedCategory } from "./servers/exportSelection.js";
 import { planServerContent } from "./servers/exportContent.js";
 import { config } from "./config.js";
+import { sanitizeScheduleSteps } from "./schedules/steps.js";
 import type { NodeRuntime } from "./nodes/types.js";
 import { exportArchiveCompressionLevel } from "./exportCompression.js";
 import type { BinaryDownloadResult } from "./nodes/panelConnections.js";
@@ -174,6 +175,7 @@ function exportableServerRecord(server: ManagedServer, includePanelSettings: boo
     restartRequiredModBaseline: _restartRequiredModBaseline,
     runtimeIntent: _runtimeIntent,
     portConflictUnresolved: _portConflictUnresolved,
+    configurationRevision: _configurationRevision,
     ...retained
   } = server;
   if (includePanelSettings) return retained;
@@ -609,7 +611,9 @@ function assertImportServer(server: Record<string, unknown>, label: string) {
     "startOnNodeStart",
     "schedules",
     "createdAt",
-    "updatedAt"
+    "updatedAt",
+    // Dropped on import; older releases exported it.
+    "configurationRevision"
   ], label);
   stringValue(server.id, `${label}.id`);
   stringValue(server.nodeId, `${label}.nodeId`);
@@ -702,8 +706,11 @@ function assertSchedules(value: unknown, label: string) {
       rejectUnsupportedKeys(step, allowed, `${label}[${index}].steps[${stepIndex}]`);
       if (step.type !== "command" && step.type !== "action") throw new Error(`${label}[${index}].steps[${stepIndex}].type must be command or action`);
       if (step.type === "command") stringValue(step.command, `${label}[${index}].steps[${stepIndex}].command`);
-      if (step.type === "action" && step.procedure !== "restart") throw new Error(`${label}[${index}].steps[${stepIndex}].procedure must be restart`);
-      if (!Number.isInteger(step.delaySeconds) || (step.delaySeconds as number) < 0 || (step.delaySeconds as number) > 604_800) throw new Error(`${label}[${index}].steps[${stepIndex}].delaySeconds must be a whole number from 0 to 604800`);
+    }
+    try {
+      sanitizeScheduleSteps(schedule.steps);
+    } catch (error) {
+      throw new Error(`${label}[${index}].steps: ${error instanceof Error ? error.message : "invalid steps"}`);
     }
     booleanValue(schedule.onlyWhenNoPlayers, `${label}[${index}].onlyWhenNoPlayers`);
     if (schedule.waitForPlayersToLeave !== undefined) {
@@ -1000,6 +1007,8 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
         });
       }
     });
+    // Committed: a later failure must not delete the registered servers' files.
+    writtenDirs.length = 0;
 
     for (const [index, item] of prepared.entries()) {
       const base = 70 + Math.floor((index / Math.max(prepared.length, 1)) * 25);
@@ -1019,10 +1028,6 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
       }
       if (context.restoreContent && item.entry.lockfile.length) {
         context.report?.(base + 3, `Restoring content for ${item.remapped.displayName}`);
-        // Reported like a runtime-jar failure rather than thrown. Everything above this point is
-        // already committed — the server rows exist — so letting it escape ran the catch below,
-        // which deletes the imported directories and leaves the panel listing servers whose files
-        // are gone, permanently and across restarts.
         tasks.push((async () => {
           try {
             const report = await context.restoreContent!(item.remapped, item.entry.lockfile);
@@ -1084,8 +1089,9 @@ function remapImportedServer(server: ManagedServer, input: {
   now: string;
 }): ManagedServer {
   const scheduleIdMap = new Map((server.schedules ?? []).map((schedule) => [schedule.id, randomUUID()]));
+  const { configurationRevision: _configurationRevision, ...record } = server;
   return {
-    ...server,
+    ...record,
     id: input.id,
     nodeId: input.targetNodeId,
     displayName: input.displayName,
