@@ -161,12 +161,19 @@ export function useFileEditorSession({
         keepalive: true
       });
     };
-    window.addEventListener("beforeunload", releaseOnUnload);
+    window.addEventListener("pagehide", releaseOnUnload);
     return () => {
-      window.removeEventListener("beforeunload", releaseOnUnload);
+      window.removeEventListener("pagehide", releaseOnUnload);
       releaseOnUnload();
     };
   }, []);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", askBeforeLeaving);
+    return () => window.removeEventListener("beforeunload", askBeforeLeaving);
+  }, [dirty]);
 
   function resetEditorState() {
     requestOwnerRef.current++;
