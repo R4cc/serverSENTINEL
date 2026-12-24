@@ -10,6 +10,7 @@ import { api, ApiError, exportConflictEvent } from "../../api";
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
 import { errorMessage } from "../../utils/appHelpers";
 import { sameJsonValue } from "../../utils/deepEqual";
+import { followOperation } from "../../utils/operationPolling";
 import type { OperationRecord } from "../../types";
 
 export type ServerExportArtifact = {
@@ -71,18 +72,6 @@ export function exportRequestPayload(
     selection: { categories, contentStrategy },
     ...(inventoryId ? { inventoryId } : {})
   };
-}
-
-async function pollOperation(operationId: string, onProgress: (operation: OperationRecord) => void) {
-  for (;;) {
-    const operation = await api<OperationRecord>(`/api/operations/${operationId}`);
-    onProgress(operation);
-    if (operation.status === "succeeded") return operation;
-    if (operation.status === "failed" || operation.status === "cancelled") {
-      throw new Error(operation.errorMessage || "The operation did not finish.");
-    }
-    await new Promise((resolve) => window.setTimeout(resolve, pollIntervalMs));
-  }
 }
 
 export function useExportWorkspace(
@@ -433,10 +422,11 @@ export function useExportWorkspace(
         body: JSON.stringify({ importId, targetNodeId: importTargetNodeId })
       });
       operationStarted = true;
-      const finished = await pollOperation(operation.id, (current) => {
+      const finished = await followOperation(operation.id, (current) => {
         setImportProgress(current.progress ?? 0);
         setImportTask(current.task ?? "");
       });
+      if (finished.status !== "succeeded") throw new Error(finished.errorMessage || "The operation did not finish.");
       const result = (finished.result ?? {}) as ImportOperationResult;
       const contentFailures = result.contentFailures ?? [];
       const jarFailures = result.runtimeJarFailures ?? [];

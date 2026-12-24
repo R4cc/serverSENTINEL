@@ -25,6 +25,7 @@ import { sameJsonValue } from "./utils/deepEqual";
 import { errorMessage, readCommandHistory, serverConfigValidation, setValidationNotice } from "./utils/appHelpers";
 import { appendCommandHistory } from "./utils/minecraftTerminal";
 import { operationToProvisionActiveJob, serverFromOperation } from "./utils/provisioning";
+import { followOperation } from "./utils/operationPolling";
 import { ConsoleLogStore, consoleLineStart, consoleOfflineContradictsNode, consoleReconnectDelay, consoleUnavailableIsRetryable, isNodeOfflineConsoleMessage, type ConsoleConnectionState } from "./utils/consolePipeline";
 import { ActiveServerStrip } from "./components/ActiveServerStrip";
 import { AppToaster } from "./components/AppToaster";
@@ -1698,20 +1699,16 @@ export default function App() {
   }
 
   async function waitForProvisionOperation(operationId: string) {
-    for (;;) {
-      const operation = await api<OperationRecord>(`/api/operations/${operationId}`);
+    const finished = await followOperation(operationId, (operation) => {
       setActiveJobs((current) => current.map((j) => j.id === "local" || j.id === operationId ? {
         ...j,
         ...operationToProvisionActiveJob(operation)
       } : j));
-      if (operation.status === "succeeded") return operation;
-      if (operation.status === "failed" || operation.status === "cancelled") {
-        const error = new Error(operation.errorMessage || "Server setup failed") as Error & { details?: string };
-        error.details = operation.logSummary;
-        throw error;
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, provisionJobPollMs));
-    }
+    }, provisionJobPollMs);
+    if (finished.status === "succeeded") return finished;
+    const error = new Error(finished.errorMessage || "Server setup failed") as Error & { details?: string };
+    error.details = finished.logSummary;
+    throw error;
   }
 
   async function createServer(event: FormEvent<HTMLFormElement>) {

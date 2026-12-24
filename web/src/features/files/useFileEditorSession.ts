@@ -441,7 +441,6 @@ export function useFileEditorSession({
       resetEditorState,
       setSelectedPath: (path: string) => { void openFile(path, true); },
       setEditorText,
-      setFileReadError,
       setDiscardEditorRequest
     }
   };

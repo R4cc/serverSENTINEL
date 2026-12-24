@@ -1,6 +1,6 @@
 import { type ChangeEvent, type Dispatch, type MutableRefObject, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api";
-import { demoFixtures, demoServerId } from "../../demoRuntime";
+import { demoFixtures, demoServerId, isDemoServerId } from "../../demoRuntime";
 import type { FileEntry, FileListing, FilePreview, GeneralJob, InstalledMod, ManagedServer, Notify, OperationRecord, PublicUser } from "../../types";
 import type { FilePreviewState } from "../../app/uiState";
 import { isEditableFile, isPreviewableFile, joinPublicPath, parentPath } from "../../utils/files";
@@ -8,6 +8,8 @@ import { hasFileManagerPermission, isServerPropertiesPath } from "../../utils/pe
 import { validateSafePath } from "../../utils/validation";
 import { clearDeletedFileState, defaultDuplicateName, errorMessage, fileNameValidation, publicPathContains } from "../../utils/appHelpers";
 import { formatBytes } from "../../utils/format";
+import { followOperation } from "../../utils/operationPolling";
+import { useRequestScope } from "../../utils/useRequestScope";
 import { adjacentFilePath, retainedFileFocus, updateFileSelection, type FileSelectionModifiers } from "./fileSelection";
 import { writeStoredFileLocation } from "./fileLocationStorage";
 import { fileMoveTargetPath, isFileMoveDestination, moveDemoFileTree } from "./fileMove";
@@ -102,6 +104,9 @@ export function useFilesWorkspace({
   const [filesLoaded, setFilesLoaded] = useState(false);
   const [filesError, setFilesError] = useState("");
   const listingRequestRef = useRef<AbortController | null>(null);
+  const loadingPathRef = useRef("");
+  const shownPathRef = useRef(listing.path);
+  shownPathRef.current = listing.path;
   const fileScope = useMemo(() => JSON.stringify([activeServer?.id, permissionUser]), [activeServer?.id, permissionUser]);
   useEffect(() => () => {
     listingRequestRef.current?.abort();
@@ -109,7 +114,10 @@ export function useFilesWorkspace({
   }, [fileScope]);
   const [zipDestinationListing, setZipDestinationListing] = useState<FileListing | null>(null);
   const [zipDestinationLoading, setZipDestinationLoading] = useState(false);
-  const [zipOperationId, setZipOperationId] = useState("");
+  const zipDestinationRequests = useRequestScope(fileScope);
+  useEffect(() => closeZipDestination, [fileScope]);
+  const [zipOperations, setZipOperations] = useState<Record<string, string>>({});
+  const zipOperationId = Object.keys(zipOperations).find((id) => zipOperations[id] === activeServer?.id) ?? "";
   const fileUploadRef = useRef<HTMLInputElement>(null);
   const fileSelectAllRef = useRef<HTMLInputElement>(null);
   const trackedZipOperationsRef = useRef(new Set<string>());
@@ -137,10 +145,10 @@ export function useFilesWorkspace({
     setSelectedFilePaths,
     setFocusedFilePath,
     setSelectionAnchorPath,
-    refreshFiles: (serverId, path) => loadFiles(serverId, path)
+    refreshFiles: (serverId, path) => reloadShownFolder(serverId, path)
   });
   const { selectedPath, dirty } = editor.state;
-  const { openFile, resetEditorState, setSelectedPath, setFileReadError } = editor.actions;
+  const { openFile, resetEditorState, setSelectedPath } = editor.actions;
 
   const canViewCurrentFiles = activeServerIsDemo || hasFileManagerPermission(permissionUser, listing.path, "view");
   const canUploadToCurrentPath = activeServerIsDemo || hasFileManagerPermission(permissionUser, listing.path, "upload");
@@ -177,6 +185,13 @@ export function useFilesWorkspace({
     setSelectedFilePaths([]);
     setSelectionAnchorPath("");
     setFocusedFilePath("");
+  }
+
+  function selectOnly(path: string) {
+    setFileSearch("");
+    setSelectedFilePaths([path]);
+    setSelectionAnchorPath(path);
+    setFocusedFilePath(path);
   }
 
   function changeFileSearch(value: string) {
@@ -305,6 +320,7 @@ export function useFilesWorkspace({
     listingRequestRef.current?.abort();
     const controller = new AbortController();
     listingRequestRef.current = controller;
+    loadingPathRef.current = path;
     if (isProvisioning) {
       listingRequestRef.current = null;
       setFilesLoading(false);
@@ -318,14 +334,15 @@ export function useFilesWorkspace({
       setNotice(message);
       return false;
     }
-    const previousPath = listing.path;
+    const previousPath = shownPathRef.current;
     setFilesLoading(true);
     setFilesError("");
     setNotice("");
-    if (demoMode && serverId === demoServerId) {
+    if (demoMode && isDemoServerId(serverId)) {
       if (activeServerIdRef.current === serverId) {
         const nextListing = demoFixtures().demoListing(path, demoFiles, demoInstalledMods);
         setListing(nextListing);
+        shownPathRef.current = nextListing.path;
         if (nextListing.path !== previousPath) setFileSearch("");
         setFilesLoaded(true);
         writeStoredFileLocation(serverId, nextListing.path);
@@ -344,6 +361,7 @@ export function useFilesWorkspace({
       if (controller.signal.aborted) return;
       if (activeServerIdRef.current === serverId) {
         setListing(nextListing);
+        shownPathRef.current = nextListing.path;
         if (nextListing.path !== previousPath) setFileSearch("");
         setFilesLoaded(true);
         writeStoredFileLocation(serverId, nextListing.path);
@@ -375,6 +393,15 @@ export function useFilesWorkspace({
         if (activeServerIdRef.current === serverId) setFilesLoading(false);
       }
     }
+  }
+
+  /** Resolves to whether that folder is still the one on screen, so a result can be selected in it. */
+  async function reloadShownFolder(serverId: string, path = shownPathRef.current) {
+    const stillShown = () => activeServerIdRef.current === serverId && shownPathRef.current === path
+      && (!listingRequestRef.current || loadingPathRef.current === path);
+    if (!stillShown()) return false;
+    await loadFiles(serverId, path, "replace", true);
+    return stillShown();
   }
 
   async function navigateFiles(path: string) {
@@ -569,7 +596,7 @@ export function useFilesWorkspace({
         notify("success", deletedEntries.length === 1 ? `Deleted ${deletedEntries[0].name}` : `Deleted ${deletedEntries.length} items`);
         setFileActionDialog(null);
       }
-      await loadFiles(activeServer.id, listing.path);
+      await reloadShownFolder(activeServer.id, listing.path);
       await refreshModsAfterFilesChange();
       if (failures.length) {
         const message = `Could not delete ${failures.length} item${failures.length === 1 ? "" : "s"}: ${failures.slice(0, 3).join("; ")}${failures.length > 3 ? "; ..." : ""}`;
@@ -591,6 +618,7 @@ export function useFilesWorkspace({
       return;
     }
     setFileOperationBusy("new-folder");
+    let folderShown = true;
     try {
       if (activeServerIsDemo) {
         const folderPath = joinPublicPath(listing.path, name.trim());
@@ -602,13 +630,10 @@ export function useFilesWorkspace({
           method: "POST",
           body: JSON.stringify({ path: listing.path, name: name.trim() })
         });
-        await loadFiles(activeServer.id, listing.path);
+        folderShown = await reloadShownFolder(activeServer.id, listing.path);
       }
       const folderPath = joinPublicPath(listing.path, name.trim());
-      setFileSearch("");
-      setSelectedFilePaths([folderPath]);
-      setFocusedFilePath(folderPath);
-      setSelectionAnchorPath(folderPath);
+      if (folderShown) selectOnly(folderPath);
       setFileActionDialog(null);
       notify("success", `Created ${name.trim()}`);
     } catch (error) {
@@ -639,6 +664,7 @@ export function useFilesWorkspace({
       return;
     }
     setFileOperationBusy("upload");
+    let folderShown = true;
     try {
       const targetPath = joinPublicPath(listing.path, file.name);
       if (activeServerIsDemo) {
@@ -655,12 +681,9 @@ export function useFilesWorkspace({
           method: "POST",
           body: form
         });
-        await loadFiles(activeServer.id, listing.path);
+        folderShown = await reloadShownFolder(activeServer.id, listing.path);
       }
-      setFileSearch("");
-      setSelectedFilePaths([targetPath]);
-      setFocusedFilePath(targetPath);
-      setSelectionAnchorPath(targetPath);
+      if (folderShown) selectOnly(targetPath);
       notify("success", `Uploaded ${file.name}`);
     } catch (error) {
       notify("error", errorMessage(error, "Could not upload the file."));
@@ -725,10 +748,9 @@ export function useFilesWorkspace({
     return filename.replace(/\.zip$/i, "").trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_") || "archive";
   }
 
-  async function waitForZipOperation(operationId: string) {
+  async function waitForZipOperation(operationId: string, serverId: string) {
     try {
-      for (;;) {
-        const operation = await api<OperationRecord>(`/api/operations/${operationId}`);
+      const finished = await followOperation(operationId, (operation) => {
         setActiveJobs((current) => current.map((job) => job.id === operationId ? {
           ...job,
           status: operation.status,
@@ -737,41 +759,35 @@ export function useFilesWorkspace({
           error: operation.errorMessage,
           dismissible: operation.status !== "queued" && operation.status !== "running"
         } : job));
-        if (operation.status === "succeeded") {
-          setActiveJobs((current) => current.map((job) => job.id === operationId ? {
-            ...job,
-            finalNotification: { type: "success", text: "ZIP extraction completed." },
-            dismissible: true
-          } : job));
-          if (activeServer) await loadFiles(activeServer.id, listing.path);
-          await refreshModsAfterFilesChange();
-          return;
-        }
-        if (operation.status === "failed" || operation.status === "cancelled") {
-          setActiveJobs((current) => current.map((job) => job.id === operationId ? {
-            ...job,
-            finalNotification: { type: "error", text: operation.errorMessage || "ZIP extraction failed." },
-            dismissible: true
-          } : job));
-          return;
-        }
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
-      }
+      });
+      const succeeded = finished.status === "succeeded";
+      setActiveJobs((current) => current.map((job) => job.id === operationId ? {
+        ...job,
+        finalNotification: succeeded
+          ? { type: "success", text: "ZIP extraction completed." }
+          : { type: "error", text: finished.errorMessage || "ZIP extraction failed." },
+        dismissible: true
+      } : job));
+      if (!succeeded) return;
+      await reloadShownFolder(serverId);
+      await refreshModsAfterFilesChange();
     } catch (error) {
+      setActiveJobs((current) => current.filter((job) => job.id !== operationId));
       notify("error", errorMessage(error, "Could not monitor ZIP extraction."));
     } finally {
       trackedZipOperationsRef.current.delete(operationId);
-      setZipOperationId("");
+      setZipOperations(({ [operationId]: _finished, ...others }) => others);
     }
   }
 
   function resumeZipOperation(operation: OperationRecord) {
     if (operation.type !== "file.extract" || (operation.status !== "queued" && operation.status !== "running")) return;
-    if (trackedZipOperationsRef.current.has(operation.id)) return;
+    const serverId = operation.serverId ?? activeServer?.id;
+    if (!serverId || trackedZipOperationsRef.current.has(operation.id)) return;
     trackedZipOperationsRef.current.add(operation.id);
     const metadata = operation.result as { archivePath?: string } | undefined;
     const subject = metadata?.archivePath?.split("/").filter(Boolean).pop() || "ZIP archive";
-    setZipOperationId(operation.id);
+    setZipOperations((current) => ({ ...current, [operation.id]: serverId }));
     setActiveJobs((current) => current.some((job) => job.id === operation.id) ? current : [...current, {
       id: operation.id,
       type: "file-extract",
@@ -782,7 +798,7 @@ export function useFilesWorkspace({
       task: operation.task || "Extracting archive",
       dismissible: false
     }]);
-    void waitForZipOperation(operation.id);
+    void waitForZipOperation(operation.id, serverId);
   }
 
   async function startZipExtraction(destinationPath: string) {
@@ -804,7 +820,7 @@ export function useFilesWorkspace({
         body: JSON.stringify({ path: archiveEntry.path, destinationPath, conflictPolicy: "replace" })
       });
       trackedZipOperationsRef.current.add(operation.id);
-      setZipOperationId(operation.id);
+      setZipOperations((current) => ({ ...current, [operation.id]: activeServer.id }));
       setActiveJobs((current) => [...current.filter((job) => job.id !== operation.id), {
         id: operation.id,
         type: "file-extract",
@@ -815,7 +831,7 @@ export function useFilesWorkspace({
         task: operation.task || "Starting extraction",
         dismissible: false
       }]);
-      void waitForZipOperation(operation.id);
+      void waitForZipOperation(operation.id, activeServer.id);
     } catch (error) {
       notify("error", errorMessage(error, "Could not start ZIP extraction."));
     } finally {
@@ -835,15 +851,22 @@ export function useFilesWorkspace({
 
   async function loadZipDestination(path: string) {
     if (!activeServer) return;
+    const isCurrent = zipDestinationRequests.begin("listing");
     setZipDestinationLoading(true);
     try {
       const destination = await api<FileListing>(`/api/servers/${activeServer.id}/files?path=${encodeURIComponent(path)}`);
-      setZipDestinationListing(destination);
+      if (isCurrent()) setZipDestinationListing(destination);
     } catch (error) {
-      notify("error", errorMessage(error, "Could not load extraction destinations."));
+      if (isCurrent()) notify("error", errorMessage(error, "Could not load extraction destinations."));
     } finally {
-      setZipDestinationLoading(false);
+      if (isCurrent()) setZipDestinationLoading(false);
     }
+  }
+
+  function closeZipDestination() {
+    zipDestinationRequests.invalidate();
+    setZipDestinationListing(null);
+    setZipDestinationLoading(false);
   }
 
   async function openZipDestinationPicker() {
@@ -853,7 +876,7 @@ export function useFilesWorkspace({
 
   async function confirmZipDestination() {
     const destination = zipDestinationListing?.path;
-    setZipDestinationListing(null);
+    closeZipDestination();
     if (destination) await startZipExtraction(destination);
   }
 
@@ -877,6 +900,7 @@ export function useFilesWorkspace({
       return;
     }
     setFileOperationBusy("rename");
+    let folderShown = true;
     try {
       const targetPath = joinPublicPath(parentPath(entry.path), name.trim());
       if (activeServerIsDemo) {
@@ -895,12 +919,9 @@ export function useFilesWorkspace({
           method: "PATCH",
           body: JSON.stringify({ path: entry.path, name: name.trim() })
         });
-        await loadFiles(activeServer.id, listing.path);
+        folderShown = await reloadShownFolder(activeServer.id, listing.path);
       }
-      setFileSearch("");
-      setSelectedFilePaths([targetPath]);
-      setFocusedFilePath(targetPath);
-      setSelectionAnchorPath(targetPath);
+      if (folderShown) selectOnly(targetPath);
       if (selectedPath && publicPathContains(entry.path, selectedPath)) {
         setSelectedPath(selectedPath.replace(entry.path, targetPath));
       }
@@ -928,6 +949,7 @@ export function useFilesWorkspace({
     }
     const targetPath = fileMoveTargetPath(entry, destinationPath);
     setFileOperationBusy("move");
+    let folderShown = true;
     try {
       if (activeServerIsDemo) {
         let nextFiles = moveDemoFileTree(demoFiles, entry.path, targetPath);
@@ -943,12 +965,10 @@ export function useFilesWorkspace({
           method: "POST",
           body: JSON.stringify({ path: entry.path, destinationPath })
         });
-        await loadFiles(activeServer.id, listing.path);
+        folderShown = await reloadShownFolder(activeServer.id, listing.path);
         await refreshModsAfterFilesChange();
       }
-      setSelectedFilePaths([]);
-      setFocusedFilePath("");
-      setSelectionAnchorPath("");
+      if (folderShown) clearFileSelection();
       if (selectedPath && publicPathContains(entry.path, selectedPath)) {
         resetEditorState();
       }
@@ -973,6 +993,7 @@ export function useFilesWorkspace({
       return;
     }
     setFileOperationBusy("duplicate");
+    let folderShown = true;
     try {
       const targetPath = joinPublicPath(parentPath(entry.path), name.trim());
       if (activeServerIsDemo) {
@@ -984,12 +1005,9 @@ export function useFilesWorkspace({
           method: "POST",
           body: JSON.stringify({ path: entry.path, name: name.trim() })
         });
-        await loadFiles(activeServer.id, listing.path);
+        folderShown = await reloadShownFolder(activeServer.id, listing.path);
       }
-      setFileSearch("");
-      setSelectedFilePaths([targetPath]);
-      setFocusedFilePath(targetPath);
-      setSelectionAnchorPath(targetPath);
+      if (folderShown) selectOnly(targetPath);
       setFileActionDialog(null);
       notify("success", `Duplicated ${entry.name}`);
     } catch (error) {
@@ -1026,39 +1044,7 @@ export function useFilesWorkspace({
     const nextListing = demoFixtures().demoListing(path, demoFiles, demoInstalledMods);
     setListing(nextListing);
     setFilesLoaded(true);
-    writeStoredFileLocation(demoServerId, nextListing.path);
-  }
-
-  function setUnavailable(message: string) {
-    setFileSearch("");
-    listingRequestRef.current?.abort();
-    listingRequestRef.current = null;
-    setFilesError(message);
-    setFilesLoading(false);
-    setListing({ path: "/", entries: [] });
-    setFilesLoaded(false);
-    setSelectedFilePaths([]);
-    setFocusedFilePath("");
-    setSelectionAnchorPath("");
-    setFileActionDialog(null);
-    setFileBackStack([]);
-    setFileForwardStack([]);
-    setFilePreview({ path: "", loading: false, data: null, error: "" });
-  }
-
-  function resetPageState() {
-    setFileSearch("");
-    setSelectedFilePaths([]);
-    setFocusedFilePath("");
-    setSelectionAnchorPath("");
-    setFileActionDialog(null);
-    setFileBackStack([]);
-    setFileForwardStack([]);
-    setFileReadError("");
-    setFilePreview({ path: "", loading: false, data: null, error: "" });
-    setZipDestinationListing(null);
-    resetEditorState();
-    if (activeServer) void navigateFiles("/");
+    writeStoredFileLocation(activeServer?.id ?? demoServerId, nextListing.path);
   }
 
   return {
@@ -1141,15 +1127,11 @@ export function useFilesWorkspace({
       submitFileActionDialog,
       clearWorkspace,
       initializeDemoRoot,
-      setUnavailable,
-      resetPageState,
       setFilesError,
       setFilesLoading,
       setListing,
-      setFilePreview,
-      setSelectedFilePaths,
       setFocusedFilePath,
-      setZipDestinationListing
+      closeZipDestination
     }
   };
 }
