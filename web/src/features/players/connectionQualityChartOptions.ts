@@ -16,24 +16,51 @@ export const defaultConnectionQualityPalette: ConnectionQualityPalette = {
   fontFamily: "\"Switzer\", Inter, \"Helvetica Neue\", Helvetica, Arial, sans-serif"
 };
 
+type CachedTimeZoneFormatters = {
+  date: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+  tooltip: Intl.DateTimeFormat;
+};
+
+const timeZoneFormatterCache = new Map<string, CachedTimeZoneFormatters>();
+
+function getTimeZoneFormatters(timeZone: string): CachedTimeZoneFormatters {
+  const cached = timeZoneFormatterCache.get(timeZone);
+  if (cached) return cached;
+  const created: CachedTimeZoneFormatters = {
+    date: new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }),
+    time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }),
+    tooltip: new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    })
+  };
+  if (timeZoneFormatterCache.size >= 16) timeZoneFormatterCache.clear();
+  timeZoneFormatterCache.set(timeZone, created);
+  return created;
+}
+
 export function connectionQualityCeiling(points: readonly PlayerLatencyPoint[]) {
-  const values = points.flatMap((point) => [point.medianPingMs, point.p95PingMs]
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value)));
-  if (!values.length) return 50;
-  return Math.max(50, Math.ceil(Math.max(...values) * 1.08 / 25) * 25);
+  let maxValue = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index];
+    if (typeof point.medianPingMs === "number" && Number.isFinite(point.medianPingMs) && point.medianPingMs > maxValue) {
+      maxValue = point.medianPingMs;
+    }
+    if (typeof point.p95PingMs === "number" && Number.isFinite(point.p95PingMs) && point.p95PingMs > maxValue) {
+      maxValue = point.p95PingMs;
+    }
+  }
+  if (!Number.isFinite(maxValue)) return 50;
+  return Math.max(50, Math.ceil(maxValue * 1.08 / 25) * 25);
 }
 
 export function connectionQualityTimeFormatters(timeZone: string, from: number, to: number) {
   const span = to - from;
-  const date = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" });
-  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
-  const tooltip = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
+  const { date, time, tooltip } = getTimeZoneFormatters(timeZone);
   return {
     axis: (value: string | number | Date) => span >= 3 * 24 * 60 * 60 * 1000
       ? date.format(new Date(value))

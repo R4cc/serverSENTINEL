@@ -5,7 +5,7 @@ import { config } from "../config.js";
 import { throwHttp, unauthorized } from "../http/errors.js";
 import { parseCookies, requireRequestPermission, sessionCookieName } from "../auth/sessionService.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
-import { ensureWritableInsideServer, normalizePublicFilePath, validateExistingInsideServer } from "../core.js";
+import { compareNames, ensureWritableInsideServer, mapWithConcurrency, normalizePublicFilePath, validateExistingInsideServer } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { toPublicServerPath } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
@@ -251,7 +251,38 @@ export function dedupeDownloadSelections(selections: DownloadSelection[]) {
     }
     if (!kept.some((candidate) => candidate.path === selection.path)) kept.push(selection);
   }
-  return kept.sort((left, right) => left.path.localeCompare(right.path));
+  return kept.sort((left, right) => compareNames(left.path, right.path));
+}
+
+type ArchiveCollectionState = {
+  checkedPermissions: Map<Permission, Promise<unknown>>;
+  budgetCount: number;
+};
+
+const archiveEntryResolveConcurrency = 32;
+const archiveDirectoryConcurrency = 8;
+
+async function requireDownloadPermissionCached(
+  request: { headers: { cookie?: string } },
+  runtime: Pick<NodeRuntime, "isModsPath">,
+  server: ManagedServer,
+  absolutePath: string,
+  state: ArchiveCollectionState
+) {
+  const effectivePermission: Permission = runtime.isModsPath(server, absolutePath) ? "mods.view" : "files.download";
+  let pending = state.checkedPermissions.get(effectivePermission);
+  if (!pending) {
+    pending = requireFilePathPermission(request, runtime, server, absolutePath, "files.download");
+    state.checkedPermissions.set(effectivePermission, pending);
+  }
+  await pending;
+}
+
+function reserveArchiveEntrySlot(state: ArchiveCollectionState) {
+  if (state.budgetCount >= fileDownloadMaxEntries) {
+    throw new Error(`Download selection contains more than ${fileDownloadMaxEntries} files and folders`);
+  }
+  state.budgetCount += 1;
 }
 
 export async function collectArchiveEntries(
@@ -262,15 +293,15 @@ export async function collectArchiveEntries(
   archivePath: string,
   entries: FileArchiveEntry[],
   total: { size: number },
-  depth = 0
+  depth = 0,
+  state: ArchiveCollectionState = { checkedPermissions: new Map(), budgetCount: entries.length },
+  verifiedNonSymlink = false
 ) {
   if (depth > fileDownloadMaxDepth) {
     throw new Error(`Download selection is nested deeper than ${fileDownloadMaxDepth} directories`);
   }
-  if (entries.length >= fileDownloadMaxEntries) {
-    throw new Error(`Download selection contains more than ${fileDownloadMaxEntries} files and folders`);
-  }
-  if (server.nodeId === localNodeId) {
+  reserveArchiveEntrySlot(state);
+  if (server.nodeId === localNodeId && !verifiedNonSymlink) {
     const targetStat = await lstat(selection.target);
     if (targetStat.isSymbolicLink()) throw new Error("Symlinked files and folders cannot be downloaded");
   }
@@ -294,23 +325,81 @@ export async function collectArchiveEntries(
     modifiedAt: selection.modifiedAt
   });
   const listing = parseFileListing(await runtime.listFiles(server, selection.target));
+  if (listing.entries.length > 0 && depth + 1 > fileDownloadMaxDepth) {
+    throw new Error(`Download selection is nested deeper than ${fileDownloadMaxDepth} directories`);
+  }
+  if (state.budgetCount + listing.entries.length > fileDownloadMaxEntries) {
+    throw new Error(`Download selection contains more than ${fileDownloadMaxEntries} files and folders`);
+  }
   const usedNames = new Set<string>();
-  for (const entry of listing.entries) {
-    const childTarget = await runtime.resolveExistingPath(server, entry.path);
-    await requireFilePathPermission(request, runtime, server, childTarget, "files.download");
-    const childSelection = server.nodeId === localNodeId
+  const children = listing.entries.map((entry) => ({
+    entry,
+    childArchivePath: `${archivePath}/${uniqueArchiveSegment(archiveSegment(entry.name), usedNames)}`
+  }));
+
+  const isLocal = server.nodeId === localNodeId;
+  // Resolve child paths, permissions (cached per distinct permission), and local lstat checks with
+  // bounded concurrency while preserving deterministic archive member order.
+  const resolvedChildren = await mapWithConcurrency(children, archiveEntryResolveConcurrency, async (child) => {
+    const childTarget = await runtime.resolveExistingPath(server, child.entry.path);
+    await requireDownloadPermissionCached(request, runtime, server, childTarget, state);
+    const childSelection = isLocal
       ? await localDownloadSelection(server, childTarget)
-      : { ...entry, target: childTarget };
-    await collectArchiveEntries(
-      request,
-      runtime,
-      server,
-      childSelection,
-      `${archivePath}/${uniqueArchiveSegment(archiveSegment(entry.name), usedNames)}`,
-      entries,
-      total,
-      depth + 1
-    );
+      : { ...child.entry, target: childTarget };
+    return { childSelection, childArchivePath: child.childArchivePath };
+  });
+
+  // Collect subdirectories in bounded concurrency into per-child buckets so output order matches
+  // the original listing order deterministically.
+  const childBuckets = new Array<FileArchiveEntry[] | undefined>(resolvedChildren.length);
+  const directoryIndices: number[] = [];
+
+  for (let index = 0; index < resolvedChildren.length; index += 1) {
+    const { childSelection } = resolvedChildren[index];
+    if (childSelection.type === "directory") {
+      directoryIndices.push(index);
+    }
+  }
+
+  if (directoryIndices.length > 0) {
+    await mapWithConcurrency(directoryIndices, archiveDirectoryConcurrency, async (index) => {
+      const { childSelection, childArchivePath } = resolvedChildren[index];
+      const bucket: FileArchiveEntry[] = [];
+      await collectArchiveEntries(
+        request,
+        runtime,
+        server,
+        childSelection,
+        childArchivePath,
+        bucket,
+        total,
+        depth + 1,
+        state,
+        isLocal
+      );
+      childBuckets[index] = bucket;
+    });
+  }
+
+  for (let index = 0; index < resolvedChildren.length; index += 1) {
+    const bucket = childBuckets[index];
+    if (bucket) {
+      for (const item of bucket) entries.push(item);
+    } else {
+      const { childSelection, childArchivePath } = resolvedChildren[index];
+      if (depth + 1 > fileDownloadMaxDepth) {
+        throw new Error(`Download selection is nested deeper than ${fileDownloadMaxDepth} directories`);
+      }
+      reserveArchiveEntrySlot(state);
+      total.size += childSelection.size;
+      entries.push({
+        sourcePath: childSelection.target,
+        archivePath: childArchivePath,
+        type: "file",
+        size: childSelection.size,
+        modifiedAt: childSelection.modifiedAt
+      });
+    }
   }
 }
 
@@ -324,10 +413,11 @@ export async function prepareDownload(
   const total = { size: 0 };
   const multiple = selections.length > 1;
   const usedNames = new Set<string>();
+  const state: ArchiveCollectionState = { checkedPermissions: new Map(), budgetCount: 0 };
   for (const selection of selections) {
     const topLevelName = selection.path === "/" ? archiveSegment(server.displayName || "server-files") : archiveSegment(selection.name);
     const archivePath = uniqueArchiveSegment(multiple || selection.type === "directory" ? topLevelName : archiveSegment(selection.name), usedNames);
-    await collectArchiveEntries(request, runtime, server, selection, archivePath, entries, total);
+    await collectArchiveEntries(request, runtime, server, selection, archivePath, entries, total, 0, state);
   }
   const baseName = selections.length === 1
     ? selections[0].path === "/" ? server.displayName || "server-files" : selections[0].name

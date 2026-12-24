@@ -4,7 +4,14 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { ensureWritableResolvedInsideServer, openContainedFile, type ServerPathScope } from "../../core.js";
+import {
+  bulkStreamHighWaterMark,
+  compareNames,
+  ensureWritableResolvedInsideServer,
+  mapWithConcurrency,
+  openContainedFile,
+  type ServerPathScope
+} from "../../core.js";
 import type { ZipExtractionPlan } from "../../zipArchive.js";
 
 /**
@@ -72,49 +79,66 @@ export async function listServerDirectory(
   target: string,
   options: { status?: (entryStat: Awaited<ReturnType<typeof lstat>>, name: string) => string } = {}
 ) {
-  const targetStat = await stat(target);
-  if (!targetStat.isDirectory()) {
-    throw new Error("Path is not a directory");
+  let entries;
+  try {
+    entries = await readdir(target, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") {
+      throw new Error("Path is not a directory");
+    }
+    throw error;
   }
-  const entries = await readdir(target, { withFileTypes: true });
-  const listed = [];
-  // Bound filesystem work in large world/region folders. A rotating log or removed
-  // file should disappear from the listing rather than fail the entire folder.
-  for (let offset = 0; offset < entries.length; offset += 32) {
-    const batch = await Promise.all(entries.slice(offset, offset + 32).map(async (entry) => {
-      const absolutePath = join(target, entry.name);
-      try {
-        const entryStat = await lstat(absolutePath);
-        return {
-          name: entry.name,
-          path: toPublicServerPath(scope, absolutePath),
-          type: entryStat.isDirectory() ? "directory" : "file",
-          size: entryStat.size,
-          modifiedAt: entryStat.mtime.toISOString(),
-          status: options.status ? options.status(entryStat, entry.name) : fileManagerStatus(entryStat, entry.name)
-        };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-      }
-    }));
-    listed.push(...batch.filter((entry) => entry !== null));
-  }
+  const targetPublicPath = toPublicServerPath(scope, target);
+  const childPathPrefix = targetPublicPath === "/" ? "/" : `${targetPublicPath}/`;
+  // Bound filesystem work in large world/region folders with a sliding-window pool.
+  // A rotating log or removed file should disappear from the listing rather than fail the folder.
+  const settled = await mapWithConcurrency(entries, 32, async (entry) => {
+    const absolutePath = join(target, entry.name);
+    try {
+      const entryStat = await lstat(absolutePath);
+      return {
+        name: entry.name,
+        path: `${childPathPrefix}${entry.name}`,
+        type: entryStat.isDirectory() ? "directory" : "file",
+        size: entryStat.size,
+        modifiedAt: entryStat.mtime.toISOString(),
+        status: options.status ? options.status(entryStat, entry.name) : fileManagerStatus(entryStat, entry.name)
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  });
+  const listed = settled.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   return {
-    path: toPublicServerPath(scope, target),
-    entries: listed.sort((a, b) => Number(b.type === "directory") - Number(a.type === "directory") || a.name.localeCompare(b.name))
+    path: targetPublicPath,
+    entries: listed.sort((a, b) => Number(b.type === "directory") - Number(a.type === "directory") || compareNames(a.name, b.name))
   };
 }
 
-async function readBoundedFile(handle: FileHandle, maximumBytes: number) {
-  const buffer = Buffer.alloc(maximumBytes + 1);
-  let size = 0;
-  while (size < buffer.length) {
-    const { bytesRead } = await handle.read(buffer, size, buffer.length - size, null);
-    if (bytesRead === 0) break;
-    size += bytesRead;
+async function readBoundedFile(handle: FileHandle, maximumBytes: number, sizeHint?: number) {
+  const limit = maximumBytes + 1;
+  const initialSize = sizeHint !== undefined && sizeHint >= 0
+    ? Math.min(limit, Math.max(sizeHint + 1, 4096))
+    : Math.min(limit, 64 * 1024);
+  const first = Buffer.allocUnsafe(initialSize);
+  let firstSize = 0;
+  while (firstSize < first.length) {
+    const { bytesRead } = await handle.read(first, firstSize, first.length - firstSize, null);
+    if (bytesRead === 0) return first.subarray(0, firstSize);
+    firstSize += bytesRead;
   }
-  return buffer.subarray(0, size);
+  if (firstSize >= limit) return first.subarray(0, limit);
+  const chunks: Buffer[] = [first];
+  let total = firstSize;
+  while (total < limit) {
+    const chunk = Buffer.allocUnsafe(Math.min(bulkStreamHighWaterMark, limit - total));
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+    if (bytesRead === 0) break;
+    total += bytesRead;
+    chunks.push(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+  }
+  return Buffer.concat(chunks, total);
 }
 
 /**
@@ -139,7 +163,7 @@ export async function previewServerFile(
     if (targetStat.size > options.sizeLimit) {
       return { path, preview: "too_large", message: "File too large to preview" };
     }
-    const buffer = await readBoundedFile(handle, options.sizeLimit);
+    const buffer = await readBoundedFile(handle, options.sizeLimit, targetStat.size);
     if (buffer.length > options.sizeLimit) {
       return { path, preview: "too_large", message: "File too large to preview" };
     }
@@ -173,7 +197,7 @@ export async function readServerTextFile(
       options.onRejected?.("editor_size_limit", path, targetStat.size);
       throw new Error("File is larger than the 2 MiB editor limit");
     }
-    const buffer = await readBoundedFile(handle, editorFileSizeLimit);
+    const buffer = await readBoundedFile(handle, editorFileSizeLimit, targetStat.size);
     if (buffer.length > editorFileSizeLimit) {
       options.onRejected?.("editor_size_limit", path, buffer.length);
       throw new Error("File is larger than the 2 MiB editor limit");
@@ -285,7 +309,10 @@ export async function copyServerFile(scope: ServerPathScope, source: string, par
     const sourceStat = await handle.stat();
     if (!sourceStat.isFile()) throw new Error("Only files can be duplicated from the browser file manager");
     await replaceFileAtomically(target, async (temporary) => {
-      await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(temporary, { flags: "wx", mode: sourceStat.mode }));
+      await pipeline(
+        handle.createReadStream({ autoClose: false, highWaterMark: bulkStreamHighWaterMark }),
+        createWriteStream(temporary, { flags: "wx", mode: sourceStat.mode, highWaterMark: bulkStreamHighWaterMark })
+      );
       await chmod(temporary, sourceStat.mode);
       await ensureWritableResolvedInsideServer(scope, target);
     }, true);
@@ -366,12 +393,13 @@ export async function writeRuntimeUpload(
       throw new Error(sizeRange);
     }
     const counter = new Transform({
+      highWaterMark: bulkStreamHighWaterMark,
       transform(chunk, _encoding, callback) {
         size += Buffer.byteLength(chunk);
         callback(size > maximumBytes ? new Error(`${label} is larger than ${Math.floor(maximumBytes / 1024 / 1024)} MiB`) : undefined, chunk);
       }
     });
-    await pipeline(input.stream, counter, createWriteStream(temporary, { flags: "wx" }));
+    await pipeline(input.stream, counter, createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }));
     if (input.size !== undefined && input.size !== size) throw new Error(`${label} declared ${input.size} bytes but streamed ${size}`);
     if (!allowEmpty && size === 0) throw new Error(`${label} cannot be empty`);
     await options.validateTemporary?.(temporary);

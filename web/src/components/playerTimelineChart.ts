@@ -109,6 +109,8 @@ export const playerTimelineReconnectWindowMs = 15 * 60_000;
 export const playerTimelineTimeDataZoomId = "player-timeline-time";
 export const playerTimelineRowsDataZoomId = "player-timeline-rows";
 export const playerTimelineRowsSliderId = "player-timeline-rows-slider";
+const playerTimelineNameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const playerTimelineIdCollator = new Intl.Collator();
 
 function playerTimelineKey(player: string) {
   return player.trim().toLocaleLowerCase();
@@ -119,7 +121,7 @@ function playerTimelineLaneKey(row: Pick<PlayerTimelineRow, "player" | "online">
 }
 
 export function playerTimelineLanes(rows: PlayerTimelineRow[]): PlayerTimelineLane[] {
-  const byName = (left: PlayerTimelineRow, right: PlayerTimelineRow) => left.player.localeCompare(right.player, undefined, { sensitivity: "base" });
+  const byName = (left: PlayerTimelineRow, right: PlayerTimelineRow) => playerTimelineNameCollator.compare(left.player, right.player);
   const onlineRows = rows.filter((row) => row.online).sort(byName);
   const offlineRows = rows.filter((row) => !row.online).sort(byName);
   return [
@@ -320,7 +322,7 @@ export function playerTimelineChartItems(
 ): PlayerTimelineChartItem[] {
   return rows.flatMap((row, rowIndex) => {
     const sessionGroups = [...row.sessions]
-      .sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id))
+      .sort((left, right) => left.startedAt - right.startedAt || playerTimelineIdCollator.compare(left.id, right.id))
       .reduce<ServerTimelinePlayerSession[][]>((groups, session) => {
         const current = groups.at(-1);
         const previous = current?.at(-1);

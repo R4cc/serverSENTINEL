@@ -43,6 +43,8 @@ describe("SQLite storage", () => {
     expect(existsSync(path)).toBe(true);
     expect(storage.connection.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(storage.connection.pragma("journal_mode", { simple: true })).toBe("wal");
+    expect(storage.connection.pragma("synchronous", { simple: true })).toBe(1);
+    expect(storage.connection.pragma("temp_store", { simple: true })).toBe(2);
     expect(storage.connection.pragma("busy_timeout", { simple: true })).toBe(5_000);
     expect(storage.connection.prepare("SELECT version, name FROM schema_migrations").get())
       .toEqual({ version: currentSchemaVersion, name: currentSchemaName });
@@ -65,6 +67,25 @@ describe("SQLite storage", () => {
       .toEqual([{ version: currentSchemaVersion, name: currentSchemaName }]);
   });
 
+  const schema26PerformanceIndexes = `
+    DROP INDEX IF EXISTS sessions_created_at_idx;
+    DROP INDEX IF EXISTS scheduled_runs_server_ran_at_idx;
+    DROP INDEX IF EXISTS timeline_events_prune_idx;
+    DROP INDEX IF EXISTS operations_server_status_idx;
+    DROP INDEX IF EXISTS operations_finished_at_idx;
+    DROP INDEX IF EXISTS player_head_cache_last_accessed_idx;
+    DROP INDEX IF EXISTS player_geo_locations_prune_idx;
+  `;
+
+  function revertToSchema25(path: string) {
+    const old = new Database(path);
+    old.exec(`
+      ${schema26PerformanceIndexes}
+      UPDATE schema_migrations SET version = 25;
+    `);
+    old.close();
+  }
+
   /**
    * Undoes what schema 23 changed: the geography table goes back to one row per player, which is
    * what release 22 wrote before latency history had to be reconstructed from past locations.
@@ -72,6 +93,7 @@ describe("SQLite storage", () => {
   function revertToSchema22(path: string) {
     const old = new Database(path);
     old.exec(`
+      ${schema26PerformanceIndexes}
       DROP TABLE mod_history;
       CREATE TABLE player_geo_locations_22 (
         server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -98,6 +120,7 @@ describe("SQLite storage", () => {
   function revertToSchema23(path: string) {
     const old = new Database(path);
     old.exec(`
+      ${schema26PerformanceIndexes}
       DROP TABLE mod_history;
       ALTER TABLE player_geo_locations DROP COLUMN last_ping_average_ms;
       ALTER TABLE player_geo_locations DROP COLUMN last_ping_samples;
@@ -130,12 +153,36 @@ describe("SQLite storage", () => {
     database.close();
   }
 
+  it("migrates schema 25 to add hot-path pruning and lookup indexes without changing data", async () => {
+    const path = await temporaryDatabasePath();
+    openStorageDatabase(path).close();
+    seedServer(path);
+    revertToSchema25(path);
+
+    const migrated = openStorageDatabase(path);
+    openDatabases.push(migrated);
+    expect(migrated.connection.prepare("SELECT version FROM schema_migrations").get())
+      .toEqual({ version: currentSchemaVersion });
+    expect(migrated.connection.prepare("SELECT id FROM servers").all()).toEqual([{ id: "server-1" }]);
+
+    const planFor = (sql: string) => (
+      migrated.connection.prepare<[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join(" | ")
+    );
+    expect(planFor("DELETE FROM sessions WHERE created_at < '2026-01-01'")).toContain("sessions_created_at_idx");
+    expect(planFor("DELETE FROM timeline_events WHERE occurred_at < 1000")).toContain("timeline_events_prune_idx");
+    expect(planFor("DELETE FROM player_geo_locations WHERE last_seen_at < 1000")).toContain("player_geo_locations_prune_idx");
+    expect(planFor("SELECT cache_key FROM player_head_cache ORDER BY last_accessed_at ASC, cache_key ASC LIMIT 10")).toContain("player_head_cache_last_accessed_idx");
+    expect(planFor("SELECT * FROM operations WHERE server_id = 'server-1' AND status = 'running' ORDER BY created_at DESC LIMIT 10")).toContain("operations_server_status_idx");
+    expect(planFor("SELECT * FROM operations WHERE finished_at IS NOT NULL AND finished_at < '2026-01-01' ORDER BY finished_at ASC")).toContain("operations_finished_at_idx");
+    expect(planFor("SELECT * FROM scheduled_runs WHERE server_id = 'server-1' AND ran_at >= '2026-01-01' AND ran_at <= '2026-01-02' ORDER BY ran_at, id")).toContain("scheduled_runs_server_ran_at_idx");
+  });
+
   it("migrates schema 24 to persistent mod history without changing servers", async () => {
     const path = await temporaryDatabasePath();
     openStorageDatabase(path).close();
     seedServer(path);
     const previous = new Database(path);
-    previous.exec("DROP TABLE mod_history; UPDATE schema_migrations SET version = 24");
+    previous.exec(`${schema26PerformanceIndexes} DROP TABLE mod_history; UPDATE schema_migrations SET version = 24`);
     previous.close();
     const migrated = openStorageDatabase(path);
     openDatabases.push(migrated);

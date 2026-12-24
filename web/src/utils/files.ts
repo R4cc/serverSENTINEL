@@ -10,8 +10,63 @@ const knownBinaryExtensions = new Set([
   "db", "sqlite", "sqlite3", "pdf", "woff", "woff2", "ttf", "otf"
 ]);
 
+const displayTypeByExtension: Record<string, string> = {
+  json: "JSON File",
+  json5: "JSON File",
+  properties: "Properties File",
+  jar: "JAR File",
+  zip: "ZIP Archive",
+  log: "Log File",
+  txt: "Text Document",
+  md: "Text Document",
+  csv: "Text Document",
+  env: "Text Document",
+  mcfunction: "Text Document",
+  lang: "Text Document",
+  list: "Text Document",
+  toml: "Config File",
+  yaml: "Config File",
+  yml: "Config File",
+  cfg: "Config File",
+  conf: "Config File",
+  ini: "Config File",
+  xml: "Config File",
+  mcmeta: "Config File"
+};
+
+const iconKindByExtension: Record<string, "jar" | "archive" | "text" | "config"> = {
+  jar: "jar",
+  zip: "archive",
+  log: "text",
+  txt: "text",
+  md: "text",
+  csv: "text",
+  env: "text",
+  mcfunction: "text",
+  lang: "text",
+  list: "text",
+  properties: "config",
+  json: "config",
+  json5: "config",
+  yaml: "config",
+  yml: "config",
+  toml: "config",
+  cfg: "config",
+  conf: "config",
+  ini: "config",
+  xml: "config",
+  mcmeta: "config"
+};
+
+function fileExtensionAfterDot(name: string) {
+  const dot = name.lastIndexOf(".");
+  if (dot === -1 || dot === name.length - 1) return "";
+  return name.slice(dot + 1).toLowerCase();
+}
+
 function isKnownBinaryFile(entry: FileEntry) {
-  const extension = entry.name.split(".").pop()?.toLowerCase() ?? "";
+  const dot = entry.name.lastIndexOf(".");
+  const extension = (dot === -1 ? entry.name : entry.name.slice(dot + 1)).toLowerCase();
   return knownBinaryExtensions.has(extension);
 }
 
@@ -28,14 +83,11 @@ export function isEditableFile(entry: FileEntry) {
 
 export function fileDisplayType(entry: FileEntry) {
   if (entry.type === "directory") return "Folder";
-  if (/\.json5?$/i.test(entry.name)) return "JSON File";
-  if (/\.properties$/i.test(entry.name)) return "Properties File";
-  if (/\.jar(\.disabled)?$/i.test(entry.name)) return "JAR File";
-  if (/\.zip$/i.test(entry.name)) return "ZIP Archive";
-  if (/\.log$/i.test(entry.name)) return "Log File";
-  if (/\.(txt|md|csv|env|log|mcfunction|lang|list)$/i.test(entry.name)) return "Text Document";
-  if (/\.(toml|ya?ml|cfg|conf|ini|xml|mcmeta)$/i.test(entry.name)) return "Config File";
-  return "Unknown File";
+  const ext = fileExtensionAfterDot(entry.name);
+  if (ext === "disabled" && entry.name.length > 13 && entry.name.slice(-13).toLowerCase() === ".jar.disabled") {
+    return "JAR File";
+  }
+  return (ext && displayTypeByExtension[ext]) || "Unknown File";
 }
 
 export function fileStatusLabel(entry: FileEntry) {
@@ -57,11 +109,8 @@ export function joinPublicPath(parent: string, name: string) {
 
 export function fileIconKind(entry: FileEntry) {
   if (entry.type === "directory") return "folder";
-  if (/\.jar$/i.test(entry.name)) return "jar";
-  if (/\.zip$/i.test(entry.name)) return "archive";
-  if (/\.(log|txt|md|csv|env|mcfunction|lang|list)$/i.test(entry.name)) return "text";
-  if (/\.(properties|json5?|ya?ml|toml|cfg|conf|ini|xml|mcmeta)$/i.test(entry.name)) return "config";
-  return "file";
+  const ext = fileExtensionAfterDot(entry.name);
+  return (ext && iconKindByExtension[ext]) || "file";
 }
 
 export function clientId() {

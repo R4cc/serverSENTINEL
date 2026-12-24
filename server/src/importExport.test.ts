@@ -536,7 +536,7 @@ describe("import manifest validation", () => {
   });
 
   it("accepts the settings revision that earlier releases wrote into the archive", () => {
-    const manifest = manifestFixture({ server: managedServer({ configurationRevision: 3 }) });
+    const manifest = manifestFixture({ server: managedServer({ configurationRevision: "3" }) });
     expect(() => assertExportManifest(manifest)).not.toThrow();
   });
 
@@ -819,7 +819,7 @@ describe("import application", () => {
     ];
     const { plan, written } = await buildArchive(root, [managedServer({
       serverDir: source,
-      configurationRevision: 4,
+      configurationRevision: "4",
       schedules: [{ ...schedule, steps }]
     })]);
     expect(plan.manifest.servers[0].server).not.toHaveProperty("configurationRevision");

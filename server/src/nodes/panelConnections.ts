@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
-import { assertNodeSupports, decodeTransferChunk, nodeAdvertisesFeature, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError } from "./protocol.js";
+import { decodeTransferChunk, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError, utf8ExceedsBytes } from "./protocol.js";
 import { NodeReadBackpressure, sendTransferBody } from "./transport.js";
 import type { NodeCancelMessage, NodeCapability, NodeRequestMessage, NodeResponseMessage, NodeStreamDataMessage, NodeStreamEndMessage, NodeStreamEvent, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferReadyMessage, NodeTransferResultMessage, NodeTransferStartMessage } from "./protocol.js";
 
@@ -18,6 +18,8 @@ type ConnectedNode = {
    * a caller-supplied record, or the feature silently reads as unsupported.
    */
   node: ManagedNode;
+  capabilities: Set<string>;
+  features: Set<string>;
   socket: WebSocket;
   pending: Map<string, {
     command: NodeCapability;
@@ -61,7 +63,18 @@ export class PanelNodeConnections {
     if (previous && previous.socket.readyState === previous.socket.OPEN) previous.socket.close(4000, "Replaced by a newer node session");
     const connectedAt = Date.now();
     const backpressure = new NodeReadBackpressure(socket, () => { connected.lastPongAt = Date.now(); });
-    const connected: ConnectedNode = { node, socket, pending: new Map(), streams: new Map(), transfers: new Map(), lastPongAt: connectedAt, lastPingAt: connectedAt, backpressure };
+    const connected: ConnectedNode = {
+      node,
+      capabilities: new Set(node.capabilities ?? []),
+      features: new Set(node.features ?? []),
+      socket,
+      pending: new Map(),
+      streams: new Map(),
+      transfers: new Map(),
+      lastPongAt: connectedAt,
+      lastPingAt: connectedAt,
+      backpressure
+    };
     this.connected.set(node.id, connected);
     socket.on("message", (raw, isBinary) => {
       // A replaced socket can still deliver buffered frames while its close handshake finishes.
@@ -126,21 +139,22 @@ export class PanelNodeConnections {
     if (!connected || connected.socket.readyState !== connected.socket.OPEN) {
       throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
     }
-    assertNodeSupports(connected.node, requireNodeCapability(command));
+    this.assertConnectedSupports(connected, requireNodeCapability(command));
     if (connected.pending.size >= nodeProtocolMaxActiveRequests) {
       throw structuredNodeProtocolError("node_overloaded", `Node ${node.name} already has ${nodeProtocolMaxActiveRequests} active commands`);
     }
 
+    const supportsCancel = connected.node.protocolVersion === nodeProtocolVersion && connected.features.has("request-cancel");
     const id = randomUUID();
     const message: NodeRequestMessage = {
       type: "request",
       id,
       command,
       payload,
-      deadlineMs: nodeAdvertisesFeature(connected.node, "request-cancel") ? timeoutMs : undefined
+      deadlineMs: supportsCancel ? timeoutMs : undefined
     };
     const serialized = JSON.stringify(message);
-    if (connected.node.protocolVersion === nodeProtocolVersion && Buffer.byteLength(serialized) > nodeProtocolControlMessageMaxBytes) {
+    if (connected.node.protocolVersion === nodeProtocolVersion && utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)) {
       throw structuredNodeProtocolError("message_too_large", "Protocol 3.1 control messages are limited to 8 MiB; use a streamed transfer");
     }
     return new Promise<unknown>((resolve, reject) => {
@@ -152,7 +166,7 @@ export class PanelNodeConnections {
       const cancel = (code: string, reason: string) => {
         if (!connected.pending.has(id)) return;
         cleanup();
-        if (nodeAdvertisesFeature(connected.node, "request-cancel") && connected.socket.readyState === connected.socket.OPEN) {
+        if (supportsCancel && connected.socket.readyState === connected.socket.OPEN) {
           const message: NodeCancelMessage = { type: "cancel", id, reason };
           void this.send(connected.socket, JSON.stringify(message)).catch(() => undefined);
         }
@@ -183,7 +197,7 @@ export class PanelNodeConnections {
     if (!connected || connected.socket.readyState !== connected.socket.OPEN) {
       throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
     }
-    assertNodeSupports(connected.node, requireNodeCapability(command));
+    this.assertConnectedSupports(connected, requireNodeCapability(command));
     if (connected.streams.size >= nodeProtocolMaxActiveStreams) {
       throw structuredNodeProtocolError("node_overloaded", `Node ${node.name} already has ${nodeProtocolMaxActiveStreams} active streams`);
     }
@@ -191,7 +205,7 @@ export class PanelNodeConnections {
     const id = randomUUID();
     const message: NodeStreamStartMessage = { type: "streamStart", id, command, payload };
     const serialized = JSON.stringify(message);
-    if (connected.node.protocolVersion === nodeProtocolVersion && Buffer.byteLength(serialized) > nodeProtocolControlMessageMaxBytes) {
+    if (connected.node.protocolVersion === nodeProtocolVersion && utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)) {
       throw structuredNodeProtocolError("message_too_large", "Protocol 3.1 control messages are limited to 8 MiB; use a streamed transfer");
     }
     return new Promise<() => void>((resolve, reject) => {
@@ -334,7 +348,7 @@ export class PanelNodeConnections {
     }
     let message: NodeResponseMessage | NodeStreamDataMessage | NodeStreamEndMessage | NodeTransferReadyMessage | NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
     try {
-      message = normalizeNodeToPanelMessage(JSON.parse(raw.toString())) as typeof message;
+      message = normalizeNodeToPanelMessage(JSON.parse(raw.toString("utf8"))) as typeof message;
     } catch {
       if (connected.node.protocolVersion === nodeProtocolVersion) connected.socket.close(1002, "Invalid node protocol message");
       return;
@@ -410,11 +424,20 @@ export class PanelNodeConnections {
     pending.reject(structuredNodeProtocolError(message.error?.code ?? "command_failed", message.error?.message ?? "Node command failed", message.error?.details, message.error?.retryable));
   }
 
+  private assertConnectedSupports(connected: ConnectedNode, command: NodeCapability) {
+    if (connected.node.protocolVersion !== nodeProtocolVersion) {
+      throw structuredNodeProtocolError("node_incompatible", `Node ${connected.node.name} uses unsupported protocol ${connected.node.protocolVersion ?? "unknown"}; protocol ${nodeProtocolVersion} is required`);
+    }
+    if (!connected.capabilities.has(command)) {
+      throw structuredNodeProtocolError("missing_capability", `Node ${connected.node.name} does not advertise ${command}`);
+    }
+  }
+
   private transferConnection(node: ManagedNode, command: NodeCapability) {
     const connected = this.connected.get(node.id);
     if (!connected || connected.socket.readyState !== connected.socket.OPEN) throw structuredNodeProtocolError("node_offline", `Node ${node.name} is offline`);
-    assertNodeSupports(connected.node, requireNodeCapability(command));
-    if (!nodeAdvertisesFeature(connected.node, "binary-transfer")) throw structuredNodeProtocolError("missing_feature", `Node ${node.name} does not support streamed binary transfers`);
+    this.assertConnectedSupports(connected, requireNodeCapability(command));
+    if (connected.node.protocolVersion !== nodeProtocolVersion || !connected.features.has("binary-transfer")) throw structuredNodeProtocolError("missing_feature", `Node ${node.name} does not support streamed binary transfers`);
     if (connected.transfers.size >= nodeProtocolMaxActiveTransfers) throw structuredNodeProtocolError("node_overloaded", `Node ${node.name} already has ${nodeProtocolMaxActiveTransfers} active transfers`);
     return connected;
   }

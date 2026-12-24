@@ -23,6 +23,9 @@ import { nextTableSort, simpleTableAriaSort, type SimpleTableSort } from '../uti
 
 type UserSortColumn = "username" | "role";
 
+const userTextCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const userIdCollator = new Intl.Collator();
+
 export function UserManagement({
   users,
   currentUserId,
@@ -58,17 +61,28 @@ export function UserManagement({
   const [passwordUser, setPasswordUser] = useState<PublicUser | null>(null);
   const [sort, setSort] = useState<SimpleTableSort<UserSortColumn>>({ id: "username", desc: false });
   const initialLoading = loading && users.length === 0;
-  const sortedUsers = useMemo(() => [...users].sort((left, right) => {
-    const leftValue = sort.id === "username" ? left.username : rolePresetLabel(displayedRolePreset(left));
-    const rightValue = sort.id === "username" ? right.username : rolePresetLabel(displayedRolePreset(right));
-    const comparison = leftValue.localeCompare(rightValue, undefined, { sensitivity: "base", numeric: true })
-      || left.username.localeCompare(right.username, undefined, { sensitivity: "base", numeric: true })
-      || left.id.localeCompare(right.id);
-    return sort.desc ? -comparison : comparison;
-  }), [sort, users]);
+  const sortedUsers = useMemo(() => {
+    const keyed = users.map((user) => {
+      const preset = displayedRolePreset(user);
+      const roleLabel = rolePresetLabel(preset);
+      return { user, preset, roleLabel };
+    });
+    keyed.sort((left, right) => {
+      const leftValue = sort.id === "username" ? left.user.username : left.roleLabel;
+      const rightValue = sort.id === "username" ? right.user.username : right.roleLabel;
+      const comparison = userTextCollator.compare(leftValue, rightValue)
+        || userTextCollator.compare(left.user.username, right.user.username)
+        || userIdCollator.compare(left.user.id, right.user.id);
+      return sort.desc ? -comparison : comparison;
+    });
+    return keyed;
+  }, [sort, users]);
 
-  const search = query.trim().toLocaleLowerCase();
-  const visibleUsers = sortedUsers.filter((user) => `${user.username} ${rolePresetLabel(displayedRolePreset(user))}`.toLocaleLowerCase().includes(search));
+  const visibleUsers = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase();
+    if (!search) return sortedUsers;
+    return sortedUsers.filter(({ user, roleLabel }) => `${user.username} ${roleLabel}`.toLocaleLowerCase().includes(search));
+  }, [query, sortedUsers]);
 
   return (
     <div className="usersSettings uiTableViewport">
@@ -96,7 +110,7 @@ export function UserManagement({
               <td><div className="userActions"><SkeletonBlock className="userActionSkeleton" /><SkeletonBlock className="userActionSkeleton short" /><SkeletonBlock className="userActionSkeleton short" /></div></td>
             </tr>
           ))}
-          {visibleUsers.map((user) => (
+          {visibleUsers.map(({ user, preset, roleLabel }) => (
             <tr className="uiTableRow" key={user.id}>
               <td data-label="User">
                 <div className="userNameCell">
@@ -107,8 +121,8 @@ export function UserManagement({
               </td>
               <td data-label="Role">
                 <div className="roleCell">
-                  <StatusBadge className={`roleBadge ${displayedRolePreset(user)}`}>{rolePresetLabel(displayedRolePreset(user))}</StatusBadge>
-                  <HelpTooltip label={`${rolePresetLabel(displayedRolePreset(user))} role`} id={`role-tip-${user.id}`}>
+                  <StatusBadge className={`roleBadge ${preset}`}>{roleLabel}</StatusBadge>
+                  <HelpTooltip label={`${roleLabel} role`} id={`role-tip-${user.id}`}>
                     Roles are presets. Actual access is controlled by permissions.
                   </HelpTooltip>
                 </div>

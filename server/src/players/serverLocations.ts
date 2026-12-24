@@ -83,7 +83,7 @@ export class ServerLocationStore {
     if (!value.address) delete all[serverId];
     else all[serverId] = value;
     writeAll(this.storage, all);
-    return this.get(serverId);
+    return { serverId, ...(all[serverId] ?? {}) };
   }
 
   /**
@@ -93,10 +93,10 @@ export class ServerLocationStore {
    */
   setIfAddress(serverId: string, expectedAddress: string, value: StoredServerLocation) {
     const all = readAll(this.storage);
-    if (all[serverId]?.address !== expectedAddress) return this.get(serverId);
+    if (all[serverId]?.address !== expectedAddress) return { serverId, ...(all[serverId] ?? {}) };
     all[serverId] = value;
     writeAll(this.storage, all);
-    return this.get(serverId);
+    return { serverId, ...value };
   }
 
   /** Drops configuration for servers that no longer exist, so the key cannot grow without bound. */

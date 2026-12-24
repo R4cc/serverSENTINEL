@@ -20,6 +20,9 @@ describe("console log history", () => {
   it("keeps complete trailing lines and preserves a final newline", () => {
     expect(tailConsoleLogText("one\ntwo\nthree\n", 2)).toBe("two\nthree\n");
     expect(tailConsoleLogText("partial\none\ntwo\n", 2, true)).toBe("one\ntwo\n");
+    expect(tailConsoleLogText("partial-only", 2, true)).toBe("");
+    expect(tailConsoleLogText("one\r\ntwo\r\nthree\r\n", 2)).toBe("two\nthree\n");
+    expect(tailConsoleLogText("one\r\ntwo\r\nthree", 2)).toBe("two\nthree");
   });
 
   it("reads the selected number of lines from latest.log", async () => {

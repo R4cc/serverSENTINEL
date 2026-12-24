@@ -87,6 +87,18 @@ export class NodesRepository {
    * rather than expiring on a timer.
    */
   private cached: ManagedNode[] | undefined;
+  private readAllStmt?: Database.Statement<[], NodeRow>;
+  private findByIdStmt?: Database.Statement<[string], NodeRow>;
+  private saveStmt?: Database.Statement<[
+    string, string, string, string, number, string, string, string | null,
+    string | null, string | null, string | null, string | null, string | null,
+    string | null, string | null, number | null, string | null, string | null, string | null
+  ]>;
+  private countServersForNodeStmt?: Database.Statement<[string], { count: number }>;
+  private listServerIdsForNodeStmt?: Database.Statement<[string], string>;
+  private deleteServersForNodeStmt?: Database.Statement<[string]>;
+  private deleteNodeStmt?: Database.Statement<[string]>;
+  private listNodeIdsStmt?: Database.Statement<[], string>;
 
   constructor(private readonly storage: StorageDatabase) {}
 
@@ -96,20 +108,20 @@ export class NodesRepository {
   }
 
   create(node: ManagedNode) {
-    this.mutate(() => this.storage.transaction((database) => {
+    this.mutate(() => this.storage.transaction(() => {
       const normalized = normalizeNode(node);
       if (this.findById(normalized.id)) throw new Error(`Node ${normalized.id} already exists`);
-      this.save(database, normalized);
+      this.save(normalized);
     }));
   }
 
   updateById(id: string, updater: (node: ManagedNode) => ManagedNode): ManagedNode {
-    return this.mutate(() => this.storage.transaction((database) => {
+    return this.mutate(() => this.storage.transaction(() => {
       const current = this.findById(id);
       if (!current) this.notFound(id);
       const updated = normalizeNode(updater(current));
       if (updated.id !== id) throw new Error("Node id cannot be changed");
-      this.save(database, updated);
+      this.save(updated);
       return updated;
     }));
   }
@@ -119,39 +131,49 @@ export class NodesRepository {
       const node = this.findById(id);
       if (!node) this.notFound(id);
       if (node.isInternal) throw new Error("Internal node cannot be deleted");
-      const serverCount = database.prepare<[string], { count: number }>(
+      this.countServersForNodeStmt ??= this.storage.connection.prepare<[string], { count: number }>(
         "SELECT COUNT(*) AS count FROM servers WHERE node_id = ?"
-      ).get(id)?.count ?? 0;
+      );
+      const serverCount = this.countServersForNodeStmt.get(id)?.count ?? 0;
       if (serverCount > 0 && !deleteServers) throw new Error("Cannot delete a node while servers are assigned to it");
       if (deleteServers) {
-        const serverIds = database.prepare<[string], { id: string }>("SELECT id FROM servers WHERE node_id = ?").all(id).map((row) => row.id);
-        database.prepare("DELETE FROM servers WHERE node_id = ?").run(id);
+        this.listServerIdsForNodeStmt ??= this.storage.connection.prepare<[string], string>(
+          "SELECT id FROM servers WHERE node_id = ?"
+        ).pluck(true);
+        const serverIds = this.listServerIdsForNodeStmt.all(id);
+        this.deleteServersForNodeStmt ??= this.storage.connection.prepare<[string]>(
+          "DELETE FROM servers WHERE node_id = ?"
+        );
+        this.deleteServersForNodeStmt.run(id);
         for (const serverId of serverIds) deleteServerScopedMetadata(database, serverId);
       }
-      database.prepare("DELETE FROM nodes WHERE id = ?").run(id);
+      this.deleteNodeStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM nodes WHERE id = ?");
+      this.deleteNodeStmt.run(id);
       return { node, deletedServers: deleteServers ? serverCount : 0 };
     }));
   }
 
   update(updater: (nodes: ManagedNode[]) => void) {
-    this.mutate(() => this.storage.transaction((database) => {
+    this.mutate(() => this.storage.transaction(() => {
       // Deliberately uncached: the updater mutates the array it is handed and the result is written
       // straight back, so it must start from the stored rows.
       const nodes = this.readAll();
       updater(nodes);
       const normalized = nodes.map(normalizeNode);
-      const existingIds = new Set(database.prepare<[], { id: string }>("SELECT id FROM nodes").all().map((row) => row.id));
+      this.listNodeIdsStmt ??= this.storage.connection.prepare<[], string>("SELECT id FROM nodes").pluck(true);
+      const existingIds = new Set(this.listNodeIdsStmt.all());
       for (const node of normalized) {
-        this.save(database, node);
+        this.save(node);
         existingIds.delete(node.id);
       }
-      const remove = database.prepare("DELETE FROM nodes WHERE id = ?");
-      for (const id of existingIds) remove.run(id);
+      this.deleteNodeStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM nodes WHERE id = ?");
+      for (const id of existingIds) this.deleteNodeStmt.run(id);
     }));
   }
 
   private readAll(): ManagedNode[] {
-    return this.storage.connection.prepare<[], NodeRow>("SELECT * FROM nodes ORDER BY created_at, id").all().map(nodeFromRow);
+    this.readAllStmt ??= this.storage.connection.prepare<[], NodeRow>("SELECT * FROM nodes ORDER BY created_at, id");
+    return this.readAllStmt.all().map(nodeFromRow);
   }
 
   /** Drops the cached read even when the transaction throws, so a rollback cannot leave it stale. */
@@ -164,12 +186,13 @@ export class NodesRepository {
   }
 
   private findById(id: string) {
-    const row = this.storage.connection.prepare<[string], NodeRow>("SELECT * FROM nodes WHERE id = ?").get(id);
+    this.findByIdStmt ??= this.storage.connection.prepare<[string], NodeRow>("SELECT * FROM nodes WHERE id = ?");
+    const row = this.findByIdStmt.get(id);
     return row ? nodeFromRow(row) : undefined;
   }
 
-  private save(database: Database.Database, node: ManagedNode) {
-    database.prepare(`
+  private save(node: ManagedNode) {
+    this.saveStmt ??= this.storage.connection.prepare(`
       INSERT INTO nodes (
         id, name, type, status, is_internal, created_at, updated_at, last_seen_at,
         connected_at, agent_version, build_id, protocol_version, capabilities_json, docker_status,
@@ -187,7 +210,8 @@ export class NodesRepository {
         total_memory=excluded.total_memory,
         secret_hash=excluded.secret_hash, join_token_hash=excluded.join_token_hash,
         join_token_expires_at=excluded.join_token_expires_at
-    `).run(
+    `);
+    this.saveStmt.run(
       node.id, node.name, node.type, node.status, node.isInternal ? 1 : 0,
       node.createdAt, node.updatedAt, node.lastSeenAt ?? null, node.connectedAt ?? null,
       node.agentVersion ?? null, node.buildId ?? null, node.protocolVersion ?? null,

@@ -4,6 +4,7 @@ import { demoFixtures, demoServerId } from "../../demoRuntime";
 import type { ActivePage, GeneralJob, InstalledMod, ManagedServer, ModrinthHit, ModrinthInstallVersion, ModrinthInstallVersionsResponse, ModUpdatePlan, Notify, ReleaseChannel, SafeBatchUpdateResult } from "../../types";
 import type { ModInstallModalState } from "../../app/uiState";
 import { errorMessage } from "../../utils/appHelpers";
+import { sameJsonValue } from "../../utils/deepEqual";
 import { getInstallVersionHealth } from "./modHealth";
 import { buildModrinthSearchPath, fallbackReleaseChannel, filterDemoSearchResults, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
 import { createDemoUpdatePlan, retainNewestUpdatePlan, safeUpdateRequestGroups, type ModUpdateCheckProgress } from "./modUpdatePlan";
@@ -278,7 +279,10 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     try {
       const result = await api<{ mods: InstalledMod[]; scannedAt?: string | null }>(`/api/servers/${serverId}/mods`);
       if (isCurrent()) {
-        setInstalledMods((current) => mergeStableModMetadata(current, result.mods));
+        setInstalledMods((current) => {
+          const merged = mergeStableModMetadata(current, result.mods);
+          return sameJsonValue(current, merged) ? current : merged;
+        });
         setInstalledModsServerId(serverId);
         setModsCachePending(result.scannedAt === null && result.mods.length === 0);
         loadedInstalledServerIdRef.current = serverId;
@@ -346,7 +350,10 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
         timeoutMs: options.forceRefresh ? 5 * 60_000 : undefined
       });
       if (isCurrent()) {
-        setUpdatePlan((current) => retainNewestUpdatePlan(current, plan));
+        setUpdatePlan((current) => {
+          const next = retainNewestUpdatePlan(current, plan);
+          return sameJsonValue(current, next) ? current : next;
+        });
         loadedPlanServerIdRef.current = serverId;
         setUpdatePlanError("");
       }

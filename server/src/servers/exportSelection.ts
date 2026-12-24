@@ -1,6 +1,6 @@
 import { EXPORT_CATEGORIES, serverRuntimeDefinition, type ExportCategory, type ExportContentStrategy, type ExportSelection } from "@serversentinel/contracts";
 import { config } from "../config.js";
-import { missingParentMessage, missingPathMessage } from "../core.js";
+import { compareNames, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
 import { parseFileListing } from "../files/fileService.js";
@@ -132,20 +132,46 @@ function assertWithinEntryBudget(count: number) {
   }
 }
 
+const fileValidationConcurrency = 32;
+const directoryWalkConcurrency = 8;
+const categoryWalkConcurrency = 4;
+
+class ConcurrencyGate {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly limit: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active >= this.limit) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    this.active += 1;
+    try {
+      return await task();
+    } finally {
+      this.active -= 1;
+      const next = this.waiters.shift();
+      if (next) next();
+    }
+  }
+}
+
 async function collectDirectory(
   runtime: NodeRuntime,
   server: ManagedServer,
   publicPath: string,
   relativePath: string,
   collected: CollectedFile[],
-  depth: number
+  depth: number,
+  resolveGate: ConcurrencyGate
 ) {
   if (depth > exportMaxDepth) {
     throw new Error(`Export selection is nested deeper than ${exportMaxDepth} directories`);
   }
   let resolved: string;
   try {
-    resolved = await runtime.resolveExistingPath(server, publicPath);
+    resolved = await resolveGate.run(() => runtime.resolveExistingPath(server, publicPath));
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
@@ -158,27 +184,27 @@ async function collectDirectory(
     throw error;
   }
   const files = listing.entries.filter((entry) => entry.type === "file");
-  // Validate every file, but overlap the local realpath calls instead of issuing them serially.
-  // Settle the whole batch before surfacing an error so no validation outlives the walk.
-  for (let offset = 0; offset < files.length; offset += 32) {
-    const batch = files.slice(offset, offset + 32);
-    const resolvedFiles = await Promise.allSettled(batch.map(async (entry) => runtime.resolveExistingPath(server, entry.path)));
-    for (let index = 0; index < batch.length; index += 1) {
-      const result = resolvedFiles[index];
-      if (result.status === "rejected") {
-        // Files deleted since the directory snapshot are genuinely gone.
-        if (isMissingPathError(result.reason)) continue;
-        throw result.reason;
-      }
-      const entry = batch[index];
-      collected.push({ relativePath: `${relativePath}/${entry.name}`, sourcePath: result.value, size: entry.size, modifiedAt: entry.modifiedAt });
-      assertWithinEntryBudget(collected.length);
+  const directories = listing.entries.filter((entry) => entry.type === "directory");
+
+  // Validate every file with a sliding-window concurrency pool bounded by the shared server gate (32).
+  // On any real error, no further validations start and all in-flight ones settle before surfacing.
+  await mapWithConcurrency(files, fileValidationConcurrency, async (entry) => {
+    let sourcePath: string;
+    try {
+      sourcePath = await resolveGate.run(() => runtime.resolveExistingPath(server, entry.path));
+    } catch (error) {
+      // Files deleted since the directory snapshot are genuinely gone.
+      if (isMissingPathError(error)) return;
+      throw error;
     }
-  }
-  for (const entry of listing.entries) {
-    if (entry.type === "directory") {
-      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1);
-    }
+    collected.push({ relativePath: `${relativePath}/${entry.name}`, sourcePath, size: entry.size, modifiedAt: entry.modifiedAt });
+    assertWithinEntryBudget(collected.length);
+  });
+
+  if (directories.length > 0) {
+    await mapWithConcurrency(directories, directoryWalkConcurrency, async (entry) => {
+      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate);
+    });
   }
 }
 
@@ -208,13 +234,14 @@ async function collectFile(
   server: ManagedServer,
   name: string,
   rootEntries: Map<string, RootEntry>,
-  collected: CollectedFile[]
+  collected: CollectedFile[],
+  resolveGate: ConcurrencyGate
 ) {
   const match = rootEntries.get(name);
   if (!match) return;
   let resolved: string;
   try {
-    resolved = await runtime.resolveExistingPath(server, name);
+    resolved = await resolveGate.run(() => runtime.resolveExistingPath(server, name));
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
@@ -250,25 +277,33 @@ export async function collectServerCategories(
   server: ManagedServer,
   categories: readonly ExportCategory[]
 ): Promise<CollectedCategory[]> {
-  const results: CollectedCategory[] = [];
-  const needsRootEntries = categories.some((category) => categoryTargets(server, category).files.length > 0);
-  const rootEntries = needsRootEntries ? await readRootEntries(runtime, server) : new Map<string, RootEntry>();
-  const levelName = categories.includes("world") ? await readLevelName(runtime, server) : undefined;
-  for (const category of categories) {
-    if (category === "panelSettings") continue;
+  const activeCategories = categories.filter((category) => category !== "panelSettings");
+  const needsRootEntries = activeCategories.some((category) => categoryTargets(server, category).files.length > 0);
+  const needsLevelName = activeCategories.includes("world");
+  const resolveGate = new ConcurrencyGate(fileValidationConcurrency);
+  const [rootEntries, levelName] = await Promise.all([
+    needsRootEntries ? readRootEntries(runtime, server) : Promise.resolve(new Map<string, RootEntry>()),
+    needsLevelName ? readLevelName(runtime, server) : Promise.resolve(undefined)
+  ]);
+
+  return mapWithConcurrency(activeCategories, categoryWalkConcurrency, async (category) => {
     const targets = categoryTargets(server, category, levelName);
     const files: CollectedFile[] = [];
-    for (const name of targets.files) {
-      await collectFile(runtime, server, name, rootEntries, files);
-    }
-    for (const directory of targets.directories) {
-      if (neverExported.has(directory.toLowerCase())) continue;
-      await collectDirectory(runtime, server, `/${directory}`, directory, files, 0);
-    }
-    files.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
-    results.push({ category, files, totalBytes: files.reduce((total, file) => total + file.size, 0) });
-  }
-  return results;
+    const presentRootFiles = targets.files.filter((name) => rootEntries.has(name));
+    const exportableDirectories = targets.directories.filter((directory) => !neverExported.has(directory.toLowerCase()));
+
+    await Promise.all([
+      mapWithConcurrency(presentRootFiles, 16, async (name) => {
+        await collectFile(runtime, server, name, rootEntries, files, resolveGate);
+      }),
+      mapWithConcurrency(exportableDirectories, directoryWalkConcurrency, async (directory) => {
+        await collectDirectory(runtime, server, `/${directory}`, directory, files, 0, resolveGate);
+      })
+    ]);
+
+    files.sort((left, right) => compareNames(left.relativePath, right.relativePath));
+    return { category, files, totalBytes: files.reduce((total, file) => total + file.size, 0) };
+  });
 }
 
 export async function measureWorldSize(runtime: NodeRuntime, server: ManagedServer) {

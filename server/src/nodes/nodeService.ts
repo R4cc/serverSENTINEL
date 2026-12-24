@@ -239,19 +239,25 @@ export async function cleanupNodeServerContainers(input: {
     return summary;
   }
 
-  for (const server of input.assignedServers) {
-    summary.attempted += 1;
-    try {
-      const result = await input.deleteServerContainer(input.node, server) as { deletedContainer?: boolean } | undefined;
-      if (result?.deletedContainer !== false) summary.deletedContainers += 1;
-    } catch (error) {
-      summary.failed.push({
-        serverId: server.id,
-        serverName: server.displayName,
-        message: error instanceof Error ? error.message : "Container cleanup failed"
-      });
+  const concurrency = Math.min(4, input.assignedServers.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (nextIndex < input.assignedServers.length) {
+      const server = input.assignedServers[nextIndex];
+      nextIndex += 1;
+      summary.attempted += 1;
+      try {
+        const result = await input.deleteServerContainer(input.node, server) as { deletedContainer?: boolean } | undefined;
+        if (result?.deletedContainer !== false) summary.deletedContainers += 1;
+      } catch (error) {
+        summary.failed.push({
+          serverId: server.id,
+          serverName: server.displayName,
+          message: error instanceof Error ? error.message : "Container cleanup failed"
+        });
+      }
     }
-  }
+  }));
 
   return summary;
 }

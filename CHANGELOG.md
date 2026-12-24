@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.12 - 2026-12-24
+
+- Broad speed and throughput improvements across storage, streaming, archives, mods, players, schedules, and the web interface:
+  - **Storage, auth & HTTP:** Tuned SQLite WAL pragmas (`synchronous=NORMAL`, `temp_store=MEMORY`, bounded mmap/cache), added 7 composite/pruning indexes (schema 26), cached prepared statements across repositories, buffered player head access-time touches, sped up session cookie lookup and user hydration, added in-memory SPA fallback serving, and cached icon extension lookups.
+  - **Docker, console & node pipeline:** Added a keep-alive Unix socket HTTP agent for Docker API requests, eliminated O(n²) buffer copies in Docker log demultiplexing, switched the panel console buffer to a bounded growing ring buffer with serialize-once multi-viewer fan-out, bounded fleet polling concurrency, and reduced remote node observation syscalls and protocol allocations.
+  - **Files, archives & import/export:** Replaced `yazl` with a hardware-accelerated (`zlib.crc32`) streaming ZIP/ZIP64 writer with 256 KiB buffers and smarter store-vs-deflate compression, parallelized ZIP extraction and directory/export tree scanning with bounded concurrency, and overlapped multi-server import/export operations.
+  - **Mods, Modrinth, players & schedules:** Deduplicated in-flight JAR hashes and Modrinth lookups, batched icon project metadata and dependency prefetches, parallelized multi-dependency JAR installs and mod history archival, added an in-memory LRU cache for player heads, switched TAR extraction and login log scanning to zero-copy/fast-scan paths, and cached schedule cron/timezone evaluations per minute.
+  - **Web frontend:** Moved console log ingestion to an imperative ring-buffer store so live log bursts no longer re-render the app shell or prompt, added safe in-flight `GET` request deduplication, memoized hot tables/charts and shared `Intl` collators/formatters, and reduced redundant ECharts resize and timeline diff work.
+
 ## 26.12.11 - 2026-12-22
 
 - Fixed servers that could not start on hosts that refuse the network and open-file tuning added in 26.12.10, such as rootless Docker or older kernels. Docker often reports this only when the container starts, so the panel and nodes now recreate the container without the tuning at that point too.
@@ -76,7 +85,7 @@
 
 - **Security:** the exemption that lets mod icons load without the `X-Requested-With` header now applies only to the mod icon route. Before, any GET request whose address merely contained `/mods/icon` skipped that check.
 - Identifying a manually uploaded mod for its icon now reads the jar as a stream instead of loading the whole file into memory, which keeps memory flat when a mod list holds large unidentified jars.
-- Internal restructuring with no visible change: shared helpers moved out of the mods, Docker and logging modules so other parts of the panel no longer load them, and duplicated browser-storage code was merged. The remaining larger architectural issues are tracked in `docs/architecture-debt.md`.
+- Internal restructuring with no visible change: shared helpers moved out of the mods, Docker and logging modules so other parts of the panel no longer load them, and duplicated browser-storage code was merged.
 
 ## 26.11.14 - 2026-11-27
 
@@ -764,7 +773,6 @@
 ### Upgrade Notes
 
 - Upgrade the panel before its node agents. Protocol 3.0 nodes remain operational during the rolling upgrade, while protocol 2.0 nodes connect only long enough to self-update.
-- See the [panel-node protocol](docs/panel-node-protocol.md) for negotiated features, transport limits, and compatibility behavior.
 
 ## 1.4.0 - 2026-07-17
 

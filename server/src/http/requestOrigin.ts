@@ -8,7 +8,9 @@ type OriginRequest = {
 
 function firstHeaderToken(value: unknown) {
   const raw = Array.isArray(value) ? value[0] : value;
-  return typeof raw === "string" ? raw.split(",", 1)[0]?.trim() ?? "" : "";
+  if (typeof raw !== "string") return "";
+  const comma = raw.indexOf(",");
+  return (comma === -1 ? raw : raw.slice(0, comma)).trim();
 }
 
 function singleHeaderValue(value: unknown) {
@@ -21,16 +23,14 @@ function requestHost(request: OriginRequest, trustProxy: boolean) {
     || firstHeaderToken(request.headers.host);
 }
 
-function requestProtocol(request: OriginRequest, trustProxy: boolean) {
+function requestProtocol(request: OriginRequest, trustProxy: boolean): "http" | "https" | null {
   const forwardedProtocol = trustProxy
     ? firstHeaderToken(request.headers["x-forwarded-proto"]).toLowerCase()
     : "";
-  if (forwardedProtocol && forwardedProtocol !== "http" && forwardedProtocol !== "https") {
-    return { error: "invalid request protocol" } as const;
+  if (forwardedProtocol) {
+    return forwardedProtocol === "http" || forwardedProtocol === "https" ? forwardedProtocol : null;
   }
-  return {
-    protocol: forwardedProtocol || (request.protocol === "https" ? "https" : "http")
-  } as const;
+  return request.protocol === "https" ? "https" : "http";
 }
 
 export function sameOriginFailure(request: OriginRequest, trustProxy: boolean, requireOrigin = false) {
@@ -40,8 +40,8 @@ export function sameOriginFailure(request: OriginRequest, trustProxy: boolean, r
   const host = requestHost(request, trustProxy);
   if (!host || /[\r\n]/.test(host)) return "invalid request host";
 
-  const protocolResult = requestProtocol(request, trustProxy);
-  if ("error" in protocolResult) return protocolResult.error;
+  const protocol = requestProtocol(request, trustProxy);
+  if (protocol === null) return "invalid request protocol";
 
   let actualOrigin: string;
   try {
@@ -50,22 +50,22 @@ export function sameOriginFailure(request: OriginRequest, trustProxy: boolean, r
     return "invalid request origin";
   }
 
-  const expectedOrigins = new Set([`${protocolResult.protocol}://${host}`]);
+  if (actualOrigin === `${protocol}://${host}`) return undefined;
   // A host-preserving TLS terminator (including a default Cloudflare Tunnel
   // route) receives HTTPS from the browser and connects to this listener over
   // HTTP. The raw Host header still provides a trustworthy same-origin match,
   // so forwarded headers are not needed for CSRF validation in this topology.
-  if (!trustProxy && protocolResult.protocol === "http") {
-    expectedOrigins.add(`https://${host}`);
+  if (!trustProxy && protocol === "http" && actualOrigin === `https://${host}`) {
+    return undefined;
   }
 
-  return expectedOrigins.has(actualOrigin) ? undefined : "cross-origin request rejected";
+  return "cross-origin request rejected";
 }
 
 export function requestUsesPublicHttps(request: OriginRequest, trustProxy: boolean) {
-  const protocolResult = requestProtocol(request, trustProxy);
-  if ("error" in protocolResult) return false;
-  if (protocolResult.protocol === "https") return true;
+  const protocol = requestProtocol(request, trustProxy);
+  if (protocol === null) return false;
+  if (protocol === "https") return true;
   if (trustProxy) return false;
 
   const host = requestHost(request, false);

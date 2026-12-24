@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { lazyPage } from "../../app/lazyPage";
 import { FeaturePageLoadingSkeleton } from "../../components/LoadingSkeletons";
 import { useDemoModHistory } from "./useDemoModHistory";
@@ -84,7 +84,7 @@ export type ModsModuleProps = {
   formatNumber(value: number): string;
 };
 
-export function ModsModule(props: ModsModuleProps) {
+export const ModsModule = memo(function ModsModule(props: ModsModuleProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const demoHistory = useDemoModHistory(props.activeServer?.id, props.activeServerIsDemo, props.demoInstalledMods, props.setDemoInstalledMods);
   useEffect(() => { setHistoryOpen(false); }, [props.activeServer?.id, props.active]);
@@ -234,4 +234,4 @@ export function ModsModule(props: ModsModuleProps) {
     />
     </Suspense>
   );
-}
+});

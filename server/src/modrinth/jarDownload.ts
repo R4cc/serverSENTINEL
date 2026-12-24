@@ -24,17 +24,22 @@ export async function downloadModrinthJarStream(file: JarFile, options: {
     const source = Readable.fromWeb(response.body as never, { highWaterMark: 1 });
     const stream = Readable.from((async function* () {
       let bytes = 0;
-      let header = Buffer.alloc(0);
+      const header = Buffer.allocUnsafe(4);
+      let headerLength = 0;
       try {
         for await (const chunk of source) {
           bytes += chunk.length;
           if (bytes > limits.maximumBytes) throw new Error(`Downloaded ${limits.singular} is larger than ${Math.floor(limits.maximumBytes / 1024 / 1024)} MiB`);
           for (const { hash } of hashes) hash.update(chunk);
-          if (header.length < 4) header = Buffer.concat([header, chunk.subarray(0, 4 - header.length)]);
+          if (headerLength < 4) {
+            const copyBytes = Math.min(4 - headerLength, chunk.length);
+            chunk.copy(header, headerLength, 0, copyBytes);
+            headerLength += copyBytes;
+          }
           yield chunk;
         }
         options.signal?.throwIfAborted();
-        if (header.length < 4 || header[0] !== 0x50 || header[1] !== 0x4b || ![0x03, 0x05, 0x07].includes(header[2])) {
+        if (headerLength < 4 || header[0] !== 0x50 || header[1] !== 0x4b || ![0x03, 0x05, 0x07].includes(header[2])) {
           throw new Error(`Downloaded ${limits.singular} must be a valid .jar file`);
         }
         for (const { algorithm, hash } of hashes) {
@@ -53,6 +58,10 @@ export async function downloadModrinthJarStream(file: JarFile, options: {
 /** Buffers a validated download; for files small enough to hold in memory, such as import restores. */
 export async function downloadModrinthJar(file: JarFile) {
   const chunks: Buffer[] = [];
-  for await (const chunk of await downloadModrinthJarStream(file)) chunks.push(chunk);
-  return Buffer.concat(chunks);
+  let totalBytes = 0;
+  for await (const chunk of await downloadModrinthJarStream(file)) {
+    chunks.push(chunk);
+    totalBytes += chunk.length;
+  }
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes);
 }

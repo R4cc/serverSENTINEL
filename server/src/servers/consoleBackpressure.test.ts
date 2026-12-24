@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createConsoleSender, type BackpressuredClient } from "./consoleBackpressure.js";
 
 function recordingClient(bufferedAmount = 0) {
@@ -104,5 +104,42 @@ describe("console backpressure", () => {
     sender.dispose();
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(sent).toEqual([]);
+  });
+
+  it("serializes a shared log batch once across multiple subscribers on the same channel", async () => {
+    vi.useFakeTimers();
+    const stringifySpy = vi.spyOn(JSON, "stringify");
+    try {
+      const viewers = Array.from({ length: 8 }, () => {
+        const raw: string[] = [];
+        const client: BackpressuredClient = { readyState: 1, bufferedAmount: 0, send: (payload) => { raw.push(payload); } };
+        const sender = createConsoleSender(client, 1024 * 1024, { logBatchMs: 16 });
+        return { raw, sender };
+      });
+      const batch1 = [{ seq: 1, text: "line 1\n" }, { seq: 2, text: "line 2\n" }];
+      const batch2 = [{ seq: 3, text: "line 3\n" }];
+      for (const viewer of viewers) {
+        viewer.sender.sendLog("epoch-shared", batch1);
+        viewer.sender.sendLog("epoch-shared", batch2);
+      }
+
+      stringifySpy.mockClear();
+      vi.advanceTimersByTime(16);
+
+      expect(stringifySpy).toHaveBeenCalledTimes(1);
+      for (const viewer of viewers) {
+        expect(viewer.raw).toHaveLength(1);
+        expect(viewer.raw[0]).toBe(viewers[0].raw[0]);
+        expect(JSON.parse(viewer.raw[0])).toEqual({
+          type: "log",
+          epoch: "epoch-shared",
+          lines: [...batch1, ...batch2]
+        });
+        viewer.sender.dispose();
+      }
+    } finally {
+      stringifySpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

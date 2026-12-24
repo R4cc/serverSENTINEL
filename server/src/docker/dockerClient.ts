@@ -6,6 +6,25 @@ type DockerMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 type DockerStdinOptions = { timeoutMs?: number };
 
+const emptyBuffer = Buffer.alloc(0);
+const missingDockerNetworkPattern = /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i;
+const newlinePattern = /[\r\n]/;
+
+/**
+ * Dedicated keep-alive pool for Docker Engine Unix socket API requests. Reusing connections avoids
+ * Unix socket handshake/teardown overhead across frequent inspect, stats, and log polls while
+ * keeping Docker sockets bounded and isolated from outbound HTTP traffic.
+ */
+const dockerHttpAgent = typeof http.Agent === "function"
+  ? new http.Agent({
+      keepAlive: true,
+      keepAliveMsecs: 15_000,
+      maxSockets: 64,
+      maxFreeSockets: 16,
+      scheduling: "lifo"
+    })
+  : undefined;
+
 export function dockerAvailable() {
   return existsSync(config.dockerSocket);
 }
@@ -35,7 +54,7 @@ export function dockerErrorMessage(body: string, statusCode?: number) {
 
 export function isMissingDockerNetworkError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i.test(message);
+  return missingDockerNetworkPattern.test(message);
 }
 
 export function dockerJsonBody<T>(body: string): T {
@@ -74,6 +93,7 @@ async function dockerSocketRequest(
     const request = http.request(
       {
         socketPath: config.dockerSocket,
+        agent: dockerHttpAgent,
         path,
         method,
         timeout: options.timeoutMs ?? 15000,
@@ -97,7 +117,11 @@ async function dockerSocketRequest(
           chunks.push(chunk);
         });
         response.on("end", () => {
-          const body = Buffer.concat(chunks);
+          const body = chunks.length === 0
+            ? emptyBuffer
+            : chunks.length === 1
+              ? chunks[0]
+              : Buffer.concat(chunks, received);
           if (!statuses.includes(response.statusCode ?? 0)) {
             rejectRequest(new Error(dockerErrorMessage(body.toString("utf8"), response.statusCode)));
             return;
@@ -168,7 +192,7 @@ export async function sendDockerContainerStdinLine(containerName: string, line: 
   }
   if (!containerName.trim()) throw new Error("Docker container name is required");
   if (!line.trim()) throw new Error("Command is required");
-  if (/[\r\n]/.test(line)) throw new Error("Only one console command can be sent at a time");
+  if (newlinePattern.test(line)) throw new Error("Only one console command can be sent at a time");
 
   const payload = Buffer.from(`${line.trim()}\n`, "utf8");
   const path = `/containers/${encodeURIComponent(containerName)}/attach?stream=1&stdin=1&stdout=0&stderr=0`;
@@ -191,6 +215,7 @@ export async function sendDockerContainerStdinLine(containerName: string, line: 
     request = http.request(
       {
         socketPath: config.dockerSocket,
+        agent: false,
         path,
         method: "POST",
         headers: { Connection: "Upgrade", Upgrade: "tcp" }

@@ -1,10 +1,8 @@
-import { createRequire } from "node:module";
 import { basename } from "node:path";
-import { Readable } from "node:stream";
-import type * as Yazl from "yazl";
-import { openContainedReadStream } from "./core.js";
-
-const requireArchive = createRequire(import.meta.url);
+import { PassThrough, type Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { crc32, createDeflateRaw } from "node:zlib";
+import { bulkStreamHighWaterMark, openContainedReadStream } from "./core.js";
 
 export type FileArchiveEntry = {
   sourcePath: string;
@@ -32,26 +30,214 @@ export function safeArchivePath(path: string) {
 }
 
 type ZipArchiveStreamOptions = {
-  /**
-   * File downloads stay stored, which keeps the panel's CPU out of an interactive transfer. An
-   * export is spooled to disk and can afford to deflate -- which matters a great deal for a world
-   * folder of region and NBT data.
-   */
   compress?: boolean;
   /**
    * Selects a zlib level globally or per archive member. Level 0 stores bytes without DEFLATE.
    * When set, this takes precedence over `compress` so callers can mix stored and compressed members.
    */
   compressionLevel?: number | ((entry: FileArchiveEntry) => number);
+  /** Called with the uncompressed byte count of every chunk read from a member. */
+  onInputBytes?: (bytes: number) => void;
   /** For live servers, whose files may grow between planning and reading. Off, a changed size fails the archive. */
   sizesMayChange?: boolean;
 };
 
-function compressionOptions(entry: FileArchiveEntry, options: ZipArchiveStreamOptions) {
-  const compressionLevel = typeof options.compressionLevel === "function"
+const LOCAL_FILE_HEADER_FIXED_SIZE = 30;
+const DATA_DESCRIPTOR_SIZE = 16;
+const ZIP64_DATA_DESCRIPTOR_SIZE = 24;
+const CENTRAL_DIRECTORY_RECORD_FIXED_SIZE = 46;
+const INFO_ZIP_UT_EXTRA_SIZE = 9;
+const ZIP64_EXTRA_SIZE = 28;
+const ZIP64_EOCD_SIZE = 56;
+const ZIP64_EOCDL_SIZE = 20;
+const EOCD_SIZE = 22;
+
+// 3 = Unix, 63 = PKWARE spec 6.3
+const VERSION_MADE_BY = (3 << 8) | 63;
+const VERSION_NEEDED_UTF8 = 20;
+const VERSION_NEEDED_ZIP64 = 45;
+const FLAG_UTF8 = 1 << 11;
+const FLAG_DATA_DESCRIPTOR = 1 << 3;
+const DIRECTORY_EXTERNAL_ATTRIBUTES = (0o40775 << 16) >>> 0;
+const FILE_EXTERNAL_ATTRIBUTES = (0o100664 << 16) >>> 0;
+const ZIP64_LIMIT = 0xfffffffe;
+const MIN_DOS_DATE = new Date(1980, 0, 1);
+const MAX_DOS_DATE = new Date(2107, 11, 31, 23, 59, 58);
+
+type ArchiveMember = {
+  entry: FileArchiveEntry;
+  utf8Name: Buffer;
+  isDirectory: boolean;
+  compressionLevel: number;
+  mtime: Date;
+  dosDate: number;
+  dosTime: number;
+  expectedSize: number | undefined;
+  crc: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  offset: number;
+};
+
+function resolveCompressionLevel(entry: FileArchiveEntry, options: ZipArchiveStreamOptions) {
+  if (entry.type === "directory" || entry.size === 0) return 0;
+  const level = typeof options.compressionLevel === "function"
     ? options.compressionLevel(entry)
     : options.compressionLevel;
-  return compressionLevel === undefined ? { compress: options.compress === true } : { compressionLevel };
+  if (level === undefined) return options.compress === true ? 6 : 0;
+  return level;
+}
+
+function dateToDosDateTime(date: Date) {
+  let clamped = date;
+  if (clamped < MIN_DOS_DATE) clamped = MIN_DOS_DATE;
+  else if (clamped > MAX_DOS_DATE) clamped = MAX_DOS_DATE;
+  const dosDate = (clamped.getDate() & 0x1f)
+    | (((clamped.getMonth() + 1) & 0x0f) << 5)
+    | (((clamped.getFullYear() - 1980) & 0x7f) << 9);
+  const dosTime = (Math.floor(clamped.getSeconds() / 2) & 0x1f)
+    | ((clamped.getMinutes() & 0x3f) << 5)
+    | ((clamped.getHours() & 0x1f) << 11);
+  return { dosDate, dosTime };
+}
+
+function writeUInt64LE(buffer: Buffer, value: number, offset: number) {
+  const low = value % 0x100000000;
+  const high = Math.floor(value / 0x100000000);
+  buffer.writeUInt32LE(low, offset);
+  buffer.writeUInt32LE(high, offset + 4);
+}
+
+function needsZip64(member: ArchiveMember) {
+  return member.uncompressedSize > ZIP64_LIMIT || member.compressedSize > ZIP64_LIMIT || member.offset > ZIP64_LIMIT;
+}
+
+function compressionMethod(member: ArchiveMember) {
+  return member.compressionLevel === 0 ? 0 : 8;
+}
+
+function flags(member: ArchiveMember) {
+  return member.isDirectory ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
+}
+
+function buildLocalFileHeader(member: ArchiveMember) {
+  const header = Buffer.allocUnsafe(LOCAL_FILE_HEADER_FIXED_SIZE + member.utf8Name.length);
+  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt16LE(VERSION_NEEDED_UTF8, 4);
+  header.writeUInt16LE(flags(member), 6);
+  header.writeUInt16LE(compressionMethod(member), 8);
+  header.writeUInt16LE(member.dosTime, 10);
+  header.writeUInt16LE(member.dosDate, 12);
+  header.writeUInt32LE(0, 14);
+  header.writeUInt32LE(0, 18);
+  header.writeUInt32LE(0, 22);
+  header.writeUInt16LE(member.utf8Name.length, 26);
+  header.writeUInt16LE(0, 28);
+  member.utf8Name.copy(header, LOCAL_FILE_HEADER_FIXED_SIZE);
+  return header;
+}
+
+function buildDataDescriptor(member: ArchiveMember) {
+  const { crc, compressedSize, uncompressedSize } = member;
+  if (!needsZip64(member)) {
+    const descriptor = Buffer.allocUnsafe(DATA_DESCRIPTOR_SIZE);
+    descriptor.writeUInt32LE(0x08074b50, 0);
+    descriptor.writeUInt32LE(crc, 4);
+    descriptor.writeUInt32LE(compressedSize, 8);
+    descriptor.writeUInt32LE(uncompressedSize, 12);
+    return descriptor;
+  }
+  const descriptor = Buffer.allocUnsafe(ZIP64_DATA_DESCRIPTOR_SIZE);
+  descriptor.writeUInt32LE(0x08074b50, 0);
+  descriptor.writeUInt32LE(crc, 4);
+  writeUInt64LE(descriptor, compressedSize, 8);
+  writeUInt64LE(descriptor, uncompressedSize, 16);
+  return descriptor;
+}
+
+function buildCentralDirectoryRecord(member: ArchiveMember) {
+  const useZip64 = needsZip64(member);
+  const extraLength = INFO_ZIP_UT_EXTRA_SIZE + (useZip64 ? ZIP64_EXTRA_SIZE : 0);
+  const buffer = Buffer.allocUnsafe(CENTRAL_DIRECTORY_RECORD_FIXED_SIZE + member.utf8Name.length + extraLength);
+  const versionNeeded = useZip64 ? VERSION_NEEDED_ZIP64 : VERSION_NEEDED_UTF8;
+
+  buffer.writeUInt32LE(0x02014b50, 0);
+  buffer.writeUInt16LE(VERSION_MADE_BY, 4);
+  buffer.writeUInt16LE(versionNeeded, 6);
+  buffer.writeUInt16LE(flags(member), 8);
+  buffer.writeUInt16LE(compressionMethod(member), 10);
+  buffer.writeUInt16LE(member.dosTime, 12);
+  buffer.writeUInt16LE(member.dosDate, 14);
+  buffer.writeUInt32LE(member.crc, 16);
+  buffer.writeUInt32LE(useZip64 ? 0xffffffff : member.compressedSize, 20);
+  buffer.writeUInt32LE(useZip64 ? 0xffffffff : member.uncompressedSize, 24);
+  buffer.writeUInt16LE(member.utf8Name.length, 28);
+  buffer.writeUInt16LE(extraLength, 30);
+  buffer.writeUInt16LE(0, 32);
+  buffer.writeUInt16LE(0, 34);
+  buffer.writeUInt16LE(0, 36);
+  buffer.writeUInt32LE(member.isDirectory ? DIRECTORY_EXTERNAL_ATTRIBUTES : FILE_EXTERNAL_ATTRIBUTES, 38);
+  buffer.writeUInt32LE(useZip64 ? 0xffffffff : member.offset, 42);
+
+  let offset = CENTRAL_DIRECTORY_RECORD_FIXED_SIZE;
+  member.utf8Name.copy(buffer, offset);
+  offset += member.utf8Name.length;
+
+  // Info-ZIP Universal Timestamp extra field ("UT")
+  buffer.writeUInt16LE(0x5455, offset);
+  buffer.writeUInt16LE(INFO_ZIP_UT_EXTRA_SIZE - 4, offset + 2);
+  buffer.writeUInt8(0x03, offset + 4);
+  let timestamp = Math.floor(member.mtime.getTime() / 1000);
+  if (timestamp < -0x80000000) timestamp = -0x80000000;
+  else if (timestamp > 0x7fffffff) timestamp = 0x7fffffff;
+  buffer.writeInt32LE(timestamp, offset + 5);
+  offset += INFO_ZIP_UT_EXTRA_SIZE;
+
+  if (useZip64) {
+    buffer.writeUInt16LE(0x0001, offset);
+    buffer.writeUInt16LE(ZIP64_EXTRA_SIZE - 4, offset + 2);
+    writeUInt64LE(buffer, member.uncompressedSize, offset + 4);
+    writeUInt64LE(buffer, member.compressedSize, offset + 12);
+    writeUInt64LE(buffer, member.offset, offset + 20);
+  }
+  return buffer;
+}
+
+function buildEndOfCentralDirectory(entryCount: number, centralDirectorySize: number, centralDirectoryOffset: number, zip64RecordOffset: number) {
+  const needZip64 = entryCount >= 0xffff || centralDirectorySize >= 0xffffffff || centralDirectoryOffset >= 0xffffffff;
+  const eocd = Buffer.allocUnsafe(EOCD_SIZE);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(needZip64 ? 0xffff : entryCount, 8);
+  eocd.writeUInt16LE(needZip64 ? 0xffff : entryCount, 10);
+  eocd.writeUInt32LE(needZip64 ? 0xffffffff : centralDirectorySize, 12);
+  eocd.writeUInt32LE(needZip64 ? 0xffffffff : centralDirectoryOffset, 16);
+  eocd.writeUInt16LE(0, 20);
+  if (!needZip64) return eocd;
+
+  const combined = Buffer.allocUnsafe(ZIP64_EOCD_SIZE + ZIP64_EOCDL_SIZE + EOCD_SIZE);
+  // ZIP64 End of Central Directory Record
+  combined.writeUInt32LE(0x06064b50, 0);
+  writeUInt64LE(combined, ZIP64_EOCD_SIZE - 12, 4);
+  combined.writeUInt16LE(VERSION_MADE_BY, 12);
+  combined.writeUInt16LE(VERSION_NEEDED_ZIP64, 14);
+  combined.writeUInt32LE(0, 16);
+  combined.writeUInt32LE(0, 20);
+  writeUInt64LE(combined, entryCount, 24);
+  writeUInt64LE(combined, entryCount, 32);
+  writeUInt64LE(combined, centralDirectorySize, 40);
+  writeUInt64LE(combined, centralDirectoryOffset, 48);
+
+  // ZIP64 End of Central Directory Locator
+  const locatorOffset = ZIP64_EOCD_SIZE;
+  combined.writeUInt32LE(0x07064b50, locatorOffset);
+  combined.writeUInt32LE(0, locatorOffset + 4);
+  writeUInt64LE(combined, zip64RecordOffset, locatorOffset + 8);
+  combined.writeUInt32LE(1, locatorOffset + 16);
+
+  eocd.copy(combined, ZIP64_EOCD_SIZE + ZIP64_EOCDL_SIZE);
+  return combined;
 }
 
 /**
@@ -63,55 +249,91 @@ export function createZipArchiveStream(
   openStream: (entry: FileArchiveEntry) => Promise<Readable> = async (entry) => (await openContainedReadStream(entry.sourcePath)).stream,
   options: ZipArchiveStreamOptions = {}
 ) {
-  const { ZipFile } = requireArchive("yazl") as typeof Yazl;
-  const zip = new ZipFile();
-  const output = zip.outputStream as Readable;
-  // yazl reports a failed member on the ZipFile itself and pipes member streams with `pipe`, which
-  // forwards neither the error nor the destruction. Nothing listened on either, so a node dropping
-  // mid-transfer raised an unhandled 'error' event and exited the panel process instead of failing
-  // the export. Route both onto the archive stream so the consumer's pipeline rejects with the cause.
-  zip.on("error", (error: Error) => {
-    if (!output.destroyed) output.destroy(error);
-  });
-  // Destroying the output (a client disconnect, a cancelled export) does not reach the member yazl
-  // is currently piping, which would otherwise sit paused holding its file handle or remote transfer.
-  const openMembers = new Set<Readable>();
-  output.once("close", () => {
-    for (const stream of openMembers) stream.destroy();
-    openMembers.clear();
-  });
-  for (const entry of entries) {
-    const archivePath = safeArchivePath(entry.archivePath);
-    const mtime = entry.modifiedAt ? new Date(entry.modifiedAt) : undefined;
-    if (entry.type === "directory") {
-      zip.addEmptyDirectory(archivePath, mtime && !Number.isNaN(mtime.getTime()) ? { mtime } : undefined);
-      continue;
+  const now = new Date();
+  const members: ArchiveMember[] = entries.map((entry) => {
+    const normalized = safeArchivePath(entry.archivePath);
+    const isDirectory = entry.type === "directory";
+    const metadataPath = isDirectory ? `${normalized}/` : normalized;
+    const utf8Name = Buffer.from(metadataPath, "utf8");
+    if (utf8Name.length > 0xffff) {
+      throw new Error(`Archive path is too long: ${metadataPath}`);
     }
-    zip.addReadStreamLazy(
-      archivePath,
-      {
-        ...(mtime && !Number.isNaN(mtime.getTime()) ? { mtime } : {}),
-        ...compressionOptions(entry, options),
-        ...(options.sizesMayChange ? {} : { size: entry.size })
-      },
-      (callback) => {
-        openStream(entry)
-          .then((stream) => {
-            // An earlier member already failed the archive; opening this one further would strand a
-            // remote transfer that nothing will ever read.
-            if (output.destroyed) {
-              stream.destroy();
-              return;
-            }
-            stream.once("error", (error: Error) => zip.emit("error", error));
-            openMembers.add(stream);
-            stream.once("close", () => openMembers.delete(stream));
-            callback(null, stream);
-          })
-          .catch((error) => callback(error, Readable.from([])));
+    const parsedMtime = entry.modifiedAt ? new Date(entry.modifiedAt) : undefined;
+    const mtime = parsedMtime && !Number.isNaN(parsedMtime.getTime()) ? parsedMtime : now;
+    const { dosDate, dosTime } = dateToDosDateTime(mtime);
+    return {
+      entry,
+      utf8Name,
+      isDirectory,
+      compressionLevel: resolveCompressionLevel(entry, options),
+      mtime,
+      dosDate,
+      dosTime,
+      expectedSize: options.sizesMayChange ? undefined : entry.size,
+      crc: 0,
+      compressedSize: 0,
+      uncompressedSize: 0,
+      offset: 0
+    };
+  });
+
+  const { onInputBytes } = options;
+  const output = new PassThrough({ highWaterMark: bulkStreamHighWaterMark });
+  let source: Readable | undefined;
+  output.once("close", () => source?.destroy());
+
+  async function* archive() {
+    let written = 0;
+    const count = (chunk: Buffer) => {
+      written += chunk.byteLength;
+      return chunk;
+    };
+
+    for (const member of members) {
+      member.offset = written;
+      yield count(buildLocalFileHeader(member));
+      if (member.isDirectory) continue;
+
+      source = await openStream(member.entry);
+      // Unhandled, a member failing outside the loops below would exit the process.
+      source.on("error", () => undefined);
+      if (output.destroyed) {
+        source.destroy();
+        return;
       }
-    );
+      const measured = async function* (chunks: AsyncIterable<Buffer | string>) {
+        for await (const raw of chunks) {
+          const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+          member.crc = crc32(chunk, member.crc);
+          member.uncompressedSize += chunk.byteLength;
+          onInputBytes?.(chunk.byteLength);
+          yield chunk;
+        }
+      };
+      let body: AsyncIterable<Buffer> = measured(source);
+      if (member.compressionLevel !== 0) {
+        const deflate = createDeflateRaw({ level: member.compressionLevel, chunkSize: bulkStreamHighWaterMark });
+        pipeline(source, measured, deflate).catch(() => undefined);
+        body = deflate;
+      }
+      for await (const chunk of body) {
+        member.compressedSize += chunk.byteLength;
+        yield count(chunk);
+      }
+      if (member.expectedSize !== undefined && member.uncompressedSize !== member.expectedSize) {
+        throw new Error("file data stream has unexpected number of bytes");
+      }
+      yield count(buildDataDescriptor(member));
+    }
+
+    const centralDirectoryOffset = written;
+    for (let index = 0; index < members.length; index += 1000) {
+      yield count(Buffer.concat(members.slice(index, index + 1000).map(buildCentralDirectoryRecord)));
+    }
+    yield buildEndOfCentralDirectory(members.length, written - centralDirectoryOffset, centralDirectoryOffset, written);
   }
-  zip.end();
-  return output;
+
+  // The pipeline destroys `output` with the cause, which is where the consumer sees it.
+  pipeline(archive, output).catch(() => undefined);
+  return output as Readable;
 }

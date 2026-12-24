@@ -12,10 +12,14 @@ type ObservationInput = {
   queryServer?: typeof queryMinecraftServer;
 };
 
+const digitsOnlyPattern = /^\d+$/;
+
 function configuredMaxPlayers(props: Record<string, string>) {
   const value = props["max-players"];
-  if (!value || !/^\d+$/.test(value.trim())) return null;
-  const parsed = Number(value);
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!digitsOnlyPattern.test(trimmed)) return null;
+  const parsed = Number(trimmed);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
@@ -78,16 +82,28 @@ export async function readMinecraftPlayerObservation(input: ObservationInput): P
   }
   const queryServer = input.queryServer ?? queryMinecraftServer;
   let lastError: unknown;
-  const deduplicated = [input.endpoint, ...(input.fallbackEndpoints ?? [])]
-    .filter((endpoint, index, candidates): endpoint is MinecraftQueryEndpoint => Boolean(endpoint)
-      && candidates.findIndex((candidate) => candidate?.host === endpoint?.host && candidate?.port === endpoint?.port) === index);
+  const seenKeys = new Set<string>();
+  const endpoints: MinecraftQueryEndpoint[] = [];
   const preferredKey = preferredEndpointByInstance.get(instanceId);
-  const endpoints = preferredKey
-    ? [
-        ...deduplicated.filter((endpoint) => endpointKey(endpoint) === preferredKey),
-        ...deduplicated.filter((endpoint) => endpointKey(endpoint) !== preferredKey)
-      ]
-    : deduplicated;
+  let preferredIndex = -1;
+  const addEndpoint = (candidate: MinecraftQueryEndpoint | null | undefined) => {
+    if (!candidate) return;
+    const key = endpointKey(candidate);
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    if (preferredKey && key === preferredKey) preferredIndex = endpoints.length;
+    endpoints.push(candidate);
+  };
+  addEndpoint(input.endpoint);
+  if (input.fallbackEndpoints) {
+    for (let index = 0; index < input.fallbackEndpoints.length; index += 1) {
+      addEndpoint(input.fallbackEndpoints[index]);
+    }
+  }
+  if (preferredIndex > 0) {
+    const [preferred] = endpoints.splice(preferredIndex, 1);
+    endpoints.unshift(preferred);
+  }
   for (const endpoint of endpoints) {
     try {
       const result = await queryServer(endpoint.host, endpoint.port);

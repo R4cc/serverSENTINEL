@@ -8,6 +8,7 @@ import type {
   ServerTimelineResponse
 } from "../types";
 import { groupNearbyRepeatedEvents } from "../utils/serverEvents";
+import { sameJsonValue } from "../utils/deepEqual";
 import { EChartsCanvas, type TimelineDataZoomEvent } from "./EChartsCanvas";
 import { EventIcon, ScheduleEventIcon } from "./EventIcon";
 import {
@@ -108,6 +109,8 @@ type TimelineActiveScheduleRange = {
 const visibleActiveScheduleLimit = 4;
 const activeScheduleRowHeight = 32;
 const activeScheduleRowGap = 6;
+const timelineIdCollator = new Intl.Collator();
+const timelinePlayerNameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 export function timelineActiveScheduleRanges(
   markers: TimelineMarker[],
@@ -122,7 +125,7 @@ export function timelineActiveScheduleRanges(
 
   return markers
     .filter((marker) => marker.schedule?.kind === "active" && marker.occurredAt <= visibleEnd)
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id))
+    .sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id))
     .map((marker) => {
       const clippedStart = marker.occurredAt < from;
       const clippedEnd = now > to;
@@ -309,8 +312,8 @@ export function timelinePlayerRows(data: ServerTimelineResponse | null, viewport
     rows.set(key, row);
   }
   return [...rows.values()]
-    .map((row) => ({ ...row, sessions: row.sessions.sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id)) }))
-    .sort((left, right) => Number(right.online) - Number(left.online) || left.player.localeCompare(right.player, undefined, { sensitivity: "base" }));
+    .map((row) => ({ ...row, sessions: row.sessions.sort((left, right) => left.startedAt - right.startedAt || timelineIdCollator.compare(left.id, right.id)) }))
+    .sort((left, right) => Number(right.online) - Number(left.online) || timelinePlayerNameCollator.compare(left.player, right.player));
 }
 
 const timelineLifecycleEventTypes = new Set<ServerTimelineEvent["eventType"]>([
@@ -325,7 +328,7 @@ export function timelineMarkers(data: ServerTimelineResponse | null): TimelineMa
   const eventMarkers: TimelineMarker[] = [];
   const events = data.events
     .filter((event) => timelineLifecycleEventTypes.has(event.eventType))
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+    .sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id));
   const repeatedGroups = groupNearbyRepeatedEvents(events, (event) => event.occurredAt);
   for (let index = 0; index < repeatedGroups.length; index += 1) {
     const repeated = repeatedGroups[index];
@@ -381,7 +384,7 @@ export function timelineMarkers(data: ServerTimelineResponse | null): TimelineMa
       tone: "automation" as const,
       schedule
     }))
-  ].sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+  ].sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id));
 }
 
 export function clusterTimelineMarkers(markers: TimelineMarker[], from: number, to: number, slots = 24): MarkerCluster[] {
@@ -389,7 +392,7 @@ export function clusterTimelineMarkers(markers: TimelineMarker[], from: number, 
   const bucketMs = Math.max(1, (to - from) / slots);
   const visible = markers
     .filter((marker) => marker.occurredAt >= from && marker.occurredAt <= to)
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+    .sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id));
   const groups: TimelineMarker[][] = [];
   for (const marker of visible) {
     const current = groups.at(-1);
@@ -500,7 +503,7 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
       measurements.pop();
       const slots = cluster.slotCount;
       current = measure(buildMarkerCluster(
-        [...previous.cluster.markers, ...current.cluster.markers].sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id)),
+        [...previous.cluster.markers, ...current.cluster.markers].sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id)),
         from,
         Math.max(1, (to - from) / slots),
         slots
@@ -556,6 +559,7 @@ export function mergeTimelineResponses(current: ServerTimelineResponse, incoming
     ...incomingOnlinePlayers,
     ...(incoming.playerActivity?.sessions.map((session) => session.player.trim().toLocaleLowerCase()) ?? [])
   ]);
+  const incomingSessionIds = new Set(incoming.playerActivity?.sessions.map((session) => session.id) ?? []);
   const playerActivity = incoming.playerActivity || current.playerActivity
     ? {
         ...(current.playerActivity ?? { snapshotState: "unavailable" as const, onlineNames: [], sessions: [] }),
@@ -569,11 +573,11 @@ export function mergeTimelineResponses(current: ServerTimelineResponse, incoming
             const overlapsIncoming = session.startedAt <= incoming.to
               && (session.endedAt ?? Number.POSITIVE_INFINITY) >= incoming.from;
             if (incomingActivityPlayers.has(key) && overlapsIncoming) return false;
-            return !incoming.playerActivity.sessions.some((candidate) => candidate.id === session.id);
+            return !incomingSessionIds.has(session.id);
           })
         ], (session) => session.id)
           .filter((session) => session.startedAt <= to && (session.endedAt ?? Number.POSITIVE_INFINITY) >= from)
-          .sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id))
+          .sort((left, right) => left.startedAt - right.startedAt || timelineIdCollator.compare(left.id, right.id))
       }
     : undefined;
   return {
@@ -646,7 +650,7 @@ function useTimelinePresentation(panelRef: React.RefObject<HTMLElement | null>) 
     if (!panel) return;
     const update = () => {
       const next = readTimelinePalette(panel);
-      setPalette((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+      setPalette((current) => sameJsonValue(current, next) ? current : next);
     };
     // Only the theme classes move these colours. Watching `style` as well meant every write of
     // --visual-viewport-height on :root — one per visual-viewport scroll frame on mobile — ran a
@@ -876,6 +880,8 @@ export function ServerTimeline({
   const requestIdRef = useRef(0);
   const navigationTimerRef = useRef<number | undefined>(undefined);
   const hoverFrameRef = useRef<number | undefined>(undefined);
+  const hoverTooltipPinnedRef = useRef(false);
+  hoverTooltipPinnedRef.current = Boolean(hoverTooltip?.pinned);
   const palette = useTimelinePresentation(panelRef);
   const navigationPendingRef = useRef(false);
   const headVersion = playerHeadVersion(clockNow);
@@ -1035,7 +1041,7 @@ export function ServerTimeline({
     if (!rail) return;
     const updateWidth = () => {
       const width = rail.getBoundingClientRect().width;
-      if (width > 0) setAnnotationRailWidth(width);
+      if (width > 0) setAnnotationRailWidth((current) => Math.abs(current - width) < 0.5 ? current : width);
     };
     const observer = new ResizeObserver(updateWidth);
     observer.observe(rail);
@@ -1048,7 +1054,7 @@ export function ServerTimeline({
     if (!element) return;
     const updateWidth = () => {
       const width = element.getBoundingClientRect().width;
-      if (width > 0) setVisualizationWidth(width);
+      if (width > 0) setVisualizationWidth((current) => Math.abs(current - width) < 0.5 ? current : width);
     };
     const observer = new ResizeObserver(updateWidth);
     observer.observe(element);
@@ -1222,7 +1228,7 @@ export function ServerTimeline({
   }, []);
 
   const handleChartPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (hoverTooltip?.pinned) return;
+    if (hoverTooltipPinnedRef.current) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const plotWidth = rect.width - metricGrid.left - metricGrid.right;
@@ -1244,7 +1250,7 @@ export function ServerTimeline({
         pinned: false
       });
     });
-  }, [clusters, data?.samples, enabled, formatDate, hideHoverTooltip, hoverTooltip?.pinned, metricGrid, viewport]);
+  }, [clusters, data?.samples, enabled, formatDate, hideHoverTooltip, metricGrid, viewport]);
 
   const pinHoverTooltip = useCallback(() => {
     setHoverTooltip((current) => current ? { ...current, pinned: !current.pinned } : current);
@@ -1588,7 +1594,7 @@ function metricBandTone(key: string, series: readonly SeriesKey[]) {
   return series[0] === "networkTxBytesPerSecond" ? "network-out" : "network";
 }
 
-function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKeys: readonly SeriesKey[]; viewport: TimelineWindow }) {
+const MetricBandSummary = memo(function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKeys: readonly SeriesKey[]; viewport: TimelineWindow }) {
   if (seriesKeys.length === 1) return <SingleMetricBandSummary samples={samples} seriesKey={seriesKeys[0]} viewport={viewport} />;
   // Several series share the band (Network In and Out): name each latest value instead of showing
   // the first series under the band's generic heading.
@@ -1597,7 +1603,7 @@ function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerT
       {seriesKeys.map((seriesKey) => <MetricBandSeriesLatest key={seriesKey} samples={samples} seriesKey={seriesKey} viewport={viewport} />)}
     </span>
   );
-}
+});
 
 function MetricBandSeriesLatest({ samples, seriesKey, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKey: SeriesKey; viewport: TimelineWindow }) {
   const summary = useMemo(() => timelineMetricSummary(samples ?? [], seriesKey, viewport), [samples, seriesKey, viewport]);

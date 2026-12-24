@@ -123,7 +123,13 @@ export function validateDockerImageName(image: unknown) {
 
 export function optionalBoundedInteger(value: unknown, fieldName: string, min: number, max: number) {
   if (value === undefined) return undefined;
-  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value : "";
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value < 0 || value < min || value > max) {
+      badRequest(`${fieldName} must be a whole number between ${min} and ${max}`);
+    }
+    return value === 0 ? 0 : value;
+  }
+  const text = typeof value === "string" ? value : "";
   if (!/^\d+$/.test(text)) {
     badRequest(`${fieldName} must be a whole number between ${min} and ${max}`);
   }

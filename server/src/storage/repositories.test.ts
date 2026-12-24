@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ROLE_PRESETS } from "../permissions.js";
 import type { ManagedNode, StoredUser } from "../types.js";
 import { openStorageDatabase, type StorageDatabase } from "./database.js";
@@ -199,5 +199,41 @@ describe("SQLite repositories", () => {
     expect(nodes.list()[0].name).toBe(payload);
     expect(settings.get().modrinthApiKey).toBe(payload);
     expect(storage.connection.prepare("SELECT COUNT(*) AS count FROM users").get()).toEqual({ count: 1 });
+  });
+
+  it("reuses prepared statements across repeated hot-path reads and refreshes row memoization on mutation", async () => {
+    const storage = await createStorage();
+    const users = new UsersRepository(storage);
+    const sessions = new SessionsRepository(storage);
+    const settings = new SettingsRepository(storage);
+    const admin = storedUser();
+    users.createFirst(admin, { id: "hot-session", userId: admin.id, createdAt: "2026-01-01T00:00:00.000Z" });
+    storage.setMetadata("hot-key", "v1");
+
+    // Warm each prepared statement once.
+    expect(sessions.find("hot-session")).toEqual({ id: "hot-session", userId: admin.id, createdAt: "2026-01-01T00:00:00.000Z" });
+    expect(users.findById(admin.id)).toEqual(admin);
+    expect(storage.metadata("hot-key")).toBe("v1");
+    expect(settings.get().playerHeadsEnabled).toBe(false);
+
+    const prepareSpy = vi.spyOn(storage.connection, "prepare");
+    for (let i = 0; i < 20; i += 1) {
+      expect(sessions.find("hot-session")?.userId).toBe(admin.id);
+      expect(users.findById(admin.id)?.username).toBe("admin");
+      expect(storage.metadata("hot-key")).toBe("v1");
+      expect(settings.get().playerHeadsEnabled).toBe(false);
+    }
+    expect(prepareSpy).not.toHaveBeenCalled();
+
+    // Direct SQL mutation on users is observed immediately despite row memoization.
+    storage.connection.prepare("UPDATE users SET username = 'renamed-admin', updated_at = '2026-02-01T00:00:00.000Z' WHERE id = ?").run(admin.id);
+    expect(users.findById(admin.id)?.username).toBe("renamed-admin");
+
+    // Settings read-through cache refreshes on mutation and isolates caller mutations.
+    const snapshot = settings.get();
+    snapshot.playerHeadsEnabled = true;
+    expect(settings.get().playerHeadsEnabled).toBe(false);
+    settings.setPlayerHeadsEnabled(true);
+    expect(settings.get().playerHeadsEnabled).toBe(true);
   });
 });

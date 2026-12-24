@@ -6,7 +6,7 @@ import type { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { terminalPreferenceOptions, type ConsoleFontSize, type ConsoleScrollback } from "../features/settings/settingsPreferences";
-import type { ConsoleLine } from "../types";
+import type { ConsoleLogStore } from "../utils/consolePipeline";
 import { ConsoleTerminalWriter } from "../utils/consoleTerminalWriter";
 import { consumeTerminalTouchScroll, terminalViewportAtBottom } from "../utils/minecraftTerminal";
 import { loadTerminalRenderer } from "./terminalResources";
@@ -19,9 +19,8 @@ export type TerminalSelection = {
 
 type MinecraftTerminalProps = {
   snapshotReady: boolean;
-  entries: ConsoleLine[];
-  /** Changes when the console was replaced rather than extended, which is the cue to clear. */
-  generation: number;
+  /** Imperative log store that delivers appends and generation resets without re-rendering React. */
+  logStore: ConsoleLogStore;
   fontSize: ConsoleFontSize;
   scrollback: ConsoleScrollback;
   /**
@@ -39,7 +38,7 @@ type TerminalTheme = ReturnType<typeof terminalTheme>;
  * {@link ../components/ConsolePrompt} — which leaves this with nothing to draw but the workload's
  * output, and nothing to redraw at all.
  */
-export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, generation, snapshotReady, fontSize, scrollback, onSelectionChange }: MinecraftTerminalProps) {
+export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, snapshotReady, fontSize, scrollback, onSelectionChange }: MinecraftTerminalProps) {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -47,16 +46,14 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, gene
   const fitRef = useRef<() => void>(() => {});
   const initialRenderCompleteRef = useRef(false);
   const writerRef = useRef<ConsoleTerminalWriter | null>(null);
-  const writtenGenerationRef = useRef(generation);
-  const entriesRef = useRef(entries);
+  const writtenGenerationRef = useRef(logStore.generation);
+  const logStoreRef = useRef(logStore);
   const snapshotReadyRef = useRef(snapshotReady);
-  const generationRef = useRef(generation);
   const appliedThemeRef = useRef<TerminalTheme | null>(null);
   const [newOutputAvailable, setNewOutputAvailable] = useState(false);
 
-  entriesRef.current = entries;
+  logStoreRef.current = logStore;
   snapshotReadyRef.current = snapshotReady;
-  generationRef.current = generation;
   selectionListenerRef.current = onSelectionChange;
 
   useEffect(() => {
@@ -102,19 +99,19 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, gene
     container.addEventListener("touchstart", handleViewportInteraction, { passive: true, capture: true });
     container.addEventListener("pointerdown", handleViewportInteraction, { passive: true, capture: true });
     const writer = new ConsoleTerminalWriter(terminal, (replaced, completedGeneration) => {
-      // React may already have committed a replacement whose passive effect has not run yet.
-      if (generationRef.current !== completedGeneration) return;
+      // A newer replacement may already have been published before this write settled.
+      if (logStoreRef.current.generation !== completedGeneration) return;
       if (replaced || resizeFollowInteraction === viewportInteraction) terminal.scrollToBottom();
       else if (!terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY)) setNewOutputAvailable(true);
       // A write callback means parsed, not painted. Reveal on the final renderer frame,
       // so users never see the intermediate rows of a large snapshot.
       if (shellRef.current?.classList.contains("initializing")) {
-        const generationAtReveal = generationRef.current;
+        const generationAtReveal = logStoreRef.current.generation;
         revealListener?.dispose();
         revealListener = terminal.onRender(() => {
           revealListener?.dispose();
           revealListener = null;
-          if (generationRef.current === generationAtReveal) shellRef.current?.classList.remove("initializing");
+          if (logStoreRef.current.generation === generationAtReveal) shellRef.current?.classList.remove("initializing");
         });
         terminal.refresh(0, terminal.rows - 1);
       }
@@ -246,8 +243,9 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, gene
         if (terminalDisposed || !snapshotReadyRef.current || !fit()) return;
         initialized = true;
         initialRenderCompleteRef.current = true;
-        writtenGenerationRef.current = generationRef.current;
-        writer.update(entriesRef.current, generationRef.current);
+        const store = logStoreRef.current;
+        writtenGenerationRef.current = store.generation;
+        writer.update(store, store.generation);
       });
     };
 
@@ -357,15 +355,20 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, gene
   }, [scrollback]);
 
   useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal || !initialRenderCompleteRef.current) return;
-    const wasAtBottom = terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
-    const replaced = writtenGenerationRef.current !== generation;
-    writtenGenerationRef.current = generation;
-    const changed = writerRef.current?.update(entries, generation);
-    if (replaced) setNewOutputAvailable(false);
-    else if (changed && !wasAtBottom) setNewOutputAvailable(true);
-  }, [entries, generation]);
+    const syncStore = () => {
+      const terminal = terminalRef.current;
+      if (!terminal || !initialRenderCompleteRef.current) return;
+      const wasAtBottom = terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+      const generation = logStore.generation;
+      const replaced = writtenGenerationRef.current !== generation;
+      writtenGenerationRef.current = generation;
+      const changed = writerRef.current?.update(logStore, generation);
+      if (replaced) setNewOutputAvailable(false);
+      else if (changed && !wasAtBottom) setNewOutputAvailable(true);
+    };
+    syncStore();
+    return logStore.subscribe(syncStore);
+  }, [logStore]);
 
   function jumpToBottom() {
     terminalRef.current?.scrollToBottom();

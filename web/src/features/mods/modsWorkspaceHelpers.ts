@@ -5,11 +5,14 @@ import { validateJarFilename } from "../../utils/validation";
 type ModUploadCandidate = Pick<File, "name" | "size">;
 type ModUploadSelection = { kind: "cancelled" } | { kind: "error"; message: string } | { kind: "ready"; file: ModUploadCandidate };
 
+const modNameCollator = new Intl.Collator();
+
 export function filterInstalledMods(mods: InstalledMod[], query: string) {
   const normalized = query.trim().toLowerCase();
-  return [...mods]
-    .filter((mod) => !normalized || `${mod.displayName} ${mod.filename} ${mod.description || ""}`.toLowerCase().includes(normalized))
-    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const filtered = normalized
+    ? mods.filter((mod) => `${mod.displayName} ${mod.filename} ${mod.description || ""}`.toLowerCase().includes(normalized))
+    : [...mods];
+  return filtered.sort((a, b) => modNameCollator.compare(a.displayName, b.displayName));
 }
 
 export function validateModUploadSelection(file: ModUploadCandidate | undefined, installedMods: InstalledMod[], terminology: ManagedContentTerminology = fabricContentTerminology): ModUploadSelection {

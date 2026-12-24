@@ -39,6 +39,18 @@ export type VersionSwitchContentContext = {
 };
 
 const maxDependencyPasses = 8;
+const dependencyLookupConcurrency = 4;
+
+async function runWithBoundedConcurrency<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>) {
+  if (items.length === 0) return;
+  let cursor = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      await worker(item);
+    }
+  }));
+}
 
 /**
  * The channel a jar is switched within. The stored preference defaults to release, but a jar that
@@ -159,48 +171,91 @@ export async function planVersionSwitchContent(
 
   // Required dependencies: a kept or updated mod may need a project that is being disabled, or a
   // new version may require one that is not installed. Disabling cascades, so repeat until stable.
+  const installedByProject = new Map<string, VersionSwitchContentEntry>();
+  for (const entry of entries) {
+    if (entry.projectId && entry.action !== "install" && !installedByProject.has(entry.projectId)) {
+      installedByProject.set(entry.projectId, entry);
+    }
+  }
+  const cachedRequiredIds = new Map<ModrinthVersion, string[]>();
+  const requiredIdsFor = (entry: VersionSwitchContentEntry) => {
+    const version = resultingVersion.get(entry);
+    if (!version) return [];
+    let ids = cachedRequiredIds.get(version);
+    if (!ids) {
+      ids = requiredProjectIds(version);
+      cachedRequiredIds.set(version, ids);
+    }
+    return ids;
+  };
+
   const installs = new Map<string, VersionSwitchContentEntry>();
+  const removedInstalls = new Set<VersionSwitchContentEntry>();
   const unavailable = new Set<string>();
   /** Disabled because of a dependency: which project, and whether it is installed. */
   const blockedBy = new Map<VersionSwitchContentEntry, { projectId: string; installed?: VersionSwitchContentEntry }>();
-  const addInstall = async (projectId: string) => {
-    if (installs.has(projectId)) return true;
-    if (unavailable.has(projectId)) return false;
-    let dependency: ModrinthVersion | undefined;
-    try { dependency = await lookups.latestForTarget(projectId, "release"); } catch { dependency = undefined; }
-    const file = modrinthJarFile(dependency);
-    if (!dependency || !file) {
-      unavailable.add(projectId);
-      return false;
+  const resolveMissingInstalls = async (projectIds: readonly string[]) => {
+    const resolved = new Map<string, ModrinthVersion | undefined>();
+    await runWithBoundedConcurrency(projectIds, dependencyLookupConcurrency, async (projectId) => {
+      try {
+        resolved.set(projectId, await lookups.latestForTarget(projectId, "release"));
+      } catch {
+        resolved.set(projectId, undefined);
+      }
+    });
+    for (const projectId of projectIds) {
+      if (installs.has(projectId) || unavailable.has(projectId)) continue;
+      const dependency = resolved.get(projectId);
+      const file = modrinthJarFile(dependency);
+      if (!dependency || !file) {
+        unavailable.add(projectId);
+        continue;
+      }
+      const install: VersionSwitchContentEntry = {
+        filename: file.filename,
+        displayName: projectId,
+        projectId,
+        enabled: true,
+        action: "install",
+        targetVersion: dependency.version_number,
+        targetVersionId: dependency.id,
+        targetFilename: file.filename,
+        reason: `Newly required for ${target}.`,
+        requiredBy: []
+      };
+      entries.push(install);
+      installs.set(projectId, install);
+      resultingVersion.set(install, dependency);
     }
-    const install: VersionSwitchContentEntry = {
-      filename: file.filename,
-      displayName: projectId,
-      projectId,
-      enabled: true,
-      action: "install",
-      targetVersion: dependency.version_number,
-      targetVersionId: dependency.id,
-      targetFilename: file.filename,
-      reason: `Newly required for ${target}.`,
-      requiredBy: []
-    };
-    entries.push(install);
-    installs.set(projectId, install);
-    resultingVersion.set(install, dependency);
-    return true;
   };
   for (let pass = 0; pass < maxDependencyPasses; pass += 1) {
     let changed = false;
-    const enabledProjects = new Set(entries.filter(enabledAfter).flatMap((entry) => entry.projectId ? [entry.projectId] : []));
-    for (const entry of [...entries]) {
+    const currentEntries = entries.filter((entry) => !removedInstalls.has(entry));
+    const enabledProjects = new Set<string>();
+    for (const entry of currentEntries) {
+      if (enabledAfter(entry) && entry.projectId) enabledProjects.add(entry.projectId);
+    }
+    // Prefetch all newly discovered missing dependencies for this pass in parallel.
+    const toLookup = new Set<string>();
+    for (const entry of currentEntries) {
       if (!enabledAfter(entry)) continue;
-      for (const projectId of requiredProjectIds(resultingVersion.get(entry))) {
+      for (const projectId of requiredIdsFor(entry)) {
+        if (enabledProjects.has(projectId) || installs.has(projectId) || unavailable.has(projectId)) continue;
+        if (installedByProject.has(projectId)) continue;
+        toLookup.add(projectId);
+      }
+    }
+    if (toLookup.size > 0) {
+      await resolveMissingInstalls([...toLookup]);
+    }
+    for (const entry of currentEntries) {
+      if (removedInstalls.has(entry) || !enabledAfter(entry)) continue;
+      for (const projectId of requiredIdsFor(entry)) {
         if (enabledProjects.has(projectId)) continue;
-        const installedEntry = entries.find((candidate) => candidate.projectId === projectId && candidate.action !== "install");
+        const installedEntry = installedByProject.get(projectId);
         // Already disabled by its owner before the switch: the switch does not make that worse.
         if (installedEntry && !installedEntry.enabled) continue;
-        if (!installedEntry && await addInstall(projectId)) {
+        if (!installedEntry && installs.has(projectId)) {
           enabledProjects.add(projectId);
           changed = true;
           continue;
@@ -208,7 +263,7 @@ export async function planVersionSwitchContent(
         if (entry.action === "install") {
           // A new dependency that cannot be satisfied itself is not installed; whatever needed it
           // is disabled on the next pass.
-          entries.splice(entries.indexOf(entry), 1);
+          removedInstalls.add(entry);
           installs.delete(entry.projectId!);
           unavailable.add(entry.projectId!);
           enabledProjects.delete(entry.projectId!);
@@ -228,13 +283,20 @@ export async function planVersionSwitchContent(
     if (!changed) break;
   }
 
-  // Record who needs each new dependency; drop any whose dependents all ended up disabled.
-  for (const install of installs.values()) {
-    install.requiredBy = entries
-      .filter((entry) => enabledAfter(entry) && entry !== install && requiredProjectIds(resultingVersion.get(entry)).includes(install.projectId!))
-      .map((entry) => entry.displayName);
+  // Record who needs each new dependency in one pass; drop any whose dependents all ended up disabled.
+  if (installs.size > 0) {
+    for (const install of installs.values()) install.requiredBy = [];
+    for (const entry of entries) {
+      if (removedInstalls.has(entry) || !enabledAfter(entry)) continue;
+      for (const depProjectId of requiredIdsFor(entry)) {
+        const install = installs.get(depProjectId);
+        if (install && entry !== install && !install.requiredBy!.includes(entry.displayName)) {
+          install.requiredBy!.push(entry.displayName);
+        }
+      }
+    }
   }
-  const pruned = entries.filter((entry) => entry.action !== "install" || (entry.requiredBy?.length ?? 0) > 0);
+  const pruned = entries.filter((entry) => !removedInstalls.has(entry) && (entry.action !== "install" || (entry.requiredBy?.length ?? 0) > 0));
 
   const projectIds = [...new Set([
     ...pruned.flatMap((entry) => entry.projectId ? [entry.projectId] : []),
