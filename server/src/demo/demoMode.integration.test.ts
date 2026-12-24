@@ -160,6 +160,15 @@ describe("demo-mode startup and authentication", { concurrent: false }, () => {
   it("migrates a clean database, seeds the documented user before readiness, and grants all page permissions", async () => {
     const instance = await startDemo();
     await login(instance);
+    const signIn = await fetch(`${instance.baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { ...requestHeaders(instance.baseUrl), "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "demo", password: "demo" })
+    });
+    const cookie = signIn.headers.get("set-cookie")?.split(";", 1)[0];
+    for (const path of ["/api/users", "/%61pi/users"]) {
+      expect((await fetch(`${instance.baseUrl}${path}`, { headers: requestHeaders(instance.baseUrl, cookie) })).status, path).toBe(403);
+    }
 
     const database = new Database(join(instance.dataDir, "serversentinel.sqlite"), { readonly: true });
     try {
