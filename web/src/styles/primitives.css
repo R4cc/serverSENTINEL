@@ -627,12 +627,11 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   to { transform: translateX(100%); }
 }
 
-.authLoadingSkeleton { min-height: 420px; }
 .authSkeletonTitle { width: 190px; height: 24px; }
-.authSkeletonFields { display: grid; gap: var(--space-2); margin-top: var(--space-5); }
+.authSkeletonFields { display: grid; gap: var(--space-2); }
 .authSkeletonLabel { width: 80px; height: 12px; margin-top: var(--space-2); }
-.authSkeletonInput { width: 100%; height: 42px; }
-.authSkeletonButton { width: 100%; height: 42px; margin-top: var(--space-3); }
+.authSkeletonInput { width: 100%; height: var(--control-input-height); }
+.authSkeletonButton { width: 100%; height: var(--control-height); margin-top: var(--space-3); }
 .applicationLoadingSkeleton { width: 100%; min-height: min(560px, calc(100vh - 238px)); overflow: auto; }
 .workspaceServerPage > .tabPage.applicationLoadingSkeleton { flex: 1 1 0; height: auto; min-height: 0; overflow: auto; }
 .activeServerStripLoadingSkeleton { min-height: 74px; }
@@ -640,7 +639,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .activeServerStripLoadingSkeleton .serverStripLoadingTitle { width: min(180px, 48vw); height: 16px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingBadge { width: 64px; height: 22px; border-radius: 999px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingMeta { width: min(240px, 54vw); height: 11px; }
-.activeServerStripLoadingSkeleton .serverStripLoadingButton { display: block; width: 86px; height: var(--control-height); }
+.activeServerStripLoadingSkeleton .serverStripLoadingButton { width: 108px; height: var(--control-height); }
 .activeServerStripLoadingSkeleton .serverStripLoadingIconButton { display: block; width: var(--control-height); height: var(--control-height); }
 .featurePageLoadingSkeleton { width: 100%; min-height: min(560px, calc(100vh - 238px)); align-content: stretch; }
 .applicationSkeletonSummary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); }
@@ -651,12 +650,12 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   gap: var(--space-3);
   height: 82px;
   padding: var(--space-3);
-  border: var(--border-strong) solid var(--border);
+  border: var(--border-subtle) solid var(--border-panel);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
-.applicationSkeletonWideTile { display: none; }
-.applicationSkeletonPanel { display: grid; align-content: start; gap: var(--space-3); min-height: 320px; border: var(--border-strong) solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--surface); }
+.applicationSkeletonTile.applicationSkeletonWideTile { display: none; }
+.applicationSkeletonPanel { display: grid; align-content: start; gap: var(--space-3); min-height: 320px; border: var(--border-subtle) solid var(--border-panel); border-radius: var(--radius-md); padding: var(--space-4); background: var(--surface-raised); }
 .applicationSkeletonHeading { width: min(240px, 45%); height: 22px; margin-bottom: var(--space-2); }
 .applicationSkeletonRow { height: 42px; }
 .applicationSkeletonButton { width: 116px; height: var(--control-height); }
@@ -795,12 +794,13 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 
 @media (min-width: 981px) {
   .applicationSkeletonSummary { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .applicationSkeletonWideTile { display: block; }
+  .applicationSkeletonTile.applicationSkeletonWideTile { display: grid; }
+  .applicationOverviewPanelGrid > .applicationOverviewTimelinePanel { min-height: 720px; }
+  .applicationOverviewPlayersPanel { display: none; }
   .applicationOverviewPanelGrid {
     grid-template-areas:
       "timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline"
-      "players players players players players mods mods mods mods mods mods mods"
-      "players players players players players automation automation automation automation automation automation automation"
+      "mods mods mods mods mods mods automation automation automation automation automation automation"
       "events events events events events events events events events events events events";
   }
 }
