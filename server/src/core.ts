@@ -52,39 +52,95 @@ function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string)
   return target;
 }
 
-async function realServerDir(server: ServerPathScope) {
-  try {
-    if ((await lstat(server.serverDir)).isSymbolicLink()) {
-      throw pathSafetyError("Managed server root cannot be a symbolic link", "ELOOP");
+export const bulkStreamHighWaterMark = 256 * 1024;
+
+const nameCollator = new Intl.Collator();
+
+export function compareNames(left: string, right: string) {
+  return nameCollator.compare(left, right);
+}
+
+/**
+ * Runs `worker` over `items` with at most `concurrency` in-flight promises.
+ * On the first rejection, no further items are started; all already in-flight
+ * calls settle before the first error is rethrown, so no background work outlives
+ * the returned promise.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  let failed = false;
+  let firstError: unknown;
+
+  const runWorker = async () => {
+    while (!failed) {
+      const index = nextIndex;
+      if (index >= items.length) return;
+      nextIndex = index + 1;
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
+      }
     }
-    return await realpath(server.serverDir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw error;
+  };
+
+  await Promise.all(Array.from({ length: limit }, runWorker));
+  if (failed) throw firstError;
+  return results;
+}
+
+async function realServerDir(server: ServerPathScope) {
+  const [linkResult, realResult] = await Promise.allSettled([
+    lstat(server.serverDir),
+    realpath(server.serverDir)
+  ]);
+  if (linkResult.status === "rejected") {
     throw pathSafetyError(inaccessibleServerRootMessage, "ENOENT");
   }
+  if (linkResult.value.isSymbolicLink()) {
+    throw pathSafetyError("Managed server root cannot be a symbolic link", "ELOOP");
+  }
+  if (realResult.status === "rejected") {
+    throw pathSafetyError(inaccessibleServerRootMessage, "ENOENT");
+  }
+  return realResult.value;
 }
 
 async function ensureWritableTargetInsideServer(server: ServerPathScope, target: string) {
-  const serverDir = await realServerDir(server);
-  let realParent: string;
-  try {
-    realParent = await realpath(dirname(target));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+  const [serverDirResult, realParentResult, targetStatResult] = await Promise.allSettled([
+    realServerDir(server),
+    realpath(dirname(target)),
+    lstat(target)
+  ]);
+  if (serverDirResult.status === "rejected") throw serverDirResult.reason;
+  const serverDir = serverDirResult.value;
+  if (realParentResult.status === "rejected") {
+    if ((realParentResult.reason as NodeJS.ErrnoException).code === "ENOENT") {
       throw pathSafetyError(missingParentMessage, "ENOENT");
     }
-    throw error;
+    throw realParentResult.reason;
   }
+  const realParent = realParentResult.value;
   if (normalizedPath(realParent) !== normalizedPath(serverDir)) {
     assertPathInside(serverDir, realParent, "Path escapes the managed server directory through a symlink");
   }
-  try {
-    const targetStat = await lstat(target);
-    if (targetStat.isSymbolicLink()) {
+  if (targetStatResult.status === "fulfilled") {
+    if (targetStatResult.value.isSymbolicLink()) {
       throw pathSafetyError("Refusing to write through a symbolic link inside the managed server directory");
     }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  } else if ((targetStatResult.reason as NodeJS.ErrnoException).code !== "ENOENT") {
+    throw targetStatResult.reason;
   }
   return target;
 }
@@ -96,17 +152,18 @@ export async function validateExistingInsideServer(server: ServerPathScope, user
 
 export async function validateExistingResolvedInsideServer(server: ServerPathScope, targetPath: string) {
   const target = ensureResolvedInsideServer(server, targetPath);
-  const serverDir = await realServerDir(server);
-  let realTarget: string;
-  try {
-    realTarget = await realpath(target);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+  const [serverDirResult, realTargetResult] = await Promise.allSettled([
+    realServerDir(server),
+    realpath(target)
+  ]);
+  if (serverDirResult.status === "rejected") throw serverDirResult.reason;
+  if (realTargetResult.status === "rejected") {
+    if ((realTargetResult.reason as NodeJS.ErrnoException).code === "ENOENT") {
       throw pathSafetyError(missingPathMessage, "ENOENT");
     }
-    throw error;
+    throw realTargetResult.reason;
   }
-  assertPathInside(serverDir, realTarget, "Path escapes the managed server directory through a symlink");
+  assertPathInside(serverDirResult.value, realTargetResult.value, "Path escapes the managed server directory through a symlink");
   return target;
 }
 
@@ -219,12 +276,18 @@ export async function readContainedFile(target: string, maxBytes?: number): Prom
     const chunks: Buffer[] = [];
     let size = 0;
     while (size <= maxBytes) {
-      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes - size + 1));
+      const remaining = maxBytes - size + 1;
+      const hint = size === 0 && stats.size > 0 ? Math.min(stats.size + 1, bulkStreamHighWaterMark) : bulkStreamHighWaterMark;
+      const buffer = Buffer.allocUnsafe(Math.min(hint, remaining));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (!bytesRead) return Buffer.concat(chunks, size);
+      if (!bytesRead) {
+        if (chunks.length === 0) return Buffer.alloc(0);
+        if (chunks.length === 1) return chunks[0];
+        return Buffer.concat(chunks, size);
+      }
       size += bytesRead;
       if (size > maxBytes) throw pathSafetyError(`File is larger than the ${maxBytes} byte limit`, "EFBIG");
-      chunks.push(buffer.subarray(0, bytesRead));
+      chunks.push(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
     }
     throw pathSafetyError(`File is larger than the ${maxBytes} byte limit`, "EFBIG");
   } finally {
@@ -248,7 +311,11 @@ export async function openContainedReadStream(target: string): Promise<{ stream:
   }
   // The stream owns the handle and closes it when it ends or is destroyed, so the descriptor is never
   // reopened by name and never double-closed.
-  return { stream: handle.createReadStream(), size: stats.size, mtime: stats.mtime };
+  return {
+    stream: handle.createReadStream({ highWaterMark: bulkStreamHighWaterMark }),
+    size: stats.size,
+    mtime: stats.mtime
+  };
 }
 
 export function normalizePublicFilePath(path: string) {

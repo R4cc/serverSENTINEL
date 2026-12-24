@@ -64,7 +64,7 @@ import type { ManagedServer, ReleaseChannel, ServerRuntimeProfile } from "../typ
 import { resolveMinecraftQueryEndpoints } from "../queryEndpoint.js";
 import { readMinecraftPlayerObservation } from "../playerObservationReader.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
-import { decodeTransferChunk, isNodeCapability, nodeCapabilities, nodeFeatures, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeUpdateFailure, normalizePanelToNodeMessage, normalizeServerObservationRequest, fitServerObservationResponse } from "./protocol.js";
+import { decodeTransferChunk, isNodeCapability, nodeCapabilities, nodeFeatures, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeUpdateFailure, normalizePanelToNodeMessage, normalizeServerObservationRequest, fitServerObservationResponse, utf8ExceedsBytes } from "./protocol.js";
 import { NodeReadBackpressure, sendTransferBody, writeTransferChunk } from "./transport.js";
 import type { NodeCancelMessage, NodeHello, NodeRequestMessage, NodeResponseMessage, NodeStreamDataMessage, NodeStreamEndMessage, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferResultMessage, NodeTransferStartMessage, PanelWelcome, ServerLogCursor, ServerObservationItem, ServerObservationResponse, ServerObservationResultItem, ServerObservationSection } from "./protocol.js";
 import { openStorageDatabase, type StorageDatabase } from "../storage/database.js";
@@ -165,6 +165,9 @@ const removablePreviousNodeStates = new Set(["created", "dead", "exited", "remov
 /** Queued console bytes on the panel socket past which the node stops reading container logs. */
 const consoleStreamHighWaterMark = 4 * 1024 * 1024;
 const consoleStreamDrainPollMs = 50;
+const consoleStreamBatchMs = 8;
+const consoleStreamBatchMaxBytes = 32 * 1024;
+const modsHashConcurrency = 8;
 
 let nodeStorageDatabase: StorageDatabase | undefined;
 let nodeUpdateInProgress = false;
@@ -255,8 +258,8 @@ async function serverRoot(server: ManagedServer) {
   return root;
 }
 
-async function inside(server: ManagedServer, rel: unknown, mustExist = true) {
-  const root = await serverRoot(server);
+async function inside(server: ManagedServer, rel: unknown, mustExist = true, resolvedRoot?: string) {
+  const root = resolvedRoot ?? await serverRoot(server);
   const path = safeRelative(rel);
   return mustExist ? validateExistingInsideServer({ serverDir: root }, path) : ensureInsideServer({ serverDir: root }, path);
 }
@@ -645,7 +648,7 @@ function assertContainerOwnership(server: ManagedServer, details: NodeContainerI
   return details;
 }
 
-async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeContainerInspect | null) {
+async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeContainerInspect | null, resolvedRoot?: string) {
   const details = prefetchedDetails === undefined ? await inspectOrMissing(server) : prefetchedDetails;
   const running = Boolean(details?.State?.Running);
   const managed = isManagedContainerFor(details?.Config?.Labels, server.id);
@@ -653,8 +656,9 @@ async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeCont
   const stdinReady = Boolean(details?.Config?.OpenStdin && details?.Config?.AttachStdin);
   const configured = Boolean(server.dockerContainer);
   const available = dockerAvailable();
-  const serverJar = runtimeTarget(server).serverJar;
-  const serverJarAvailable = Boolean(serverJar && existsSync(await inside(server, serverJar, false)));
+  const root = resolvedRoot ?? await serverRoot(server);
+  const serverJar = !details && configured && available ? runtimeTarget(server).serverJar : undefined;
+  const serverJarAvailable = Boolean(serverJar && existsSync(await inside(server, serverJar, false, root)));
   const recreatable = !details && configured && available && serverJarAvailable;
   const controllable = details ? managed : recreatable;
   // The server record is deliberately not echoed back: the panel builds its status projection from
@@ -680,7 +684,7 @@ async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeCont
               ? "Docker container is not configured for this server"
               : "Managed container is missing and cannot be recreated because the server jar is unavailable"
     },
-    fileLogsAvailable: existsSync(await inside(server, "logs/latest.log", false)),
+    fileLogsAvailable: existsSync(await inside(server, "logs/latest.log", false, root)),
     controlAvailable: controllable,
     commandInputAvailable: running && managed && stdinReady,
     commandInputMessage: !running
@@ -713,8 +717,14 @@ async function resourceStats(server: ManagedServer, details?: NodeContainerInspe
   };
 }
 
-async function playerObservation(server: ManagedServer, details?: NodeContainerInspect | null) {
-  const props = parseServerProperties(await readServerConfiguration({ serverDir: await serverRoot(server) }, "server.properties").catch(() => ""));
+async function playerObservation(
+  server: ManagedServer,
+  details?: NodeContainerInspect | null,
+  resolvedRoot?: string,
+  propertiesTextPromise?: Promise<string>
+) {
+  const propertiesText = await (propertiesTextPromise ?? readServerConfiguration({ serverDir: resolvedRoot ?? await serverRoot(server) }, "server.properties").catch(() => ""));
+  const props = parseServerProperties(propertiesText);
   const minecraftInspect = assertContainerOwnership(server, details === undefined ? await inspectOrMissing(server) : details);
   const running = minecraftInspect?.State?.Running === true;
   const callerInspect = running ? await inspectCurrentContainer().catch(() => null) : null;
@@ -764,6 +774,8 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
   }
 
   let request: http.ClientRequest | undefined;
+  let flushPendingLogs: (() => void) | undefined;
+  let clearLogBatchTimer: (() => void) | undefined;
   const follow = async () => {
     const details = assertContainerOwnership(server, await inspectOrMissing(server));
     if (closed) return;
@@ -772,6 +784,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
     request = http.request(
       {
         socketPath: config.dockerSocket,
+        agent: false,
         path: `/containers/${name}/logs?stdout=1&stderr=1&tail=200&follow=1`,
         method: "GET"
       },
@@ -789,6 +802,17 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
 
         const decoder = new DockerLogTextDecoder();
         let drainTimer: NodeJS.Timeout | undefined;
+        let batchTimer: NodeJS.Timeout | undefined;
+        const buffered: string[] = [];
+        let bufferedLength = 0;
+
+        clearLogBatchTimer = () => {
+          if (batchTimer) {
+            clearTimeout(batchTimer);
+            batchTimer = undefined;
+          }
+        };
+
         // A container can write faster than the panel's socket drains — a crash loop, a mod logging
         // per tick. Every other high-volume path here awaits its send; this one cannot, so it pauses
         // the docker response instead. Without it the frames queue in the agent's heap without limit
@@ -809,19 +833,57 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
           }, consoleStreamDrainPollMs);
           drainTimer.unref?.();
         };
+
+        // Micro-batch rapid Docker log chunks over a short window so bursty Minecraft output
+        // crosses the node WebSocket in larger frames instead of one JSON frame per line.
+        flushPendingLogs = () => {
+          clearLogBatchTimer?.();
+          if (closed || bufferedLength === 0) {
+            buffered.length = 0;
+            bufferedLength = 0;
+            return;
+          }
+          const text = buffered.length === 1 ? buffered[0] : buffered.join("");
+          buffered.length = 0;
+          bufferedLength = 0;
+          sendStreamData(socket, streamId, { type: "log", source: "docker", text, at: new Date().toISOString() });
+          applyBackpressure();
+        };
+
+        const queueLogText = (text: string) => {
+          if (!text) return;
+          buffered.push(text);
+          bufferedLength += text.length;
+          if (bufferedLength >= consoleStreamBatchMaxBytes) {
+            flushPendingLogs?.();
+            return;
+          }
+          if (!batchTimer) {
+            batchTimer = setTimeout(() => {
+              batchTimer = undefined;
+              flushPendingLogs?.();
+            }, consoleStreamBatchMs);
+            batchTimer.unref?.();
+          }
+        };
+
         response.on("data", (chunk: Buffer) => {
           const text = decoder.write(chunk);
-          if (text) {
-            sendStreamData(socket, streamId, { type: "log", source: "docker", text, at: new Date().toISOString() });
-            applyBackpressure();
-          }
+          if (text) queueLogText(text);
         });
         response.on("close", () => {
+          clearLogBatchTimer?.();
           if (drainTimer) clearInterval(drainTimer);
           drainTimer = undefined;
         });
-        response.on("end", () => finish());
+        response.on("end", () => {
+          const trailing = decoder.end();
+          if (trailing) queueLogText(trailing);
+          flushPendingLogs?.();
+          finish();
+        });
         response.on("error", (error) => {
+          flushPendingLogs?.();
           sendStreamData(socket, streamId, { type: "unavailable", message: error.message });
           finish();
         });
@@ -844,6 +906,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
   return () => {
     if (closed) return;
     closed = true;
+    clearLogBatchTimer?.();
     request?.destroy();
     onDone();
   };
@@ -1303,9 +1366,9 @@ async function fileRead(server: ManagedServer, path: unknown, preview = false) {
     : readServerTextFile(scope, target);
 }
 
-async function readRecentServerLogs(server: ManagedServer, lineLimit?: number) {
+async function readRecentServerLogs(server: ManagedServer, lineLimit?: number, resolvedRoot?: string) {
   try {
-    const target = await inside(server, "logs/latest.log");
+    const target = await inside(server, "logs/latest.log", true, resolvedRoot);
     if (lineLimit !== undefined) {
       return { text: await readConsoleLogTail(target, lineLimit), source: "logs/latest.log" as const };
     }
@@ -1315,7 +1378,7 @@ async function readRecentServerLogs(server: ManagedServer, lineLimit?: number) {
       if (!fileStat.isFile()) throw new Error("logs/latest.log is not a file");
       const length = Math.min(fileStat.size, recentLogTailBytes);
       if (length === 0) return { text: "", source: "logs/latest.log" as const };
-      const content = Buffer.alloc(length);
+      const content = Buffer.allocUnsafe(length);
       const { bytesRead } = await handle.read(content, 0, length, fileStat.size - length);
       return { text: content.subarray(0, bytesRead).toString("utf8"), source: "logs/latest.log" as const };
     } finally {
@@ -1331,9 +1394,9 @@ async function readRecentServerLogs(server: ManagedServer, lineLimit?: number) {
   }
 }
 
-async function readServerLogDelta(server: ManagedServer, cursor?: ServerLogCursor) {
+async function readServerLogDelta(server: ManagedServer, cursor?: ServerLogCursor, resolvedRoot?: string) {
   try {
-    const target = await inside(server, "logs/latest.log");
+    const target = await inside(server, "logs/latest.log", true, resolvedRoot);
     const handle = await openContainedFile(target);
     try {
       const fileStat = await handle.stat();
@@ -1347,10 +1410,10 @@ async function readServerLogDelta(server: ManagedServer, cursor?: ServerLogCurso
       const available = canContinue ? fileStat.size - cursor.offset! : fileStat.size;
       const length = Math.min(available, recentLogTailBytes);
       const offset = canContinue && available <= recentLogTailBytes ? cursor.offset! : Math.max(0, fileStat.size - length);
-      const content = Buffer.alloc(length);
+      const content = length ? Buffer.allocUnsafe(length) : Buffer.alloc(0);
       const { bytesRead } = length ? await handle.read(content, 0, length, offset) : { bytesRead: 0 };
       return {
-        text: content.subarray(0, bytesRead).toString("utf8"),
+        text: bytesRead ? content.subarray(0, bytesRead).toString("utf8") : "",
         source: "logs/latest.log" as const,
         cursor: { source: "logs/latest.log" as const, identity, offset: fileStat.size },
         reset: !canContinue || available > recentLogTailBytes
@@ -1359,7 +1422,7 @@ async function readServerLogDelta(server: ManagedServer, cursor?: ServerLogCurso
       await handle.close();
     }
   } catch {
-    const logs = await readRecentServerLogs(server);
+    const logs = await readRecentServerLogs(server, undefined, resolvedRoot);
     return { ...logs, cursor: { source: "docker" as const }, reset: true };
   }
 }
@@ -1385,31 +1448,50 @@ async function observeServer(item: ServerObservationItem, signal?: AbortSignal):
   const result: ServerObservationResultItem = { serverId: server.id };
   const errors: ServerObservationResultItem["errors"] = {};
   const needsInspect = sections.has("status") || sections.has("stats") || sections.has("players");
+  const needsRoot = sections.has("status") || sections.has("players") || sections.has("logs") || sections.has("overviewFiles");
   let details: NodeContainerInspect | null | undefined;
   let inspectionFailed = false;
-  if (needsInspect) {
-    try {
-      details = await inspectOrMissing(server, signal);
-    } catch (error) {
+  let resolvedRoot: string | undefined;
+  const [inspectOutcome, rootOutcome] = await Promise.all([
+    needsInspect
+      ? inspectOrMissing(server, signal).then((value) => ({ ok: true as const, value }), (error) => ({ ok: false as const, error }))
+      : Promise.resolve(undefined),
+    needsRoot
+      ? serverRoot(server).then((value) => ({ ok: true as const, value }), () => undefined)
+      : Promise.resolve(undefined)
+  ]);
+  if (inspectOutcome) {
+    if (inspectOutcome.ok) {
+      details = inspectOutcome.value;
+    } else {
       inspectionFailed = true;
       for (const section of ["status", "stats", "players"] as const) {
-        if (sections.has(section)) errors[section] = observationError(error);
+        if (sections.has(section)) errors[section] = observationError(inspectOutcome.error);
       }
     }
   }
+  if (rootOutcome?.ok) resolvedRoot = rootOutcome.value;
   signal?.throwIfAborted();
+  // Share a single server.properties read when both players and overviewFiles are requested.
+  const sharedPropertiesPromise = (!inspectionFailed && sections.has("players")) || sections.has("overviewFiles")
+    ? (async () => readServerConfiguration({ serverDir: resolvedRoot ?? await serverRoot(server) }, "server.properties").catch(() => ""))()
+    : undefined;
   const tasks: Promise<void>[] = [];
   const run = (section: ServerObservationSection, operation: () => Promise<unknown>, assign: (value: any) => void) => {
     tasks.push(operation().then(assign).catch((error) => { errors[section] = observationError(error); }));
   };
-  if (!inspectionFailed && sections.has("status")) run("status", () => runtimeStatus(server, details), (value) => { result.status = pending ? { ...value, configurationUpdate: pending } : value; });
+  if (!inspectionFailed && sections.has("status")) run("status", () => runtimeStatus(server, details, resolvedRoot), (value) => { result.status = pending ? { ...value, configurationUpdate: pending } : value; });
   if (!inspectionFailed && sections.has("stats")) run("stats", () => resourceStats(server, details), (value) => { result.stats = value; });
-  if (!inspectionFailed && sections.has("players")) run("players", () => playerObservation(server, details), (value) => { result.players = value; });
-  if (sections.has("logs")) run("logs", () => readServerLogDelta(server, item.logCursor), (value) => { result.logs = value; });
-  if (sections.has("overviewFiles")) run("overviewFiles", async () => ({
-    properties: await readServerConfiguration({ serverDir: await serverRoot(server) }, "server.properties").catch(() => ""),
-    eula: await readServerConfiguration({ serverDir: await serverRoot(server) }, "eula.txt").catch(() => "")
-  }), (value) => { result.overviewFiles = value; });
+  if (!inspectionFailed && sections.has("players")) run("players", () => playerObservation(server, details, resolvedRoot, sharedPropertiesPromise), (value) => { result.players = value; });
+  if (sections.has("logs")) run("logs", () => readServerLogDelta(server, item.logCursor, resolvedRoot), (value) => { result.logs = value; });
+  if (sections.has("overviewFiles")) run("overviewFiles", async () => {
+    const scope = { serverDir: resolvedRoot ?? await serverRoot(server) };
+    const [properties, eula] = await Promise.all([
+      sharedPropertiesPromise ?? readServerConfiguration(scope, "server.properties").catch(() => ""),
+      readServerConfiguration(scope, "eula.txt").catch(() => "")
+    ]);
+    return { properties, eula };
+  }, (value) => { result.overviewFiles = value; });
   await Promise.all(tasks);
   if (Object.keys(errors).length) result.errors = errors;
   return result;
@@ -1504,31 +1586,37 @@ async function writeEditableFile(server: ManagedServer, path: unknown, content: 
 
 async function modsList(server: ManagedServer) {
   const runtime = serverRuntimeDefinition(runtimeTarget(server).runtimeType);
-  await mkdir(await inside(server, runtime.contentDirectory, false), { recursive: true });
+  const root = await serverRoot(server);
+  await mkdir(await inside(server, runtime.contentDirectory, false, root), { recursive: true });
   const listing = await fileList(server, runtime.contentDirectory) as any;
-  const mods = await Promise.all(
-    listing.entries
-      .filter((entry: any) => entry.type === "file" && (entry.name.endsWith(".jar") || entry.name.endsWith(".jar.disabled")))
-      .map(async (entry: any) => {
-        const filename = entry.name;
-        const base = {
-          filename,
-          displayName: filename.replace(/\.jar\.disabled$/, ".jar"),
-          enabled: filename.endsWith(".jar"),
-          size: entry.size,
-          modifiedAt: entry.modifiedAt,
-          preferredChannel: "release" as ReleaseChannel,
-          compatibility: { status: "unknown", compatible: false, reason: `Remote ${runtime.contentKind === "plugins" ? "plugin" : "mod"} metadata sync pending` }
-        };
-        try {
-          const target = await inside(server, posix.join(runtime.contentDirectory, filename));
-          const sha1 = await modHashCache.sha1(`${server.id}:${filename}`, entry.size, entry.modifiedAt, () => readContainedFile(target, uploadLimit));
-          return { ...base, sha1 };
-        } catch {
-          return base;
-        }
-      })
-  );
+  const jarEntries = listing.entries.filter((entry: any) => entry.type === "file" && (entry.name.endsWith(".jar") || entry.name.endsWith(".jar.disabled")));
+  const mods = new Array<any>(jarEntries.length);
+  let nextIndex = 0;
+  const workers = Math.min(modsHashConcurrency, jarEntries.length);
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (nextIndex < jarEntries.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      const entry = jarEntries[index];
+      const filename = entry.name;
+      const base = {
+        filename,
+        displayName: filename.replace(/\.jar\.disabled$/, ".jar"),
+        enabled: filename.endsWith(".jar"),
+        size: entry.size,
+        modifiedAt: entry.modifiedAt,
+        preferredChannel: "release" as ReleaseChannel,
+        compatibility: { status: "unknown", compatible: false, reason: `Remote ${runtime.contentKind === "plugins" ? "plugin" : "mod"} metadata sync pending` }
+      };
+      try {
+        const target = await inside(server, posix.join(runtime.contentDirectory, filename), true, root);
+        const sha1 = await modHashCache.sha1(`${server.id}:${filename}`, entry.size, entry.modifiedAt, () => readContainedFile(target, uploadLimit));
+        mods[index] = { ...base, sha1 };
+      } catch {
+        mods[index] = base;
+      }
+    }
+  }));
   return { mods };
 }
 
@@ -2084,7 +2172,7 @@ export async function startNodeAgent() {
       }
       let message: PanelWelcome | NodeRequestMessage | NodeCancelMessage | NodeStreamStartMessage | NodeStreamStopMessage | NodeTransferStartMessage | NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
       try {
-        message = normalizePanelToNodeMessage(JSON.parse(rawBuffer.toString())) as typeof message;
+        message = normalizePanelToNodeMessage(JSON.parse(rawBuffer.toString("utf8"))) as typeof message;
       } catch {
         socket.close(1002, "Invalid panel protocol message");
         return;
@@ -2323,7 +2411,7 @@ export async function startNodeAgent() {
         const serialized = JSON.stringify(result);
         // The panel closes the whole session on a frame above the control limit, failing every other
         // in-flight request with it. Fail only this one.
-        socket.send(Buffer.byteLength(serialized) > nodeProtocolControlMessageMaxBytes
+        socket.send(utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)
           ? JSON.stringify({ type: "response", id: message.id, ok: false, error: { code: "response_too_large", message: "The node's reply exceeded the protocol message limit" } })
           : serialized);
       }

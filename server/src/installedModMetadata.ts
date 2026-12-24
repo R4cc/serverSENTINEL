@@ -38,6 +38,8 @@ function normalizeStringRecord(value: unknown, label: string) {
   return normalized;
 }
 
+const epochIso = "1970-01-01T00:00:00.000Z";
+
 /**
  * The lenient counterpart of `normalizeInstalledModMetadata`, for metadata that arrives with a
  * runtime's mod listing rather than from storage: a record missing its identifying fields reads as
@@ -57,7 +59,7 @@ export function remoteModMetadata(value: unknown): InstalledModMetadata | null {
     gameVersions: Array.isArray(metadata.gameVersions) ? metadata.gameVersions.filter((item): item is string => typeof item === "string") : [],
     loaders: Array.isArray(metadata.loaders) ? metadata.loaders.filter((item): item is string => typeof item === "string") : [],
     hashes: metadata.hashes,
-    installedAt: metadata.installedAt || new Date(0).toISOString(),
+    installedAt: metadata.installedAt || epochIso,
     installedWithForceIncompatible: metadata.installedWithForceIncompatible === true,
     incompatibilityReason: metadata.incompatibilityReason,
     overrideMinecraftVersion: metadata.overrideMinecraftVersion,

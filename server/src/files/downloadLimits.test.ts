@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * list a directory as its own child so the walk never terminates.
  */
 
+const permissionChecks = vi.hoisted(() => vi.fn(async () => ({ id: "user-1", username: "tester" })));
+
 vi.mock("../auth/sessionService.js", () => ({
-  requireRequestPermission: async () => ({ id: "user-1", username: "tester" })
+  requireRequestPermission: permissionChecks
 }));
 
 const remoteServer = {
@@ -77,6 +79,7 @@ function wideRuntime(width: number) {
 
 describe("archive download limits", () => {
   beforeEach(async () => {
+    permissionChecks.mockClear();
     const { archiveDownloadTokens } = await import("./fileService.js");
     archiveDownloadTokens.clear();
   });
@@ -187,6 +190,24 @@ describe("archive download limits", () => {
       "config/a_b.txt",
       "config/a_b (2).txt"
     ]);
+  });
+
+  it("caches per-permission checks across large directories instead of re-authorizing every file", async () => {
+    const { collectArchiveEntries } = await import("./fileService.js");
+    const entries: unknown[] = [];
+
+    await collectArchiveEntries(
+      request,
+      wideRuntime(200),
+      remoteServer,
+      { type: "directory", path: "/wide", name: "wide", target: "/data/servers/remote/wide", size: 0, modifiedAt: "2026-01-01T00:00:00.000Z" } as never,
+      "wide",
+      entries as never,
+      { size: 0 }
+    );
+
+    expect(entries).toHaveLength(201);
+    expect(permissionChecks).toHaveBeenCalledTimes(1);
   });
 });
 

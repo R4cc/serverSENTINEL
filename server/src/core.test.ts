@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import {
   ensureInsideServer,
   ensureWritableInsideServer,
+  mapWithConcurrency,
   normalizePublicFilePath,
   parseDockerPorts,
   safeInstalledModFilename,
@@ -212,5 +213,48 @@ describe("mod filename safety", () => {
   it("rejects non-jar filenames", () => {
     expect(() => safeInstalledModFilename("fabric-api.zip")).toThrow("valid mod filename");
     expect(() => safeInstalledModFilename("fabric-api.jar.bak")).toThrow("valid mod filename");
+  });
+});
+
+describe("mapWithConcurrency", () => {
+  it("bounds active work and preserves input order", async () => {
+    let active = 0;
+    let peak = 0;
+    const items = Array.from({ length: 40 }, (_, index) => index);
+    const results = await mapWithConcurrency(items, 6, async (item) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, (item % 3) + 1));
+        return item * 2;
+      } finally {
+        active -= 1;
+      }
+    });
+
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(active).toBe(0);
+    expect(results).toEqual(items.map((item) => item * 2));
+  });
+
+  it("stops launching new work and settles in-flight tasks before rethrowing", async () => {
+    let active = 0;
+    let started = 0;
+    const items = Array.from({ length: 30 }, (_, index) => index);
+
+    await expect(mapWithConcurrency(items, 4, async (item) => {
+      started += 1;
+      if (item === 1) throw new Error("boom");
+      active += 1;
+      try {
+        await new Promise<void>((resolvePromise) => setImmediate(resolvePromise));
+        return item;
+      } finally {
+        active -= 1;
+      }
+    })).rejects.toThrow("boom");
+
+    expect(active).toBe(0);
+    expect(started).toBe(4);
   });
 });

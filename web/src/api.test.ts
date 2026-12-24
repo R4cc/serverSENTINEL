@@ -166,3 +166,76 @@ describe("runtime-controlled demo mode", () => {
     expect(() => writeStoredDemoMode(false, storage, false)).not.toThrow();
   });
 });
+
+describe("in-flight GET deduplication", () => {
+  it("coalesces concurrent identical GET requests into one fetch and does not cache after settlement", async () => {
+    let resolveFirst!: (response: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { resolveFirst = resolve; }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const first = api<{ value: number }>("/api/dedupe");
+    const second = api<{ value: number }>("/api/dedupe");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFirst(Response.json({ value: 42 }));
+    await expect(Promise.all([first, second])).resolves.toEqual([{ value: 42 }, { value: 42 }]);
+
+    // After settlement, a subsequent GET fetches fresh data.
+    fetchMock.mockImplementationOnce(async () => Response.json({ value: 43 }));
+    await expect(api<{ value: number }>("/api/dedupe")).resolves.toEqual({ value: 43 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the shared fetch alive if only one caller aborts, and aborts it once all callers cancel", async () => {
+    let sharedSignal: AbortSignal | undefined;
+    let resolveFetch!: (response: Response) => void;
+    globalThis.fetch = vi.fn((_path: string | URL | Request, init?: RequestInit) => {
+      sharedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve, reject) => {
+        resolveFetch = resolve;
+        sharedSignal?.addEventListener("abort", () => reject(sharedSignal?.reason), { once: true });
+      });
+    }) as unknown as typeof fetch;
+
+    const controllerA = new AbortController();
+    const controllerB = new AbortController();
+    const callA = api<{ ok: boolean }>("/api/shared-abort", { signal: controllerA.signal });
+    const callB = api<{ ok: boolean }>("/api/shared-abort", { signal: controllerB.signal });
+
+    controllerA.abort();
+    await expect(callA).rejects.toThrow("The request was cancelled.");
+    expect(sharedSignal?.aborted).toBe(false);
+
+    resolveFetch(Response.json({ ok: true }));
+    await expect(callB).resolves.toEqual({ ok: true });
+
+    // Single caller abort cancels the underlying fetch immediately.
+    const controllerC = new AbortController();
+    const callC = api<{ ok: boolean }>("/api/shared-abort", { signal: controllerC.signal });
+    controllerC.abort();
+    await expect(callC).rejects.toThrow("The request was cancelled.");
+    expect(sharedSignal?.aborted).toBe(true);
+  });
+
+  it("detaches pre-mutation in-flight GETs when a mutation starts", async () => {
+    let resolveOldGet!: (response: Response) => void;
+    const fetchMock = vi.fn((_path: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") return Promise.resolve(Response.json({ saved: true }));
+      if (fetchMock.mock.calls.length === 1) {
+        return new Promise<Response>((resolve) => { resolveOldGet = resolve; });
+      }
+      return Promise.resolve(Response.json({ version: 2 }));
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const oldGet = api<{ version: number }>("/api/state");
+    await api("/api/state", { method: "POST", body: "{}" });
+    const freshGet = api<{ version: number }>("/api/state");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await expect(freshGet).resolves.toEqual({ version: 2 });
+
+    resolveOldGet(Response.json({ version: 1 }));
+    await expect(oldGet).resolves.toEqual({ version: 1 });
+  });
+});

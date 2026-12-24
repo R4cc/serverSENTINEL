@@ -1,6 +1,6 @@
 import type { ManagedServer } from "../types.js";
 import type { PlayerGeoRepository } from "../storage/playerGeoRepository.js";
-import { isLocatableAddress, locateAddress, type GeoCityReader } from "./geoLocation.js";
+import { locateAddress, type GeoCityReader } from "./geoLocation.js";
 import { parsePlayerLoginAddresses } from "./loginAddresses.js";
 import type { PlayerLoginAddress } from "./loginAddresses.js";
 
@@ -71,25 +71,28 @@ export class PlayerGeoCollector {
   async observe({ server, text }: ObservedLogs) {
     if (this.stopped || !text) return;
     const reader = this.options.cityReader();
-    try {
-      const referenceDate = new Date(this.now());
-      for (const login of parsePlayerLoginAddresses(text, referenceDate)) {
-        if (this.stopped) return;
-        this.options.observeLogin?.(server, login);
-        if (!reader) continue;
-        if (!isLocatableAddress(login.address)) continue;
-        const location = locateAddress(reader, login.address);
-        if (!location) continue;
-        const at = login.at ? Date.parse(login.at) : Number.NaN;
-        this.options.repository.record({
-          serverId: server.id,
-          player: login.player,
-          location,
-          at: Number.isFinite(at) ? at : this.now()
-        });
+    const observeLogin = this.options.observeLogin;
+    if (reader || observeLogin) {
+      try {
+        const now = this.now();
+        const referenceDate = new Date(now);
+        for (const login of parsePlayerLoginAddresses(text, referenceDate)) {
+          if (this.stopped) return;
+          observeLogin?.(server, login);
+          if (!reader) continue;
+          const location = locateAddress(reader, login.address);
+          if (!location) continue;
+          const at = login.at ? Date.parse(login.at) : Number.NaN;
+          this.options.repository.record({
+            serverId: server.id,
+            player: login.player,
+            location,
+            at: Number.isFinite(at) ? at : now
+          });
+        }
+      } catch (error) {
+        this.options.onError?.(error, server);
       }
-    } catch (error) {
-      this.options.onError?.(error, server);
     }
     await this.maintain();
   }

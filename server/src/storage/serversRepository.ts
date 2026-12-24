@@ -32,8 +32,6 @@ type ServerRow = {
   configuration_revision?: string | null;
 };
 
-const serverSelection = "SELECT servers.*, (SELECT value FROM storage_metadata WHERE key = 'server-configuration-revision:' || servers.id) AS configuration_revision FROM servers";
-
 type PortRow = {
   server_id: string;
   id: string;
@@ -73,13 +71,19 @@ type RunRow = {
   details_json: string | null;
 };
 
+const deleteServerMetadataStatements = new WeakMap<Database.Database, Database.Statement<[string, string, string, string]>>();
+
 /**
  * Removes the `storage_metadata` keys scoped to one server. Shared with node deletion, which drops a
  * node's servers in bulk and used to leave these behind for every one of them.
  */
 export function deleteServerScopedMetadata(database: Database.Database, serverId: string) {
-  database.prepare("DELETE FROM storage_metadata WHERE key IN (?, ?, ?, ?)")
-    .run(`mod-update-plan:${serverId}`, `mod-preferences-revision:${serverId}`, `mod-installed-snapshot:${serverId}`, `server-configuration-revision:${serverId}`);
+  let statement = deleteServerMetadataStatements.get(database);
+  if (!statement) {
+    statement = database.prepare<[string, string, string, string]>("DELETE FROM storage_metadata WHERE key IN (?, ?, ?, ?)");
+    deleteServerMetadataStatements.set(database, statement);
+  }
+  statement.run(`mod-update-plan:${serverId}`, `mod-preferences-revision:${serverId}`, `mod-installed-snapshot:${serverId}`, `server-configuration-revision:${serverId}`);
 }
 
 function portFromRow(row: PortRow): ManagedServerPort {
@@ -133,6 +137,42 @@ function equal(left: unknown, right: unknown) {
 }
 
 export class ServersRepository {
+  private existsStmt?: Database.Statement<[string]>;
+  private listAllPortsStmt?: Database.Statement<[], PortRow>;
+  private listAllSchedulesStmt?: Database.Statement<[], ScheduleRow>;
+  private listServersStmt?: Database.Statement<[], ServerRow>;
+  private findServerStmt?: Database.Statement<[string], ServerRow>;
+  private findPortsStmt?: Database.Statement<[string], PortRow>;
+  private findSchedulesStmt?: Database.Statement<[string], ScheduleRow>;
+  private scheduleRunsStmt?: Database.Statement<[string, string], RunRow>;
+  private findScheduledRunStmt?: Database.Statement<[string, string, string, string, string], RunRow>;
+  private findServerNodeIdStmt?: Database.Statement<[string], { node_id: string }>;
+  private deleteServerStmt?: Database.Statement<[string]>;
+  private markRestartRequiredStmt?: Database.Statement<[string, string, string]>;
+  private beginModRestartTrackingStmt?: Database.Statement<[string, string, string, string]>;
+  private updateModRestartChangesStmt?: Database.Statement<[string, string, string, string]>;
+  private clearRestartRequiredStmt?: Database.Statement<[string, string]>;
+  private setRuntimeIntentStmt?: Database.Statement<[string, string, string, string]>;
+  private markStartOnNodeStartStmt?: Database.Statement<[string, string]>;
+  private clearPortConflictUnresolvedStmt?: Database.Statement<[string, string]>;
+  private setRuntimeLifecycleStmt?: Database.Statement<[string, string | null, string, string | null, string | null, string | null, string, string]>;
+  private updateServerUpdatedAtStmt?: Database.Statement<[string, string]>;
+  private deleteScheduleStmt?: Database.Statement<[string, string]>;
+  private markScheduledRunStartedStmt?: Database.Statement<[string, string, string, string]>;
+  private updateScheduleAfterRunStmt?: Database.Statement<[string, string, string | null, string, string, string]>;
+  private insertScheduledRunStmt?: Database.Statement<[string, string, string, string, string, string | null, string, string | null]>;
+  private pruneScheduledRunsStmt?: Database.Statement<[string, string, string, string, string]>;
+  private scheduledRunsInRangeStmt?: Database.Statement<[string, string, string], RunRow>;
+  private updateScheduleStmt?: Database.Statement<[string, string, string, number, number, string, string, string, string]>;
+  private insertScheduleStmt?: Database.Statement<[string, string, string, number, number, string, string, string, string]>;
+  private upsertServerStmt?: Database.Statement<unknown[]>;
+  private deletePortsStmt?: Database.Statement<[string]>;
+  private insertPortStmt?: Database.Statement<[string, string, string, string, string, string, number, number, number, number, number]>;
+  private upsertScheduleStmt?: Database.Statement<[string, string, string, string, string, number, number, string, string, string | null, string | null, string | null]>;
+  private listScheduleRunsAllStmt?: Database.Statement<[string, string], RunRow>;
+  private deleteScheduledRunStmt?: Database.Statement<[string]>;
+  private upsertScheduledRunStmt?: Database.Statement<[string, string, string, string, string, string | null, string, string | null]>;
+
   constructor(
     private readonly storage: StorageDatabase,
     private readonly normalize: (value: unknown) => ManagedServer
@@ -144,26 +184,40 @@ export class ServersRepository {
   listForRuntime(): ManagedServer[] { return this.listRecords("runtime"); }
 
   exists(id: string): boolean {
-    return Boolean(this.storage.connection.prepare<[string]>("SELECT 1 FROM servers WHERE id = ?").get(id));
+    this.existsStmt ??= this.storage.connection.prepare<[string]>("SELECT 1 FROM servers WHERE id = ?");
+    return Boolean(this.existsStmt.get(id));
   }
 
   private listRecords(projection: "runtime" | "configuration" | "summary"): ManagedServer[] {
-    const database = this.storage.connection;
     const portsByServer = new Map<string, ManagedServerPort[]>();
-    for (const row of database.prepare<[], PortRow>("SELECT * FROM managed_ports ORDER BY rowid").all()) {
-      const ports = portsByServer.get(row.server_id) ?? [];
+    this.listAllPortsStmt ??= this.storage.connection.prepare<[], PortRow>("SELECT * FROM managed_ports ORDER BY rowid");
+    for (const row of this.listAllPortsStmt.all()) {
+      let ports = portsByServer.get(row.server_id);
+      if (!ports) {
+        ports = [];
+        portsByServer.set(row.server_id, ports);
+      }
       ports.push(portFromRow(row));
-      portsByServer.set(row.server_id, ports);
     }
     const schedulesByServer = new Map<string, ScheduledExecution[]>();
     if (projection !== "runtime") {
-      for (const row of database.prepare<[], ScheduleRow>("SELECT * FROM schedules ORDER BY rowid").all()) {
-        const schedules = schedulesByServer.get(row.server_id) ?? [];
+      this.listAllSchedulesStmt ??= this.storage.connection.prepare<[], ScheduleRow>("SELECT * FROM schedules ORDER BY rowid");
+      for (const row of this.listAllSchedulesStmt.all()) {
+        let schedules = schedulesByServer.get(row.server_id);
+        if (!schedules) {
+          schedules = [];
+          schedulesByServer.set(row.server_id, schedules);
+        }
         schedules.push(scheduleFromRow(row, projection === "configuration" ? [] : this.scheduleRuns(row.server_id, row.id)));
-        schedulesByServer.set(row.server_id, schedules);
       }
     }
-    return database.prepare<[], ServerRow>(`${serverSelection} ORDER BY created_at, id`).all()
+    this.listServersStmt ??= this.storage.connection.prepare<[], ServerRow>(`
+      SELECT servers.*,
+        (SELECT value FROM storage_metadata WHERE key = 'server-configuration-revision:' || servers.id) AS configuration_revision
+      FROM servers
+      ORDER BY created_at, id
+    `);
+    return this.listServersStmt.all()
       .map((row) => this.serverFromRow(row, portsByServer.get(row.id) ?? [], schedulesByServer.get(row.id) ?? []));
   }
 
@@ -172,34 +226,46 @@ export class ServersRepository {
   findForRuntime(id: string): ManagedServer | undefined { return this.findRecord(id, "runtime"); }
 
   private findRecord(id: string, projection: "runtime" | "configuration" | "summary"): ManagedServer | undefined {
-    const database = this.storage.connection;
-    const row = database.prepare<[string], ServerRow>(`${serverSelection} WHERE id = ?`).get(id);
+    this.findServerStmt ??= this.storage.connection.prepare<[string], ServerRow>(`
+      SELECT servers.*,
+        (SELECT value FROM storage_metadata WHERE key = 'server-configuration-revision:' || servers.id) AS configuration_revision
+      FROM servers
+      WHERE id = ?
+    `);
+    const row = this.findServerStmt.get(id);
     if (!row) return undefined;
-    const ports = database.prepare<[string], PortRow>("SELECT * FROM managed_ports WHERE server_id = ? ORDER BY rowid").all(id).map(portFromRow);
-    const schedules = projection === "runtime" ? [] : database.prepare<[string], ScheduleRow>("SELECT * FROM schedules WHERE server_id = ? ORDER BY rowid").all(id)
-      .map((schedule) => scheduleFromRow(schedule, projection === "configuration" ? [] : this.scheduleRuns(id, schedule.id)));
+    this.findPortsStmt ??= this.storage.connection.prepare<[string], PortRow>("SELECT * FROM managed_ports WHERE server_id = ? ORDER BY rowid");
+    const ports = this.findPortsStmt.all(id).map(portFromRow);
+    let schedules: ScheduledExecution[] = [];
+    if (projection !== "runtime") {
+      this.findSchedulesStmt ??= this.storage.connection.prepare<[string], ScheduleRow>("SELECT * FROM schedules WHERE server_id = ? ORDER BY rowid");
+      schedules = this.findSchedulesStmt.all(id)
+        .map((schedule) => scheduleFromRow(schedule, projection === "configuration" ? [] : this.scheduleRuns(id, schedule.id)));
+    }
     return this.serverFromRow(row, ports, schedules);
   }
 
   private scheduleRuns(serverId: string, scheduleId: string) {
     // Apply LIMIT through the schedule index before materializing or parsing captured logs.
     // SQLite removes logs for summaries, so they never cross into the application heap.
-    const details = `CASE
-      WHEN json_type(details_json, '$.steps') = 'array' THEN json_set(details_json, '$.steps', json((
-        SELECT json_group_array(json_remove(value, '$.logs')) FROM json_each(details_json, '$.steps')
-      ))) ELSE details_json END`;
-    return this.storage.connection.prepare<[string, string], RunRow>(`
-      SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at, ${details} AS details_json
+    this.scheduleRunsStmt ??= this.storage.connection.prepare<[string, string], RunRow>(`
+      SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at,
+        CASE
+          WHEN json_type(details_json, '$.steps') = 'array' THEN json_set(details_json, '$.steps', json((
+            SELECT json_group_array(json_remove(value, '$.logs')) FROM json_each(details_json, '$.steps')
+          ))) ELSE details_json END AS details_json
       FROM (SELECT * FROM scheduled_runs WHERE server_id = ? AND schedule_id = ? ORDER BY ran_at DESC, id DESC LIMIT 25)
       ORDER BY ran_at DESC, id DESC
-    `).all(serverId, scheduleId).map(runFromRow);
+    `);
+    return this.scheduleRunsStmt.all(serverId, scheduleId).map(runFromRow);
   }
 
   findScheduledRun(serverId: string, scheduleId: string, runId: string): ScheduledRun | undefined {
-    const row = this.storage.connection.prepare<[string, string, string, string, string], RunRow>(`
+    this.findScheduledRunStmt ??= this.storage.connection.prepare<[string, string, string, string, string], RunRow>(`
       SELECT * FROM scheduled_runs WHERE server_id = ? AND schedule_id = ? AND id = ?
         AND id IN (SELECT id FROM scheduled_runs WHERE server_id = ? AND schedule_id = ? ORDER BY ran_at DESC, id DESC LIMIT 25)
-    `).get(serverId, scheduleId, runId, serverId, scheduleId);
+    `);
+    const row = this.findScheduledRunStmt.get(serverId, scheduleId, runId, serverId, scheduleId);
     return row ? runFromRow(row) : undefined;
   }
 
@@ -238,22 +304,23 @@ export class ServersRepository {
   }
 
   create(value: ManagedServer) {
-    this.storage.transaction((database) => {
+    this.storage.transaction(() => {
       const server = this.normalize(value);
       server.runtimeIntent ??= "stopped";
-      if (database.prepare<[string]>("SELECT 1 FROM servers WHERE id = ?").get(server.id)) {
+      if (this.exists(server.id)) {
         throw new Error("A managed server with this id already exists");
       }
-      this.upsertServer(database, server);
-      this.syncPorts(database, server);
-      this.syncSchedules(database, server);
+      this.upsertServer(server);
+      this.syncPorts(server);
+      this.syncSchedules(server);
     });
   }
 
   replaceMetadata(value: ManagedServer) {
-    this.storage.transaction((database) => {
+    this.storage.transaction(() => {
       const server = this.normalize(value);
-      const existing = database.prepare<[string], { node_id: string }>("SELECT node_id FROM servers WHERE id = ?").get(server.id);
+      this.findServerNodeIdStmt ??= this.storage.connection.prepare<[string], { node_id: string }>("SELECT node_id FROM servers WHERE id = ?");
+      const existing = this.findServerNodeIdStmt.get(server.id);
       if (!existing) throw new Error("Server not found");
       // Which node owns a server is not metadata a metadata replace may change. Every legitimate caller
       // spreads from the stored record and preserves it; a record that arrives with a different owner
@@ -261,89 +328,97 @@ export class ServersRepository {
       if (existing.node_id !== server.nodeId) {
         throw new Error("A managed server cannot be reassigned to a different node");
       }
-      this.upsertServer(database, server, true);
-      this.syncPorts(database, server);
+      this.upsertServer(server, true);
+      this.syncPorts(server);
       this.storage.setMetadata(`server-configuration-revision:${server.id}`, randomUUID());
     });
   }
 
   delete(id: string) {
     return this.storage.transaction((database) => {
-      const deleted = database.prepare("DELETE FROM servers WHERE id = ?").run(id).changes > 0;
+      this.deleteServerStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM servers WHERE id = ?");
+      const deleted = this.deleteServerStmt.run(id).changes > 0;
       if (deleted) deleteServerScopedMetadata(database, id);
       return deleted;
     });
   }
 
   markRestartRequired(serverId: string, now = new Date().toISOString()) {
-    return this.storage.connection.prepare(`
+    this.markRestartRequiredStmt ??= this.storage.connection.prepare<[string, string, string]>(`
       UPDATE servers
       SET restart_required_since = ?, updated_at = ?
       WHERE id = ? AND restart_required_since IS NULL
-    `).run(now, now, serverId).changes > 0;
+    `);
+    return this.markRestartRequiredStmt.run(now, now, serverId).changes > 0;
   }
 
   beginModRestartTracking(serverId: string, baseline: RestartRequiredModSnapshot[], now = new Date().toISOString()) {
-    return this.storage.connection.prepare(`
+    this.beginModRestartTrackingStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
       UPDATE servers
       SET restart_required_since = COALESCE(restart_required_since, ?),
           restart_required_mod_baseline_json = ?,
           restart_required_changes_json = COALESCE(restart_required_changes_json, '[]'),
           updated_at = ?
       WHERE id = ? AND restart_required_mod_baseline_json IS NULL
-    `).run(now, JSON.stringify(baseline), now, serverId).changes > 0;
+    `);
+    return this.beginModRestartTrackingStmt.run(now, JSON.stringify(baseline), now, serverId).changes > 0;
   }
 
   updateModRestartChanges(serverId: string, changes: RestartRequiredChange[], now = new Date().toISOString()) {
     if (changes.length === 0) return this.clearRestartRequired(serverId, now);
-    return this.storage.connection.prepare(`
+    this.updateModRestartChangesStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
       UPDATE servers
       SET restart_required_since = COALESCE(restart_required_since, ?),
           restart_required_changes_json = ?, updated_at = ?
       WHERE id = ?
-    `).run(now, JSON.stringify(changes), now, serverId).changes > 0;
+    `);
+    return this.updateModRestartChangesStmt.run(now, JSON.stringify(changes), now, serverId).changes > 0;
   }
 
   clearRestartRequired(serverId: string, now = new Date().toISOString()) {
-    return this.storage.connection.prepare(`
+    this.clearRestartRequiredStmt ??= this.storage.connection.prepare<[string, string]>(`
       UPDATE servers
       SET restart_required_since = NULL, restart_required_changes_json = NULL,
           restart_required_mod_baseline_json = NULL, updated_at = ?
       WHERE id = ? AND (restart_required_since IS NOT NULL OR restart_required_changes_json IS NOT NULL OR restart_required_mod_baseline_json IS NOT NULL)
-    `).run(now, serverId).changes > 0;
+    `);
+    return this.clearRestartRequiredStmt.run(now, serverId).changes > 0;
   }
 
   setRuntimeIntent(serverId: string, state: "running" | "stopped", now = new Date().toISOString()) {
-    return this.storage.connection.prepare(`
+    this.setRuntimeIntentStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
       UPDATE servers SET runtime_intent = CASE WHEN runtime_intent = 'restarting' THEN runtime_intent ELSE ? END, updated_at = ?
       WHERE id = ? AND runtime_intent IS NOT ?
-    `).run(state, now, serverId, state).changes > 0;
+    `);
+    return this.setRuntimeIntentStmt.run(state, now, serverId, state).changes > 0;
   }
 
   markStartOnNodeStart(nodeId: string, now = new Date().toISOString()) {
-    return this.storage.connection.prepare(`
+    this.markStartOnNodeStartStmt ??= this.storage.connection.prepare<[string, string]>(`
       UPDATE servers SET runtime_intent = 'running', restart_phase = NULL,
         crash_attempts_json = '[]', crash_next_retry_at = NULL, crash_loop_since = NULL,
         crash_stable_since = NULL, updated_at = ?
       WHERE node_id = ? AND start_on_node_start = 1 AND runtime_intent IS NOT 'restarting'
-    `).run(now, nodeId).changes;
+    `);
+    return this.markStartOnNodeStartStmt.run(now, nodeId).changes;
   }
 
-
   clearPortConflictUnresolved(serverId: string, now = new Date().toISOString()) {
-    return this.storage.connection.prepare(`
+    this.clearPortConflictUnresolvedStmt ??= this.storage.connection.prepare<[string, string]>(`
       UPDATE servers SET port_conflict_unresolved = 0, updated_at = ?
       WHERE id = ? AND port_conflict_unresolved = 1
-    `).run(now, serverId).changes > 0;
+    `);
+    return this.clearPortConflictUnresolvedStmt.run(now, serverId).changes > 0;
   }
 
   setRuntimeLifecycle(serverId: string, lifecycle: Pick<ManagedServer, "runtimeIntent" | "restartPhase" | "crashAttemptTimestamps" | "crashNextRetryAt" | "crashLoopSince" | "crashStableSince">, now = new Date().toISOString()) {
     const intent = lifecycle.runtimeIntent ?? "stopped";
-    return this.storage.connection.prepare(`
+    this.setRuntimeLifecycleStmt ??= this.storage.connection.prepare<[string, string | null, string, string | null, string | null, string | null, string, string]>(`
       UPDATE servers SET runtime_intent = ?, restart_phase = ?,
         crash_attempts_json = ?, crash_next_retry_at = ?, crash_loop_since = ?, crash_stable_since = ?, updated_at = ?
       WHERE id = ?
-    `).run(
+    `);
+    return this.setRuntimeLifecycleStmt.run(
       intent, lifecycle.restartPhase ?? null,
       JSON.stringify(lifecycle.crashAttemptTimestamps ?? []), lifecycle.crashNextRetryAt ?? null,
       lifecycle.crashLoopSince ?? null, lifecycle.crashStableSince ?? null, now, serverId
@@ -351,23 +426,24 @@ export class ServersRepository {
   }
 
   createSchedule(serverId: string, schedule: ScheduledExecution, serverUpdatedAt: string) {
-    this.storage.transaction((database) => {
-      this.writeSchedule(database, serverId, schedule, false);
-      database.prepare("UPDATE servers SET updated_at = ? WHERE id = ?").run(serverUpdatedAt, serverId);
+    this.storage.transaction(() => {
+      this.writeSchedule(serverId, schedule, false);
+      this.touchServerUpdatedAt(serverId, serverUpdatedAt);
     });
   }
 
   updateSchedule(serverId: string, schedule: ScheduledExecution, serverUpdatedAt: string) {
-    this.storage.transaction((database) => {
-      this.writeSchedule(database, serverId, schedule, true);
-      database.prepare("UPDATE servers SET updated_at = ? WHERE id = ?").run(serverUpdatedAt, serverId);
+    this.storage.transaction(() => {
+      this.writeSchedule(serverId, schedule, true);
+      this.touchServerUpdatedAt(serverId, serverUpdatedAt);
     });
   }
 
   deleteSchedule(serverId: string, scheduleId: string, serverUpdatedAt: string) {
-    this.storage.transaction((database) => {
-      database.prepare("DELETE FROM schedules WHERE server_id = ? AND id = ?").run(serverId, scheduleId);
-      database.prepare("UPDATE servers SET updated_at = ? WHERE id = ?").run(serverUpdatedAt, serverId);
+    this.storage.transaction(() => {
+      this.deleteScheduleStmt ??= this.storage.connection.prepare<[string, string]>("DELETE FROM schedules WHERE server_id = ? AND id = ?");
+      this.deleteScheduleStmt.run(serverId, scheduleId);
+      this.touchServerUpdatedAt(serverId, serverUpdatedAt);
     });
   }
 
@@ -378,62 +454,82 @@ export class ServersRepository {
    * wall-clock minute and start the schedule a second time.
    */
   markScheduledRunStarted(serverId: string, scheduleId: string, ranAt: string) {
-    this.storage.connection.prepare(`
+    this.markScheduledRunStartedStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
       UPDATE schedules SET last_run_at = ?, updated_at = ? WHERE server_id = ? AND id = ?
-    `).run(ranAt, ranAt, serverId, scheduleId);
+    `);
+    this.markScheduledRunStartedStmt.run(ranAt, ranAt, serverId, scheduleId);
   }
 
   recordScheduledRun(serverId: string, scheduleId: string, run: ScheduledRun) {
-    this.storage.transaction((database) => {
-      const updated = database.prepare(`
+    this.storage.transaction(() => {
+      this.updateScheduleAfterRunStmt ??= this.storage.connection.prepare<[string, string, string | null, string, string, string]>(`
         UPDATE schedules SET last_run_at = ?, last_status = ?, last_message = ?, updated_at = ?
         WHERE server_id = ? AND id = ?
-      `).run(run.ranAt, run.status, run.message ?? null, run.ranAt, serverId, scheduleId);
+      `);
+      const updated = this.updateScheduleAfterRunStmt.run(run.ranAt, run.status, run.message ?? null, run.ranAt, serverId, scheduleId);
       if (updated.changes === 0) return;
-      database.prepare(`
+      this.insertScheduledRunStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string | null, string, string | null]>(`
         INSERT INTO scheduled_runs (id, server_id, schedule_id, schedule_name, status, message, ran_at, details_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(run.id, serverId, scheduleId, run.scheduleName, run.status, run.message ?? null, run.ranAt, run.details ? JSON.stringify(run.details) : null);
-      const cutoff = new Date(new Date(run.ranAt).getTime() - 24 * 60 * 60 * 1000).toISOString();
-      database.prepare(`
+      `);
+      this.insertScheduledRunStmt.run(run.id, serverId, scheduleId, run.scheduleName, run.status, run.message ?? null, run.ranAt, run.details ? JSON.stringify(run.details) : null);
+      const cutoff = new Date(Date.parse(run.ranAt) - 24 * 60 * 60 * 1000).toISOString();
+      this.pruneScheduledRunsStmt ??= this.storage.connection.prepare<[string, string, string, string, string]>(`
         DELETE FROM scheduled_runs
         WHERE server_id = ? AND schedule_id = ? AND ran_at < ? AND id NOT IN (
           SELECT id FROM scheduled_runs WHERE server_id = ? AND schedule_id = ?
           ORDER BY ran_at DESC, id DESC LIMIT 25
         )
-      `).run(serverId, scheduleId, cutoff, serverId, scheduleId);
+      `);
+      this.pruneScheduledRunsStmt.run(serverId, scheduleId, cutoff, serverId, scheduleId);
     });
   }
 
   scheduledRunsInRange(serverId: string, from: number, to: number) {
-    return this.storage.connection.prepare<[string, string, string], RunRow>(`
+    this.scheduledRunsInRangeStmt ??= this.storage.connection.prepare<[string, string, string], RunRow>(`
       SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at, details_json
       FROM scheduled_runs
       WHERE server_id = ? AND ran_at >= ? AND ran_at <= ?
       ORDER BY ran_at, id
-    `).all(serverId, new Date(from).toISOString(), new Date(to).toISOString()).map(runFromRow);
+    `);
+    return this.scheduledRunsInRangeStmt.all(serverId, new Date(from).toISOString(), new Date(to).toISOString()).map(runFromRow);
   }
 
-  private writeSchedule(database: Database.Database, serverId: string, schedule: ScheduledExecution, update: boolean) {
-    const statement = update
-      ? database.prepare(`
+  private touchServerUpdatedAt(serverId: string, updatedAt: string) {
+    this.updateServerUpdatedAtStmt ??= this.storage.connection.prepare<[string, string]>("UPDATE servers SET updated_at = ? WHERE id = ?");
+    this.updateServerUpdatedAtStmt.run(updatedAt, serverId);
+  }
+
+  private writeSchedule(serverId: string, schedule: ScheduledExecution, update: boolean) {
+    const policy = schedule.waitForPlayersToLeave ? 2 : schedule.onlyWhenNoPlayers ? 1 : 0;
+    const enabled = schedule.enabled ? 1 : 0;
+    const stepsJson = JSON.stringify(schedule.steps);
+    let result: Database.RunResult;
+    if (update) {
+      this.updateScheduleStmt ??= this.storage.connection.prepare<[string, string, string, number, number, string, string, string, string]>(`
         UPDATE schedules SET name=?, cron=?, steps_json=?, only_when_no_players=?, enabled=?,
           created_at=?, updated_at=? WHERE server_id=? AND id=?
-      `)
-      : database.prepare(`
+      `);
+      result = this.updateScheduleStmt.run(
+        schedule.name, schedule.cron, stepsJson, policy, enabled,
+        schedule.createdAt, schedule.updatedAt, serverId, schedule.id
+      );
+    } else {
+      this.insertScheduleStmt ??= this.storage.connection.prepare<[string, string, string, number, number, string, string, string, string]>(`
         INSERT INTO schedules (
           name, cron, steps_json, only_when_no_players, enabled, created_at, updated_at, server_id, id
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-    const result = statement.run(
-      schedule.name, schedule.cron, JSON.stringify(schedule.steps), schedule.waitForPlayersToLeave ? 2 : schedule.onlyWhenNoPlayers ? 1 : 0,
-      schedule.enabled ? 1 : 0, schedule.createdAt, schedule.updatedAt, serverId, schedule.id
-    );
+      result = this.insertScheduleStmt.run(
+        schedule.name, schedule.cron, stepsJson, policy, enabled,
+        schedule.createdAt, schedule.updatedAt, serverId, schedule.id
+      );
+    }
     if (update && result.changes === 0) throw new Error("Schedule not found");
   }
 
-  private upsertServer(database: Database.Database, server: ManagedServer, preserveRuntimeState = false) {
-    const statement = database.prepare(`
+  private upsertServer(server: ManagedServer, preserveRuntimeState = false) {
+    this.upsertServerStmt ??= this.storage.connection.prepare(`
       INSERT INTO servers (
         id, node_id, display_name, server_dir, storage_name, runtime_profile_json,
         docker_container, docker_image, docker_mount_source, docker_working_dir,
@@ -462,7 +558,7 @@ export class ServersRepository {
         created_at=excluded.created_at, updated_at=excluded.updated_at
     `);
     const preserve = preserveRuntimeState ? 1 : 0;
-    statement.run(
+    this.upsertServerStmt.run(
       server.id, server.nodeId, server.displayName, server.serverDir, server.storageName ?? null,
       JSON.stringify(server.runtimeProfile), server.dockerContainer ?? null,
       server.dockerImage ?? null, server.dockerMountSource ?? null, server.dockerWorkingDir ?? null,
@@ -481,16 +577,19 @@ export class ServersRepository {
     );
   }
 
-  private syncPorts(database: Database.Database, server: ManagedServer) {
-    database.prepare("DELETE FROM managed_ports WHERE server_id = ?").run(server.id);
-    const insert = database.prepare(`
+  private syncPorts(server: ManagedServer) {
+    this.deletePortsStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM managed_ports WHERE server_id = ?");
+    this.deletePortsStmt.run(server.id);
+    const ports = server.managedPorts ?? [];
+    if (ports.length === 0) return;
+    this.insertPortStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string, number, number, number, number, number]>(`
       INSERT INTO managed_ports (
         server_id, node_id, id, name, type, protocol, internal_port, external_port,
         required, removable, advanced
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    for (const port of server.managedPorts ?? []) {
-      insert.run(
+    for (const port of ports) {
+      this.insertPortStmt.run(
         server.id, server.nodeId, port.id, port.name, port.type, port.protocol,
         port.internalPort, port.externalPort, port.required ? 1 : 0,
         port.removable ? 1 : 0, port.advanced ? 1 : 0
@@ -498,8 +597,10 @@ export class ServersRepository {
     }
   }
 
-  private syncSchedules(database: Database.Database, server: ManagedServer) {
-    const upsert = database.prepare(`
+  private syncSchedules(server: ManagedServer) {
+    const schedules = server.schedules ?? [];
+    if (schedules.length === 0) return;
+    this.upsertScheduleStmt ??= this.storage.connection.prepare<[string, string, string, string, string, number, number, string, string, string | null, string | null, string | null]>(`
       INSERT INTO schedules (
         server_id, id, name, cron, steps_json, only_when_no_players, enabled,
         created_at, updated_at, last_run_at, last_status, last_message
@@ -511,27 +612,31 @@ export class ServersRepository {
         last_run_at=excluded.last_run_at, last_status=excluded.last_status,
         last_message=excluded.last_message
     `);
-    for (const schedule of server.schedules ?? []) {
-      upsert.run(
+    for (const schedule of schedules) {
+      this.upsertScheduleStmt.run(
         server.id, schedule.id, schedule.name, schedule.cron, JSON.stringify(schedule.steps),
         schedule.waitForPlayersToLeave ? 2 : schedule.onlyWhenNoPlayers ? 1 : 0, schedule.enabled ? 1 : 0, schedule.createdAt,
         schedule.updatedAt, schedule.lastRunAt ?? null, schedule.lastStatus ?? null,
         schedule.lastMessage ?? null
       );
-      this.syncRuns(database, server.id, schedule);
+      this.syncRuns(server.id, schedule);
     }
   }
 
-  private syncRuns(database: Database.Database, serverId: string, schedule: ScheduledExecution) {
+  private syncRuns(serverId: string, schedule: ScheduledExecution) {
     const runs = schedule.recentRuns ?? [];
     const keepIds = new Set(runs.map((run) => run.id));
-    const existing = database.prepare<[string, string], RunRow>(
+    this.listScheduleRunsAllStmt ??= this.storage.connection.prepare<[string, string], RunRow>(
       "SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at, details_json FROM scheduled_runs WHERE server_id = ? AND schedule_id = ?"
-    ).all(serverId, schedule.id);
+    );
+    const existing = this.listScheduleRunsAllStmt.all(serverId, schedule.id);
     const existingById = new Map(existing.map((row) => [row.id, runFromRow(row)]));
-    const remove = database.prepare("DELETE FROM scheduled_runs WHERE id = ?");
-    for (const row of existing) if (!keepIds.has(row.id)) remove.run(row.id);
-    const upsert = database.prepare(`
+    if (existing.length > 0) {
+      this.deleteScheduledRunStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM scheduled_runs WHERE id = ?");
+      for (const row of existing) if (!keepIds.has(row.id)) this.deleteScheduledRunStmt.run(row.id);
+    }
+    if (runs.length === 0) return;
+    this.upsertScheduledRunStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string | null, string, string | null]>(`
       INSERT INTO scheduled_runs (id, server_id, schedule_id, schedule_name, status, message, ran_at, details_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET schedule_name=excluded.schedule_name,
@@ -540,7 +645,7 @@ export class ServersRepository {
     `);
     for (const run of runs) {
       if (!equal(existingById.get(run.id), run)) {
-        const result = upsert.run(run.id, serverId, schedule.id, run.scheduleName, run.status, run.message ?? null, run.ranAt, run.details ? JSON.stringify(run.details) : null);
+        const result = this.upsertScheduledRunStmt.run(run.id, serverId, schedule.id, run.scheduleName, run.status, run.message ?? null, run.ranAt, run.details ? JSON.stringify(run.details) : null);
         if (!result.changes) throw new Error("Scheduled run id belongs to another server or schedule");
       }
     }

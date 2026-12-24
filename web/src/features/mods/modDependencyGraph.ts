@@ -53,8 +53,10 @@ export function buildModDependencyGraph(mods: readonly InstalledMod[]): ModDepen
   return { linksFor: (mod) => links.get(mod.filename) ?? noLinks };
 }
 
+const modNameBaseCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
 function byName(a: InstalledMod, b: InstalledMod) {
-  return a.displayName.localeCompare(b.displayName, undefined, { sensitivity: "base" });
+  return modNameBaseCollator.compare(a.displayName, b.displayName);
 }
 
 /** Mods that would stop loading if this one were disabled or removed. */
@@ -79,19 +81,33 @@ export function formatModNames(mods: readonly InstalledMod[], visible = 2) {
  * (and repairable by enabling it), an enabled one does not. Unchanged mods keep their identity.
  */
 export function reconcileDependencyHealth(mods: InstalledMod[]): InstalledMod[] {
-  const graph = buildModDependencyGraph(mods);
+  const byProject = new Map<string, InstalledMod>();
+  const byVersion = new Map<string, InstalledMod>();
+  for (const mod of mods) {
+    if (mod.modrinth?.projectId && !byProject.has(mod.modrinth.projectId)) byProject.set(mod.modrinth.projectId, mod);
+    if (mod.modrinth?.versionId && !byVersion.has(mod.modrinth.versionId)) byVersion.set(mod.modrinth.versionId, mod);
+  }
+  const resolveInstalled = (owner: InstalledMod, dependency: { projectId?: string; versionId?: string }) => {
+    const target = (dependency.projectId ? byProject.get(dependency.projectId) : undefined)
+      ?? (dependency.versionId ? byVersion.get(dependency.versionId) : undefined);
+    return target && target !== owner ? target : undefined;
+  };
   let changed = false;
   const reconciled = mods.map((mod) => {
     const health = mod.dependencyHealth;
     if (!health?.required?.length) return mod;
-    const installedFor = (dependency: { projectId?: string; versionId?: string }) => graph.linksFor(mod).requires.find((installed) => (
-      (dependency.projectId && installed.modrinth?.projectId === dependency.projectId)
-      || (dependency.versionId && installed.modrinth?.versionId === dependency.versionId)
-    ));
-    const missing = health.missing.filter((dependency) => !installedFor(dependency)?.enabled);
+    const missing: typeof health.missing = [];
+    const seenDisabled = new Set<InstalledMod>();
+    for (const dependency of health.missing) {
+      const installed = resolveInstalled(mod, dependency);
+      if (installed?.enabled) continue;
+      missing.push(dependency);
+      if (installed) seenDisabled.add(installed);
+    }
     for (const dependency of health.required) {
-      const installed = installedFor(dependency);
-      if (!installed || installed.enabled || missing.some((entry) => installedFor(entry) === installed)) continue;
+      const installed = resolveInstalled(mod, dependency);
+      if (!installed || installed.enabled || seenDisabled.has(installed)) continue;
+      seenDisabled.add(installed);
       missing.push({ projectId: dependency.projectId, versionId: dependency.versionId, title: installed.displayName, iconUrl: installed.iconUrl, disabled: true });
     }
     const status = missing.length > 0 ? "missing" as const : health.status === "unknown" ? "unknown" as const : "satisfied" as const;

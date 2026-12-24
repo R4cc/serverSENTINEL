@@ -50,4 +50,55 @@ describe("ModHashCache", () => {
 
     expect(read).toHaveBeenCalledTimes(3);
   });
+
+  it("rehashes when the inode changes even with matching size and mtime", async () => {
+    const cache = new ModHashCache();
+    const read = vi.fn()
+      .mockResolvedValueOnce(Buffer.from("alpha"))
+      .mockResolvedValueOnce(Buffer.from("bravo"));
+
+    const first = await cache.sha1("server-a:mod.jar", 5, 1, read, 1001);
+    const second = await cache.sha1("server-a:mod.jar", 5, 1, read, 1002);
+
+    expect(first).not.toBe(second);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("coalesces concurrent in-flight hashes for the same unchanged file", async () => {
+    const cache = new ModHashCache();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const read = vi.fn(async () => {
+      await gate;
+      return Buffer.from("shared-mod-bytes");
+    });
+
+    const pending = Promise.all([
+      cache.sha1("server-a:shared.jar", 16, 42, read, 99),
+      cache.sha1("server-a:shared.jar", 16, 42, read, 99),
+      cache.sha1("server-a:shared.jar", 16, 42, read, 99)
+    ]);
+    release();
+    const results = await pending;
+
+    const expected = createHash("sha1").update("shared-mod-bytes").digest("hex");
+    expect(results).toEqual([expected, expected, expected]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers when a shared in-flight hash is aborted by another caller", async () => {
+    const cache = new ModHashCache();
+    const abortError = Object.assign(new Error("aborted"), { name: "AbortError" });
+    let failFirst!: (error: Error) => void;
+    const readAborted = vi.fn(() => new Promise<Buffer>((_resolve, reject) => { failFirst = reject; }));
+    const readHealthy = vi.fn(async () => Buffer.from("ok-bytes"));
+
+    const first = cache.sha1("server-a:abort.jar", 8, 10, readAborted);
+    const second = cache.sha1("server-a:abort.jar", 8, 10, readHealthy);
+    failFirst(abortError);
+
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(second).resolves.toBe(createHash("sha1").update("ok-bytes").digest("hex"));
+    expect(readHealthy).toHaveBeenCalledTimes(1);
+  });
 });

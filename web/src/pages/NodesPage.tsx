@@ -19,6 +19,7 @@ type AddNodeInput = {
 
 /* Limit the initial rows per host; search reveals all servers on a matching host. */
 const collapsedServerLimit = 6;
+const nodeNameCollator = new Intl.Collator();
 
 function onlinePlayers(snapshot?: PlayerSnapshot) {
   return !snapshot || snapshot.state === "unavailable" ? 0 : snapshot.online;
@@ -512,7 +513,7 @@ export function NodesPage({
     const externalNodes = nodes.filter((node) => !(node.isInternal || node.type === "local"));
     return [
       ...(internalNode ? [internalNode] : []),
-      ...externalNodes.sort((a, b) => a.name.localeCompare(b.name))
+      ...externalNodes.sort((a, b) => nodeNameCollator.compare(a.name, b.name))
     ];
   }, [nodes]);
   const selectedContextNode = selectedNode ? sortedNodes.find((candidate) => candidate.id === selectedNode.id) : undefined;

@@ -57,14 +57,17 @@ type ConsoleChannelOptions = {
   maxBytes?: number;
 };
 
+const consoleChannelInitialRingCapacity = 64;
+
 export class ConsoleChannel {
   readonly epoch: ConsoleEpoch = randomUUID();
 
   private readonly maxLines: number;
   private readonly maxBytes: number;
-  private lines: ConsoleLine[] = [];
-  /** Logical start of `this.lines` so trimming advances in O(1) and compacts in amortized batches. */
+  /** Bounded growing ring buffer so appends and trims stay strictly O(1) without compaction spikes. */
+  private ring: Array<ConsoleLine | undefined> = [];
   private head = 0;
+  private count = 0;
   private bufferedBytes = 0;
   private nextSeq = 1;
   /** Lowest sequence still retained. A viewer asking for anything older gets told it was truncated. */
@@ -74,7 +77,7 @@ export class ConsoleChannel {
   private lastUnavailable: { message: string; code?: string; retryable?: boolean } | undefined;
 
   constructor(options: ConsoleChannelOptions = {}) {
-    this.maxLines = options.maxLines ?? consoleChannelMaxLines;
+    this.maxLines = Math.max(1, options.maxLines ?? consoleChannelMaxLines);
     this.maxBytes = options.maxBytes ?? consoleChannelMaxBytes;
   }
 
@@ -86,9 +89,11 @@ export class ConsoleChannel {
   upstream(): ConsoleUpstream {
     return {
       write: (chunk) => this.ingest(chunk),
-      notice: (message) => this.append([`${message}\n`]),
+      notice: (message) => this.appendSingle(`${message}\n`),
       unavailable: (message, options) => this.publishUnavailable(message, options),
-      empty: (message) => this.subscribers.forEach((subscriber) => subscriber.empty(message))
+      empty: (message) => {
+        for (const subscriber of this.subscribers) subscriber.empty(message);
+      }
     };
   }
 
@@ -104,69 +109,106 @@ export class ConsoleChannel {
     if (lastLineFeed === -1) {
       if (text.length >= consoleChannelMaxPendingBytes) {
         this.pending = "";
-        this.append([`${text}\n`]);
+        this.appendSingle(`${text}\n`);
         return;
       }
       this.pending = text;
       return;
     }
-    this.pending = text.slice(lastLineFeed + 1);
-    const framed: string[] = [];
+    const trailingStart = lastLineFeed + 1;
+    if (trailingStart >= text.length) {
+      this.pending = "";
+    } else {
+      const trailing = text.slice(trailingStart);
+      // Flatten a small trailing partial slice so V8 SlicedString does not pin a large input chunk.
+      this.pending = text.length > 4096 && text.length > trailing.length * 4
+        ? Buffer.from(trailing, "utf8").toString("utf8")
+        : trailing;
+    }
+
+    // Output means the producer is feeding the channel again, so whatever it last failed with no
+    // longer describes this console and must not be replayed to a viewer that arrives later.
+    this.lastUnavailable = undefined;
+    const hasSubscribers = this.subscribers.size > 0;
+    const appended: ConsoleLine[] | undefined = hasSubscribers ? [] : undefined;
     let start = 0;
     while (start <= lastLineFeed) {
       const nl = text.indexOf("\n", start);
       const hasCr = nl > start && text.charCodeAt(nl - 1) === 13;
-      framed.push(hasCr ? `${text.slice(start, nl - 1)}\n` : text.slice(start, nl + 1));
+      const lineText = hasCr ? `${text.slice(start, nl - 1)}\n` : text.slice(start, nl + 1);
+      const line: ConsoleLine = { seq: this.nextSeq, text: lineText };
+      this.nextSeq += 1;
+      this.pushLine(line);
+      if (appended) appended.push(line);
       start = nl + 1;
     }
-    this.append(framed);
+    this.trimBytes();
+    if (appended && appended.length > 0) {
+      for (const subscriber of this.subscribers) subscriber.lines(appended, this.epoch);
+    }
   }
 
-  private append(texts: string[]) {
-    if (!texts.length) return;
-    // Output means the producer is feeding the channel again, so whatever it last failed with no
-    // longer describes this console and must not be replayed to a viewer that arrives later.
+  private appendSingle(text: string) {
     this.lastUnavailable = undefined;
-    const appended: ConsoleLine[] = new Array(texts.length);
-    for (let index = 0; index < texts.length; index++) {
-      const text = texts[index];
-      const line = { seq: this.nextSeq, text };
-      this.nextSeq += 1;
-      this.lines.push(line);
-      this.bufferedBytes += text.length;
-      appended[index] = line;
+    const line: ConsoleLine = { seq: this.nextSeq, text };
+    this.nextSeq += 1;
+    this.pushLine(line);
+    this.trimBytes();
+    if (this.subscribers.size > 0) {
+      const appended = [line];
+      for (const subscriber of this.subscribers) subscriber.lines(appended, this.epoch);
     }
-    this.trim();
-    this.subscribers.forEach((subscriber) => subscriber.lines(appended, this.epoch));
   }
 
-  private trim() {
-    let head = this.head;
-    const total = this.lines.length;
-    while (total - head > this.maxLines) {
-      this.bufferedBytes -= this.lines[head].text.length;
-      // Release trimmed line strings immediately instead of pinning them until prefix compaction.
-      this.lines[head] = undefined as unknown as ConsoleLine;
-      head += 1;
+  private pushLine(line: ConsoleLine) {
+    let capacity = this.ring.length;
+    if (this.count === capacity) {
+      if (capacity < this.maxLines) {
+        const nextCapacity = Math.min(this.maxLines, Math.max(consoleChannelInitialRingCapacity, capacity * 2));
+        const grown = new Array<ConsoleLine | undefined>(nextCapacity);
+        if (this.count > 0) {
+          const firstPart = Math.min(this.count, capacity - this.head);
+          for (let index = 0; index < firstPart; index += 1) grown[index] = this.ring[this.head + index];
+          for (let index = firstPart; index < this.count; index += 1) grown[index] = this.ring[index - firstPart];
+        }
+        this.ring = grown;
+        this.head = 0;
+        capacity = nextCapacity;
+      } else {
+        const evicted = this.ring[this.head]!;
+        this.bufferedBytes -= evicted.text.length;
+        this.ring[this.head] = line;
+        this.bufferedBytes += line.text.length;
+        this.head += 1;
+        if (this.head === capacity) this.head = 0;
+        this.oldestSeq = this.ring[this.head]!.seq;
+        return;
+      }
     }
-    while (this.bufferedBytes > this.maxBytes && head < total - 1) {
-      this.bufferedBytes -= this.lines[head].text.length;
-      this.lines[head] = undefined as unknown as ConsoleLine;
-      head += 1;
+    let tail = this.head + this.count;
+    if (tail >= capacity) tail -= capacity;
+    this.ring[tail] = line;
+    this.count += 1;
+    this.bufferedBytes += line.text.length;
+  }
+
+  private trimBytes() {
+    if (this.bufferedBytes <= this.maxBytes || this.count <= 1) return;
+    const capacity = this.ring.length;
+    while (this.bufferedBytes > this.maxBytes && this.count > 1) {
+      const evicted = this.ring[this.head]!;
+      this.bufferedBytes -= evicted.text.length;
+      this.ring[this.head] = undefined;
+      this.head += 1;
+      if (this.head === capacity) this.head = 0;
+      this.count -= 1;
     }
-    if (head === this.head) return;
-    this.head = head;
-    this.oldestSeq = this.lines[head]?.seq ?? this.nextSeq;
-    // Compact periodically so dead prefix slots are released without copying the full buffer on every line.
-    if (head >= 2048 && head * 2 >= total) {
-      this.lines = this.lines.slice(head);
-      this.head = 0;
-    }
+    this.oldestSeq = this.count > 0 ? this.ring[this.head]!.seq : this.nextSeq;
   }
 
   private publishUnavailable(message: string, options?: { code?: string; retryable?: boolean }) {
     this.lastUnavailable = { message, ...options };
-    this.subscribers.forEach((subscriber) => subscriber.unavailable(message, options));
+    for (const subscriber of this.subscribers) subscriber.unavailable(message, options);
   }
 
   /** Clears a remembered failure once the producer is healthy again, so a late joiner is not told about it. */
@@ -185,10 +227,26 @@ export class ConsoleChannel {
     const from = Math.max(requested, this.oldestSeq);
     // Sequence numbers are contiguous from `oldestSeq` through `nextSeq - 1`, so the slice offset is O(1).
     const offset = Math.max(0, from - this.oldestSeq);
-    const startIndex = this.head + offset;
+    let lines: ConsoleLine[];
+    if (offset >= this.count) {
+      lines = [];
+    } else {
+      const remaining = this.count - offset;
+      const capacity = this.ring.length;
+      lines = new Array<ConsoleLine>(remaining);
+      let startIndex = this.head + offset;
+      if (startIndex >= capacity) startIndex -= capacity;
+      const firstPart = Math.min(remaining, capacity - startIndex);
+      for (let index = 0; index < firstPart; index += 1) {
+        lines[index] = this.ring[startIndex + index]!;
+      }
+      for (let index = firstPart; index < remaining; index += 1) {
+        lines[index] = this.ring[index - firstPart]!;
+      }
+    }
     return {
       epoch: this.epoch,
-      lines: startIndex >= this.lines.length ? [] : this.lines.slice(startIndex),
+      lines,
       nextSeq: this.nextSeq,
       truncated: resumable && requested < this.oldestSeq
     };

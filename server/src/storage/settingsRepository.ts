@@ -1,3 +1,4 @@
+import type Database from "better-sqlite3";
 import type { AppSettings } from "../types.js";
 import type { StorageDatabase } from "./database.js";
 
@@ -10,38 +11,58 @@ type SettingsRow = {
 };
 
 export class SettingsRepository {
+  private cached: AppSettings | undefined;
+  private getStmt?: Database.Statement<[], SettingsRow>;
+  private setModrinthApiKeyStmt?: Database.Statement<[string | null]>;
+  private setPlayerHeadsEnabledStmt?: Database.Statement<[number]>;
+  private setMaxmindCredentialsStmt?: Database.Statement<[string | null, string | null]>;
+
   constructor(private readonly storage: StorageDatabase) {}
 
   get(): AppSettings {
-    const row = this.storage.connection.prepare<[], SettingsRow>(`
-      SELECT modrinth_api_key, player_heads_enabled, player_heads_onboarding_completed,
-        maxmind_account_id, maxmind_license_key
-      FROM app_settings WHERE id = 1
-    `).get();
-    return {
-      modrinthApiKey: row?.modrinth_api_key?.trim() || undefined,
-      playerHeadsEnabled: row?.player_heads_enabled === 1,
-      playerHeadsOnboardingCompleted: row?.player_heads_onboarding_completed === 1,
-      maxmindAccountId: row?.maxmind_account_id?.trim() || undefined,
-      maxmindLicenseKey: row?.maxmind_license_key?.trim() || undefined
-    };
+    if (!this.cached) {
+      this.getStmt ??= this.storage.connection.prepare<[], SettingsRow>(`
+        SELECT modrinth_api_key, player_heads_enabled, player_heads_onboarding_completed,
+          maxmind_account_id, maxmind_license_key
+        FROM app_settings WHERE id = 1
+      `);
+      const row = this.getStmt.get();
+      this.cached = {
+        modrinthApiKey: row?.modrinth_api_key?.trim() || undefined,
+        playerHeadsEnabled: row?.player_heads_enabled === 1,
+        playerHeadsOnboardingCompleted: row?.player_heads_onboarding_completed === 1,
+        maxmindAccountId: row?.maxmind_account_id?.trim() || undefined,
+        maxmindLicenseKey: row?.maxmind_license_key?.trim() || undefined
+      };
+    }
+    return { ...this.cached };
   }
 
   setModrinthApiKey(value: string) {
     const modrinthApiKey = value.trim();
-    this.storage.connection.prepare(`
-      INSERT INTO app_settings (id, modrinth_api_key) VALUES (1, ?)
-      ON CONFLICT(id) DO UPDATE SET modrinth_api_key = excluded.modrinth_api_key
-    `).run(modrinthApiKey || null);
+    try {
+      this.setModrinthApiKeyStmt ??= this.storage.connection.prepare<[string | null]>(`
+        INSERT INTO app_settings (id, modrinth_api_key) VALUES (1, ?)
+        ON CONFLICT(id) DO UPDATE SET modrinth_api_key = excluded.modrinth_api_key
+      `);
+      this.setModrinthApiKeyStmt.run(modrinthApiKey || null);
+    } finally {
+      this.cached = undefined;
+    }
   }
 
   setPlayerHeadsEnabled(enabled: boolean) {
-    this.storage.connection.prepare(`
-      INSERT INTO app_settings (id, player_heads_enabled, player_heads_onboarding_completed) VALUES (1, ?, 1)
-      ON CONFLICT(id) DO UPDATE SET
-        player_heads_enabled = excluded.player_heads_enabled,
-        player_heads_onboarding_completed = 1
-    `).run(enabled ? 1 : 0);
+    try {
+      this.setPlayerHeadsEnabledStmt ??= this.storage.connection.prepare<[number]>(`
+        INSERT INTO app_settings (id, player_heads_enabled, player_heads_onboarding_completed) VALUES (1, ?, 1)
+        ON CONFLICT(id) DO UPDATE SET
+          player_heads_enabled = excluded.player_heads_enabled,
+          player_heads_onboarding_completed = 1
+      `);
+      this.setPlayerHeadsEnabledStmt.run(enabled ? 1 : 0);
+    } finally {
+      this.cached = undefined;
+    }
   }
 
   /**
@@ -51,11 +72,16 @@ export class SettingsRepository {
   setMaxmindCredentials(accountId: string, licenseKey: string) {
     const account = accountId.trim();
     const license = licenseKey.trim();
-    this.storage.connection.prepare(`
-      INSERT INTO app_settings (id, maxmind_account_id, maxmind_license_key) VALUES (1, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        maxmind_account_id = excluded.maxmind_account_id,
-        maxmind_license_key = excluded.maxmind_license_key
-    `).run(account || null, license || null);
+    try {
+      this.setMaxmindCredentialsStmt ??= this.storage.connection.prepare<[string | null, string | null]>(`
+        INSERT INTO app_settings (id, maxmind_account_id, maxmind_license_key) VALUES (1, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          maxmind_account_id = excluded.maxmind_account_id,
+          maxmind_license_key = excluded.maxmind_license_key
+      `);
+      this.setMaxmindCredentialsStmt.run(account || null, license || null);
+    } finally {
+      this.cached = undefined;
+    }
   }
 }

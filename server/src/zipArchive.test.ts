@@ -1,11 +1,11 @@
 import { createWriteStream } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { ZipFile } from "yazl";
-import { extractZipArchive, indexZipArchive, planZipExtraction } from "./zipArchive.js";
+import { extractZipArchive, indexZipArchive, planZipExtraction, readZipEntryBuffer } from "./zipArchive.js";
 
 const roots: string[] = [];
 const limits = { maxEntries: 100, maxExpandedBytes: 1024 * 1024 };
@@ -175,5 +175,56 @@ describe("ZIP extraction", () => {
 
     await expect(extractZipArchive({ archivePath, destinationPath: join(root, "out"), conflictPolicy: "skip", limits }))
       .rejects.toThrow("differ only by letter case");
+  });
+
+  it.skipIf(process.platform === "win32")("blocks extraction through a symlinked ancestor directory", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "symlink-ancestor.zip");
+    const destination = join(root, "destination");
+    const outside = join(root, "outside");
+    await mkdir(destination);
+    await mkdir(outside);
+    await symlink(outside, join(destination, "config"));
+    await writeZip(archivePath, [
+      { name: "config/a.yml", content: "a" },
+      { name: "config/nested/b.yml", content: "b" }
+    ]);
+
+    const plan = await planZipExtraction(archivePath, destination, limits);
+    expect(plan.blocked.some((entry) => entry.kind === "symlink")).toBe(true);
+    await expect(extractZipArchive({ archivePath, destinationPath: destination, conflictPolicy: "replace", limits }))
+      .rejects.toMatchObject({ code: "zip_extraction_blocked" });
+  });
+
+  it("extracts many nested files concurrently and verifies readZipEntryBuffer limits", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "many-nested.zip");
+    const destination = join(root, "out");
+    const fileEntries = Array.from({ length: 120 }, (_, index) => ({
+      name: `world/sub-${index % 6}/file-${index}.txt`,
+      content: `payload-${index}`
+    }));
+    await writeZip(archivePath, fileEntries);
+
+    const extracted = await extractZipArchive({
+      archivePath,
+      destinationPath: destination,
+      conflictPolicy: "replace",
+      limits: { maxEntries: 500, maxExpandedBytes: 1024 * 1024 }
+    });
+    expect(extracted.extractedFiles).toBe(120);
+    expect(extracted.createdDirectories).toBe(7);
+    expect(await readFile(join(destination, "world", "sub-3", "file-99.txt"), "utf8")).toBe("payload-99");
+
+    const single = await readZipEntryBuffer(archivePath, "world/sub-0/file-0.txt", 64, {
+      maxEntries: 500,
+      maxExpandedBytes: 1024 * 1024
+    });
+    expect(single.toString("utf8")).toBe("payload-0");
+
+    await expect(readZipEntryBuffer(archivePath, "world/sub-0/file-0.txt", 3, {
+      maxEntries: 500,
+      maxExpandedBytes: 1024 * 1024
+    })).rejects.toMatchObject({ code: "zip_entry_too_large" });
   });
 });

@@ -146,4 +146,43 @@ describe("TimelineEventCollector", () => {
     await collector.collectAll();
     expect(appendMany).not.toHaveBeenCalled();
   });
+
+  it("skips redundant reparsing when log text is unchanged and reprocesses when text changes or a new observer subscribes", async () => {
+    const timestamp = new Date().toISOString();
+    let currentText = "Alex joined\n";
+    const parseLine = vi.fn(() => event(timestamp));
+    const appendMany = vi.fn();
+    const firstObserver = vi.fn();
+    const secondObserver = vi.fn();
+    const collector = new TimelineEventCollector({
+      intervalMs: 10_000,
+      retentionMs: 24 * 60 * 60 * 1000,
+      readServers: async () => [{ id: "server-1" } as ManagedServer],
+      readLogs: async () => ({ text: currentText, source: "logs/latest.log" }),
+      parseLine,
+      repository: { appendMany, prune: vi.fn() } as never
+    });
+    collector.observeLogs(firstObserver);
+
+    await collector.collectAll();
+    const initialParses = parseLine.mock.calls.length;
+    expect(appendMany).toHaveBeenCalledTimes(1);
+    expect(firstObserver).toHaveBeenCalledTimes(1);
+
+    // Identical poll skips reparsing and SQLite writes.
+    await collector.collectAll();
+    expect(parseLine).toHaveBeenCalledTimes(initialParses);
+    expect(appendMany).toHaveBeenCalledTimes(1);
+    expect(firstObserver).toHaveBeenCalledTimes(1);
+
+    // Subscribing a new observer invalidates the skip cache so the observer receives the current log.
+    collector.observeLogs(secondObserver);
+    await collector.collectAll();
+    expect(secondObserver).toHaveBeenCalledTimes(1);
+
+    // New log output triggers a fresh parse.
+    currentText = "Alex joined\nSteve joined\n";
+    await collector.collectAll();
+    expect(parseLine.mock.calls.length).toBeGreaterThan(initialParses);
+  });
 });

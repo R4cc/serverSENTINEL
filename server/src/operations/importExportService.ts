@@ -4,6 +4,7 @@ import type { ExportSelection, ExportSizeEstimate, ExportSizeServerEstimate } fr
 import { services, runtimeForServer } from "../appServices.js";
 import { appVersion } from "../buildInfo.js";
 import { config } from "../config.js";
+import { mapWithConcurrency } from "../core.js";
 import { detailedErrorMessage, durationSince, errorLogFields, logError, logInfo, logWarn } from "../logging.js";
 import { ExportCancelledError } from "../exportCoordinator.js";
 import { validateServerId } from "../http/validation.js";
@@ -68,10 +69,11 @@ async function serverIsRunning(server: ManagedServer) {
  * corrupt on restore. Rather than warn, exports require every selected server to be stopped.
  */
 async function assertServersStopped(servers: ManagedServer[]) {
-  const running: string[] = [];
-  for (const server of servers) {
-    if (await serverIsRunning(server)) running.push(server.displayName);
-  }
+  const states = await mapWithConcurrency(servers, 8, async (server) => ({
+    displayName: server.displayName,
+    running: await serverIsRunning(server)
+  }));
+  const running = states.filter((state) => state.running).map((state) => state.displayName);
   if (running.length) {
     throw new Error(`Stop ${running.join(", ")} before exporting. A server that is running cannot produce a consistent copy of its world.`);
   }
@@ -89,41 +91,46 @@ async function availableBytes(path: string) {
 
 export async function estimateExport(serverIds: string[] | undefined, selection: ExportSelection, createdBy: string): Promise<ExportSizeEstimate> {
   const servers = await resolveExportServers(serverIds);
-  const estimates: ExportSizeServerEstimate[] = [];
   const inventoryByServer = new Map<string, CollectedCategory[]>();
   const mutationVersions = new Map(servers.map((server) => [server.id, services.exportCoordinator.mutationVersion(server.id)]));
   const lockfileMode = selection.contentStrategy === "lockfile" && selection.categories.includes("content");
-  let totalBytes = 0;
-  for (const server of servers) {
-    const collected = await collectServerCategories(runtimeForServer(server), server, selection.categories);
-    inventoryByServer.set(server.id, collected);
-    // A lockfile export leaves out the jars it can name, so counting the whole content directory
-    // would inflate the figure the modal shows and could trip the disk precheck on a selection that
-    // actually fits.
-    const omitted = lockfileMode
-      ? lockfileOmittedFilenames(services.modPreferencesRepository.list(server.id))
-      : new Set<string>();
-    const categories = collected.map((entry) => {
-      const files = entry.category === "content"
-        ? entry.files.filter((file) => !omitted.has(basename(file.relativePath)))
-        : entry.files;
+
+  const [estimates, freeBytes] = await Promise.all([
+    mapWithConcurrency(servers, 4, async (server): Promise<ExportSizeServerEstimate> => {
+      const [collected, running] = await Promise.all([
+        collectServerCategories(runtimeForServer(server), server, selection.categories),
+        serverIsRunning(server)
+      ]);
+      inventoryByServer.set(server.id, collected);
+      // A lockfile export leaves out the jars it can name, so counting the whole content directory
+      // would inflate the figure the modal shows and could trip the disk precheck on a selection that
+      // actually fits.
+      const omitted = lockfileMode
+        ? lockfileOmittedFilenames(services.modPreferencesRepository.list(server.id))
+        : new Set<string>();
+      const categories = collected.map((entry) => {
+        const files = entry.category === "content"
+          ? entry.files.filter((file) => !omitted.has(basename(file.relativePath)))
+          : entry.files;
+        return {
+          category: entry.category,
+          bytes: files.reduce((total, file) => total + file.size, 0),
+          fileCount: files.length
+        };
+      });
+      const serverTotal = categories.reduce((total, entry) => total + entry.bytes, 0);
       return {
-        category: entry.category,
-        bytes: files.reduce((total, file) => total + file.size, 0),
-        fileCount: files.length
+        serverId: server.id,
+        displayName: server.displayName,
+        running,
+        categories,
+        totalBytes: serverTotal
       };
-    });
-    const serverTotal = categories.reduce((total, entry) => total + entry.bytes, 0);
-    totalBytes += serverTotal;
-    estimates.push({
-      serverId: server.id,
-      displayName: server.displayName,
-      running: await serverIsRunning(server),
-      categories,
-      totalBytes: serverTotal
-    });
-  }
-  const freeBytes = await availableBytes(config.exportsDir);
+    }),
+    availableBytes(config.exportsDir)
+  ]);
+
+  const totalBytes = estimates.reduce((total, estimate) => total + estimate.totalBytes, 0);
   // Only a stopped server has an inventory worth carrying forward. A running one keeps rewriting its
   // world, and it can stop without any panel mutation to invalidate the token -- a crash never runs
   // through `withMutation` -- so the export that follows would archive members with the sizes
@@ -400,22 +407,24 @@ export async function sweepAbandonedImports(now = Date.now(), maxAgeMs = config.
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { removed: 0 };
     throw error;
   }
+  const candidates = entries
+    .filter((entry) => (
+      entry.isFile()
+      && entry.name.startsWith("import-")
+      && (entry.name.endsWith(".zip") || entry.name.endsWith(".upload"))
+    ))
+    .map((entry) => resolve(config.importsDir, entry.name));
+
   let removed = 0;
-  for (const entry of entries) {
-    if (
-      !entry.isFile()
-      || !entry.name.startsWith("import-")
-      || (!entry.name.endsWith(".zip") && !entry.name.endsWith(".upload"))
-    ) continue;
-    const path = resolve(config.importsDir, entry.name);
+  await mapWithConcurrency(candidates, 16, async (path) => {
     try {
       const info = await stat(path);
-      if (now - info.mtimeMs < maxAgeMs) continue;
+      if (now - info.mtimeMs < maxAgeMs) return;
       await rm(path, { force: true });
       removed += 1;
     } catch (error) {
       logWarn({ action: "import_sweep", path, errorDetails: detailedErrorMessage(error) }, "Could not remove an abandoned import archive");
     }
-  }
+  });
   return { removed };
 }

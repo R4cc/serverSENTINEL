@@ -400,4 +400,46 @@ describe("RemoteObservationCoordinator", () => {
       vi.useRealTimers();
     }
   });
+
+  it("dispatches >32-server chunks concurrently and preserves cached logs across empty incremental deltas", async () => {
+    const servers = Array.from({ length: 65 }, (_, index) => server(index));
+    let active = 0;
+    let peakActive = 0;
+    const chunkSizes: number[] = [];
+    const connections = {
+      isConnected: () => true,
+      request: async (_node: ManagedNode, _command: string, payload: { items: Array<{ server: ManagedServer; logCursor?: unknown }> }) => {
+        chunkSizes.push(payload.items.length);
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return {
+          observedAt: new Date().toISOString(),
+          items: payload.items.map(({ server: observed, logCursor }) => ({
+            serverId: observed.id,
+            status: { docker: { running: true } },
+            logs: logCursor
+              ? { text: "", source: "logs/latest.log" as const, reset: false, cursor: logCursor }
+              : { text: `seed-${observed.id}\n`, source: "logs/latest.log" as const, reset: true, cursor: { source: "logs/latest.log" as const, identity: "1:1", offset: 10 } }
+          }))
+        };
+      }
+    } as unknown as PanelNodeConnections;
+    const coordinator = new RemoteObservationCoordinator({ readServers: async () => servers, lookupNode: async () => node(), connections, pollMs: 60_000 });
+    try {
+      const collectAll = (coordinator as unknown as { collectAll: () => Promise<void> }).collectAll.bind(coordinator);
+      await collectAll();
+      expect(chunkSizes).toEqual([32, 32, 1]);
+      expect(peakActive).toBeGreaterThan(1);
+      await expect(coordinator.read(servers[0], "logs", 60_000)).resolves.toEqual({ text: "seed-server-0\n", source: "logs/latest.log" });
+
+      // Trigger another slow tick with empty incremental deltas and verify cached text is preserved.
+      await collectAll();
+      await collectAll();
+      await expect(coordinator.read(servers[0], "logs", 60_000)).resolves.toEqual({ text: "seed-server-0\n", source: "logs/latest.log" });
+    } finally {
+      coordinator.stop();
+    }
+  });
 });

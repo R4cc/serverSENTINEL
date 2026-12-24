@@ -87,4 +87,30 @@ describe("DockerLogResume", () => {
     replay.end();
     expect(replayed).toEqual([]);
   });
+
+  it("deduplicates high-volume same-second short lines including identical duplicates", () => {
+    const resume = new DockerLogResume();
+    const lines = [
+      ...Array.from({ length: 500 }, (_, i) => `${timestamp}[12:34:56] [Server thread/INFO]: Tick ${i}\n`),
+      `${timestamp}[12:34:56] [Server thread/INFO]: Repeated\n`,
+      `${timestamp}[12:34:56] [Server thread/INFO]: Repeated\n`
+    ];
+    const first: string[] = [];
+    const initial = resume.attachment((text) => first.push(text));
+    initial.write(Buffer.from(lines.join("")));
+    initial.end();
+    expect(first.join("").split("\n").filter(Boolean)).toHaveLength(502);
+
+    const resumed: string[] = [];
+    const second = resume.attachment((text) => resumed.push(text));
+    second.write(Buffer.from([
+      ...lines,
+      `${timestamp}[12:34:56] [Server thread/INFO]: Repeated\n`,
+      `2026-09-05T12:34:57.000000001Z [12:34:57] [Server thread/INFO]: Fresh\n`
+    ].join("")));
+    second.end();
+    expect(resumed.join("")).toBe(
+      "[12:34:56] [Server thread/INFO]: Repeated\n[12:34:57] [Server thread/INFO]: Fresh\n"
+    );
+  });
 });

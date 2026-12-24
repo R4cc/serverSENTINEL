@@ -346,7 +346,9 @@ export function SchedulePage({
 
   useEffect(() => {
     setRelativeNow(Date.now());
-    const interval = window.setInterval(() => setRelativeNow(Date.now()), 30_000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) setRelativeNow(Date.now());
+    }, 30_000);
     return () => window.clearInterval(interval);
   }, []);
 

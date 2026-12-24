@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ConsoleLogStore } from "./consolePipeline";
 import { ConsoleTerminalWriter } from "./consoleTerminalWriter";
 
 function fixture() {
@@ -67,5 +68,21 @@ describe("console terminal delivery", () => {
     writer.update([{ seq: 2, text: "disposed\n" }], 1);
     expect(writes).toHaveLength(2);
     expect(idle).toEqual([true]);
+  });
+
+  it("streams directly from a wrapped ConsoleLogStore without intermediate array copies", () => {
+    const { writer, writes, idle, drain } = fixture();
+    const store = new ConsoleLogStore(3);
+    store.replace([{ seq: 1, text: "one\n" }, { seq: 2, text: "two\n" }]);
+    writer.update(store, store.generation);
+    drain();
+    expect(writes).toEqual(["\x1bc\x1b[?2026hone\r\ntwo\r\n\x1b[?2026l"]);
+    expect(idle).toEqual([true]);
+
+    store.appendImmediate([{ seq: 3, text: "three\n" }, { seq: 4, text: "four\n" }]);
+    expect(writer.update(store, store.generation)).toBe(true);
+    drain();
+    expect(writes[1]).toBe("three\r\nfour\r\n");
+    expect(idle).toEqual([true, false]);
   });
 });

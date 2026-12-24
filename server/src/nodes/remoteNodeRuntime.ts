@@ -47,6 +47,7 @@ const unlimitedTransferBytes = Number.MAX_SAFE_INTEGER;
  * is still saving the world.
  */
 const lifecycleCommandTimeoutMs = Math.max(defaultRemoteCommandTimeoutMs, (config.minecraftStopTimeoutSeconds + 30) * 1_000);
+const eulaAcceptedPattern = /^eula\s*=\s*true\s*$/im;
 
 function normalizeRemotePath(path: string) {
   const value = path || ".";
@@ -98,6 +99,8 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   private async supportsObservations(server: ManagedServer) {
+    const live = typeof this.connections.connectedNode === "function" ? this.connections.connectedNode(server.nodeId) : undefined;
+    if (live) return nodeAdvertisesCapability(live, "server.observe");
     const node = await this.lookupNode(server.nodeId);
     return Boolean(node && this.connections.isConnected(node.id) && nodeAdvertisesCapability(node, "server.observe"));
   }
@@ -343,8 +346,9 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async readPlayerConnections(server: ManagedServer): Promise<PlayerConnectionObservation> {
-    const node = await this.lookupNode(server.nodeId);
-    if (!node || !this.connections.isConnected(node.id)) {
+    const live = typeof this.connections.connectedNode === "function" ? this.connections.connectedNode(server.nodeId) : undefined;
+    const node = live ?? await this.lookupNode(server.nodeId);
+    if (!node || (!live && !this.connections.isConnected(node.id))) {
       return { status: "unavailable", connections: [] };
     }
     if (!nodeAdvertisesCapability(node, "server.connections.read")) {
@@ -394,14 +398,28 @@ export class RemoteNodeRuntime implements NodeRuntime {
     eulaText: string,
     eventsAvailable: boolean
   ) {
-    let logText = logs.text ?? "";
+    const logText = logs.text ?? "";
     const source = logs.source === "logs/latest.log" ? "logs/latest.log" : "docker";
-    const parsedEvents = logText
-      .split(/\r?\n/)
-      .map((line, index) => parseLogEvent(line, source, index))
-      .filter((event): event is ServerEvent => Boolean(event));
+    const parsedEvents: ServerEvent[] = [];
+    if (logText) {
+      const referenceDate = new Date();
+      let offset = 0;
+      let lineIndex = 0;
+      const length = logText.length;
+      while (offset <= length) {
+        const nl = logText.indexOf("\n", offset);
+        const end = nl === -1 ? length : nl;
+        const lineEnd = end > offset && logText.charCodeAt(end - 1) === 13 ? end - 1 : end;
+        const line = offset === 0 && lineEnd === length ? logText : logText.slice(offset, lineEnd);
+        const event = parseLogEvent(line, source, lineIndex, referenceDate);
+        if (event) parsedEvents.push(event);
+        lineIndex += 1;
+        if (nl === -1) break;
+        offset = nl + 1;
+      }
+    }
     const props = parseServerProperties(propertiesText);
-    const eulaAccepted = eulaText ? /^eula\s*=\s*true\s*$/im.test(eulaText) : undefined;
+    const eulaAccepted = eulaText ? eulaAcceptedPattern.test(eulaText) : undefined;
     const activity: ServerActivity = {
       lastStartedAt: validDockerTimestamp(status.docker?.startedAt) ?? parsedEvents.findLast((event) => event.eventType === "server_started")?.timestamp,
       lastStoppedAt: validDockerTimestamp(status.docker?.finishedAt) ?? parsedEvents.findLast((event) => event.eventType === "server_stopped")?.timestamp,
