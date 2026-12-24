@@ -3,7 +3,6 @@ import {
   ConsoleLineRingBuffer,
   ConsoleLogStore,
   consoleLineStart,
-  consoleOfflineContradictsNode,
   consoleReconnectDelay,
   consoleUnavailableIsRetryable,
   isNodeOfflineConsoleMessage
@@ -110,7 +109,6 @@ describe("console pipeline", () => {
     expect(store.length).toBe(0);
 
     unsubscribe();
-    store.dispose();
   });
 
   it("recognizes structured and legacy offline messages", () => {
@@ -122,15 +120,6 @@ describe("console pipeline", () => {
     expect(consoleUnavailableIsRetryable({ message: "Node Remote is offline", retryable: false })).toBe(false);
     expect(consoleUnavailableIsRetryable({ message: "Docker logs returned 404" })).toBe(false);
     expect(consoleUnavailableIsRetryable({ message: "Command timed out" })).toBe(true);
-  });
-
-  it("rechecks a console that reports the node offline while the node reads as usable", () => {
-    const offlineOnUsableNode = { consoleConnectionState: "offline" as const, nodeRuntimeUsable: true, alreadyRechecked: false };
-
-    expect(consoleOfflineContradictsNode(offlineOnUsableNode)).toBe(true);
-    expect(consoleOfflineContradictsNode({ ...offlineOnUsableNode, nodeRuntimeUsable: false })).toBe(false);
-    expect(consoleOfflineContradictsNode({ ...offlineOnUsableNode, alreadyRechecked: true })).toBe(false);
-    expect(consoleOfflineContradictsNode({ ...offlineOnUsableNode, consoleConnectionState: "reconnecting" })).toBe(false);
   });
 
   it("uses bounded reconnect backoff", () => {

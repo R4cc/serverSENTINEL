@@ -987,6 +987,15 @@ export function demoPlayerSnapshot(running: boolean, serverId = demoServerId): P
   };
 }
 
+export function demoCommandReply(command: string, serverId = demoServerId) {
+  const snapshot = demoPlayerSnapshot(true, serverId);
+  if (command === "list") return `[demo] There are ${snapshot.online} of a max of ${snapshot.maxPlayers} players online: ${snapshot.names.join(", ")}`;
+  if (command === "seed") return "[demo] Seed: 8675309";
+  if (command === "help") return "[demo] Available demo commands: help, list, seed, say, stop";
+  if (command.startsWith("say ")) return `[demo] [Server] ${command.slice(4)}`;
+  return `[demo] Executed demo command: ${command}`;
+}
+
 export function demoPlayerSnapshots(running: boolean): Record<string, PlayerSnapshot> {
   return Object.fromEntries(demoFleetServerIds.map((serverId) => [
     serverId,

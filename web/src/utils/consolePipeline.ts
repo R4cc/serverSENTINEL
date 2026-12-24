@@ -159,6 +159,10 @@ export class ConsoleLogStore {
     return this.buffer.length;
   }
 
+  get limit() {
+    return this.buffer.limit;
+  }
+
   get generation() {
     return this._generation;
   }
@@ -203,7 +207,7 @@ export class ConsoleLogStore {
     this.flush();
   }
 
-  discardPending() {
+  private discardPending() {
     this.pending.clear();
     if (this.flushFrameId === null) return;
     window.cancelAnimationFrame(this.flushFrameId);
@@ -229,11 +233,6 @@ export class ConsoleLogStore {
     this.pending.setCapacity(limit);
     const trimmed = this.buffer.setCapacity(limit);
     if (trimmed) this.emit();
-  }
-
-  dispose() {
-    this.discardPending();
-    this.listeners.clear();
   }
 
   private handleFlushFrame = () => {
@@ -264,14 +263,6 @@ export function isNodeOfflineConsoleMessage(message: ConsoleUnavailableMessage) 
 export function consoleUnavailableIsRetryable(message: ConsoleUnavailableMessage) {
   if (typeof message.retryable === "boolean") return message.retryable;
   return isNodeOfflineConsoleMessage(message) || /timed out|temporarily|connection|disconnected/i.test(message.message ?? "");
-}
-
-export function consoleOfflineContradictsNode(input: {
-  consoleConnectionState: ConsoleConnectionState;
-  nodeRuntimeUsable: boolean;
-  alreadyRechecked: boolean;
-}) {
-  return input.consoleConnectionState === "offline" && input.nodeRuntimeUsable && !input.alreadyRechecked;
 }
 
 export function consoleReconnectDelay(attempt: number) {
