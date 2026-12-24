@@ -36,6 +36,14 @@ describe("schedule templates", () => {
     }
   });
 
+  it("restarts at the time the nightly template promises, after its warnings", () => {
+    const template = scheduleTemplateById("nightly-restart")!;
+    const [minute, hour] = template.cron.split(" ").map(Number);
+    const delaySeconds = template.steps.reduce((total, step) => total + (step.delaySeconds ?? 0), 0);
+    expect(hour * 60 + minute + delaySeconds / 60).toBe(4 * 60);
+    expect(template.summary).toContain("04:00");
+  });
+
   it("looks templates up by id", () => {
     expect(scheduleTemplateById("nightly-restart")?.name).toBe("Nightly restart");
     expect(scheduleTemplateById("nope")).toBeUndefined();
