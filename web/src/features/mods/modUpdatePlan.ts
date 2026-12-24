@@ -8,7 +8,7 @@ export type ModUpdateCheckProgress = {
   total: number;
 };
 
-function modFilenameIdentity(filename: string) {
+export function modFilenameIdentity(filename: string) {
   return filename.replace(/\.disabled$/, "");
 }
 
@@ -73,13 +73,32 @@ export function canUpdateAllSafe(plan: ModUpdatePlan | null, changesAllowed: boo
   return Boolean(plan && plan.counts.safeUpdates > 0 && changesAllowed && !batchRunning);
 }
 
+/** The most files the panel accepts in one safe update request. */
+const safeUpdateBatchLimit = 100;
+
+/** Turning a file on or off renames it, and update requests are matched by name. */
+export function renameUpdatePlanEntry(plan: ModUpdatePlan | null, from: string, to: string, enabled: boolean) {
+  if (!plan?.updates.some((entry) => entry.filename === from)) return plan;
+  return {
+    ...plan,
+    updates: plan.updates.map((entry) => entry.filename === from ? {
+      ...entry,
+      filename: to,
+      currentFilename: entry.currentFilename === from ? to : entry.currentFilename,
+      enabled
+    } : entry)
+  };
+}
+
 export function safeUpdateRequestGroups(plan: ModUpdatePlan | null) {
-  const groups = new Map<ModUpdatePlanEntry["channel"], string[]>();
+  const groups: Array<{ channel: ModUpdatePlanEntry["channel"]; filenames: string[] }> = [];
   for (const entry of plan?.updates ?? []) {
     if (entry.status !== "safe_update" || !entry.safeBatchEligible) continue;
-    groups.set(entry.channel, [...(groups.get(entry.channel) ?? []), entry.filename]);
+    const open = groups.find((group) => group.channel === entry.channel && group.filenames.length < safeUpdateBatchLimit);
+    if (open) open.filenames.push(entry.filename);
+    else groups.push({ channel: entry.channel, filenames: [entry.filename] });
   }
-  return [...groups].map(([channel, filenames]) => ({ channel, filenames }));
+  return groups;
 }
 
 export function createDemoUpdatePlan(serverId: string, mods: InstalledMod[], generatedAt = new Date().toISOString()): ModUpdatePlan {

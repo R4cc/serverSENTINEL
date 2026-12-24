@@ -21,7 +21,7 @@ export const scheduleTemplates: ScheduleTemplate[] = [
     id: "nightly-restart",
     name: "Nightly restart",
     summary: "Warns at 5 and 1 minutes, saves, then restarts at 04:00.",
-    cron: "0 4 * * *",
+    cron: "55 3 * * *",
     steps: [
       { type: "command", command: "say Server restart in 5 minutes", delaySeconds: 0 },
       { type: "command", command: "say Server restart in 1 minute", delaySeconds: 240 },

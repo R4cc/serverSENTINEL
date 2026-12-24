@@ -7,7 +7,7 @@ import { errorMessage } from "../../utils/appHelpers";
 import { sameJsonValue } from "../../utils/deepEqual";
 import { getInstallVersionHealth } from "./modHealth";
 import { buildModrinthSearchPath, fallbackReleaseChannel, filterDemoSearchResults, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
-import { createDemoUpdatePlan, retainNewestUpdatePlan, safeUpdateRequestGroups, type ModUpdateCheckProgress } from "./modUpdatePlan";
+import { createDemoUpdatePlan, modFilenameIdentity, renameUpdatePlanEntry, retainNewestUpdatePlan, safeUpdateRequestGroups, updatePlanEntryForMod, type ModUpdateCheckProgress } from "./modUpdatePlan";
 import { demoFixtureFailureMessage, readModsDemoFixture } from "./modsDemoFixtures";
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
 import { managedContentTerminology } from "./contentTerminology";
@@ -941,7 +941,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     setNotice("");
     const title = mod.displayName;
     const oldFilename = mod.filename;
-    const plannedChannel = currentUpdatePlan?.updates.find((entry) => entry.filename === mod.filename)?.channel;
+    const plannedChannel = updatePlanEntryForMod(currentUpdatePlan, mod)?.channel;
     const jobId = `update-${mod.modrinth.projectId}-${Date.now()}`;
     setActiveJobs((current) => [...current, { id: jobId, type: "mod-install", status: "running", title: `Updating ${terminology.singular}`, subject: title, progress: 10, task: "Checking compatibility", dismissible: false }]);
     if (activeServerIsDemo) {
@@ -1056,10 +1056,11 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   }
 
   async function processToggleQueue(filename: string, displayName: string) {
-    const item = toggleQueueRef.current[filename];
+    const queueKey = modFilenameIdentity(filename);
+    const item = toggleQueueRef.current[queueKey];
     if (!item || item.inFlightEnabled !== null) return;
     const ownsScope = requests.capture();
-    const isCurrent = () => ownsScope() && toggleQueueRef.current[filename] === item;
+    const isCurrent = () => ownsScope() && toggleQueueRef.current[queueKey] === item;
     let currentFilename = filename;
     while (true) {
       const runEnabled = item.targetEnabled;
@@ -1072,7 +1073,8 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
           if (!isCurrent()) return;
           const nextFilename = result.filename || currentFilename;
           const responseFilename = currentFilename;
-          setInstalledMods((current) => current.map((mod) => mod.filename === responseFilename ? { ...mod, filename: nextFilename, enabled: result.enabled } : mod));
+          setInstalledMods((current) => current.map((mod) => mod.filename === responseFilename ? { ...mod, filename: nextFilename, enabled: item.targetEnabled === runEnabled ? result.enabled : item.targetEnabled } : mod));
+          setUpdatePlan((current) => renameUpdatePlanEntry(current, responseFilename, nextFilename, result.enabled));
           currentFilename = nextFilename;
           void Promise.all([refreshFiles(activeServer.id, `/${terminology.directory}`), refreshServerState()]);
         } catch (error) {
@@ -1089,7 +1091,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       item.inFlightEnabled = null;
       if (item.targetEnabled === runEnabled) break;
     }
-    delete toggleQueueRef.current[filename];
+    delete toggleQueueRef.current[queueKey];
     if (activeServer && !activeServerIsDemo) void Promise.all([loadInstalledMods(activeServer.id), refreshServerState()]);
   }
 
@@ -1097,11 +1099,11 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     if (toggleLocked || !canManage || !activeServer) return;
     setNotice("");
     setInstalledMods((current) => current.map((candidate) => candidate.filename === mod.filename ? { ...candidate, enabled } : candidate));
-    setUpdatePlan((current) => current ? { ...current, updates: current.updates.map((entry) => entry.filename === mod.filename ? { ...entry, enabled } : entry) } : current);
     if (demoMode) setDemoInstalledMods((current) => current.map((candidate) => candidate.filename === mod.filename ? { ...candidate, enabled } : candidate));
-    const queued = toggleQueueRef.current[mod.filename];
+    const queueKey = modFilenameIdentity(mod.filename);
+    const queued = toggleQueueRef.current[queueKey];
     if (queued) queued.targetEnabled = enabled;
-    else toggleQueueRef.current[mod.filename] = { targetEnabled: enabled, inFlightEnabled: null };
+    else toggleQueueRef.current[queueKey] = { targetEnabled: enabled, inFlightEnabled: null };
     void processToggleQueue(mod.filename, mod.displayName);
   }
 

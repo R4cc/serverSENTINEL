@@ -723,10 +723,10 @@ export function FilesPage({
       )}
 
       {zipDestinationListing && (
-        <DialogSurface backdrop className="modalPanel zipDestinationModal" labelledBy="zip-destination-title" onClose={() => actions.setZipDestinationListing(null)}>
+        <DialogSurface backdrop className="modalPanel zipDestinationModal" labelledBy="zip-destination-title" onClose={actions.closeZipDestination}>
           <header className="modalHeader">
             <div><h2 id="zip-destination-title">Choose extraction folder</h2><p>Extract into {zipDestinationListing.path}</p></div>
-            <Button iconOnly variant="secondary" onClick={() => actions.setZipDestinationListing(null)} aria-label="Close destination picker"><AppIcon name="x" /></Button>
+            <Button iconOnly variant="secondary" onClick={actions.closeZipDestination} aria-label="Close destination picker"><AppIcon name="x" /></Button>
           </header>
           <div className="modalBody zipDestinationBody">
             <div className="zipDestinationPath">{zipDestinationListing.path}</div>
@@ -739,7 +739,7 @@ export function FilesPage({
             {!zipDestinationLoading && !zipDestinationListing.entries.some((entry) => entry.type === "directory") && <p className="muted">This folder has no subfolders.</p>}
           </div>
           <footer className="modalFooter">
-            <Button variant="secondary" onClick={() => actions.setZipDestinationListing(null)}>Cancel</Button>
+            <Button variant="secondary" onClick={actions.closeZipDestination}>Cancel</Button>
             <Button onClick={actions.confirmZipDestination} disabled={zipDestinationLoading}>{zipDestinationLoading ? "Loading" : "Extract here"}</Button>
           </footer>
         </DialogSurface>

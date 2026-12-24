@@ -26,7 +26,6 @@ const stripDefaults = {
   activePage: "overview" as const,
   consoleConnectionState: "live" as const,
   consoleError: "",
-  consoleLoading: false,
   activeStatus: serverStatus()
 };
 

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  appendConsoleLines,
   ConsoleLineRingBuffer,
   ConsoleLogStore,
   consoleLineStart,
@@ -26,16 +25,6 @@ describe("console pipeline", () => {
     expect(consoleLineStart(lines, 104)).toBe(2);
     expect(consoleLineStart(lines, 106)).toBe(4);
     expect(consoleLineStart(lines, 1000)).toBe(4);
-  });
-
-  it("retains exactly the newest entries without changing inputs", () => {
-    const current = Object.freeze([1, 2, 3]);
-    const incoming = Object.freeze([4, 5]);
-    expect(appendConsoleLines(current, incoming, 4)).toEqual([2, 3, 4, 5]);
-    expect(appendConsoleLines(current, incoming, 2)).toEqual([4, 5]);
-    expect(appendConsoleLines(current, incoming, 1)).toEqual([5]);
-    expect(appendConsoleLines(current, [], 2)).toEqual([2, 3]);
-    expect(appendConsoleLines([], incoming, 4)).toEqual([4, 5]);
   });
 
   it("maintains bounded O(1) wrap-around order in ConsoleLineRingBuffer", () => {
@@ -112,6 +101,12 @@ describe("console pipeline", () => {
     expect(frames.size).toBe(0);
     expect(listener).toHaveBeenCalledTimes(2);
     expect(store.toArray().map((line) => line.seq)).toEqual([3, 4, 5]);
+
+    // Lines still waiting for a frame stay ahead of lines written straight through.
+    store.enqueue([{ seq: 6, text: "six\n" }]);
+    store.appendImmediate([{ seq: 7, text: "seven\n" }]);
+    expect(frames.size).toBe(0);
+    expect(store.toArray().map((line) => line.seq)).toEqual([5, 6, 7]);
 
     // Replace bumps generation atomically.
     const previousGeneration = store.generation;
