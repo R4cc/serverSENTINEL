@@ -634,6 +634,15 @@ describe("mutable server configuration guard", () => {
 });
 
 describe("parseLogEvent log parsing and timestamp extraction", () => {
+  it("does not turn what players type into server events", () => {
+    for (const message of [
+      "<Steve> Stopping server",
+      "[Not Secure] <Steve> Alex joined the game",
+      "* Steve OutOfMemoryError",
+      "Steve issued server command: /msg Alex This crash report has been saved to: nowhere"
+    ]) expect(parseLogEvent(`[12:00:00] [Server thread/INFO]: ${message}`, "docker", 0)).toBeNull();
+  });
+
   it("keeps source order lexical for events sharing a timestamp", () => {
     const line = "[12:34:56] [Server thread/INFO]: Antigravity joined the game";
     const ninth = parseLogEvent(line, "docker", 9)!;

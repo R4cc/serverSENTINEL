@@ -73,15 +73,22 @@ function eventKey(identity: string, occurrence: number) {
 type ProcessedLogSnapshot = {
   source: ServerEvent["source"];
   text: string;
-  dayKey: string;
-  observerVersion: number;
 };
+
+/** Where output not covered by the previous poll starts. */
+function unseenOffset(previous: string, text: string) {
+  const seen = previous.slice(0, previous.lastIndexOf("\n") + 1);
+  if (!seen) return 0;
+  if (text.startsWith(seen)) return seen.length;
+  const anchor = seen.slice(-2_048);
+  const index = text.indexOf(anchor);
+  return index === -1 ? 0 : index + anchor.length;
+}
 
 export class TimelineEventCollector {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly logObservers = new Set<ServerLogObserver>();
   private readonly lastProcessed = new Map<string, ProcessedLogSnapshot>();
-  private observerVersion = 0;
   private interval: NodeJS.Timeout | undefined;
   private closed = false;
 
@@ -90,7 +97,6 @@ export class TimelineEventCollector {
   /** Subscribes to the console output this collector reads. Returns the unsubscribe. */
   observeLogs(observer: ServerLogObserver) {
     this.logObservers.add(observer);
-    this.observerVersion += 1;
     return () => {
       this.logObservers.delete(observer);
     };
@@ -149,32 +155,22 @@ export class TimelineEventCollector {
       const text = typeof result?.text === "string" ? result.text : "";
       const source = result?.source === "logs/latest.log" ? "logs/latest.log" : "docker";
       const referenceDate = new Date();
-      const dayKey = `${referenceDate.getFullYear()}-${referenceDate.getMonth()}-${referenceDate.getDate()}`;
-      const observerVersion = this.observerVersion;
-      const previous = this.lastProcessed.get(server.id);
-      if (
-        previous
-        && previous.source === source
-        && previous.text === text
-        && previous.dayKey === dayKey
-        && previous.observerVersion === observerVersion
-      ) {
-        return;
-      }
-
       // Before parsing, and never allowed to interfere with it: an observer that throws is its own
       // problem, and must not cost this server its timeline events for the pass.
-      let observerFailed = false;
       for (const observer of this.logObservers) {
         if (!this.current(server.id)) return;
         try {
           await observer({ server, text, source, referenceDate });
         } catch (error) {
-          observerFailed = true;
           this.options.onError?.(error, server);
         }
       }
       if (!this.current(server.id)) return;
+      const lastProcessed = this.lastProcessed.get(server.id);
+      const previous = lastProcessed?.source === source ? lastProcessed.text : undefined;
+      if (previous === text) return;
+      // Time-only lines are dated to their latest occurrence, so recording a line again a day later would invent an event.
+      const recordFrom = previous === undefined ? 0 : unseenOffset(previous, text);
       const referenceTime = referenceDate.getTime();
       const cutoff = referenceTime - this.options.retentionMs;
       const maxFuture = referenceTime + futureEventToleranceMs;
@@ -197,7 +193,7 @@ export class TimelineEventCollector {
             const baseKey = eventIdentity(event);
             const occurrence = occurrences.get(baseKey) ?? 0;
             occurrences.set(baseKey, occurrence + 1);
-            events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
+            if (offset >= recordFrom) events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
           }
         }
         lineIndex += 1;
@@ -206,9 +202,7 @@ export class TimelineEventCollector {
       }
 
       if (events.length > 0) this.options.repository.appendMany(server.id, events);
-      if (!observerFailed && this.current(server.id)) {
-        this.lastProcessed.set(server.id, { source, text, dayKey, observerVersion });
-      }
+      if (this.current(server.id)) this.lastProcessed.set(server.id, { source, text });
     } catch (error) {
       this.options.onError?.(error, server);
     }

@@ -15,6 +15,7 @@ const bracketedHeaderPattern = /^\[(?<thread>[^\]]+)\]\s+\[(?<level>[A-Z]+)\]:\s
 const levelBracketsHeaderPattern = /^\[(?<level>[A-Z]+)\]:\s*(?<message>.*)$/;
 const plainHeaderPattern = /^(?<level>[A-Z]+):\s*(?<message>.*)$/;
 
+const playerTextPattern = /^(?:\[Not Secure\]\s+)?(?:<[^>]+>|\*\s+\S+)\s|^\S+ issued server command:/;
 const playerJoinPattern = /^(.+?) joined the game$/i;
 const playerLeftPattern = /^(.+?) left the game$/i;
 const playerDisconnectedPattern = /^(.+?) lost connection:/i;
@@ -219,6 +220,7 @@ export function parseLogEvent(line: string, source: ServerEvent["source"], index
   const extracted = extractLogLine(line);
   if (!extracted) return null;
   const { rawTime, level, message } = extracted;
+  if (playerTextPattern.test(message)) return null;
 
   const playerJoin = playerJoinPattern.exec(message);
   if (playerJoin) {
