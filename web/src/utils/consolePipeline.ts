@@ -27,12 +27,6 @@ export function consoleLineStart(lines: ConsoleLineSequence<{ seq: number }>, si
   return low;
 }
 
-/** Copy only entries that survive retention, including when one burst exceeds the limit. */
-export function appendConsoleLines<T>(current: readonly T[], incoming: readonly T[], limit: number): T[] {
-  if (incoming.length >= limit) return incoming.slice(-limit);
-  return current.slice(Math.max(0, current.length - (limit - incoming.length))).concat(incoming);
-}
-
 /**
  * Bounded circular buffer with O(1) append, O(1) eviction, and O(1) indexed access.
  * Grows linearly up to `capacity` so small consoles avoid preallocating full scrollback arrays.
