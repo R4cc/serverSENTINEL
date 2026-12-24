@@ -110,7 +110,7 @@ function classifyModUpdatePlanEntry(source: ModUpdatePlanSource): ModUpdatePlanE
   if (uncertain) {
     return classified("needs_review", compatibilityReason ?? "Server-side compatibility cannot be fully verified.", false, true);
   }
-  return classified("safe_update", "The target version matches this server’s Fabric and Minecraft runtime.", true);
+  return classified("safe_update", "The target version matches this server’s runtime and Minecraft version.", true);
 }
 
 export function createModUpdatePlan(serverId: string, mods: ModUpdatePlanSource[], generatedAt = new Date().toISOString()): ModUpdatePlan {
