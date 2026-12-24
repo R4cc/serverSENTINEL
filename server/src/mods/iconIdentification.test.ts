@@ -28,14 +28,18 @@ afterEach(async () => {
 });
 
 describe("identifying an uploaded jar for its icon", () => {
-  it("asks Modrinth about the jar's sha1, and only once while it stays unknown", async () => {
+  it.each([
+    ["an empty answer", "a", async () => ({ json: async () => ({}) })],
+    ["a 404", "b", async () => { throw Object.assign(new Error("Modrinth request failed: 404"), { details: { upstreamStatus: 404 } }); }]
+  ])("asks Modrinth about the jar's sha1, and only once while it stays unknown (%s)", async (_label, marker, answer) => {
+    fetchMock.mockImplementation(answer);
     const { ensureModrinthIconForFile } = await import("./icons.js");
     const serverDir = await realpath(await mkdtemp(join(tmpdir(), "serversentinel-icon-server-")));
     roots.push(serverDir);
     await mkdir(join(serverDir, "mods"));
     // Larger than one stream chunk, so the digest is built from several updates.
     const content = Buffer.alloc(200 * 1024, 7);
-    content.write("manual-upload");
+    content.write(`manual-upload-${marker}`);
     const jar = join(serverDir, "mods", "manual.jar");
     await writeFile(jar, content);
     const server = {
