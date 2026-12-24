@@ -373,7 +373,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiEmptyState { display: grid; place-items: center; gap: var(--space-2); min-height: 160px; border: var(--border-subtle) dashed var(--border-muted); border-radius: var(--radius-md); padding: var(--space-5); background: var(--surface-inset); color: var(--text-muted); text-align: center; }
 .uiEmptyState--compact { min-height: 96px; padding: var(--space-4); }
 .uiEmptyState strong { color: var(--text); font-size: var(--type-row-title-size); font-weight: var(--weight-strong); }
-.uiEmptyState span { max-width: 58ch; color: var(--text-muted); font-size: var(--type-helper-size); line-height: 1.5; }
+.uiEmptyState span { max-width: 58ch; text-wrap: balance; color: var(--text-muted); font-size: var(--type-helper-size); line-height: 1.5; }
 
 .inlineState:not(.uiBanner) { min-height: 64px; border-color: var(--border-row); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); background: var(--surface-raised); box-shadow: none; }
 .inlineState:not(.uiBanner) > div > strong { color: var(--text); font-size: var(--type-row-title-size); font-weight: var(--weight-strong); letter-spacing: var(--tracking-ui); line-height: 1.35; text-transform: none; }
@@ -474,6 +474,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   display: grid;
   min-width: 190px;
   overflow: hidden;
+  padding: var(--space-1);
   border: var(--border-subtle) solid var(--surface-border);
   border-radius: var(--radius-md);
   background: var(--glass-surface-menu);
@@ -501,9 +502,9 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .actionMenuNote {
   width: 0;
   min-width: 100%;
-  margin: 0;
+  margin: var(--space-1) 0 0;
   border-top: 1px solid var(--border-row);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   line-height: 1.4;
@@ -511,7 +512,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 [role="dialog"][tabindex="-1"]:focus { outline: none; }
 .actionMenuSeparator {
   height: 1px;
-  margin: var(--space-1) var(--space-2);
+  margin: var(--space-1);
   background: var(--border-row);
 }
 .actionMenuItem {
@@ -522,8 +523,8 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   justify-content: flex-start;
   gap: var(--space-2);
   border: 0;
-  border-radius: 0;
-  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
   background: transparent;
   color: var(--text);
   font-size: var(--type-button-size);
@@ -742,9 +743,9 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  border: var(--border-strong) solid var(--border);
+  border: var(--border-subtle) solid var(--border-panel);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 .applicationConsoleHeader { flex: 0 0 auto; min-height: 68px; padding: var(--space-4); border-bottom: var(--border-subtle) solid var(--border-row); }
 .applicationConsoleHeader .applicationSkeletonHeading { margin: 0; }
@@ -891,19 +892,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   min-height: var(--control-height-compact);
 }
 
-
-.uiButton:hover:not(:disabled),
-.runtimeControlButton:hover:not(:disabled),
-.iconButton:hover:not(:disabled),
-.iconOnlyButton:hover:not(:disabled),
-.textLinkButton:hover:not(:disabled),
-.iconDangerButton:hover:not(:disabled),
-.fileBreadcrumbs button:hover:not(:disabled),
-.modsWorkspaceUpdate button:hover:not(:disabled),
-.modsWorkspaceIdentity:hover:not(:disabled),
-.modsVersionList button:hover:not(:disabled) {
-  transform: none;
-}
 
 .runtimeControlButton {
   box-shadow: none;
@@ -1119,7 +1107,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiSearchField > svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }
 .uiSearchField input { width: 100%; min-width: 0; border: 0; background: transparent; box-shadow: none; padding-inline: 0; }
 .uiSearchField input::-webkit-search-cancel-button { appearance: none; }
-.uiSearchField:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.uiSearchField:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .uiSearchField input:focus-visible { outline: none; }
 .uiSearchField .uiButton svg { width: 16px; height: 16px; }
 

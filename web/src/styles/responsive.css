@@ -547,11 +547,6 @@ button:disabled {
     font-size: 14px;
   }
 
-  .workspaceServerPage > .activeServerStrip .runtimeBadge {
-    padding: 3px 7px;
-    font-size: var(--type-badge-size);
-  }
-
   .workspaceServerPage > .activeServerStrip .serverStripRight {
     display: none;
     width: 100%;
@@ -579,7 +574,6 @@ button:disabled {
     width: auto;
     min-width: 0;
     padding-inline: 8px;
-    font-size: 10px;
   }
 
   .workspaceServerPage > .activeServerStrip .refreshStatusButton {
@@ -657,7 +651,6 @@ textarea:hover:not(:disabled),
   background: var(--sentinel-accent-soft);
   border-color: color-mix(in srgb, var(--accent) 44%, var(--border-muted));
   color: var(--sentinel-accent-strong);
-  transform: none;
 }
 
 .runtimeControlButton {
