@@ -22,6 +22,7 @@ try {
   const app = { ...base, servers, nodes, currentUser: session.user, dockerSocketMounted: true };
   let storageMode = "ok", storageDelay = 0, filesDelay = 0, fileRevision = 1;
   let fileFailure = false;
+  let sessionEnded = false;
   let storageRequests = 0, fileRequests = 0;
   const page = await context.newPage();
   const pageErrors = [];
@@ -30,6 +31,11 @@ try {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const json = (body, status = 200) => route.fulfill({ status, json: body });
+    if (path === "/api/auth/login") {
+      sessionEnded = false;
+      return route.continue();
+    }
+    if (sessionEnded) return json({ error: { message: "Authentication required" } }, 401);
     if (path === "/api/auth/session") return json({ ...session, demo: false });
     if (path === "/api/app") return json(app);
     if (path === "/api/nodes") return json({ nodes });
@@ -151,8 +157,20 @@ try {
   await page.reload();
   await page.locator(".overviewPage").waitFor();
   assert.equal(await page.getByText("1 GiB", { exact: true }).count(), 0);
+
+  sessionEnded = true;
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.getByText("Session ended", { exact: true }).waitFor();
+  assert.equal(await page.locator(".overviewPage").count(), 0, "an ended session must hide server data");
+  assert.equal(await page.evaluate(() => localStorage.getItem("serversentinel-signed-in")), null, "the next visit must start at sign-in");
+  await page.getByLabel("Username").fill("demo");
+  await page.getByLabel("Password").fill("demo");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator(".overviewPage").waitFor();
+  assert.equal(await page.getByText("Session ended", { exact: true }).count(), 0);
   assert.deepEqual(pageErrors, []);
-  console.log("Loading smoke passed: 3 reactivation events -> 1 read; cached storage before a 1200ms response; retained rows and empty states; folder/server races; failure recovery; account and permission isolation.");
+  console.log("Loading smoke passed: 3 reactivation events -> 1 read; cached storage before a 1200ms response; retained rows and empty states; folder/server races; failure recovery; account and permission isolation; ended session and sign-in.");
 } finally {
   await browser?.close();
   await harness.stop();

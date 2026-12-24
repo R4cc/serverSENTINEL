@@ -145,24 +145,23 @@ describe("runtime-controlled demo mode", () => {
     }));
   });
 
-  it("allows the authenticated session flow to persist or clear runtime demo state", () => {
-    const storage = fakeStorage({ [demoLocalStorageKey]: "true" });
-
-    expect(readStoredDemoMode(storage, false)).toBe(false);
-    expect(storage.removeItem).toHaveBeenCalledWith(demoLocalStorageKey);
-    expect(readStoredDemoMode(fakeStorage({ [demoLocalStorageKey]: "true" }), true)).toBe(true);
+  it("stores whether demo mode is on", () => {
+    const storage = fakeStorage();
+    writeStoredDemoMode(true, storage);
+    expect(storage.setItem).toHaveBeenCalledWith(demoLocalStorageKey, "true");
+    writeStoredDemoMode(false, storage);
+    expect(storage.setItem).toHaveBeenLastCalledWith(demoLocalStorageKey, "false");
+    expect(readStoredDemoMode(fakeStorage({ [demoLocalStorageKey]: "true" }))).toBe(true);
+    expect(readStoredDemoMode(fakeStorage({ [demoLocalStorageKey]: "false" }))).toBe(false);
   });
 
   it("keeps demo mode off when browser storage is unavailable", () => {
     const storage = {
       getItem: vi.fn(() => { throw new Error("blocked"); }),
-      setItem: vi.fn(() => { throw new Error("blocked"); }),
-      removeItem: vi.fn(() => { throw new Error("blocked"); })
+      setItem: vi.fn(() => { throw new Error("blocked"); })
     } as unknown as Storage;
 
-    expect(readStoredDemoMode(storage, true)).toBe(false);
-    expect(readStoredDemoMode(storage, false)).toBe(false);
-    expect(() => writeStoredDemoMode(true, storage, true)).not.toThrow();
-    expect(() => writeStoredDemoMode(false, storage, false)).not.toThrow();
+    expect(readStoredDemoMode(storage)).toBe(false);
+    expect(() => writeStoredDemoMode(true, storage)).not.toThrow();
   });
 });
