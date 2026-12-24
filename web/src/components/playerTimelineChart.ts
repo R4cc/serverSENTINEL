@@ -854,7 +854,7 @@ export function buildPlayerTimelineChartOption({
         data: items.map((item, index) => ({ name: item.accessibleLabel, value: [item.startedAt, item.endedAt, item.laneKey, index] })),
         silent: true,
         animation: false,
-        clip: true,
+        clip: false,
         z: 2
       },
       ...(nowVisible && visibleLaneKeys.size ? [{

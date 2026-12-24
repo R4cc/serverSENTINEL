@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from "lucide-react";
 import type {
   ScheduleNavigationTarget,
   ServerTimelineEvent,
@@ -475,7 +476,7 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
     const center = availableWidth * leftPercent / 100;
     const occurrenceCount = cluster.markers.reduce((total, marker) => total + (marker.occurrences ?? 1), 0);
     const iconCount = timelineClusterIconMarkers(cluster).length;
-    const compactWidth = occurrenceCount > 1 ? 58 + String(occurrenceCount).length * 6 + Math.max(0, iconCount - 1) * 9 : 28;
+    const compactWidth = occurrenceCount > 1 ? 86 + String(occurrenceCount).length * 7 + Math.max(0, iconCount - 1) * 20 : 28;
     const alignEnd = center + compactWidth - 14 > availableWidth;
     return {
       cluster,
@@ -508,7 +509,7 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
   }
   return measurements.map((measurement, index) => {
     const next = measurements[index + 1];
-    const inlineWidth = measurement.inlineLabel ? 38 + measurement.inlineLabel.length * 6.2 : 0;
+    const inlineWidth = measurement.inlineLabel ? 38 + measurement.inlineLabel.length * 6.8 : 0;
     const rightLimit = next ? next.compactLeft - 10 : availableWidth;
     const showInlineLabel = Boolean(measurement.inlineLabel && measurement.center - 14 + inlineWidth <= rightLimit);
     return {
@@ -756,17 +757,17 @@ function PlayerSessionSectionContent({
             onClick={() => setExpanded((current) => !current)}
           >
             {expanded ? "Show fewer" : "Show more players"}
-            <span className="serverTimelinePlayerToggleGlyph" aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+            {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           </Button>
         )}
       </header>
       {hasRowOverflow && (
         <div className="serverTimelinePlayerNavigation" role="group" aria-label="Player row navigation">
           <span aria-live="polite">Players {precedingPlayerCount + 1}–{precedingPlayerCount + visiblePlayers.length} of {displayRows.length}</span>
-          <Button variant="ghost" compact aria-label="Previous player rows" disabled={resolvedPosition.startIndex === 0}
-            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, -1))}>↑</Button>
-          <Button variant="ghost" compact aria-label="Next player rows" disabled={resolvedPosition.endIndex >= lanes.length - 1}
-            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, 1))}>↓</Button>
+          <Button variant="ghost" compact iconOnly aria-label="Previous player rows" disabled={resolvedPosition.startIndex === 0}
+            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, -1))}><ArrowUp aria-hidden="true" /></Button>
+          <Button variant="ghost" compact iconOnly aria-label="Next player rows" disabled={resolvedPosition.endIndex >= lanes.length - 1}
+            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, 1))}><ArrowDown aria-hidden="true" /></Button>
         </div>
       )}
       {lanes.length ? (
@@ -1373,8 +1374,8 @@ export function ServerTimeline({
         <div className="serverTimelineNavigation">
           {!live && <Button variant="secondary" compact onClick={jumpToNow}>Jump to now</Button>}
           <Button variant="secondary" compact onClick={resetView} disabled={selection !== "custom"}>Reset view</Button>
-          <Button variant="secondary" compact onClick={() => pan(-1)} aria-label="Earlier timeline window">‹</Button>
-          <Button variant="secondary" compact onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}>›</Button>
+          <Button variant="secondary" compact iconOnly onClick={() => pan(-1)} aria-label="Earlier timeline window"><ChevronLeft aria-hidden="true" /></Button>
+          <Button variant="secondary" compact iconOnly onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}><ChevronRight aria-hidden="true" /></Button>
         </div>
       </div>
       {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error.replace(/\.$/, "")}. Previously loaded data is still shown.`} />}
@@ -1489,7 +1490,7 @@ export function ServerTimeline({
                     <strong>{timelineClusterOccurrenceCount(selectedCluster)} {timelineClusterOccurrenceCount(selectedCluster) === 1 ? "event" : "events"}</strong>
                     <span>{formatDate(selectedCluster.occurredAt)}</span>
                   </div>
-                  <Button variant="ghost" compact onClick={() => setSelectedCluster(null)} aria-label="Close events popover">×</Button>
+                  <Button variant="ghost" compact iconOnly onClick={() => setSelectedCluster(null)} aria-label="Close events popover"><X aria-hidden="true" /></Button>
                 </div>
                 <div className="serverTimelineAnnotationPopoverList">
                   {selectedCluster.markers.map((marker) => (

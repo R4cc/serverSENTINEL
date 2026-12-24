@@ -192,8 +192,8 @@ export function ActiveServerStripLoadingSkeleton() {
         </div>
         <div className="serverStripRight">
           <div className="runtimeControls runtimeControlsCompact">
-            <SkeletonBlock className="runtimeControlButton serverStripLoadingButton" />
-            <SkeletonBlock className="runtimeControlButton serverStripLoadingButton" />
+            <SkeletonBlock className="serverStripLoadingButton" />
+            <SkeletonBlock className="serverStripLoadingButton" />
           </div>
           <SkeletonBlock className="refreshStatusButton serverStripLoadingIconButton" />
         </div>
