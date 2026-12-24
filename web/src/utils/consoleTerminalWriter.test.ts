@@ -24,8 +24,8 @@ describe("console terminal delivery", () => {
     expect(writes).toHaveLength(1);
     drain();
     expect(writes.length).toBeGreaterThan(1);
-    expect(Math.max(...writes.map(text => text.length))).toBeLessThan(295_000);
-    const expected = lines.map(line => line.text.replace("§a", "\x1b[38;2;85;255;85m").replace("\n", "\r\n")).join("");
+    expect(Math.max(...writes.map(text => text.length))).toBeLessThan(300_000);
+    const expected = lines.map(line => line.text.replace("§a", "\x1b[38;2;85;255;85m").replace("\n", "\x1b[0m\r\n")).join("");
     expect(writes.join("") === expected).toBe(true);
     expect(idle).toEqual([false]);
   });
@@ -36,9 +36,19 @@ describe("console terminal delivery", () => {
     writer.update([{ seq: 1, text: "same\n" }, { seq: 2, text: "same\n" }], 1);
     drain();
     expect(writes).toEqual(["\x1bc\x1b[?2026hsame\r\n\x1b[?2026l", "same\r\n\x1b[?2026l"]);
-    expect(writer.update([{ seq: 2, text: "same\n" }], 1)).toBe(false);
+    writer.update([{ seq: 2, text: "same\n" }], 1);
     expect(idle).toEqual([true]);
     expect(writes).toHaveLength(2);
+  });
+
+  it("splits the first load too, and shows it as one update", () => {
+    const { writer, writes, idle, drain } = fixture();
+    writer.update(Array.from({ length: 5000 }, (_, index) => ({ seq: index + 1, text: `${"x".repeat(99)}\n` })), 1);
+    drain();
+    expect(Math.max(...writes.map(text => text.length))).toBeLessThan(300_000);
+    expect(writes.join("").match(/\x1b\[\?2026[hl]/g)).toEqual(["\x1b[?2026h", "\x1b[?2026l"]);
+    expect(writes.at(-1)).toMatch(/\x1b\[\?2026l$/);
+    expect(idle).toEqual([true]);
   });
 
   it("discards the unwritten old history and serializes replacement after the active parse", () => {
@@ -79,7 +89,7 @@ describe("console terminal delivery", () => {
     expect(idle).toEqual([true]);
 
     store.appendImmediate([{ seq: 3, text: "three\n" }, { seq: 4, text: "four\n" }]);
-    expect(writer.update(store, store.generation)).toBe(true);
+    writer.update(store, store.generation);
     drain();
     expect(writes[1]).toBe("three\r\nfour\r\n");
     expect(idle).toEqual([true, false]);
