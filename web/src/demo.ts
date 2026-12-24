@@ -894,7 +894,7 @@ export function demoTimelineData(running: boolean, schedules: ScheduledExecution
     const markers: ServerTimelineScheduleMarker[] = [];
     for (const run of schedule.recentRuns ?? []) {
       const occurredAt = new Date(run.ranAt).getTime();
-      if (occurredAt >= from && occurredAt <= to) markers.push({ id: `run:${run.id}`, scheduleId: schedule.id, scheduleName: schedule.name, occurredAt, kind: "run", status: "success", runId: run.id, message: run.message });
+      if (occurredAt >= from && occurredAt <= to) markers.push({ id: `run:${run.id}`, scheduleId: schedule.id, scheduleName: schedule.name, occurredAt, kind: "run", status: run.status as ServerTimelineScheduleMarker["status"], runId: run.id, message: run.message });
     }
     for (const run of schedule.activeRuns ?? []) {
       const occurredAt = new Date(run.startedAt).getTime();

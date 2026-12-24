@@ -66,6 +66,14 @@ describe("demo session generation", () => {
     }));
   });
 
+  it("shows each past schedule run with its own outcome", () => {
+    const now = Date.now();
+    const run = (id: string, status: string) => ({ id, scheduleId: "s", scheduleName: "Backup", status, ranAt: new Date(now - 60_000).toISOString() });
+    const schedule = { ...initialDemoSchedules[0], id: "s", recentRuns: [run("a", "success"), run("b", "failed"), run("c", "skipped")], activeRuns: [] };
+    const timeline = demoTimelineData(true, [schedule], now - 60 * 60_000, now);
+    expect(timeline.schedules.map((marker) => marker.status)).toEqual(["success", "failed", "skipped"]);
+  });
+
   it("uses the randomized nicknames in timeline player activity and events", () => {
     const now = Date.now();
     const snapshot = demoPlayerSnapshot(true);
