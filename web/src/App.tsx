@@ -1547,7 +1547,6 @@ export default function App() {
   }
 
   async function refreshStatus(serverId = activeServer?.id, options: { replace?: boolean } = {}) {
-    if (isProvisioning) return;
     if (!serverId) return;
     if (demoMode && isDemoServerId(serverId)) {
       if (activeServerIdRef.current === serverId) {
@@ -1803,7 +1802,7 @@ export default function App() {
       activeServerIdRef.current = server.id;
       setActivePage("overview");
       setConsoleStreamVersion((version) => version + 1);
-      await refreshStatus(server.id);
+      await refreshStatus(server.id, { replace: true });
       await pollConsoleBacklog(server.id);
       notify("success", `Created ${server.displayName}`);
       if (onboardingPending) setOnboardingOpen(true);
@@ -1870,7 +1869,7 @@ export default function App() {
       });
       notify("success", `Updated ${server.displayName}`);
       await refreshApp();
-      await refreshStatus(server.id);
+      await refreshStatus(server.id, { replace: true });
       return true;
     } catch (error) {
       setNotice((error as Error).message);
@@ -1889,7 +1888,7 @@ export default function App() {
       return;
     }
     await refreshApp();
-    if (result.server) await refreshStatus(result.server.id);
+    if (result.server) await refreshStatus(result.server.id, { replace: true });
     await modsBridge?.refreshAfterFileChange();
   }
 
@@ -1976,16 +1975,21 @@ export default function App() {
         body: reason === undefined ? undefined : JSON.stringify({ reason })
       });
       await refreshApp({ silent: true, requireFresh: true });
-      await refreshStatus(activeServer.id);
+      // A poll that started before the action would report the state the action just changed.
+      await refreshStatus(activeServer.id, { replace: true });
       setConsoleStreamVersion((version) => version + 1);
       await pollConsoleBacklog(activeServer.id);
-      showRuntimeFeedback(action);
+      if (activeServerIdRef.current === activeServer.id) showRuntimeFeedback(action);
       notify("success", `${activeServer.displayName} ${completedLabel}`, runtimeToastId);
     } catch (error) {
-      setConsoleStreamVersion((version) => version + 1);
-      await pollConsoleBacklog(activeServer.id);
       setNotice((error as Error).message);
       notify("error", (error as Error).message, runtimeToastId);
+      setConsoleStreamVersion((version) => version + 1);
+      // The action may have run even though its response was lost.
+      await Promise.allSettled([
+        refreshStatus(activeServer.id, { replace: true }),
+        pollConsoleBacklog(activeServer.id)
+      ]);
     } finally {
       setRuntimeAction(null);
     }
