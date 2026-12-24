@@ -1,5 +1,16 @@
 # Changelog
 
+## 26.12.14 - 2026-12-24
+
+A second performance release, which also corrects problems introduced by the first one in 26.12.12.
+
+- **Monitoring:** One unresponsive node can no longer stop the panel from monitoring every other server, and a server you just stopped is no longer started again from an outdated record. Docker is asked less often when several parts of the panel need the same answer.
+- **Timeline:** Opening, moving or refreshing a seven-day timeline no longer freezes the panel for about half a second.
+- **Mods:** Checking for updates asks Modrinth in bulk. In a test with 300 mods it took 2 seconds instead of 90.
+- **Exports, downloads and ZIP extraction:** Servers with many small files are packed about three times and unpacked about twice as fast. Export estimates no longer reuse file sizes from a server that started meanwhile.
+- **Web interface:** The overview loads sooner, switching pages no longer reloads parts you cannot see, and the live timeline redraws half as often. Schedule countdowns are right as soon as you return to a hidden tab.
+- **Memory:** Busy consoles need about half the panel memory. Large exports may briefly use about 65 MB more.
+
 ## 26.12.13 - 2026-12-24
 
 A bug-fix release. Stopped Minecraft containers are recreated on their next start to pick up corrected Java options; world files are not touched.

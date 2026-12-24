@@ -1,4 +1,4 @@
-export const appVersion = process.env.npm_package_version ?? "26.12.13";
+export const appVersion = process.env.npm_package_version ?? "26.12.14";
 
 export function appUserAgentFor(component: string) {
   return `serverSENTINEL/${appVersion} (${component}; https://github.com/R4cc/serverSENTINEL)`;
