@@ -53,28 +53,6 @@ function validTimestamp(value: unknown) {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
-const pollConcurrency = 8;
-
-async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<unknown>) {
-  if (items.length === 0) return;
-  if (items.length <= limit) {
-    await Promise.allSettled(items.map(work));
-    return;
-  }
-  let nextIndex = 0;
-  await Promise.all(Array.from({ length: limit }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      try {
-        await work(items[index]);
-      } catch {
-        // Individual player snapshot failures are isolated.
-      }
-    }
-  }));
-}
-
 const allowedUnavailableCodes = new Set<PlayerSnapshotErrorCode>([
   "NODE_UNAVAILABLE",
   "QUERY_DISABLED",
@@ -189,7 +167,7 @@ export class PlayerSnapshotCoordinator {
     for (const serverId of this.generations.keys()) {
       if (!serverIds.has(serverId)) this.generations.delete(serverId);
     }
-    await mapBounded(servers, pollConcurrency, (server) => this.collect(server));
+    await Promise.allSettled(servers.map((server) => this.collect(server)));
   }
 
   collect(server: ManagedServer) {
@@ -206,7 +184,7 @@ export class PlayerSnapshotCoordinator {
 
   async snapshots(servers: ManagedServer[]) {
     const missing = servers.filter((server) => !this.snapshotsByServer.has(server.id));
-    await mapBounded(missing, pollConcurrency, (server) => this.collect(server));
+    await Promise.allSettled(missing.map((server) => this.collect(server)));
     return Object.fromEntries(servers.map((server) => [server.id, this.snapshotsByServer.get(server.id)
       ?? unavailable("NODE_UNAVAILABLE", "Player data has not been collected yet")]));
   }

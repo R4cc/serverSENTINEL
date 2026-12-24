@@ -10,13 +10,13 @@ import { ActivePlayersPanel, ModHealthPanel, OverviewSummary, OverviewCard, Sche
 
 import { LoadingLabel, SkeletonBlock } from "../components/UiPrimitives";
 
-const { Component: RecentEventsPanel } = lazyPage(() => import("./RecentEventsPanel"), (module) => module.RecentEventsPanel);
+const { Component: RecentEventsPanel, preload: loadRecentEventsPanel } = lazyPage(() => import("./RecentEventsPanel"), (module) => module.RecentEventsPanel);
 
-const { Component: ServerTimeline, preload: loadServerTimeline } = lazyPage(
+const { Component: ServerTimeline, preload: loadTimelineChunk } = lazyPage(
   () => import("../components/ServerTimeline"),
   (module) => module.ServerTimeline
 );
-export { loadServerTimeline };
+export const loadServerTimeline = () => Promise.all([loadTimelineChunk(), loadRecentEventsPanel()]);
 
 /**
  * The overview dashboard. It stays mounted while the rest of the server workspace is browsed and

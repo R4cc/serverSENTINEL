@@ -26,10 +26,10 @@ type CachedLogBatch = {
 /**
  * Weakly caches the serialized JSON frame keyed by the batch's leading `ConsoleLine` object.
  * Every viewer attached to the same server channel receives identical `ConsoleLine` instances, so
- * flushing on a synchronized batch window lets N viewers share one `JSON.stringify` call and
- * releases entries automatically once the leading line is evicted from the channel ring.
+ * flushing on a synchronized batch window lets N viewers share one `JSON.stringify` call. Replaced
+ * after every shared flush: the ring keeps the leading lines, and so every payload, for hours.
  */
-const serializedLogBatchCache = new WeakMap<ConsoleLine, CachedLogBatch>();
+let serializedLogBatchCache = new WeakMap<ConsoleLine, CachedLogBatch>();
 
 function serializeLogBatch(epoch: ConsoleEpoch, lines: readonly ConsoleLine[]): string {
   const first = lines[0];
@@ -78,6 +78,7 @@ function scheduleBucketFlush(batchMs: number, flushFn: () => void) {
       current.timer = undefined;
       sharedFlushBuckets.delete(batchMs);
       for (const run of current.pending) run();
+      serializedLogBatchCache = new WeakMap();
     }, batchMs);
     bucket.timer.unref?.();
   }
