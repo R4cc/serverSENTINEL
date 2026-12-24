@@ -1484,9 +1484,9 @@ export default function App() {
         setActiveServerId(demoServerId);
       } else if (activeServerIdRef.current && !next.servers.some((server) => server.id === activeServerIdRef.current)) {
         setActiveServerId(next.servers[0]?.id ?? "");
-      } else if (!activeServerIdRef.current && next.servers[0]) {
-        setActiveServerId(next.servers[0].id);
       }
+      // With nothing active yet, the choice is left to useServerContext: it honours the server the
+      // last visit stored and falls back to the first one. Picking here would discard that restore.
       return true;
     } catch (error) {
       if (epoch !== sessionRequestEpochRef.current) return false;
