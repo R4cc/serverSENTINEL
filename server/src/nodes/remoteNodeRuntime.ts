@@ -3,7 +3,7 @@ import { serverMutations } from "../servers/mutationCoordinator.js";
 import { basename, dirname } from "node:path";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
-import type { ManagedNode, ManagedServer, ServerActivity, ServerEvent } from "../types.js";
+import type { ManagedNode, ManagedServer, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
 import type { ServersRepository } from "../storage/serversRepository.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
@@ -12,9 +12,7 @@ import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { ExportArchiveDownloadResult, FileDownloadResult, ModIconResult, NodeRuntime, RuntimeAction, RuntimeProgressReporter, RuntimeUploadSource } from "./types.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
 import { summarizeRuntimeExit } from "../runtimeErrors.js";
-import { compactRecentEvents, parseLogEvent } from "../servers/logEvents.js";
-import { parseServerProperties } from "../runtime/serverProperties.js";
-import { configuredServerPort, normalizeJavaRuntime, validDockerTimestamp } from "../runtime/local/dockerContainers.js";
+import { buildServerOverview } from "../servers/overview.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { config } from "../config.js";
 import { validateServerId } from "../http/validation.js";
@@ -48,7 +46,6 @@ const lifecycleTimeoutMs = {
   restart: lifecycleCommandTimeoutMs + provisioningCommandTimeoutMs
 } satisfies Record<RuntimeAction, number>;
 const retryableStreamErrors = new Set(["node_offline", "node_overloaded", "stream_failed"]);
-const eulaAcceptedPattern = /^eula\s*=\s*true\s*$/im;
 
 function normalizeRemotePath(path: string) {
   const value = path || ".";
@@ -313,75 +310,31 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async serverOverview(server: ManagedServer) {
-    if (this.supportsObservations(server)) {
-      const observed = await this.observations.readMany(server, ["logs", "status", "overviewFiles"], 11_000);
-      const logs = (observed.logs ?? { text: "", source: "docker" }) as { text?: string; source?: ServerEvent["source"] };
-      const status = (observed.status ?? {}) as { docker?: { running?: boolean; startedAt?: string; finishedAt?: string } };
-      const files = (observed.overviewFiles ?? {}) as { properties?: string; eula?: string };
-      return this.buildOverview(server, logs, status, files.properties ?? "", files.eula ?? "", observed.logs !== undefined);
-    }
-    const [logsResult, statusResult, propertiesResult, eulaResult] = await Promise.allSettled([
-      this.serverLogs(server) as Promise<{ text?: string; source?: ServerEvent["source"] }>,
-      this.serverStatus(server) as Promise<{ docker?: { running?: boolean; startedAt?: string; finishedAt?: string } }>,
-      this.readFile(server, "server.properties") as Promise<{ content?: string }>,
-      this.readFile(server, "eula.txt") as Promise<{ content?: string }>
-    ]);
-    const logs = logsResult.status === "fulfilled" ? logsResult.value : { text: "", source: "docker" as const };
-    const status = statusResult.status === "fulfilled" ? statusResult.value : {};
-    return this.buildOverview(
-      server,
-      logs,
-      status,
-      propertiesResult.status === "fulfilled" ? propertiesResult.value.content ?? "" : "",
-      eulaResult.status === "fulfilled" ? eulaResult.value.content ?? "" : "",
-      logsResult.status === "fulfilled"
-    );
+    const { logs, status, properties, eula } = await this.overviewSources(server);
+    return buildServerOverview(server, {
+      logs: logs ? [{ source: logs.source === "logs/latest.log" ? "logs/latest.log" : "docker", text: logs.text ?? "" }] : [],
+      properties: properties ?? "",
+      eula: eula || undefined,
+      container: status?.docker
+    });
   }
 
-  private buildOverview(
-    server: ManagedServer,
-    logs: { text?: string; source?: ServerEvent["source"] },
-    status: { docker?: { running?: boolean; startedAt?: string; finishedAt?: string } },
-    propertiesText: string,
-    eulaText: string,
-    eventsAvailable: boolean
-  ) {
-    const logText = logs.text ?? "";
-    const source = logs.source === "logs/latest.log" ? "logs/latest.log" : "docker";
-    const parsedEvents: ServerEvent[] = [];
-    if (logText) {
-      const referenceDate = new Date();
-      let offset = 0;
-      let lineIndex = 0;
-      const length = logText.length;
-      while (offset <= length) {
-        const nl = logText.indexOf("\n", offset);
-        const end = nl === -1 ? length : nl;
-        const lineEnd = end > offset && logText.charCodeAt(end - 1) === 13 ? end - 1 : end;
-        const line = offset === 0 && lineEnd === length ? logText : logText.slice(offset, lineEnd);
-        const event = parseLogEvent(line, source, lineIndex, referenceDate);
-        if (event) parsedEvents.push(event);
-        lineIndex += 1;
-        if (nl === -1) break;
-        offset = nl + 1;
-      }
+  private async overviewSources(server: ManagedServer) {
+    type Logs = { text?: string; source?: ServerEvent["source"] };
+    type Status = { docker?: { startedAt?: string; finishedAt?: string } };
+    if (this.supportsObservations(server)) {
+      const observed = await this.observations.readMany(server, ["logs", "status", "overviewFiles"], 11_000);
+      const files = observed.overviewFiles as { properties?: string; eula?: string } | undefined;
+      return { logs: observed.logs as Logs | undefined, status: observed.status as Status | undefined, properties: files?.properties, eula: files?.eula };
     }
-    const props = parseServerProperties(propertiesText);
-    const eulaAccepted = eulaText ? eulaAcceptedPattern.test(eulaText) : undefined;
-    const activity: ServerActivity = {
-      lastStartedAt: validDockerTimestamp(status.docker?.startedAt) ?? parsedEvents.findLast((event) => event.eventType === "server_started")?.timestamp,
-      lastStoppedAt: validDockerTimestamp(status.docker?.finishedAt) ?? parsedEvents.findLast((event) => event.eventType === "server_stopped")?.timestamp,
-      currentWorld: props["level-name"],
-      serverPort: configuredServerPort(server, props),
-      eulaAccepted,
-      javaRuntime: normalizeJavaRuntime(server)
-    };
-    return {
-      events: compactRecentEvents(parsedEvents, 20),
-      eventsStatus: eventsAvailable ? "ok" : "unavailable",
-      activity,
-      logSources: logText ? [{ source, text: logText }] : []
-    };
+    const optional = <T>(read: Promise<unknown>) => (read as Promise<T>).catch(() => undefined);
+    const [logs, status, properties, eula] = await Promise.all([
+      optional<Logs>(this.serverLogs(server)),
+      optional<Status>(this.serverStatus(server)),
+      optional<{ content?: string }>(this.readFile(server, "server.properties")),
+      optional<{ content?: string }>(this.readFile(server, "eula.txt"))
+    ]);
+    return { logs, status, properties: properties?.content, eula: eula?.content };
   }
 
   async resolveExistingPath(_server: ManagedServer, path: string): Promise<string> {

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { defaultDockerImageForMinecraftVersion } from "@serversentinel/contracts";
 import { config } from "../../config.js";
-import { dockerHostPortBindings } from "../../core.js";
 import { consoleLogLineLimit } from "../../consoleLogs.js";
 import { dockerAvailable, dockerRequest, sendDockerContainerStdinLine } from "../../docker/dockerClient.js";
 import { conflict, throwHttp } from "../../http/errors.js";
@@ -26,7 +25,7 @@ import {
   type DockerNetworkingConfig
 } from "../managedContainer.js";
 import { DEFAULT_MINECRAFT_JAVA_ARGS, MINECRAFT_RUNTIME_OPTIMIZATION_VERSION } from "../minecraftRuntime.js";
-import { runtimeProfileForServer, runtimeTarget } from "../profile.js";
+import { runtimeTarget } from "../profile.js";
 import { consoleCommandLine, minecraftTerminalConfigFingerprint } from "../terminal.js";
 
 export function dockerControlConfigured(server: ManagedServer) {
@@ -450,26 +449,4 @@ export async function dockerResourceStats(server: ManagedServer) {
   } catch (error) {
     return { ...unavailableStats(true, (error as Error).message || "Docker stats are unavailable"), container };
   }
-}
-
-export function normalizeJavaRuntime(server: ManagedServer) {
-  const image = server.dockerImage || "";
-  if (/temurin/i.test(image)) {
-    const version = image.match(/temurin:([^,\s]+)/i)?.[1];
-    return version ? `Temurin ${version.replace(/-jre$/i, "")}` : "Temurin";
-  }
-  if (/java/i.test(image) || /jdk|jre/i.test(image)) return image;
-  const runtime = runtimeProfileForServer(server);
-  if (runtime.javaMajorVersion) return `Java ${runtime.javaMajorVersion}`;
-  return undefined;
-}
-
-export function configuredServerPort(server: ManagedServer, props: Record<string, string>) {
-  if (props["server-port"]) return props["server-port"];
-  const tcpPort = dockerHostPortBindings(server.dockerPorts || "25565:25565/tcp").find((port) => port.protocol === "tcp");
-  return tcpPort?.port || "25565";
-}
-
-export function validDockerTimestamp(value?: string) {
-  return value && !value.startsWith("0001-") ? value : undefined;
 }

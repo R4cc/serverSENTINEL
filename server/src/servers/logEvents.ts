@@ -359,6 +359,26 @@ export function parseLogEvent(line: string, source: ServerEvent["source"], index
   return null;
 }
 
+export function forEachLogLine(text: string, visit: (line: string, index: number, offset: number) => void) {
+  let offset = 0;
+  for (let index = 0; ; index += 1) {
+    const newline = text.indexOf("\n", offset);
+    const end = newline === -1 ? text.length : newline;
+    visit(text.slice(offset, end > offset && text.charCodeAt(end - 1) === 13 ? end - 1 : end), index, offset);
+    if (newline === -1) return;
+    offset = newline + 1;
+  }
+}
+
+export function parseLogEvents(text: string, source: ServerEvent["source"], referenceDate = new Date()) {
+  const events: ServerEvent[] = [];
+  forEachLogLine(text, (line, index) => {
+    const event = parseLogEvent(line, source, index, referenceDate);
+    if (event) events.push(event);
+  });
+  return events;
+}
+
 function eventTimestampSecond(timestamp?: string) {
   if (!timestamp) return "";
   if (timestamp.length === 8 && timeOnlyPattern.test(timestamp)) return timestamp;

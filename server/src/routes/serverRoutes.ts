@@ -24,11 +24,11 @@ import { serverJarProvider, startProvisionOperation } from "../servers/provision
 import { type CreateServerInput } from "../servers/ports.js";
 import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, runtimeResultRunning, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
 import { measureWorldSize } from "../servers/exportSelection.js";
-import { startConsoleHeartbeat, timelineHistoryWindow as timelineHistoryWindowMs } from "../servers/overview.js";
+import { timelineHistoryWindow as timelineHistoryWindowMs } from "../servers/overview.js";
 import { persistentServerEvents } from "../servers/serverEvents.js";
 import type { ConsoleCursor } from "../servers/consoleChannel.js";
 import { consoleHub } from "../servers/consoleService.js";
-import type { ConsoleClient } from "../servers/consoleViewer.js";
+import { startConsoleHeartbeat, type ConsoleClient } from "../servers/consoleViewer.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
 import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineResourcePointsPaged, timelineScheduleMarkers } from "../serverTimeline.js";
 import { localNodeId } from "../nodes/nodeService.js";

@@ -18,9 +18,9 @@ vi.mock("../docker/dockerClient.js", async (importOriginal) => ({
 import {
   readLocalPlayerObservation,
   resourceStatsHistoryWindow,
-  streamDockerLogs,
   timelineHistoryWindow
 } from "./overview.js";
+import { streamDockerLogs } from "./localConsole.js";
 import type { ConsoleUpstream } from "./consoleChannel.js";
 import { consoleRetryMs } from "./consoleFollower.js";
 import type { ManagedServer } from "../types.js";

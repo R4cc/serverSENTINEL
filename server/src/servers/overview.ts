@@ -1,172 +1,84 @@
-import http from "node:http";
-import { StringDecoder } from "node:string_decoder";
-import { stat } from "node:fs/promises";
-import { readServerConfiguration } from "../runtime/local/configurationFiles.js";
-
-import { config } from "../config.js";
-import { logWarn, errorLogFields } from "../logging.js";
 import { dockerAvailable } from "../docker/dockerClient.js";
-import { DockerLogDecoder } from "../docker/dockerLogs.js";
-import { dockerLogFollowPath } from "../docker/dockerLogResume.js";
-import { assertDockerContainerOwnership, configuredServerPort, dockerControlConfigured, dockerRecentLogs, normalizeJavaRuntime, validDockerTimestamp } from "../runtime/local/dockerContainers.js";
-import { inspectDockerContainer } from "../runtime/managedContainer.js";
-import { readFileRange, readLatestServerLog } from "../consoleLogs.js";
-import { serverLogFields } from "./serverLogFields.js";
-import { parseServerProperties } from "../runtime/serverProperties.js";
-import { compactRecentEvents, parseLogEvent } from "./logEvents.js";
+import { readLatestServerLog } from "../consoleLogs.js";
+import { dockerHostPortBindings } from "../core.js";
 import { readContainerPlayerObservation } from "../playerObservationReader.js";
-import { validateExistingInsideServer } from "../core.js";
-import type { ConsoleUpstream } from "./consoleChannel.js";
-import { consoleFailure, followConsole, type ConsoleFollower } from "./consoleFollower.js";
-import type { ConsoleClient } from "./consoleViewer.js";
+import { readServerConfiguration } from "../runtime/local/configurationFiles.js";
+import { dockerControlConfigured, dockerRecentLogs } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer } from "../runtime/managedContainer.js";
+import { runtimeProfileForServer } from "../runtime/profile.js";
+import { parseServerProperties } from "../runtime/serverProperties.js";
 import type { ManagedServer, ServerActivity, ServerEvent } from "../types.js";
-const consoleHeartbeatIntervalMs = 5_000;
+import { compactRecentEvents, parseLogEvents } from "./logEvents.js";
 
-const consoleLogPollMaxBytes = 1024 * 1024;
+type ServerOverviewSources = {
+  logs: Array<{ source: ServerEvent["source"]; text: string }>;
+  properties: string;
+  eula: string | undefined;
+  container?: { startedAt?: string; finishedAt?: string };
+};
 
-export function startConsoleHeartbeat(client: ConsoleClient, intervalMs = consoleHeartbeatIntervalMs) {
-  const timer = setInterval(() => {
-    if (client.readyState === 1) {
-      client.send(JSON.stringify({ type: "heartbeat", at: new Date().toISOString() }));
-    }
-  }, intervalMs);
-  return () => clearInterval(timer);
+export function buildServerOverview(server: ManagedServer, { logs, properties, eula, container }: ServerOverviewSources) {
+  const parsedAt = new Date();
+  const events = logs.flatMap(({ source, text }) => parseLogEvents(text, source, parsedAt));
+  const props = parseServerProperties(properties);
+  const lastEventAt = (eventType: ServerEvent["eventType"]) => events.findLast((event) => event.eventType === eventType)?.timestamp;
+  const activity: ServerActivity = {
+    lastStartedAt: validDockerTimestamp(container?.startedAt) ?? lastEventAt("server_started"),
+    lastStoppedAt: validDockerTimestamp(container?.finishedAt) ?? lastEventAt("server_stopped"),
+    currentWorld: props["level-name"],
+    serverPort: configuredServerPort(server, props),
+    eulaAccepted: eula === undefined ? undefined : /^eula\s*=\s*true\s*$/im.test(eula),
+    javaRuntime: javaRuntimeLabel(server)
+  };
+  return { events: compactRecentEvents(events, 20), eventsStatus: logs.length > 0 ? "ok" : "unavailable", activity };
+}
+
+function javaRuntimeLabel(server: ManagedServer) {
+  const image = server.dockerImage || "";
+  if (/temurin/i.test(image)) {
+    const version = image.match(/temurin:([^,\s]+)/i)?.[1];
+    return version ? `Temurin ${version.replace(/-jre$/i, "")}` : "Temurin";
+  }
+  if (/java/i.test(image) || /jdk|jre/i.test(image)) return image;
+  const runtime = runtimeProfileForServer(server);
+  if (runtime.javaMajorVersion) return `Java ${runtime.javaMajorVersion}`;
+  return undefined;
+}
+
+function configuredServerPort(server: ManagedServer, props: Record<string, string>) {
+  if (props["server-port"]) return props["server-port"];
+  const tcpPort = dockerHostPortBindings(server.dockerPorts || "25565:25565/tcp").find((port) => port.protocol === "tcp");
+  return tcpPort?.port || "25565";
+}
+
+function validDockerTimestamp(value?: string) {
+  return value && !value.startsWith("0001-") ? value : undefined;
 }
 
 export async function serverOverviewData(server: ManagedServer) {
-  const dockerConfigured = dockerControlConfigured(server);
-  const [fileLog, dockerLog, properties, eula, dockerInspect] = await Promise.allSettled([
+  const [fileLog, dockerLog, properties, eula, container] = await Promise.allSettled([
     readLatestServerLog(server),
-    dockerConfigured ? dockerRecentLogs(server) : Promise.resolve(""),
+    dockerRecentLogs(server),
     readServerConfiguration(server, "server.properties"),
     readServerConfiguration(server, "eula.txt"),
-    dockerConfigured ? inspectDockerContainer(server) : Promise.resolve(null)
+    dockerControlConfigured(server) ? inspectDockerContainer(server) : Promise.resolve(null)
   ]);
-  const logSources: Array<{ source: ServerEvent["source"]; text: string }> = [];
-  if (fileLog.status === "fulfilled") logSources.push({ source: "logs/latest.log", text: fileLog.value });
-  if (dockerLog.status === "fulfilled" && dockerConfigured) logSources.push({ source: "docker", text: dockerLog.value });
-  const eventsStatus = fileLog.status === "fulfilled" || (dockerConfigured && dockerLog.status === "fulfilled") ? "ok" : "unavailable";
-  const parsedAt = new Date();
-  const parsedEvents = logSources
-    .flatMap(({ source, text }) => text.split(/\r?\n/).map((line, index) => parseLogEvent(line, source, index, parsedAt)).filter((event): event is ServerEvent => Boolean(event)));
-  const events = compactRecentEvents(parsedEvents, 20);
-  const props = properties.status === "fulfilled" ? parseServerProperties(properties.value) : {};
-  const eulaAccepted = eula.status === "fulfilled"
-    ? /^eula\s*=\s*true\s*$/im.test(eula.value)
-    : undefined;
-  const startedAt = dockerInspect.status === "fulfilled"
-    ? validDockerTimestamp(dockerInspect.value?.State?.StartedAt)
-    : undefined;
-  const stoppedAt = dockerInspect.status === "fulfilled"
-    ? validDockerTimestamp(dockerInspect.value?.State?.FinishedAt)
-    : undefined;
-  const activity: ServerActivity = {
-    lastStartedAt: startedAt ?? parsedEvents.findLast((event) => event.eventType === "server_started")?.timestamp,
-    lastStoppedAt: stoppedAt ?? parsedEvents.findLast((event) => event.eventType === "server_stopped")?.timestamp,
-    currentWorld: props["level-name"],
-    serverPort: configuredServerPort(server, props),
-    eulaAccepted,
-    javaRuntime: normalizeJavaRuntime(server)
-  };
-  return { events, eventsStatus, activity };
+  const state = container.status === "fulfilled" ? container.value?.State : undefined;
+  return buildServerOverview(server, {
+    logs: [
+      ...(fileLog.status === "fulfilled" ? [{ source: "logs/latest.log" as const, text: fileLog.value }] : []),
+      ...(dockerLog.status === "fulfilled" ? [{ source: "docker" as const, text: dockerLog.value }] : [])
+    ],
+    properties: properties.status === "fulfilled" ? properties.value : "",
+    eula: eula.status === "fulfilled" ? eula.value : undefined,
+    container: { startedAt: state?.StartedAt, finishedAt: state?.FinishedAt }
+  });
 }
 
 export async function readLocalPlayerObservation(server: ManagedServer) {
   const properties = await readServerConfiguration(server, "server.properties").catch(() => "");
   const details = dockerControlConfigured(server) && dockerAvailable() ? await inspectDockerContainer(server) : null;
   return readContainerPlayerObservation(server, properties, details);
-}
-
-export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUpstream): ConsoleFollower {
-  let offset = 0;
-  let inode = 0;
-  let decoder = new StringDecoder("utf8");
-  let closed = false;
-  let lastLoggedError = "";
-  let inFlight = false;
-
-  const poll = async () => {
-    if (closed || inFlight) return;
-    inFlight = true;
-    try {
-      const logPath = await validateExistingInsideServer(server, "logs/latest.log");
-      const logStat = await stat(logPath);
-      if (!logStat.isFile()) throw new Error("logs/latest.log is not a file");
-      if (logStat.ino !== inode || logStat.size < offset) {
-        inode = logStat.ino;
-        offset = 0;
-        decoder = new StringDecoder("utf8");
-      }
-      if (logStat.size > offset) {
-        const start = Math.max(offset, logStat.size - consoleLogPollMaxBytes);
-        let chunk = await readFileRange(logPath, start, logStat.size - 1);
-        if (closed) return;
-        if (start > offset) {
-          if (offset > 0) upstream.notice(`[serverSENTINEL] Skipped ${start - offset} bytes of logs/latest.log written faster than the console could read them.`);
-          decoder = new StringDecoder("utf8");
-          chunk = chunk.subarray(chunk.indexOf(10) + 1);
-        }
-        offset = logStat.size;
-        upstream.write(decoder.write(chunk));
-      }
-      lastLoggedError = "";
-    } catch (error) {
-      if (closed) return;
-      const message = error instanceof Error ? error.message : "Unable to read logs/latest.log";
-      if (message !== lastLoggedError) {
-        lastLoggedError = message;
-        logWarn({ ...serverLogFields(server), source: "logs/latest.log", ...errorLogFields(error) }, "Console file log stream unavailable");
-      }
-      upstream.unavailable(message, { retryable: true });
-    } finally {
-      inFlight = false;
-    }
-  };
-
-  void poll();
-  const interval = setInterval(() => void poll(), 1_000);
-  return {
-    stop: () => {
-      closed = true;
-      clearInterval(interval);
-    },
-    retry: () => void poll()
-  };
-}
-
-export function streamDockerLogs(server: ManagedServer, upstream: ConsoleUpstream) {
-  return followConsole(server, upstream, async ({ signal, cursor, open }) => {
-    const details = await inspectDockerContainer(server).catch((error: Error) => {
-      throw consoleFailure(error.message, { retryable: true });
-    });
-    if (signal.aborted || !details?.Id) return;
-    const container = details.Id;
-    assertDockerContainerOwnership(server, details);
-    await new Promise<void>((resolve, reject) => {
-      const request = http.request(
-        { socketPath: config.dockerSocket, path: dockerLogFollowPath(container, cursor), method: "GET", signal },
-        (response) => {
-          if (response.statusCode !== 200) {
-            response.resume();
-            if (response.statusCode === 404) resolve();
-            else reject(consoleFailure(`Docker logs returned ${response.statusCode}`, { retryable: true }));
-            return;
-          }
-          const decoder = new DockerLogDecoder();
-          const records = open(container);
-          response.on("data", (chunk: Buffer) => records.write(decoder.write(chunk)));
-          response.on("end", () => {
-            records.end();
-            resolve();
-          });
-          response.on("error", () => resolve());
-          response.on("close", () => resolve());
-        }
-      );
-      request.on("error", (error) => reject(consoleFailure(error.message, { retryable: true })));
-      request.end();
-    });
-  });
 }
 
 export const resourceStatsHistoryWindow = 7 * 24 * 60 * 60 * 1000;

@@ -8,7 +8,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { config } from "../config.js";
 import { managedContainerLabels } from "../runtime/containerLabels.js";
 import { ConsoleHub } from "../servers/consoleHub.js";
-import { streamDockerLogs } from "../servers/overview.js";
+import { streamDockerLogs } from "../servers/localConsole.js";
 import type { ManagedNode, ManagedServer } from "../types.js";
 import { PanelNodeConnections } from "./panelConnections.js";
 import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
