@@ -1403,11 +1403,15 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   .playerRosterTable tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 39px minmax(20px, auto);
-    gap: var(--space-1) var(--space-2);
+    align-items: center;
+    gap: 6px var(--space-3);
     height: auto;
-    padding: var(--space-2) 0;
+    padding: var(--space-3) 0;
     border-bottom: 1px solid var(--border-row);
+  }
+
+  .playerRosterTable tbody tr:last-child {
+    border-bottom: 0;
   }
 
   .playerRosterTable tbody th,
@@ -1451,10 +1455,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   .playerGeographyCard .uiPanelHeaderActions,
   .playerRosterCard .uiPanelHeaderActions {
     justify-content: flex-start;
-  }
-
-  .playerRosterTable tbody tr {
-    grid-template-rows: 39px minmax(20px, auto) 20px;
   }
 
   .playerRosterTable tbody td:nth-of-type(1) {

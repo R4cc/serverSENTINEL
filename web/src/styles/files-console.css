@@ -404,8 +404,15 @@
   width: min(620px, calc(100vw - 32px));
 }
 
+.zipDestinationModal .modalHeader p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 .zipDestinationBody {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   max-height: min(480px, 60vh);
   overflow: auto;
@@ -424,12 +431,27 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  justify-content: flex-start;
   width: 100%;
   min-height: 42px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  padding-block: var(--space-1);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
   text-align: left;
+  white-space: normal;
+}
+
+.zipFolderChoice:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .zipFolderChoice .fileTypeIcon {
+  flex: 0 0 auto;
   width: 28px;
   height: 28px;
 }
@@ -940,7 +962,7 @@
   min-height: 0;
 }
 
-.fileEditorRestrictionReason { margin: 0; padding: var(--space-2) var(--space-4); background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-helper-size); overflow-wrap: anywhere; }
+.fileEditorRestrictionReason { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-helper-size); overflow-wrap: anywhere; }
 
 .fileEditorMetaRow {
   min-height: 42px;
@@ -1023,6 +1045,8 @@
 
 @media (max-width: 720px) {
   .fileEditorPositionTotal { display: none; }
+
+  .fileEditorMetaRow:has(.dirty) :is(.fileEditorPosition + .fileEditorMetaDivider, .fileEditorLanguage) { display: none; }
 }
 
 .fileCodeEditor {
@@ -1367,6 +1391,11 @@
   .fileEditorHeader,
   .fileEditorFooter {
     padding: var(--space-3);
+  }
+
+  .fileEditorFooter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .fileEditorFooter button,

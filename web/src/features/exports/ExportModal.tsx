@@ -91,10 +91,9 @@ export function ExportModal({
                   />
                   <span className="exportCategoryCopy"><strong>{descriptor.label}</strong></span>
                 </label>
-                <HelpTooltip label={`${descriptor.label} export`}>{descriptor.description}</HelpTooltip>
                 {workspace.categories.includes(descriptor.key) && bytes !== undefined
-                  ? <ExportSize className="exportCategorySize" bytes={bytes} />
-                  : <span className="exportCategorySize" />}
+                  && <ExportSize className="exportCategorySize" bytes={bytes} />}
+                <HelpTooltip label={`${descriptor.label} export`}>{descriptor.description}</HelpTooltip>
               </div>
             );
           })}
