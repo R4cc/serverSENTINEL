@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { memoryScaleTicks, type MemoryBounds } from "./serverSettingsHelpers";
 
 export function MemoryRangeControl({
@@ -74,6 +74,19 @@ export function MemoryNumberInput({
   max: number;
   onChange: (value: number) => void;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function edit(text: string) {
+    setDraft(text);
+    const next = Number(text);
+    if (text && next >= min && next <= max) onChange(next);
+  }
+
+  function finish() {
+    if (draft) onChange(Number(draft));
+    setDraft(null);
+  }
+
   return (
     <label className="memoryNumberField" htmlFor={id}>
       <span className="memoryNumberInputWrap">
@@ -82,8 +95,9 @@ export function MemoryNumberInput({
           type="number"
           min={min}
           max={max}
-          value={value}
-          onChange={(event) => onChange(Number(event.target.value))}
+          value={draft ?? value}
+          onChange={(event) => edit(event.target.value)}
+          onBlur={finish}
         />
         <strong>GB</strong>
       </span>

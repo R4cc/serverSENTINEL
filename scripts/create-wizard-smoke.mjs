@@ -132,6 +132,14 @@ try {
     });
     assert(bubbles.every((bubble) => bubble.left >= 0 && bubble.right >= 0), `memory values must stay inside the card: ${JSON.stringify(bubbles)}`);
 
+    const maximum = page.locator("#create-maximum-heap");
+    await maximum.fill("");
+    await maximum.pressSequentially("16");
+    assert.equal(await maximum.inputValue(), "16", "a memory value must survive being typed digit by digit");
+    await maximum.fill("");
+    await maximum.blur();
+    assert.equal(await maximum.inputValue(), "16", "an emptied memory field returns to the last valid value");
+
     await page.getByRole("checkbox", { name: /accept the Minecraft EULA/i }).check();
     await page.getByRole("button", { name: "Next: Review & create" }).click();
     await page.locator(".createWizardCard h3", { hasText: "Review & create" }).waitFor();
