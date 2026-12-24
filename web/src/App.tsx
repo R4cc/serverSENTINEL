@@ -221,6 +221,8 @@ export default function App() {
   const onboardingAutoOpenedRef = useRef(false);
   const provisionSubmitLockRef = useRef(false);
   const appRefreshInFlightRef = useRef<Promise<boolean> | null>(null);
+  /** The app state read started next to the session check at boot, for the first refresh to use. */
+  const bootAppStateRef = useRef<Promise<AppState | null> | null>(null);
   const sessionRequestEpochRef = useRef(0);
   const statusRefreshInFlightRef = useRef<Map<string, AbortController>>(new Map());
   const nodeRefreshInFlightRef = useRef(false);
@@ -728,11 +730,12 @@ export default function App() {
   const modsModuleMounted = Boolean(activeServer) && modsModuleServerIdRef.current === activeServer?.id;
 
   useEffect(() => {
+    if (bootsIntoShell) bootAppStateRef.current = api<AppState>("/api/app", { timeoutMs: 20_000 }).catch(() => null);
     void refreshAuth();
   }, []);
 
   useEffect(() => {
-    if (!authSession?.authenticated) return;
+    if (authSession ? !authSession.authenticated : !bootsIntoShell) return;
     if (activePage === "overview" && !overviewTimelineVisible) return;
     void preloadActivePage(activePage, activeModules);
   }, [activePage, activeModules, authSession?.authenticated, overviewTimelineVisible]);
@@ -1289,6 +1292,7 @@ export default function App() {
     nodeRefreshInFlightRef.current = false;
     setAppRefreshing(false);
     appRefreshInFlightRef.current = null;
+    bootAppStateRef.current = null;
     overviewRequestRef.current?.abort();
     overviewRequestRef.current = null;
     for (const controller of statusRefreshInFlightRef.current.values()) controller.abort();
@@ -1462,7 +1466,9 @@ export default function App() {
     setAppRefreshing(true);
     if (!options.silent) setNotice("");
     try {
-      const next = await api<AppState>("/api/app", { timeoutMs: 20_000 });
+      const bootAppState = bootAppStateRef.current;
+      bootAppStateRef.current = null;
+      const next = await bootAppState ?? await api<AppState>("/api/app", { timeoutMs: 20_000 });
       if (epoch !== sessionRequestEpochRef.current) return false;
       setAppState((current) => sameJsonValue(current, next) ? current : next);
       setAppStateLoaded(true);
