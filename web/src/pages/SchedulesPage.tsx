@@ -216,6 +216,7 @@ export function SchedulePage({
   // Applying a template has to move the player policy too, and those radios are uncontrolled; this
   // seeds them and remounts the group so the choice a template makes is the one shown.
   const [policySeed, setPolicySeed] = useState<Pick<ScheduledExecution, "onlyWhenNoPlayers" | "waitForPlayersToLeave"> | null>(null);
+  const [policySeedRevision, setPolicySeedRevision] = useState(0);
   const [appliedTemplateId, setAppliedTemplateId] = useState("");
   const [stepReorderMessage, setStepReorderMessage] = useState("");
   const [selectedRun, setSelectedRun] = useState<ScheduledRun | null>(null);
@@ -440,6 +441,7 @@ export function SchedulePage({
     setCronMode(schedulePlanFromCron(template.cron).mode);
     setStepDrafts(template.steps.map(stepDraftFromStep));
     setPolicySeed({ onlyWhenNoPlayers: template.onlyWhenNoPlayers, waitForPlayersToLeave: template.waitForPlayersToLeave });
+    setPolicySeedRevision((revision) => revision + 1);
     setAppliedTemplateId(templateId);
     setFormError("");
   }
@@ -1022,7 +1024,7 @@ export function SchedulePage({
                     <input name="enabled" type="checkbox" defaultChecked={modalSchedule?.enabled ?? true} />
                     <span className="scheduleOptionCopy"><strong>Enabled</strong></span>
                   </label>
-                  <SchedulePlayerPolicyOptions key={appliedTemplateId} schedule={policySeed ?? modalSchedule ?? undefined} />
+                  <SchedulePlayerPolicyOptions key={policySeedRevision} schedule={policySeed ?? modalSchedule ?? undefined} />
                 </div>
               </section>
               </div>
