@@ -48,6 +48,7 @@ export type TimelineDataZoomEvent = {
 export function createChartOptionScheduler(apply: (option: EChartsCoreOption) => void) {
   let interacting = false;
   let pending: EChartsCoreOption | undefined;
+  let lastApplied: EChartsCoreOption | undefined;
   return {
     startInteraction() {
       interacting = true;
@@ -57,6 +58,8 @@ export function createChartOptionScheduler(apply: (option: EChartsCoreOption) =>
         pending = option;
         return;
       }
+      if (option === lastApplied) return;
+      lastApplied = option;
       apply(option);
     },
     finishInteraction() {
@@ -64,11 +67,14 @@ export function createChartOptionScheduler(apply: (option: EChartsCoreOption) =>
       if (!pending) return;
       const next = pending;
       pending = undefined;
+      if (next === lastApplied) return;
+      lastApplied = next;
       apply(next);
     },
     cancel() {
       interacting = false;
       pending = undefined;
+      lastApplied = undefined;
     }
   };
 }
@@ -221,8 +227,18 @@ function EChartsCanvasContent({
     renderer.on("globalout", interactionTracker.pointerOut);
     // A chart that is hidden rather than unmounted reports a zero-sized box. Resizing to that
     // throws away the laid-out chart and forces a full rebuild when it comes back into view.
+    // ResizeObserver already coalesces to once per frame before paint; skip no-op resizes
+    // when dimensions match the last applied layout so redundant observations cost nothing.
+    let lastWidth = container.clientWidth;
+    let lastHeight = container.clientHeight;
     const resizeObserver = new ResizeObserver(() => {
-      if (container.clientWidth > 0 && container.clientHeight > 0) chart.resize();
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      chart.resize();
     });
     resizeObserver.observe(container);
 

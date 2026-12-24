@@ -4,7 +4,7 @@ export type TerminalHistoryState = {
   draft: string;
 };
 
-const minecraftAnsiColors: Record<string, string> = {
+const minecraftAnsiCodes: Record<string, string> = {
   "0": "\x1b[38;2;0;0;0m",
   "1": "\x1b[38;2;0;0;170m",
   "2": "\x1b[38;2;0;170;0m",
@@ -16,12 +16,38 @@ const minecraftAnsiColors: Record<string, string> = {
   "8": "\x1b[38;2;85;85;85m",
   "9": "\x1b[38;2;85;85;255m",
   a: "\x1b[38;2;85;255;85m",
+  A: "\x1b[38;2;85;255;85m",
   b: "\x1b[38;2;85;255;255m",
+  B: "\x1b[38;2;85;255;255m",
   c: "\x1b[38;2;255;85;85m",
+  C: "\x1b[38;2;255;85;85m",
   d: "\x1b[38;2;255;85;255m",
+  D: "\x1b[38;2;255;85;255m",
   e: "\x1b[38;2;255;255;85m",
-  f: "\x1b[38;2;255;255;255m"
+  E: "\x1b[38;2;255;255;85m",
+  f: "\x1b[38;2;255;255;255m",
+  F: "\x1b[38;2;255;255;255m",
+  l: "\x1b[1m",
+  L: "\x1b[1m",
+  o: "\x1b[3m",
+  O: "\x1b[3m",
+  n: "\x1b[4m",
+  N: "\x1b[4m",
+  m: "\x1b[9m",
+  M: "\x1b[9m",
+  r: "\x1b[0m",
+  R: "\x1b[0m"
 };
+
+function hexNibble(charCode: number) {
+  if (charCode >= 48 && charCode <= 57) return charCode - 48;
+  if (charCode >= 97 && charCode <= 102) return charCode - 87;
+  return charCode - 55;
+}
+
+function hexByte(text: string, offset: number) {
+  return (hexNibble(text.charCodeAt(offset)) << 4) | hexNibble(text.charCodeAt(offset + 1));
+}
 
 export function appendCommandHistory(history: string[], command: string) {
   const normalized = command.trim().replace(/^\//, "");
@@ -103,21 +129,11 @@ export function minecraftFormattingToAnsi(text: string) {
   if (!text.includes("§") && !text.includes("&")) return text;
   // Copy ordinary text in spans instead of allocating a string for every character of a backlog.
   return text.replace(minecraftFormatPattern, (_token, code: string) => {
-    const normalized = code.toLowerCase();
-    if (minecraftAnsiColors[normalized]) return minecraftAnsiColors[normalized];
-    if (normalized[0] === "#") {
-      const red = Number.parseInt(normalized.slice(1, 3), 16);
-      const green = Number.parseInt(normalized.slice(3, 5), 16);
-      const blue = Number.parseInt(normalized.slice(5, 7), 16);
-      return `\x1b[38;2;${red};${green};${blue}m`;
-    }
-    return minecraftAnsiStyles[normalized];
+    const mapped = minecraftAnsiCodes[code];
+    if (mapped) return mapped;
+    return `\x1b[38;2;${hexByte(code, 1)};${hexByte(code, 3)};${hexByte(code, 5)}m`;
   });
 }
-
-const minecraftAnsiStyles: Record<string, string> = {
-  l: "\x1b[1m", o: "\x1b[3m", n: "\x1b[4m", m: "\x1b[9m", r: "\x1b[0m"
-};
 
 function isAsciiDigit(code: number) {
   return code >= 48 && code <= 57;
@@ -150,7 +166,70 @@ function timestampEndIndex(text: string, start: number, end: number) {
   return cursor < end && text.charCodeAt(cursor) === 93 ? cursor : -1; // ']'
 }
 
-const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
+/**
+ * Matches `/WARN]`, `/WARNING]`, `/ERROR]`, `/FATAL]`, `/SEVERE]` within `text[start..end)`
+ * without invoking the RegExp engine or allocating a match array on every console line.
+ */
+function logLevelAnsi(text: string, start: number, end: number) {
+  let slash = text.indexOf("/", start);
+  while (slash !== -1 && slash + 5 < end) {
+    const first = text.charCodeAt(slash + 1);
+    if (first === 87) { // 'W' -> WARN] or WARNING]
+      if (
+        text.charCodeAt(slash + 2) === 65 // 'A'
+        && text.charCodeAt(slash + 3) === 82 // 'R'
+        && text.charCodeAt(slash + 4) === 78 // 'N'
+      ) {
+        if (text.charCodeAt(slash + 5) === 93) return "\x1b[33m"; // ']'
+        if (
+          slash + 8 < end
+          && text.charCodeAt(slash + 5) === 73 // 'I'
+          && text.charCodeAt(slash + 6) === 78 // 'N'
+          && text.charCodeAt(slash + 7) === 71 // 'G'
+          && text.charCodeAt(slash + 8) === 93 // ']'
+        ) {
+          return "\x1b[33m";
+        }
+      }
+    } else if (first === 69) { // 'E' -> ERROR]
+      if (
+        slash + 6 < end
+        && text.charCodeAt(slash + 2) === 82 // 'R'
+        && text.charCodeAt(slash + 3) === 82 // 'R'
+        && text.charCodeAt(slash + 4) === 79 // 'O'
+        && text.charCodeAt(slash + 5) === 82 // 'R'
+        && text.charCodeAt(slash + 6) === 93 // ']'
+      ) {
+        return "\x1b[31m";
+      }
+    } else if (first === 70) { // 'F' -> FATAL]
+      if (
+        slash + 6 < end
+        && text.charCodeAt(slash + 2) === 65 // 'A'
+        && text.charCodeAt(slash + 3) === 84 // 'T'
+        && text.charCodeAt(slash + 4) === 65 // 'A'
+        && text.charCodeAt(slash + 5) === 76 // 'L'
+        && text.charCodeAt(slash + 6) === 93 // ']'
+      ) {
+        return "\x1b[31m";
+      }
+    } else if (first === 83) { // 'S' -> SEVERE]
+      if (
+        slash + 7 < end
+        && text.charCodeAt(slash + 2) === 69 // 'E'
+        && text.charCodeAt(slash + 3) === 86 // 'V'
+        && text.charCodeAt(slash + 4) === 69 // 'E'
+        && text.charCodeAt(slash + 5) === 82 // 'R'
+        && text.charCodeAt(slash + 6) === 69 // 'E'
+        && text.charCodeAt(slash + 7) === 93 // ']'
+      ) {
+        return "\x1b[31m";
+      }
+    }
+    slash = text.indexOf("/", slash + 1);
+  }
+  return "";
+}
 
 /**
  * Turns console lines into what xterm should draw: Minecraft's section codes become ANSI,
@@ -169,36 +248,53 @@ const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
 export function minecraftLogToTerminalText(text: string) {
   if (!text) return "";
   const formatted = minecraftFormattingToAnsi(text);
+  const len = formatted.length;
+  const firstNl = formatted.indexOf("\n");
+  if (firstNl === -1) {
+    const hadCr = len > 0 && formatted.charCodeAt(len - 1) === 13;
+    const contentEnd = hadCr ? len - 1 : len;
+    const stampEnd = timestampEndIndex(formatted, 0, contentEnd);
+    if (stampEnd === -1) return hadCr ? formatted.slice(0, contentEnd) : formatted;
+    const colour = logLevelAnsi(formatted, stampEnd + 1, contentEnd);
+    return `\x1b[2m${formatted.slice(0, stampEnd + 1)}\x1b[22m${colour}${formatted.slice(stampEnd + 1, contentEnd)}${colour ? "\x1b[39m" : ""}`;
+  }
   const parts: string[] = [];
   let pos = 0;
-  const len = formatted.length;
+  let nl = firstNl;
   while (pos < len) {
-    const nl = formatted.indexOf("\n", pos);
     const hasNl = nl !== -1;
     const lineEnd = hasNl ? nl : len;
     const hadCr = lineEnd > pos && formatted.charCodeAt(lineEnd - 1) === 13;
     const contentEnd = hadCr ? lineEnd - 1 : lineEnd;
     const stampEnd = timestampEndIndex(formatted, pos, contentEnd);
+    const eol = hasNl ? "\r\n" : "";
     if (stampEnd !== -1) {
-      const stamp = formatted.slice(pos, stampEnd + 1);
-      const rest = formatted.slice(stampEnd + 1, contentEnd);
-      const level = logLevel.exec(rest)?.[1];
-      const colour = level ? (level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m") : "";
-      parts.push(`\x1b[2m${stamp}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`);
+      const colour = logLevelAnsi(formatted, stampEnd + 1, contentEnd);
+      parts.push(`\x1b[2m${formatted.slice(pos, stampEnd + 1)}\x1b[22m${colour}${formatted.slice(stampEnd + 1, contentEnd)}${colour ? "\x1b[39m" : ""}${eol}`);
+    } else if (hasNl && hadCr) {
+      parts.push(formatted.slice(pos, lineEnd + 1));
     } else {
-      parts.push(formatted.slice(pos, contentEnd));
+      parts.push(eol ? `${formatted.slice(pos, contentEnd)}${eol}` : formatted.slice(pos, contentEnd));
     }
-    if (hasNl) parts.push("\r\n");
     pos = hasNl ? nl + 1 : len;
+    nl = hasNl ? formatted.indexOf("\n", pos) : -1;
   }
   return parts.length === 1 ? parts[0] : parts.join("");
 }
 
 /** Console lines as a reader would copy or save them: formatting codes removed, one line per row. */
-export function minecraftLogToPlainText(lines: readonly { text: string }[]) {
-  return lines.map((line) => (
-    line.text.includes("§") || line.text.includes("&")
-      ? line.text.replace(minecraftFormatPattern, "")
-      : line.text
-  )).join("\n");
+export function minecraftLogToPlainText(
+  lines: readonly { text: string }[] | { readonly length: number; at(index: number): { text: string } | undefined }
+) {
+  const count = lines.length;
+  if (count === 0) return "";
+  const isArray = Array.isArray(lines);
+  const plain = new Array<string>(count);
+  for (let index = 0; index < count; index += 1) {
+    const text = (isArray ? lines[index] : lines.at(index)!).text;
+    plain[index] = text.includes("§") || text.includes("&")
+      ? text.replace(minecraftFormatPattern, "")
+      : text;
+  }
+  return plain.join("\n");
 }

@@ -1,7 +1,7 @@
-import { memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { lazyPage } from "../app/lazyPage";
 import type { ConsoleFontSize, ConsoleScrollback } from "../features/settings/settingsPreferences";
-import type { ConsoleLine } from "../types";
+import type { ConsoleLogStore } from "../utils/consolePipeline";
 import type { TerminalSelection } from "../components/MinecraftTerminal";
 import { loadMinecraftTerminalModule, loadTerminalFonts, loadTerminalRenderer } from "../components/terminalResources";
 import { ConsolePrompt } from "../components/ConsolePrompt";
@@ -22,6 +22,68 @@ export function loadMinecraftTerminal() {
   return Promise.all([loadTerminalComponent(), loadTerminalFonts()]).then(() => {});
 }
 
+function reportCopyFailure() {
+  // Same wording and lifetime as the shell's other clipboard failures.
+  toast.error("Could not copy to clipboard", { id: "console-copy-failed", duration: 7000, closeButton: true, dismissible: true });
+}
+
+/**
+ * Isolated header subscriber: only this small bar tracks the live line count so incoming console
+ * bursts never re-render the rest of the console page or the command prompt.
+ */
+const ConsoleOutputHeader = memo(function ConsoleOutputHeader({
+  logStore,
+  serverName
+}: {
+  logStore: ConsoleLogStore;
+  serverName: string;
+}) {
+  const lineCount = useSyncExternalStore(logStore.subscribe, logStore.getLineCount, logStore.getLineCount);
+  const [copiedOutput, setCopiedOutput] = useState(false);
+
+  useEffect(() => {
+    if (!copiedOutput) return;
+    const timer = window.setTimeout(() => setCopiedOutput(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copiedOutput]);
+
+  function copyOutput() {
+    void copyToClipboard(minecraftLogToPlainText(logStore)).then((copied) => {
+      setCopiedOutput(copied);
+      if (!copied) reportCopyFailure();
+    });
+  }
+
+  function downloadOutput() {
+    const blob = new Blob([`${minecraftLogToPlainText(logStore)}\n`], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const slug = serverName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
+    anchor.href = url;
+    anchor.download = `${slug}-console.log`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <PanelHeader
+      className="consolePanelHeader"
+      compact
+      title={<><span className="consoleSectionIcon" aria-hidden="true"><SquareTerminal /></span>Output<span className="consoleLineCount">{lineCount === 1 ? "1 line" : `${lineCount} lines`}</span></>}
+      actions={(
+        <div className="consoleOutputActions">
+          <Button variant="secondary" compact onClick={copyOutput} disabled={lineCount === 0} title="Copy all output" reserveLabel={<><AppIcon name="check" />Copied</>}>
+            <AppIcon name={copiedOutput ? "check" : "copy"} />{copiedOutput ? "Copied" : "Copy"}
+          </Button>
+          <Button variant="secondary" compact onClick={downloadOutput} disabled={lineCount === 0} title="Download output as a .log file">
+            <AppIcon name="download" />Download
+          </Button>
+        </div>
+      )}
+    />
+  );
+});
+
 /**
  * The console page: an output surface with a command line under it. The terminal stays behind a
  * skeleton until the log snapshot for this server has landed, so switching servers never shows
@@ -35,8 +97,7 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
   active,
   serverName,
   snapshotReady,
-  generation,
-  entries,
+  logStore,
   canSendCommands,
   commandSending,
   disabledReason,
@@ -48,8 +109,7 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
   active: boolean;
   serverName: string;
   snapshotReady: boolean;
-  generation: number;
-  entries: ConsoleLine[];
+  logStore: ConsoleLogStore;
   canSendCommands: boolean;
   commandSending: boolean;
   disabledReason: string;
@@ -60,7 +120,6 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
 }) {
   const selectionRef = useRef<TerminalSelection | null>(null);
   const [terminalCodeReady, setTerminalCodeReady] = useState(false);
-  const [copiedOutput, setCopiedOutput] = useState(false);
   const handleSelectionChange = useCallback((selection: TerminalSelection) => {
     selectionRef.current = selection;
   }, []);
@@ -74,42 +133,13 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
     return () => { disposed = true; };
   }, []);
 
-  useEffect(() => {
-    if (!copiedOutput) return;
-    const timer = window.setTimeout(() => setCopiedOutput(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copiedOutput]);
-
-  function reportCopyFailure() {
-    // Same wording and lifetime as the shell's other clipboard failures.
-    toast.error("Could not copy to clipboard", { id: "console-copy-failed", duration: 7000, closeButton: true, dismissible: true });
-  }
-
-  function copyOutput() {
-    void copyToClipboard(minecraftLogToPlainText(entries)).then((copied) => {
-      setCopiedOutput(copied);
-      if (!copied) reportCopyFailure();
-    });
-  }
-
-  function downloadOutput() {
-    const blob = new Blob([`${minecraftLogToPlainText(entries)}\n`], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    const slug = serverName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
-    anchor.href = url;
-    anchor.download = `${slug}-console.log`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
-
   /**
    * Answers Ctrl+C for the whole console, in the capture phase so it settles before the command
    * line's own Ctrl+C — which abandons the line — ever sees the keystroke. Handling it here is also
    * what makes the shortcut work while the terminal itself holds focus, where the command line's
    * handler never runs at all.
    */
-  function handleCopyShortcut(event: React.KeyboardEvent<HTMLDivElement>) {
+  const handleCopyShortcut = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     const selection = selectionRef.current;
     const target = event.target as Partial<HTMLInputElement> | null;
     // Linux xterm mirrors output selections into its hidden textarea for middle-click paste.
@@ -130,27 +160,13 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
       if (copied) selection.clear();
       else reportCopyFailure();
     });
-  }
+  }, []);
 
   return (
     <section className="tabPage layoutWide consoleTabPage" hidden={!active}>
       <Surface className="consolePanel">
         {/* The page is already titled Console, so this row carries what can be done with the output. */}
-        <PanelHeader
-          className="consolePanelHeader"
-          compact
-          title={<><span className="consoleSectionIcon" aria-hidden="true"><SquareTerminal /></span>Output<span className="consoleLineCount">{entries.length === 1 ? "1 line" : `${entries.length} lines`}</span></>}
-          actions={(
-            <div className="consoleOutputActions">
-              <Button variant="secondary" compact onClick={copyOutput} disabled={entries.length === 0} title="Copy all output" reserveLabel={<><AppIcon name="check" />Copied</>}>
-                <AppIcon name={copiedOutput ? "check" : "copy"} />{copiedOutput ? "Copied" : "Copy"}
-              </Button>
-              <Button variant="secondary" compact onClick={downloadOutput} disabled={entries.length === 0} title="Download output as a .log file">
-                <AppIcon name="download" />Download
-              </Button>
-            </div>
-          )}
-        />
+        <ConsoleOutputHeader logStore={logStore} serverName={serverName} />
         <div className="terminal">
           <div
             className={`minecraftTerminalShell ${canSendCommands ? "" : "disabled"}`}
@@ -160,8 +176,7 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
               <Suspense fallback={<TerminalLoadingSkeleton />}>
                 <MinecraftTerminal
                   snapshotReady={snapshotReady}
-                  entries={entries}
-                  generation={generation}
+                  logStore={logStore}
                   fontSize={fontSize}
                   scrollback={scrollback}
                   onSelectionChange={handleSelectionChange}

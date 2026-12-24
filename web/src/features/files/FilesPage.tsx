@@ -1,5 +1,5 @@
 import "../../styles/file-manager.css";
-import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { AppIcon, FileTypeIcon } from "../../components/FileTypeIcon";
 import { FileEditorModal } from "../../components/FileEditorModal";
 import { InlineState } from "../../components/InlineState";
@@ -376,6 +376,56 @@ export function FilesPage({
     title: canViewCurrentFiles ? "Reload this folder" : "View files permission is required for this folder"
   });
 
+  const rowHandlersRef = useRef({
+    handleFileDragStart,
+    clearFileDrag,
+    handleFileDragOver,
+    handleFileDragLeave,
+    handleFileDrop,
+    handleEntryContextMenu,
+    selectFromPointer,
+    activateFileEntry: actions.activateFileEntry,
+    toggleSelectEntry: (path: string) => actions.selectFileEntry(path, { toggle: true }),
+    setFocusedFilePath: actions.setFocusedFilePath,
+    handleRowKeyDown,
+    setRowButtonRef: (path: string, node: HTMLButtonElement | null) => {
+      if (node) rowButtonRefs.current.set(path, node);
+      else rowButtonRefs.current.delete(path);
+    }
+  });
+  rowHandlersRef.current = {
+    handleFileDragStart,
+    clearFileDrag,
+    handleFileDragOver,
+    handleFileDragLeave,
+    handleFileDrop,
+    handleEntryContextMenu,
+    selectFromPointer,
+    activateFileEntry: actions.activateFileEntry,
+    toggleSelectEntry: (path: string) => actions.selectFileEntry(path, { toggle: true }),
+    setFocusedFilePath: actions.setFocusedFilePath,
+    handleRowKeyDown,
+    setRowButtonRef: (path: string, node: HTMLButtonElement | null) => {
+      if (node) rowButtonRefs.current.set(path, node);
+      else rowButtonRefs.current.delete(path);
+    }
+  };
+  const rowCallbacks = useMemo<FileTableRowCallbacks>(() => ({
+    onDragStart: (event, entry) => rowHandlersRef.current.handleFileDragStart(event, entry),
+    onDragEnd: () => rowHandlersRef.current.clearFileDrag(),
+    onDragOver: (event, path) => rowHandlersRef.current.handleFileDragOver(event, path),
+    onDragLeave: (event, path) => rowHandlersRef.current.handleFileDragLeave(event, path),
+    onDrop: (event, path) => rowHandlersRef.current.handleFileDrop(event, path),
+    onContextMenu: (event, path) => rowHandlersRef.current.handleEntryContextMenu(event, path),
+    onSelectPointer: (event, path) => rowHandlersRef.current.selectFromPointer(event, path),
+    onActivate: (entry) => rowHandlersRef.current.activateFileEntry(entry),
+    onToggleSelect: (path) => rowHandlersRef.current.toggleSelectEntry(path),
+    onFocus: (path) => rowHandlersRef.current.setFocusedFilePath(path),
+    onKeyDown: (event, path) => rowHandlersRef.current.handleRowKeyDown(event, path),
+    setButtonRef: (path, node) => rowHandlersRef.current.setRowButtonRef(path, node)
+  }), []);
+  const firstEntryPath = sortedFileEntries[0]?.path ?? "";
+
   return (
     <section className={`tabPage filesPage layoutWide${selectedEntries.length ? " filesPage--withInspector" : ""}`}>
       <section className="filesExplorer">
@@ -560,58 +610,19 @@ export function FilesPage({
               // Set membership, not a scan of the selection: selecting everything in a large folder
               // otherwise made drawing the table quadratic in the number of rows.
               const selected = selectedFilePathSet.has(entry.path);
+              const focusable = focusedFilePath === entry.path || (!focusedFilePath && firstEntryPath === entry.path);
               return (
-                <div
+                <FileTableRow
                   key={entry.path}
-                  className={`fileTableRow uiTableRow ${selected ? "selected" : ""} ${draggedFilePath === entry.path ? "fileDragging" : ""} ${entry.type === "directory" && fileDropTargetPath === entry.path ? "fileDropTarget" : ""}`.trim()}
-                  role="row"
-                  aria-selected={selected}
+                  entry={entry}
+                  selected={selected}
+                  dragging={draggedFilePath === entry.path}
+                  dropTarget={entry.type === "directory" && fileDropTargetPath === entry.path}
                   draggable={actions.canDragFileEntry(entry)}
-                  onDragStart={(event) => handleFileDragStart(event, entry)}
-                  onDragEnd={clearFileDrag}
-                  onDragOver={entry.type === "directory" ? (event) => handleFileDragOver(event, entry.path) : undefined}
-                  onDragLeave={entry.type === "directory" ? (event) => handleFileDragLeave(event, entry.path) : undefined}
-                  onDrop={entry.type === "directory" ? (event) => handleFileDrop(event, entry.path) : undefined}
-                  onContextMenu={(event) => handleEntryContextMenu(event, entry.path)}
-                  onClick={(event) => {
-                    if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
-                    if (fileEntryPointerIntent("click").select) selectFromPointer(event, entry.path);
-                  }}
-                  onDoubleClick={(event) => {
-                    if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
-                    if (fileEntryPointerIntent("double-click").activate) actions.activateFileEntry(entry);
-                  }}
-                >
-                  <label className="fileCheckboxCell" role="cell" aria-label={`Select ${entry.name}`}>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => actions.selectFileEntry(entry.path, { toggle: true })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    role="rowheader"
-                    aria-label={entry.name}
-                    aria-description={`${fileDisplayType(entry)}${entry.type === "file" ? `, ${formatBytes(entry.size)}` : ""}`}
-                    className="fileNameCell"
-                    ref={(node) => { if (node) rowButtonRefs.current.set(entry.path, node); else rowButtonRefs.current.delete(entry.path); }}
-                    tabIndex={focusedFilePath === entry.path || (!focusedFilePath && sortedFileEntries[0]?.path === entry.path) ? 0 : -1}
-                    onFocus={() => actions.setFocusedFilePath(entry.path)}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      selectFromPointer(event, entry.path);
-                    }}
-                    onKeyDown={(event) => handleRowKeyDown(event, entry.path)}
-                    title={`${entry.path} — Double-click or press Enter to open`}
-                  >
-                    <FileTypeIcon entry={entry} />
-                    <span className="fileNameText"><span>{entry.name}</span><small className="fileCompactMetadata">{fileDisplayType(entry)}{entry.type === "file" ? ` · ${formatBytes(entry.size)}` : ""}</small></span>
-                  </button>
-                  <span className="fileModifiedCell" role="cell">{dateTimeFormatter.format(new Date(entry.modifiedAt))}</span>
-                  <span className="fileTypeCell" role="cell">{fileDisplayType(entry)}</span>
-                  <span className="fileSizeCell" role="cell">{entry.type === "file" ? formatBytes(entry.size) : "—"}</span>
-                </div>
+                  focusable={focusable}
+                  dateTimeFormatter={dateTimeFormatter}
+                  callbacks={rowCallbacks}
+                />
               );
             })}
           </div>
@@ -773,6 +784,102 @@ export function FilesPage({
 function folderName(path: string) {
   return path === "/" ? "the server root" : <code>{path}</code>;
 }
+
+type FileTableRowCallbacks = {
+  onDragStart: (event: DragEvent<HTMLDivElement>, entry: FileEntry) => void;
+  onDragEnd: () => void;
+  onDragOver: (event: DragEvent<HTMLElement>, destinationPath: string) => void;
+  onDragLeave: (event: DragEvent<HTMLElement>, destinationPath: string) => void;
+  onDrop: (event: DragEvent<HTMLElement>, destinationPath: string) => void;
+  onContextMenu: (event: MouseEvent<HTMLDivElement>, path: string) => void;
+  onSelectPointer: (event: MouseEvent<HTMLElement>, path: string) => void;
+  onActivate: (entry: FileEntry) => void;
+  onToggleSelect: (path: string) => void;
+  onFocus: (path: string) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, path: string) => void;
+  setButtonRef: (path: string, node: HTMLButtonElement | null) => void;
+};
+
+/**
+ * Memoized row so selecting a file, loading its preview, or updating drag targets in a large
+ * folder only re-renders the rows whose own state actually changed.
+ */
+const FileTableRow = memo(function FileTableRow({
+  entry,
+  selected,
+  dragging,
+  dropTarget,
+  draggable,
+  focusable,
+  dateTimeFormatter,
+  callbacks
+}: {
+  entry: FileEntry;
+  selected: boolean;
+  dragging: boolean;
+  dropTarget: boolean;
+  draggable: boolean;
+  focusable: boolean;
+  dateTimeFormatter: Intl.DateTimeFormat;
+  callbacks: FileTableRowCallbacks;
+}) {
+  const displayType = fileDisplayType(entry);
+  const formattedSize = entry.type === "file" ? formatBytes(entry.size) : "—";
+  const formattedDate = useMemo(() => dateTimeFormatter.format(new Date(entry.modifiedAt)), [dateTimeFormatter, entry.modifiedAt]);
+
+  return (
+    <div
+      className={`fileTableRow uiTableRow ${selected ? "selected" : ""} ${dragging ? "fileDragging" : ""} ${dropTarget ? "fileDropTarget" : ""}`.trim()}
+      role="row"
+      aria-selected={selected}
+      draggable={draggable}
+      onDragStart={(event) => callbacks.onDragStart(event, entry)}
+      onDragEnd={callbacks.onDragEnd}
+      onDragOver={entry.type === "directory" ? (event) => callbacks.onDragOver(event, entry.path) : undefined}
+      onDragLeave={entry.type === "directory" ? (event) => callbacks.onDragLeave(event, entry.path) : undefined}
+      onDrop={entry.type === "directory" ? (event) => callbacks.onDrop(event, entry.path) : undefined}
+      onContextMenu={(event) => callbacks.onContextMenu(event, entry.path)}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
+        if (fileEntryPointerIntent("click").select) callbacks.onSelectPointer(event, entry.path);
+      }}
+      onDoubleClick={(event) => {
+        if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
+        if (fileEntryPointerIntent("double-click").activate) callbacks.onActivate(entry);
+      }}
+    >
+      <label className="fileCheckboxCell" role="cell" aria-label={`Select ${entry.name}`}>
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => callbacks.onToggleSelect(entry.path)}
+        />
+      </label>
+      <button
+        type="button"
+        role="rowheader"
+        aria-label={entry.name}
+        aria-description={`${displayType}${entry.type === "file" ? `, ${formattedSize}` : ""}`}
+        className="fileNameCell"
+        ref={(node) => callbacks.setButtonRef(entry.path, node)}
+        tabIndex={focusable ? 0 : -1}
+        onFocus={() => callbacks.onFocus(entry.path)}
+        onClick={(event) => {
+          event.stopPropagation();
+          callbacks.onSelectPointer(event, entry.path);
+        }}
+        onKeyDown={(event) => callbacks.onKeyDown(event, entry.path)}
+        title={`${entry.path} — Double-click or press Enter to open`}
+      >
+        <FileTypeIcon entry={entry} />
+        <span className="fileNameText"><span>{entry.name}</span><small className="fileCompactMetadata">{displayType}{entry.type === "file" ? ` · ${formattedSize}` : ""}</small></span>
+      </button>
+      <span className="fileModifiedCell" role="cell">{formattedDate}</span>
+      <span className="fileTypeCell" role="cell">{displayType}</span>
+      <span className="fileSizeCell" role="cell">{formattedSize}</span>
+    </div>
+  );
+});
 
 function itemCount(count: number) {
   return `${count} ${count === 1 ? "item" : "items"}`;

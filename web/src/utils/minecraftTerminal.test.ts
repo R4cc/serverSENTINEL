@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ConsoleLineRingBuffer } from "./consolePipeline";
 import {
   appendCommandHistory,
   consumeTerminalTouchScroll,
@@ -99,8 +100,24 @@ describe("minecraftLogToTerminalText log levels", () => {
       .toBe("\x1b[2m[12:00:01]\x1b[22m [Server thread/INFO]: Done");
     expect(minecraftLogToTerminalText("[12:00:02] [Server thread/WARN]: Can't keep up!"))
       .toBe("\x1b[2m[12:00:02]\x1b[22m\x1b[33m [Server thread/WARN]: Can't keep up!\x1b[39m");
+    expect(minecraftLogToTerminalText("[12:00:02.456] [Worker/WARNING]: Slow tick"))
+      .toBe("\x1b[2m[12:00:02.456]\x1b[22m\x1b[33m [Worker/WARNING]: Slow tick\x1b[39m");
     expect(minecraftLogToTerminalText("[12:00:03] [Server thread/ERROR]: Crash"))
       .toBe("\x1b[2m[12:00:03]\x1b[22m\x1b[31m [Server thread/ERROR]: Crash\x1b[39m");
+    expect(minecraftLogToTerminalText("[12:00:04] [Main/FATAL]: OOM\n[12:00:05] [Main/SEVERE]: Fail\n"))
+      .toBe("\x1b[2m[12:00:04]\x1b[22m\x1b[31m [Main/FATAL]: OOM\x1b[39m\r\n\x1b[2m[12:00:05]\x1b[22m\x1b[31m [Main/SEVERE]: Fail\x1b[39m\r\n");
+    expect(minecraftLogToTerminalText("[12:00:06] [Thread/INFO]: path /foo/bar and /WARN without bracket"))
+      .toBe("\x1b[2m[12:00:06]\x1b[22m [Thread/INFO]: path /foo/bar and /WARN without bracket");
+  });
+
+  it("extracts plain text directly from a wrapped ConsoleLineRingBuffer", () => {
+    const ring = new ConsoleLineRingBuffer<{ seq: number; text: string }>(2);
+    ring.pushMany([
+      { seq: 1, text: "§aOld" },
+      { seq: 2, text: "&#AaBbCcHex" },
+      { seq: 3, text: "Plain" }
+    ]);
+    expect(minecraftLogToPlainText(ring)).toBe("Hex\nPlain");
   });
 
   it("leaves lines without a leading timestamp untouched", () => {

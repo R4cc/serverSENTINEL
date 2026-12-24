@@ -80,10 +80,15 @@ function timelineChartGridForEnabled(enabled: Record<SeriesKey, boolean>, top: n
 }
 
 export function memoryAxisMaximum(samples: ServerTimelineResourcePoint[]) {
-  const usage = samples.flatMap((sample) => typeof sample.memoryUsageBytes === "number" && Number.isFinite(sample.memoryUsageBytes) ? [sample.memoryUsageBytes] : []);
-  const limits = samples.flatMap((sample) => typeof sample.memoryLimitBytes === "number" && Number.isFinite(sample.memoryLimitBytes) && sample.memoryLimitBytes > 0 ? [sample.memoryLimitBytes] : []);
-  const observed = usage.length ? Math.max(...usage) : 0;
-  const capacity = limits.length ? Math.max(...limits) : 0;
+  let observed = 0;
+  let capacity = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = samples[index];
+    const usage = sample.memoryUsageBytes;
+    if (typeof usage === "number" && Number.isFinite(usage) && usage > observed) observed = usage;
+    const limit = sample.memoryLimitBytes;
+    if (typeof limit === "number" && Number.isFinite(limit) && limit > capacity) capacity = limit;
+  }
   const target = Math.max(capacity, observed * 1.1);
   if (target <= 0) return 1;
   const gibibyte = 1024 ** 3;
@@ -92,28 +97,32 @@ export function memoryAxisMaximum(samples: ServerTimelineResourcePoint[]) {
   return Math.ceil(target / step) * step;
 }
 
-function visibleMetricValues(
+function visibleMetricRange(
   samples: ServerTimelineResourcePoint[],
   key: "cpuUtilizationPercent" | "memoryUsageBytes",
   viewport: TimelineWindow
 ) {
-  return samples.flatMap((sample) => {
-    const value = sample[key];
-    return sample.sampledAt >= viewport.from
-      && sample.sampledAt <= viewport.to
-      && sample.available
-      && sample.running
-      && typeof value === "number"
-      && Number.isFinite(value)
-      ? [Math.max(0, value)]
-      : [];
-  });
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  let count = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = samples[index];
+    if (sample.sampledAt < viewport.from || sample.sampledAt > viewport.to) continue;
+    if (!sample.available || !sample.running) continue;
+    const raw = sample[key];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+    const value = raw > 0 ? raw : 0;
+    if (value < min) min = value;
+    if (value > max) max = value;
+    count += 1;
+  }
+  return count > 0 ? { min, max } : null;
 }
 
 export function cpuAxisMaximum(samples: ServerTimelineResourcePoint[], viewport: TimelineWindow) {
-  const values = visibleMetricValues(samples, "cpuUtilizationPercent", viewport);
-  if (!values.length) return 100;
-  const observed = Math.max(...values);
+  const range = visibleMetricRange(samples, "cpuUtilizationPercent", viewport);
+  if (!range) return 100;
+  const observed = range.max;
   const target = observed + Math.max(5, observed * 0.12);
   const step = target <= 20 ? 5 : target <= 60 ? 10 : 20;
   return Math.min(100, Math.max(10, Math.ceil(target / step) * step));
@@ -128,10 +137,10 @@ function niceAxisStep(target: number, allowQuarterSteps = true) {
 }
 
 export function memoryAxisBounds(samples: ServerTimelineResourcePoint[], viewport: TimelineWindow) {
-  const values = visibleMetricValues(samples, "memoryUsageBytes", viewport);
-  if (!values.length) return { min: 0, max: 1, interval: 1 };
-  const observedMin = Math.min(...values);
-  const observedMax = Math.max(...values);
+  const range = visibleMetricRange(samples, "memoryUsageBytes", viewport);
+  if (!range) return { min: 0, max: 1, interval: 1 };
+  const observedMin = range.min;
+  const observedMax = range.max;
   const center = (observedMin + observedMax) / 2;
   const desiredSpan = Math.max((observedMax - observedMin) * 1.2, observedMax * 0.08, 1);
   // Labels print in 1024-based units with little precision (one decimal for GB, whole units
@@ -168,7 +177,11 @@ export function bucketTimelineMetric(
   target = timelineMetricBucketTarget
 ): Array<TimelineMetricBucket | { at: number; gap: true }> | undefined {
   const span = Math.max(1, viewport.to - viewport.from);
-  const visible = samples.filter((sample) => sample.sampledAt >= viewport.from && sample.sampledAt <= viewport.to).length;
+  let visible = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    const sampledAt = samples[index].sampledAt;
+    if (sampledAt >= viewport.from && sampledAt <= viewport.to) visible += 1;
+  }
   if (visible <= target * 1.5) return undefined;
   const width = span / target;
   const buckets = new Map<number, { sum: number; count: number; min: number; max: number }>();
@@ -345,6 +358,14 @@ type TooltipEntry = {
   detail?: string;
 };
 
+const timelineTooltipSeriesIds = new Set<string>([
+  "cpuUtilizationPercent",
+  "memoryUsageBytes",
+  "networkRxBytesPerSecond",
+  "networkTxBytesPerSecond",
+  "playersOnline"
+]);
+
 export function timelineTooltipHtml(
   rawEntries: unknown,
   clusters: MarkerCluster[],
@@ -356,7 +377,7 @@ export function timelineTooltipHtml(
   if (!Number.isFinite(timestamp)) return "";
   const rows = entries.flatMap((entry) => {
     const key = String(entry.seriesId ?? "") as SeriesKey;
-    if (!(["cpuUtilizationPercent", "memoryUsageBytes", "networkRxBytesPerSecond", "networkTxBytesPerSecond", "playersOnline"] as string[]).includes(key)) return [];
+    if (!timelineTooltipSeriesIds.has(key)) return [];
     const pair = Array.isArray(entry.value) ? entry.value : [];
     const value = Number(pair[1]);
     if (!Number.isFinite(value)) return [];
