@@ -126,7 +126,7 @@
 .modsWorkspaceUpdate button { padding: 5px 10px; border: 1px solid color-mix(in srgb, currentColor 34%, var(--border)); background: color-mix(in srgb, currentColor 7%, transparent); box-shadow: none; font-size: .76rem; }
 .modsWorkspaceUpdate button:hover:not(:disabled) { transform: none; background: color-mix(in srgb, currentColor 11%, transparent); }
 .modsUpdateActionLabel { font-weight: var(--weight-button); }
-.modsUpdateCell .uiButton { flex: 0 0 auto; border-radius: 999px; }
+.modsUpdateCell .uiButton { flex: 0 0 auto; }
 .modsWorkspaceSwitch { justify-content: center; }
 .modsWorkspaceSwitchVersionButton { display: grid; place-items: center; justify-self: center; width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; color: var(--text-muted); background: transparent; box-shadow: none; }
 .modsWorkspaceSwitchVersionButton:hover:not(:disabled) { transform: none; color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }

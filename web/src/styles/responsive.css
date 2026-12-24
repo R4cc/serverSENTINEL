@@ -55,11 +55,6 @@
     visibility: visible !important;
   }
 
-  .workspaceHeader {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .activeServerStrip {
     grid-template-columns: 1fr;
   }
@@ -778,14 +773,6 @@ textarea:hover:not(:disabled),
 }
 
 @media (max-width: 900px) {
-  .workspaceHeader {
-    align-items: stretch;
-  }
-
-  .workspaceActions {
-    justify-content: flex-start;
-  }
-
   .modalFooter {
     flex-wrap: wrap;
   }
@@ -1091,17 +1078,4 @@ textarea:hover:not(:disabled),
     align-items: stretch;
   }
 
-}
-
-@media (min-width: 721px) and (max-width: 980px) {
-  .brandLockup,
-  .sidebarCollapsed .brandLockup {
-    width: var(--sidebar-rail-size) !important;
-    max-width: var(--sidebar-rail-size);
-  }
-
-  .brandLockup > div,
-  .sidebarCollapsed .brandLockup > div {
-    display: none !important;
-  }
 }

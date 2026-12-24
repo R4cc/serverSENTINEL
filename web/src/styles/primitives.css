@@ -26,6 +26,8 @@
   transition: background var(--control-transition), color var(--control-transition), border-color var(--control-transition), box-shadow var(--control-transition), transform var(--control-transition);
 }
 
+.uiButton :where(svg) { width: var(--control-icon-size); height: var(--control-icon-size); flex: 0 0 auto; }
+
 .uiButton--primary { border-color: var(--control-primary-fill); background: var(--control-primary-fill); color: var(--control-primary-text); box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 0.16); }
 .uiButton--primary:hover:not(:disabled) { border-color: color-mix(in srgb, var(--control-primary-fill) 90%, var(--text)); background: color-mix(in srgb, var(--control-primary-fill) 90%, var(--text)); color: var(--control-primary-text); }
 .uiButton--secondary { border-color: var(--control-secondary-edge); background: var(--solid-control-surface); color: var(--text); box-shadow: var(--shadow-xs); }
@@ -417,6 +419,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .inlineState:not(.uiBanner) > div > span { color: var(--text-muted); font-size: var(--type-helper-size); font-weight: var(--weight-body); line-height: 1.45; }
 
 .uiSortHeaderButton { width: 100%; min-height: var(--control-height-compact); justify-content: flex-start; gap: var(--space-1); border: 0; border-radius: var(--radius-sm); padding: 0 var(--space-2); background: transparent; color: var(--text-muted); font-size: var(--type-meta-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-label); text-align: left; box-shadow: none; }
+.uiDataTable th > .uiSortHeaderButton { width: calc(100% + 2 * var(--space-2)); margin-inline: calc(-1 * var(--space-2)); }
 .uiSortHeaderButton:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); transform: none; }
 .uiSortHeaderButton:disabled { cursor: default; opacity: 1; }
 

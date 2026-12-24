@@ -186,6 +186,10 @@
   white-space: nowrap;
 }
 
+.overviewCardRow:last-child {
+  border-bottom-color: transparent;
+}
+
 button.overviewCardRow {
   cursor: pointer;
 }
@@ -2026,14 +2030,7 @@ button.overviewCardRow:focus-visible {
   }
 
   .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    /* Three across a tablet, so a card is wide enough for the full size well: the row is what the
-       container query measures, and it does not narrow when the column count drops. */
-    --metric-tile-marker-size: 38px;
-    grid-column: auto;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -2390,10 +2387,6 @@ button.overviewCardRow:focus-visible {
      ellipsing a value as short as "Not running", which is what the whole row shows once a server
      stops. */
   @container (max-width: 980px) {
-    .overviewSummary .summaryTile {
-      --metric-tile-marker-size: 24px;
-    }
-
     .overviewSummary .uiMetricTileCopy > strong,
     .overviewSummary .summaryStatusText {
       font-size: var(--type-helper-size);
@@ -2558,7 +2551,6 @@ button.overviewCardRow:focus-visible {
   }
 
   .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    --metric-tile-marker-size: 28px;
     grid-column: auto;
     min-height: 56px;
     gap: 0 var(--space-2);
