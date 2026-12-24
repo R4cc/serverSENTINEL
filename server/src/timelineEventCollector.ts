@@ -16,27 +16,6 @@ type TimelineEventCollectorOptions = {
 };
 
 const futureEventToleranceMs = 5 * 60 * 1000;
-const pollConcurrency = 8;
-
-async function mapBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>) {
-  if (items.length === 0) return;
-  if (items.length <= limit) {
-    await Promise.allSettled(items.map(work));
-    return;
-  }
-  let nextIndex = 0;
-  await Promise.all(Array.from({ length: limit }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      try {
-        await work(items[index]);
-      } catch {
-        // Individual server failures are reported via onError.
-      }
-    }
-  }));
-}
 
 /**
  * A reader of the console output this collector has already fetched.
@@ -122,7 +101,7 @@ export class TimelineEventCollector {
           if (!activeIds.has(serverId)) this.lastProcessed.delete(serverId);
         }
       }
-      await mapBounded(servers, pollConcurrency, (server) => this.collectServer(server));
+      await Promise.allSettled(servers.map((server) => this.collectServer(server)));
       if (!this.closed) this.options.repository.prune(Date.now() - this.options.retentionMs);
     } catch (error) {
       this.options.onError?.(error);
