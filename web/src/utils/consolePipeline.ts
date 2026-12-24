@@ -218,8 +218,8 @@ export class ConsoleLogStore {
 
   appendImmediate(lines: readonly ConsoleLine[]) {
     if (lines.length === 0) return;
-    this.buffer.pushMany(lines);
-    this.emit();
+    this.pending.pushMany(lines);
+    this.flush();
   }
 
   discardPending() {

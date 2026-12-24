@@ -113,6 +113,12 @@ describe("console pipeline", () => {
     expect(listener).toHaveBeenCalledTimes(2);
     expect(store.toArray().map((line) => line.seq)).toEqual([3, 4, 5]);
 
+    // Lines still waiting for a frame stay ahead of lines written straight through.
+    store.enqueue([{ seq: 6, text: "six\n" }]);
+    store.appendImmediate([{ seq: 7, text: "seven\n" }]);
+    expect(frames.size).toBe(0);
+    expect(store.toArray().map((line) => line.seq)).toEqual([5, 6, 7]);
+
     // Replace bumps generation atomically.
     const previousGeneration = store.generation;
     store.replace([{ seq: 10, text: "fresh\n" }]);
