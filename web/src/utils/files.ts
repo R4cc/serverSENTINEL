@@ -10,7 +10,7 @@ const knownBinaryExtensions = new Set([
   "db", "sqlite", "sqlite3", "pdf", "woff", "woff2", "ttf", "otf"
 ]);
 
-const displayTypeByExtension: Record<string, string> = {
+const displayTypeByExtension = new Map(Object.entries({
   json: "JSON File",
   json5: "JSON File",
   properties: "Properties File",
@@ -32,9 +32,9 @@ const displayTypeByExtension: Record<string, string> = {
   ini: "Config File",
   xml: "Config File",
   mcmeta: "Config File"
-};
+}));
 
-const iconKindByExtension: Record<string, "jar" | "archive" | "text" | "config"> = {
+const iconKindByExtension = new Map(Object.entries({
   jar: "jar",
   zip: "archive",
   log: "text",
@@ -56,7 +56,7 @@ const iconKindByExtension: Record<string, "jar" | "archive" | "text" | "config">
   ini: "config",
   xml: "config",
   mcmeta: "config"
-};
+} as const));
 
 function fileExtensionAfterDot(name: string) {
   const dot = name.lastIndexOf(".");
@@ -87,7 +87,7 @@ export function fileDisplayType(entry: FileEntry) {
   if (ext === "disabled" && entry.name.length > 13 && entry.name.slice(-13).toLowerCase() === ".jar.disabled") {
     return "JAR File";
   }
-  return (ext && displayTypeByExtension[ext]) || "Unknown File";
+  return displayTypeByExtension.get(ext) || "Unknown File";
 }
 
 export function fileStatusLabel(entry: FileEntry) {
@@ -110,7 +110,7 @@ export function joinPublicPath(parent: string, name: string) {
 export function fileIconKind(entry: FileEntry) {
   if (entry.type === "directory") return "folder";
   const ext = fileExtensionAfterDot(entry.name);
-  return (ext && iconKindByExtension[ext]) || "file";
+  return iconKindByExtension.get(ext) || "file";
 }
 
 export function clientId() {

@@ -45,5 +45,9 @@ describe("editable file detection", () => {
     expect(fileIconKind(file("latest.log"))).toBe("text");
     expect(fileIconKind(file("paper.yml"))).toBe("config");
     expect(fileIconKind(file("noext"))).toBe("file");
+
+    // Extensions that name something on Object.prototype are still just unknown extensions.
+    expect(fileDisplayType(file("notes.constructor"))).toBe("Unknown File");
+    expect(fileIconKind(file("notes.constructor"))).toBe("file");
   });
 });
