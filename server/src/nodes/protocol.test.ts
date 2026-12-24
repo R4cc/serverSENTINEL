@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ManagedNode } from "../types.js";
 import {
-  assertNodeSupports,
   fitServerObservationResponse,
   nodeAdvertisesCapability,
   nodeCapabilities,
@@ -86,8 +85,7 @@ describe("node protocol v3.1", () => {
   });
 
   it("centralizes full capability checks for v3 nodes", () => {
-    expect(() => assertNodeSupports(node(), "server.start")).not.toThrow();
-    expect(() => assertNodeSupports(node({ capabilities: ["server.start"] }), "files.list")).toThrow("does not advertise files.list");
+    expect(nodeAdvertisesCapability(node({ capabilities: ["server.start"] }), "files.list")).toBe(false);
     expect(nodeAdvertisesCapability(node(), "server.players.read")).toBe(true);
   });
 

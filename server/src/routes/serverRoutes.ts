@@ -24,10 +24,11 @@ import { serverJarProvider, startProvisionOperation } from "../servers/provision
 import { type CreateServerInput } from "../servers/ports.js";
 import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, runtimeResultRunning, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
 import { measureWorldSize } from "../servers/exportSelection.js";
-import { startConsoleHeartbeat, timelineHistoryWindow as timelineHistoryWindowMs, type Client } from "../servers/overview.js";
+import { startConsoleHeartbeat, timelineHistoryWindow as timelineHistoryWindowMs } from "../servers/overview.js";
 import { persistentServerEvents } from "../servers/serverEvents.js";
-import { createConsoleSender } from "../servers/consoleBackpressure.js";
-import { consoleHub, type ConsoleCursor } from "../servers/consoleService.js";
+import type { ConsoleCursor } from "../servers/consoleChannel.js";
+import { consoleHub } from "../servers/consoleService.js";
+import type { ConsoleClient } from "../servers/consoleViewer.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
 import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineResourcePointsPaged, timelineScheduleMarkers } from "../serverTimeline.js";
 import { localNodeId } from "../nodes/nodeService.js";
@@ -270,73 +271,32 @@ app.post<{ Params: { id: string }; Body: { reason?: unknown } }>("/api/servers/:
 app.post<{ Params: { id: string }; Body: { command?: string } }>("/api/servers/:id/command", commandRateLimit, async (request) => {
   await requireRequestPermission(request, "console.command");
   const server = await getServer(request.params.id);
-  return sendConsoleCommandWithIntent(server, request.body.command);
+  return sendConsoleCommandWithIntent(server, request.body?.command);
 });
 
 app.get("/ws/console", { websocket: true }, async (socket, request) => {
-  const client = socket as unknown as Client;
+  const client = socket as unknown as ConsoleClient;
   const url = new URL(request.url, "http://localhost");
   const serverId = url.searchParams.get("serverId") ?? undefined;
-  let stopHeartbeat: (() => void) | undefined;
-  let stopAuthorization: (() => void) | undefined;
-  let detachSession: (() => void) | undefined;
-  let closed = false;
-  socket.on("close", () => { closed = true; });
   try {
     await requireRequestPermission(request, "console.view");
     const server = await getServer(serverId);
-    if (closed || socket.readyState !== 1) return;
+    if (socket.readyState !== 1) return;
     const authorization = watchSocketAuthorization(() => {
       const user = currentSessionUser(request.headers.cookie);
       return Boolean(user && hasPermission(user, "console.view"));
-    }, () => {
-      stopHeartbeat?.();
-      detachSession?.();
-      socket.close(1008, "Console access revoked");
-    });
-    stopAuthorization = authorization.stop;
+    }, () => socket.close(1008, "Console access revoked"));
     socket.on("close", authorization.stop);
     if (!authorization.allow()) return;
-    stopHeartbeat = startConsoleHeartbeat(client);
-    socket.on("close", stopHeartbeat);
+    socket.on("close", startConsoleHeartbeat(client));
+    socket.on("close", consoleHub.attach(server, client, authorization.allow, consoleCursor(url.searchParams)));
+    client.send(JSON.stringify({ type: "status" }));
     logDebug({ ...serverLogFields(server), source: "console_websocket" }, "Console stream connected");
-
-    const sender = createConsoleSender(client, undefined, { logBatchMs: 16 });
-    socket.on("close", sender.dispose);
-    const session = await consoleHub.attach(server, {
-      lines: (lines, epoch) => { if (authorization.allow()) sender.sendLog(epoch, lines); },
-      unavailable: (message, options) => { if (authorization.allow()) sender.send({ type: "unavailable", message, ...options }); },
-      empty: (message) => { if (authorization.allow()) sender.send({ type: "empty", message }); }
-    }, consoleCursor(url.searchParams));
-    let detached = false;
-    detachSession = () => {
-      if (detached) return;
-      detached = true;
-      sender.dispose();
-      session.detach();
-    };
-    socket.on("close", detachSession);
-    if (closed || !authorization.allow()) {
-      detachSession();
-      return;
-    }
-
-    sender.send({ type: "backlog", ...session.backlog });
-    session.start();
-    sender.send({ type: "status" });
   } catch (error) {
-    stopHeartbeat?.();
-    stopAuthorization?.();
-    detachSession?.();
     logWarn({ serverId, source: "console_websocket", ...errorLogFields(error) }, "Console stream unavailable");
     const streamError = error as Error & { code?: string; statusCode?: number };
     if (socket.readyState !== 1) return;
-    client.send(JSON.stringify({
-      type: "unavailable",
-      message: streamError.message,
-      code: streamError.code?.toUpperCase(),
-      retryable: streamError.code === "node_offline" || streamError.code === "command_timeout"
-    }));
+    client.send(JSON.stringify({ type: "unavailable", message: streamError.message, code: streamError.code?.toUpperCase(), retryable: false }));
     if (streamError.statusCode === 401 || streamError.statusCode === 403) socket.close(1008, "Console access unavailable");
   }
 });

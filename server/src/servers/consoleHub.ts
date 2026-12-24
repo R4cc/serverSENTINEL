@@ -1,23 +1,14 @@
-import type { ConsoleBacklog, ConsoleEpoch } from "@serversentinel/contracts";
+import type { ConsoleBacklog } from "@serversentinel/contracts";
 import type { ManagedServer } from "../types.js";
-import {
-  ConsoleChannel,
-  consoleChannelIdleGraceMs,
-  type ConsoleSubscriber,
-  type ConsoleUpstream
-} from "./consoleChannel.js";
+import { ConsoleChannel, type ConsoleCursor, type ConsoleUpstream } from "./consoleChannel.js";
+import type { ConsoleFollower } from "./consoleFollower.js";
+import { connectConsoleViewer, type ConsoleClient } from "./consoleViewer.js";
 
-type ConsoleUpstreamStarter = (
-  server: ManagedServer,
-  upstream: ConsoleUpstream
-) => Promise<() => void>;
-
-export type ConsoleCursor = { since: number; epoch: ConsoleEpoch };
+const idleGraceMs = 5 * 60 * 1000;
 
 type ChannelEntry = {
   channel: ConsoleChannel;
-  starting?: Promise<void>;
-  stopUpstream?: () => void;
+  follower: ConsoleFollower;
   idleTimer?: ReturnType<typeof setTimeout>;
 };
 
@@ -25,137 +16,50 @@ export class ConsoleHub {
   private readonly entries = new Map<string, ChannelEntry>();
 
   constructor(
-    private readonly startUpstream: ConsoleUpstreamStarter,
-    private readonly idleGraceMs = consoleChannelIdleGraceMs
+    private readonly follow: (server: ManagedServer, upstream: ConsoleUpstream) => ConsoleFollower,
+    private readonly graceMs = idleGraceMs
   ) {}
 
-  async attach(server: ManagedServer, subscriber: ConsoleSubscriber, cursor?: ConsoleCursor) {
+  attach(server: ManagedServer, client: ConsoleClient, authorized: () => boolean, cursor?: ConsoleCursor) {
     const entry = this.entryFor(server);
-    this.cancelEviction(entry);
-    // Hold live lines until the backlog is sent, to keep the order.
-    const queued = deferUntilStarted(subscriber);
-    const unsubscribe = entry.channel.subscribe(queued.subscriber);
-    const backlog = entry.channel.backlog(cursor);
-    await this.ensureUpstream(server, entry);
-    return {
-      backlog,
-      start: queued.start,
-      detach: () => {
-        unsubscribe();
-        this.scheduleEviction(server.id, entry);
-      }
+    clearTimeout(entry.idleTimer);
+    const detach = connectConsoleViewer(entry.channel, client, authorized, cursor);
+    entry.follower.retry();
+    return () => {
+      detach();
+      this.scheduleEviction(server.id, entry);
     };
   }
 
-  async read(server: ManagedServer, cursor?: ConsoleCursor): Promise<ConsoleBacklog> {
+  read(server: ManagedServer, cursor?: ConsoleCursor): ConsoleBacklog {
     const entry = this.entryFor(server);
-    this.cancelEviction(entry);
-    await this.ensureUpstream(server, entry);
-    const backlog = entry.channel.backlog(cursor);
     this.scheduleEviction(server.id, entry);
-    return backlog;
+    return entry.channel.backlog(cursor);
   }
 
   dispose(serverId: string) {
     const entry = this.entries.get(serverId);
     if (!entry) return;
-    if (entry.idleTimer) clearTimeout(entry.idleTimer);
-    entry.stopUpstream?.();
+    clearTimeout(entry.idleTimer);
     this.entries.delete(serverId);
-  }
-
-  disposeAll() {
-    for (const serverId of this.entries.keys()) this.dispose(serverId);
+    entry.follower.stop();
+    entry.channel.unavailable("This server is no longer available.", { code: "NOT_FOUND", retryable: false });
   }
 
   private entryFor(server: ManagedServer) {
-    const existing = this.entries.get(server.id);
-    if (existing) return existing;
-    const entry: ChannelEntry = { channel: new ConsoleChannel() };
-    this.entries.set(server.id, entry);
+    let entry = this.entries.get(server.id);
+    if (!entry) {
+      const channel = new ConsoleChannel();
+      entry = { channel, follower: this.follow(server, channel) };
+      this.entries.set(server.id, entry);
+    }
     return entry;
   }
 
-  private async ensureUpstream(server: ManagedServer, entry: ChannelEntry) {
-    if (entry.stopUpstream) return;
-    if (entry.starting) return entry.starting;
-    let ended = false;
-    const upstream: ConsoleUpstream = {
-      ...entry.channel.upstream(),
-      ended: () => {
-        if (ended) return;
-        ended = true;
-        this.releaseUpstream(entry);
-      }
-    };
-    entry.starting = this.startUpstream(server, upstream)
-      .then((stop) => {
-        if (this.entries.get(server.id) !== entry || ended) {
-          stop();
-          return;
-        }
-        entry.stopUpstream = stop;
-        entry.channel.markAvailable();
-      })
-      .catch((error: unknown) => {
-        const failure = error as Error & { code?: string };
-        upstream.unavailable(failure.message ?? "Console stream is unavailable.", {
-          code: failure.code?.toUpperCase(),
-          retryable: failure.code === "node_offline" || failure.code === "command_timeout"
-        });
-      })
-      .finally(() => {
-        entry.starting = undefined;
-      });
-    return entry.starting;
-  }
-
-  private releaseUpstream(entry: ChannelEntry) {
-    const stop = entry.stopUpstream;
-    entry.stopUpstream = undefined;
-    stop?.();
-    entry.channel.markAvailable();
-  }
-
-  private cancelEviction(entry: ChannelEntry) {
-    if (!entry.idleTimer) return;
-    clearTimeout(entry.idleTimer);
-    entry.idleTimer = undefined;
-  }
-
   private scheduleEviction(serverId: string, entry: ChannelEntry) {
-    if (entry.channel.viewerCount > 0 || entry.idleTimer) return;
-    entry.idleTimer = setTimeout(() => {
-      entry.idleTimer = undefined;
-      if (entry.channel.viewerCount > 0) return;
-      this.dispose(serverId);
-    }, this.idleGraceMs);
-    entry.idleTimer.unref?.();
+    clearTimeout(entry.idleTimer);
+    if (entry.channel.viewerCount > 0 || this.entries.get(serverId) !== entry) return;
+    entry.idleTimer = setTimeout(() => this.dispose(serverId), this.graceMs);
+    entry.idleTimer.unref();
   }
-}
-
-function deferUntilStarted(subscriber: ConsoleSubscriber) {
-  let started = false;
-  const pending: Array<() => void> = [];
-  return {
-    subscriber: {
-      lines: (lines, epoch) => {
-        if (started) subscriber.lines(lines, epoch);
-        else pending.push(() => subscriber.lines(lines, epoch));
-      },
-      unavailable: (message, options) => {
-        if (started) subscriber.unavailable(message, options);
-        else pending.push(() => subscriber.unavailable(message, options));
-      },
-      empty: (message) => {
-        if (started) subscriber.empty(message);
-        else pending.push(() => subscriber.empty(message));
-      }
-    } satisfies ConsoleSubscriber,
-    start: () => {
-      if (started) return;
-      started = true;
-      for (const deliver of pending.splice(0)) deliver();
-    }
-  };
 }

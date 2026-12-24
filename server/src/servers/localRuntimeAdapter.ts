@@ -178,7 +178,7 @@ export async function localServerStatus(server: ManagedServer) {
 export async function localSendConsoleCommand(server: ManagedServer, command: unknown) {
   const startedAt = Date.now();
   try {
-    const result = await sendDockerStdinCommand(server, typeof command === "string" ? command : "");
+    const result = await sendDockerStdinCommand(server, command);
     logInfo({ ...serverLogFields(server), action: "send_console_command", commandsCount: 1, durationMs: durationSince(startedAt), status: "succeeded" }, "Console command sent");
     return result;
   } catch (error) {
@@ -187,11 +187,9 @@ export async function localSendConsoleCommand(server: ManagedServer, command: un
   }
 }
 
-export async function localStreamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
-  if (dockerControlConfigured(server) && dockerAvailable()) {
-    return streamDockerLogs(server, upstream) ?? (() => {});
-  }
-  return streamLatestServerLog(server, upstream);
+export function localStreamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
+  const stream = dockerControlConfigured(server) && dockerAvailable() ? streamDockerLogs : streamLatestServerLog;
+  return stream(server, upstream);
 }
 
 export async function localServerLogs(server: ManagedServer, lineLimit?: number) {

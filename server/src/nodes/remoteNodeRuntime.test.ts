@@ -27,19 +27,15 @@ function testRuntimeProfile(): ServerRuntimeProfile {
 function testUpstream() {
   const written: string[] = [];
   const failures: Array<{ message: string; code?: string; retryable?: boolean }> = [];
-  const ends: number[] = [];
   return {
     written,
     failures,
-    ends,
     upstream: {
       write: (chunk: string) => { written.push(chunk); },
       notice: (message: string) => { written.push(`${message}\n`); },
       unavailable: (message: string, options?: { code?: string; retryable?: boolean }) => {
         failures.push({ message, ...options });
-      },
-      empty: () => {},
-      ended: () => { ends.push(failures.length); }
+      }
     }
   };
 }
@@ -257,7 +253,9 @@ describe("RemoteNodeRuntime payload projection", () => {
     const server = bookkeepingServer();
     const { runtime, payloads } = payloadRecorder();
 
-    await runtime.streamConsole(server, testUpstream().upstream);
+    const follower = runtime.streamConsole(server, testUpstream().upstream);
+    await vi.waitFor(() => expect(payloads).toHaveLength(1));
+    follower.stop();
     await runtime.downloadFile(server, "world.zip");
     await runtime.uploadFile(server, "config", "ops.json", { stream: Readable.from([Buffer.from("[]")]), size: 2 });
 
@@ -527,64 +525,6 @@ describe("RemoteNodeRuntime command timeouts", () => {
     for (const event of overview.events) {
       expect(event.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
-  });
-
-  it("reports a structured retryable failure when console streaming finds the node offline", async () => {
-    const node = testNode();
-    const sink = testUpstream();
-    const connections = { isConnected: () => false } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
-
-    await runtime.streamConsole(testServer(), sink.upstream);
-
-    expect(sink.failures[0]).toMatchObject({
-      message: expect.stringContaining("offline"),
-      code: "NODE_OFFLINE",
-      retryable: true
-    });
-    expect(sink.ends).toHaveLength(1);
-  });
-
-  it("reports the console as ended when the node stops sending", async () => {
-    const node = testNode();
-    const sink = testUpstream();
-    let close: (error?: Error) => void = () => {};
-    const connections = {
-      isConnected: () => true,
-      stream: async (
-        _node: ManagedNode,
-        _command: string,
-        _payload: unknown,
-        _onData: (event: unknown) => void,
-        onClose?: (error?: Error) => void
-      ) => {
-        close = onClose ?? (() => {});
-        return () => {};
-      }
-    } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
-
-    await runtime.streamConsole(testServer(), sink.upstream);
-    expect(sink.ends).toHaveLength(0);
-    close();
-
-    expect(sink.ends).toHaveLength(1);
   });
 
   it("allows slow remote server provisioning commands to outlive the default request timeout", async () => {

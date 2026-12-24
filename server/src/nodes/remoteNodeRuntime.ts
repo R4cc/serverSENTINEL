@@ -6,7 +6,7 @@ import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchiv
 import type { ManagedNode, ManagedServer, Permission, PublicServer, ServerActivity, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { assertNodeSupports, compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolControlMessageMaxBytes, type ServerObservationSection } from "./protocol.js";
+import { compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolControlMessageMaxBytes, type ServerObservationSection } from "./protocol.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { ExportArchiveDownloadResult, FileDownloadResult, ModIconResult, NodeRuntime, RuntimeAction, RuntimeProgressReporter, RuntimeUploadSource } from "./types.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
@@ -17,7 +17,9 @@ import { configuredServerPort, normalizeJavaRuntime, validDockerTimestamp } from
 import { runtimeTarget } from "../runtime/profile.js";
 import { config } from "../config.js";
 import { validateServerId } from "../http/validation.js";
-import type { ConsoleUpstream } from "../servers/consoleChannel.js";
+import type { DockerLogAttachment } from "../docker/dockerLogResume.js";
+import type { ConsoleFailure, ConsoleUpstream } from "../servers/consoleChannel.js";
+import { consoleFailure, followConsole } from "../servers/consoleFollower.js";
 import type { PlayerConnectionObservation } from "../players/dockerPlayerConnections.js";
 
 type NodeLookup = (nodeId: string) => Promise<ManagedNode | undefined>;
@@ -42,6 +44,7 @@ const lifecycleTimeoutMs = {
   stop: lifecycleCommandTimeoutMs,
   restart: lifecycleCommandTimeoutMs + provisioningCommandTimeoutMs
 } satisfies Record<RuntimeAction, number>;
+const retryableStreamErrors = new Set(["node_offline", "node_overloaded", "stream_failed"]);
 const eulaAcceptedPattern = /^eula\s*=\s*true\s*$/im;
 
 function normalizeRemotePath(path: string) {
@@ -236,57 +239,48 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return this.command(server, "server.console.send", { command });
   }
 
-  async streamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
-    const reportUnavailable = (error: unknown) => {
-      const failure = error as Error & { code?: string };
-      upstream.unavailable(failure.message, {
-        code: failure.code?.toUpperCase(),
-        retryable: failure.code === "node_offline" || failure.code === "command_timeout"
-      });
-    };
-
-    const nothingAttached = () => {
-      upstream.ended?.();
-      return () => {};
-    };
-
-    const node = await this.lookupNode(server.nodeId);
-    if (!node) {
-      upstream.unavailable(`Node ${server.nodeId} not found`, { code: "NODE_NOT_FOUND", retryable: false });
-      return nothingAttached();
-    }
-    if (!this.connections.isConnected(node.id)) {
-      upstream.unavailable(`Node ${node.name} is offline`, { code: "NODE_OFFLINE", retryable: true });
-      return nothingAttached();
-    }
-    try {
-      assertNodeSupports(node, "server.console.stream");
-    } catch (error) {
-      const protocolError = error as Error & { code?: string };
-      upstream.unavailable(protocolError.message, { code: protocolError.code?.toUpperCase(), retryable: false });
-      return nothingAttached();
-    }
-
-    return this.connections.stream(
-      node,
-      "server.console.stream",
-      { server: compactNodeServerSpec(server) },
-      (event) => {
-        const frame = event as { type?: string; text?: string; message?: string; code?: string; retryable?: boolean };
-        if (frame.type === "log") upstream.write(frame.text ?? "");
-        else if (frame.type === "empty") upstream.empty(frame.message);
-        else if (frame.type === "unavailable") {
-          upstream.unavailable(frame.message ?? "Console stream is unavailable.", {
-            code: frame.code?.toUpperCase(),
-            retryable: frame.retryable
-          });
-        }
-      },
-      (error) => {
-        if (error) reportUnavailable(error);
-        upstream.ended?.();
+  streamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
+    return followConsole(server, upstream, async ({ signal, cursor, open }) => {
+      const node = await this.lookupNode(server.nodeId);
+      if (!node) throw consoleFailure(`Node ${server.nodeId} not found`, { code: "NODE_NOT_FOUND", retryable: false });
+      const ended = Promise.withResolvers<void>();
+      ended.promise.catch(() => {});
+      const abort = () => ended.resolve();
+      signal.addEventListener("abort", abort, { once: true });
+      let records: DockerLogAttachment | undefined;
+      let failure: Error | undefined;
+      let replaysOnReconnect = false;
+      try {
+        const stop = await this.connections.stream(
+          node,
+          "server.console.stream",
+          { server: compactNodeServerSpec(server), cursor: cursor ?? null },
+          (event) => {
+            if (signal.aborted) return;
+            if (event.type === "unavailable") failure = consoleFailure(event.message, { code: event.code, retryable: event.retryable });
+            if (event.type !== "log") return;
+            if (event.container !== undefined) {
+              records ??= open(event.container);
+              records.write(event.text);
+              return;
+            }
+            // An older node ignores the cursor and replays its last lines on every stream.
+            replaysOnReconnect = true;
+            upstream.write(event.text);
+          },
+          (error) => error ? ended.reject(error) : ended.resolve()
+        );
+        await ended.promise.finally(stop);
+      } catch (error) {
+        const { message, code, retryable } = error as Error & ConsoleFailure;
+        throw consoleFailure(message, { code, retryable: retryable ?? retryableStreamErrors.has(code ?? "") });
+      } finally {
+        signal.removeEventListener("abort", abort);
       }
-    );
+      if (failure) throw failure;
+      records?.end();
+      if (replaysOnReconnect) return "hold";
+    });
   }
 
   async serverLogs(server: ManagedServer, lineLimit?: number) {

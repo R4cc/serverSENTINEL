@@ -1,7 +1,7 @@
 import { openContainedFile } from "./core.js";
 
-const defaultConsoleLogLineLimit = 5_000;
-const maxConsoleLogLineLimit = 25_000;
+export const defaultConsoleLogLineLimit = 5_000;
+export const maxConsoleLogLineLimit = 25_000;
 
 const logReadChunkBytes = 64 * 1024;
 const maxConsoleLogBytes = 32 * 1024 * 1024;
@@ -9,34 +9,6 @@ const maxConsoleLogBytes = 32 * 1024 * 1024;
 export function consoleLogLineLimit(value: unknown, fallback = defaultConsoleLogLineLimit) {
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
   return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, maxConsoleLogLineLimit) : fallback;
-}
-
-export function tailConsoleLogText(text: string, requestedLineLimit: number, startsMidFile = false) {
-  if (!text) return "";
-  const lineLimit = consoleLogLineLimit(requestedLineLimit);
-  let start = 0;
-  if (startsMidFile) {
-    const firstNewline = text.indexOf("\n");
-    if (firstNewline === -1) return "";
-    start = firstNewline + 1;
-    if (start >= text.length) return "";
-  }
-  const trailingNewline = text.charCodeAt(text.length - 1) === 10;
-  let remaining = lineLimit + (trailingNewline ? 1 : 0);
-  let searchEnd = text.length - 1;
-  let sliceStart = start;
-  while (searchEnd >= start) {
-    const found = text.lastIndexOf("\n", searchEnd);
-    if (found < start) break;
-    remaining -= 1;
-    if (remaining === 0) {
-      sliceStart = found + 1;
-      break;
-    }
-    searchEnd = found - 1;
-  }
-  const sliced = sliceStart === 0 ? text : text.slice(sliceStart);
-  return sliced.indexOf("\r") === -1 ? sliced : sliced.replace(/\r\n/g, "\n");
 }
 
 export async function readConsoleLogTail(path: string, requestedLineLimit: number) {

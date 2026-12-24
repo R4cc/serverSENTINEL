@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WebSocket } from "ws";
+import WebSocket from "ws";
 import type { Session, StoredUser } from "../types.js";
 import { registerServerRoutes } from "./serverRoutes.js";
 
@@ -10,13 +10,14 @@ const state = vi.hoisted(() => ({
   user: undefined as StoredUser | undefined,
   attach: vi.fn(),
   detach: vi.fn(),
-  start: vi.fn()
+  sendConsoleCommand: vi.fn()
 }));
 vi.mock("../appServices.js", () => ({
-  runtimeForNodeId: vi.fn(), runtimeForServer: vi.fn(),
+  runtimeForNodeId: vi.fn(), runtimeForServer: () => ({ sendConsoleCommand: state.sendConsoleCommand }),
   services: {
     sessionsRepository: { find: () => state.session, delete: () => { state.session = undefined; } },
-    usersRepository: { findById: () => state.user }
+    usersRepository: { findById: () => state.user },
+    exportCoordinator: { withMutation: (_id: string, action: () => unknown) => action() }
   }
 }));
 vi.mock("../servers/store.js", () => ({ getServer: async () => ({ id: "server" }), listManagedServers: async () => [] }));
@@ -27,9 +28,9 @@ let socket: WebSocket | undefined;
 beforeEach(async () => {
   state.session = { id: "token", userId: "user", createdAt: new Date().toISOString() };
   state.user = { id: "user", username: "viewer", permissions: ["console.view"] } as StoredUser;
-  state.start.mockReset();
   state.detach.mockReset();
-  state.attach.mockReset().mockResolvedValue({ backlog: { epoch: "epoch", lines: [] }, start: state.start, detach: state.detach });
+  state.sendConsoleCommand.mockReset().mockResolvedValue({ ok: true });
+  state.attach.mockReset().mockReturnValue(state.detach);
   app = Fastify();
   await app.register(websocket);
   registerServerRoutes(app);
@@ -42,7 +43,9 @@ afterEach(async () => {
 });
 
 async function connect() {
-  socket = await app.injectWS("/ws/console?serverId=server", { headers: { cookie: "serversentinel_session=token" } });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  socket = new WebSocket(`${address.replace("http", "ws")}/ws/console?serverId=server`, { headers: { cookie: "serversentinel_session=token" } });
+  await vi.waitFor(() => expect(state.attach).toHaveBeenCalledOnce());
   return socket;
 }
 
@@ -58,31 +61,50 @@ describe("console socket session revocation", () => {
     expect(state.attach).not.toHaveBeenCalled();
   });
 
-  it.each(["logout", "permission removal"])("closes a live socket and suppresses subsequent output after %s", async (reason) => {
+  it.each(["logout", "permission removal"])("closes a live socket and refuses further output after %s", async (reason) => {
     const client = await connect();
-    await vi.waitFor(() => expect(state.start).toHaveBeenCalledOnce());
-    const messages: string[] = [];
-    client.on("message", (raw) => { messages.push(raw.toString()); });
     const closed = new Promise<number>((resolve) => client.once("close", (code) => resolve(code)));
+    const authorized = state.attach.mock.calls[0][2] as () => boolean;
+    expect(authorized()).toBe(true);
     if (reason === "logout") state.session = undefined;
     else state.user!.permissions = [];
-    const subscriber = state.attach.mock.calls[0][1];
-    subscriber.lines([{ seq: 1, text: "private output after revocation" }], "epoch");
+    expect(authorized()).toBe(false);
     expect(await closed).toBe(1008);
-    expect(messages.join("")).not.toContain("private output after revocation");
     await vi.waitFor(() => expect(state.detach).toHaveBeenCalledOnce());
   });
 
-  it("detaches an upstream that finishes connecting after the session was revoked", async () => {
-    const pending = Promise.withResolvers<{ backlog: { epoch: string; lines: unknown[] }; start: () => void; detach: () => void }>();
-    state.attach.mockReturnValue(pending.promise);
+  it("detaches when the viewer disconnects", async () => {
     const client = await connect();
-    await vi.waitFor(() => expect(state.attach).toHaveBeenCalledOnce());
-    const closed = new Promise<number>((resolve) => client.once("close", (code) => resolve(code)));
-    state.session = undefined;
-    pending.resolve({ backlog: { epoch: "epoch", lines: [] }, start: state.start, detach: state.detach });
-    expect(await closed).toBe(1008);
-    expect(state.start).not.toHaveBeenCalled();
-    expect(state.detach).toHaveBeenCalled();
+    client.close();
+    await vi.waitFor(() => expect(state.detach).toHaveBeenCalledOnce());
+  });
+});
+
+describe("console commands", () => {
+  const send = (payload?: Record<string, unknown>) => app.inject({
+    method: "POST", url: "/api/servers/server/command", headers: { cookie: "serversentinel_session=token" }, ...(payload ? { payload } : {})
+  });
+  beforeEach(() => { state.user!.permissions = ["console.view", "console.command"]; });
+
+  it("requires permission to send commands", async () => {
+    state.user!.permissions = ["console.view"];
+    expect((await send({ command: "list" })).statusCode).toBe(403);
+    expect(state.sendConsoleCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, {}, { command: 5 }, { command: "  " }, { command: "say one\nsay two" }, { command: "say \u0003" }])("rejects %j as a bad request", async (payload) => {
+    expect((await send(payload)).statusCode).toBe(400);
+    expect(state.sendConsoleCommand).not.toHaveBeenCalled();
+  });
+
+  it("delivers commands that arrive while another one is still being sent", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    state.sendConsoleCommand.mockReturnValueOnce(pending.promise);
+    const first = send({ command: "save-all" });
+    await vi.waitFor(() => expect(state.sendConsoleCommand).toHaveBeenCalledOnce());
+    const second = await send({ command: " say\thello " });
+    pending.resolve({ ok: true });
+    expect([(await first).statusCode, second.statusCode]).toEqual([200, 200]);
+    expect(state.sendConsoleCommand.mock.calls.map(([, command]) => command)).toEqual(["save-all", "say hello"]);
   });
 });

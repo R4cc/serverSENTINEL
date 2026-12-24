@@ -122,7 +122,8 @@ export type NodeStreamStopMessage = {
 };
 
 export type NodeStreamEvent =
-  | { type: "log"; source: string; text: string; at: string }
+  /** `container` marks text whose lines still carry Docker timestamps. */
+  | { type: "log"; source: string; text: string; at: string; container?: string }
   | { type: "unavailable"; message: string; code?: string; retryable?: boolean }
   | { type: "empty"; message?: string }
   | { type: "progress"; progress: number; task: string }
@@ -311,15 +312,6 @@ export function requireNodeCapability(value: string): NodeCapability {
   return value;
 }
 
-export function assertNodeSupports(node: ManagedNode, command: NodeCapability) {
-  if (!protocolCompatible(node.protocolVersion)) {
-    throw structuredNodeProtocolError("node_incompatible", `Node ${node.name} uses unsupported protocol ${node.protocolVersion ?? "unknown"}; protocol ${nodeProtocolVersion} is required`);
-  }
-  if (!node.capabilities?.includes(command)) {
-    throw structuredNodeProtocolError("missing_capability", `Node ${node.name} does not advertise ${command}`);
-  }
-}
-
 export function nodeAdvertisesCapability(node: ManagedNode, command: NodeCapability) {
   return protocolCompatible(node.protocolVersion) && node.capabilities?.includes(command) === true;
 }
@@ -483,7 +475,7 @@ function optionalWireError(value: unknown): NodeWireError | undefined {
 
 function normalizeNodeStreamEvent(value: unknown): NodeStreamEvent {
   const event = objectValue(value, "stream event");
-  if (event.type === "log") return { type: "log", source: requiredString(event.source, "event.source"), text: wireText(event.text, "event.text"), at: requiredString(event.at, "event.at") };
+  if (event.type === "log") return { type: "log", source: requiredString(event.source, "event.source"), text: wireText(event.text, "event.text"), at: requiredString(event.at, "event.at"), container: optionalString(event.container, "event.container") };
   if (event.type === "unavailable") return { type: "unavailable", message: requiredString(event.message, "event.message"), code: optionalString(event.code, "event.code"), retryable: event.retryable === undefined ? undefined : requiredBoolean(event.retryable, "event.retryable") };
   if (event.type === "empty") return { type: "empty", message: optionalString(event.message, "event.message") };
   if (event.type === "progress") {

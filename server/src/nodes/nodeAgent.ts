@@ -31,6 +31,7 @@ import { readServerConfiguration, writeServerConfiguration } from "../runtime/lo
 import { dockerAvailable, dockerBufferRequest, dockerErrorMessage, dockerJsonRequest, dockerLogTailMaxBytes, dockerReachable, dockerRequest, isMissingDockerNetworkError, sendDockerContainerStdinLine } from "../docker/dockerClient.js";
 import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
 import { DockerLogTextDecoder, stripDockerLogHeaders } from "../docker/dockerLogs.js";
+import { dockerLogFollowPath, type DockerLogCursor } from "../docker/dockerLogResume.js";
 import { requireStrictBoolean, validateDockerContainerName, validateDockerImageName, validateJavaArgs, validateModrinthProjectId, validateModrinthVersionId, validateRuntimeJarFilename } from "../http/validation.js";
 import { ModHashCache } from "../modHashCache.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
@@ -759,7 +760,9 @@ function sendStreamEnd(socket: WebSocket, id: string, error?: NodeStreamEndMessa
   }
 }
 
-function startConsoleStream(server: ManagedServer, streamId: string, socket: WebSocket, onDone: () => void) {
+function startConsoleStream(server: ManagedServer, streamId: string, socket: WebSocket, onDone: () => void, cursor?: DockerLogCursor | null) {
+  // Older panels send no cursor and expect plain text.
+  const resumable = cursor !== undefined;
   let closed = false;
   const finish = () => {
     if (closed) return;
@@ -783,13 +786,17 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
   const follow = async () => {
     const details = assertContainerOwnership(server, await inspectOrMissing(server));
     if (closed) return;
-    if (!details?.Id) throw new Error("Runtime container was not found");
-    const name = encodeURIComponent(details.Id);
+    if (!details?.Id) {
+      if (!resumable) throw new Error("Runtime container was not found");
+      finish();
+      return;
+    }
+    const container = details.Id;
     request = http.request(
       {
         socketPath: config.dockerSocket,
         agent: false,
-        path: `/containers/${name}/logs?stdout=1&stderr=1&tail=200&follow=1`,
+        path: resumable ? dockerLogFollowPath(container, cursor) : `/containers/${encodeURIComponent(container)}/logs?stdout=1&stderr=1&tail=200&follow=1`,
         method: "GET"
       },
       (response) => {
@@ -798,7 +805,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
           response.on("end", () => {
             const message = dockerErrorMessage(Buffer.concat(chunks).toString("utf8"), response.statusCode);
-            sendStreamData(socket, streamId, { type: "unavailable", message });
+            sendStreamData(socket, streamId, { type: "unavailable", message, retryable: true });
             finish();
           });
           return;
@@ -845,7 +852,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
           const text = buffered.length === 1 ? buffered[0] : buffered.join("");
           buffered.length = 0;
           bufferedLength = 0;
-          sendStreamData(socket, streamId, { type: "log", source: "docker", text, at: new Date().toISOString() });
+          sendStreamData(socket, streamId, { type: "log", source: "docker", text, at: new Date().toISOString(), container: resumable ? container : undefined });
           applyBackpressure();
         };
 
@@ -884,7 +891,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
         response.on("error", (error) => {
           if (closed) return;
           flushPendingLogs?.();
-          sendStreamData(socket, streamId, { type: "unavailable", message: error.message });
+          sendStreamData(socket, streamId, { type: "unavailable", message: error.message, retryable: true });
           finish();
         });
       }
@@ -892,7 +899,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
 
     request.on("error", (error) => {
       if (closed) return;
-      sendStreamData(socket, streamId, { type: "unavailable", message: error.message });
+      sendStreamData(socket, streamId, { type: "unavailable", message: error.message, retryable: true });
       finish();
     });
     request.end();
@@ -2326,7 +2333,7 @@ export async function startNodeAgent() {
         const cleanup = startConsoleStream(server, message.id, socket, () => {
           completed = true;
           activeStreams.delete(message.id);
-        });
+        }, (message.payload as { cursor?: DockerLogCursor | null }).cursor);
         if (!completed) activeStreams.set(message.id, cleanup);
         return;
       }
