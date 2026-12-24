@@ -248,7 +248,7 @@ export function nodeStatusTextLabel(node: ContextNode | undefined) {
   return nodeStatusText(node);
 }
 
-export function nodeStatusText(node: ContextNode) {
+export function nodeStatusText(node: Pick<ContextNode, "status">) {
   if (node.status === "online") return "Online";
   if (node.status === "offline") return "Offline";
   return "Unknown";
