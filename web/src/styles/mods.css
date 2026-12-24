@@ -744,7 +744,6 @@
   color: var(--sentinel-accent-strong);
 }
 .modsSectionIcon svg { width: 17px; height: 17px; }
-.modsWorkspaceListHeader .uiPanelHeaderCopy > p { margin-left: calc(32px + var(--space-3)); }
 .modsWorkspaceInstalled .modsWorkspaceTable { padding: 0 var(--space-2) var(--space-2); }
 .modsWorkspaceInstalled .modsWorkspaceTableHead { margin-inline: calc(0px - var(--space-2)); background: var(--glass-surface); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
 .modsWorkspaceInstalled .modsWorkspaceRow { margin-block: var(--space-1); padding-inline: var(--space-2); border: 1px solid transparent; border-bottom-color: var(--border-row); border-radius: var(--radius-sm); background: transparent; }

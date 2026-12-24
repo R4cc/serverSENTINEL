@@ -208,7 +208,7 @@
   display: grid;
   /* Name takes about half of a wide table rather than everything the metadata
      columns leave over, so a file's date, type and size stay near its name. */
-  grid-template-columns: 42px minmax(280px, 2.4fr) minmax(150px, 1fr) minmax(115px, .8fr) minmax(86px, .6fr);
+  grid-template-columns: 42px minmax(240px, 2.4fr) minmax(172px, 1fr) minmax(115px, .8fr) minmax(86px, .6fr);
   min-width: 680px;
   padding-inline: var(--space-2);
 }
