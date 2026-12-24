@@ -191,7 +191,7 @@ export function useNodesWorkspace({
     if (currentNode && currentNode.status === "online" && isNodeRuntimeUsable(currentNode)) return;
     const interval = window.setInterval(() => {
       if (document.hidden) return;
-      void refreshApp();
+      void refreshApp({ silent: true });
     }, 2500);
     return () => window.clearInterval(interval);
   }, [addNodeOpen, addNodeResult?.node.id, contextNodes, demoMode]);
