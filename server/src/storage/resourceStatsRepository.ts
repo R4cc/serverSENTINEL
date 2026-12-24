@@ -1,65 +1,84 @@
+import type Database from "better-sqlite3";
 import type { ResourceStatsSample } from "../resourceStatsCollector.js";
 import type { StorageDatabase } from "./database.js";
-
-type ResourceStatsRow = { sample_json: string };
 
 const parseSample = (json: string) => JSON.parse(json) as ResourceStatsSample;
 
 export class ResourceStatsRepository {
+  private listStmt?: Database.Statement<[string, number], string>;
+  private upsertStmt?: Database.Statement<[string, number, string]>;
+  private pruneServerStmt?: Database.Statement<[string, number]>;
+  private listRangeStmt?: Database.Statement<[string, number, number], string>;
+  private previousStmt?: Database.Statement<[string, number], string>;
+  private latestStmt?: Database.Statement<[string], string>;
+  private activitySamplesStmt?: Database.Statement<[string, number, number], { sampledAt: number; playersOnline: number }>;
+  private latestPerSliceStmt?: Database.Statement<[string, number, number, number, number, number, number, string], string>;
+  private pruneAllStmt?: Database.Statement<[number]>;
+
   constructor(private readonly storage: StorageDatabase) {}
 
   list(serverId: string, cutoff: number): ResourceStatsSample[] {
-    return this.storage.connection.prepare<[string, number], string>(`
+    this.listStmt ??= this.storage.connection.prepare<[string, number], string>(`
       SELECT sample_json FROM resource_stats
       WHERE server_id = ? AND sampled_at >= ?
       ORDER BY sampled_at
-    `).pluck().all(serverId, cutoff).map(parseSample);
+    `).pluck(true);
+    return this.listStmt.all(serverId, cutoff).map(parseSample);
   }
 
   append(serverId: string, sample: ResourceStatsSample, cutoff: number) {
-    this.storage.transaction((database) => {
-      database.prepare(`
+    const serialized = JSON.stringify(sample);
+    this.storage.transaction(() => {
+      this.upsertStmt ??= this.storage.connection.prepare<[string, number, string]>(`
         INSERT INTO resource_stats (server_id, sampled_at, sample_json) VALUES (?, ?, ?)
         ON CONFLICT(server_id, sampled_at) DO UPDATE SET sample_json = excluded.sample_json
-      `).run(serverId, sample.sampledAt, JSON.stringify(sample));
-      database.prepare("DELETE FROM resource_stats WHERE server_id = ? AND sampled_at < ?").run(serverId, cutoff);
+      `);
+      this.upsertStmt.run(serverId, sample.sampledAt, serialized);
+      this.pruneServerStmt ??= this.storage.connection.prepare<[string, number]>(
+        "DELETE FROM resource_stats WHERE server_id = ? AND sampled_at < ?"
+      );
+      this.pruneServerStmt.run(serverId, cutoff);
     });
   }
 
   listRange(serverId: string, from: number, to: number, includePrevious = false): ResourceStatsSample[] {
     // Plucking the one column skips building a row object per sample, which a seven-day window
     // otherwise does about 120,000 times before parsing.
-    const rows = this.storage.connection.prepare<[string, number, number], string>(`
+    this.listRangeStmt ??= this.storage.connection.prepare<[string, number, number], string>(`
       SELECT sample_json FROM resource_stats
       WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
       ORDER BY sampled_at
-    `).pluck().all(serverId, from, to).map(parseSample);
+    `).pluck(true);
+    const rows = this.listRangeStmt.all(serverId, from, to).map(parseSample);
     if (!includePrevious) return rows;
-    const previous = this.storage.connection.prepare<[string, number], ResourceStatsRow>(`
+    this.previousStmt ??= this.storage.connection.prepare<[string, number], string>(`
       SELECT sample_json FROM resource_stats
       WHERE server_id = ? AND sampled_at < ?
       ORDER BY sampled_at DESC LIMIT 1
-    `).get(serverId, from);
-    if (previous) rows.unshift(parseSample(previous.sample_json));
+    `).pluck(true);
+    const previous = this.previousStmt.get(serverId, from);
+    if (previous) rows.unshift(parseSample(previous));
     return rows;
   }
 
   latest(serverId: string) {
-    const row = this.storage.connection.prepare<[string], ResourceStatsRow>(`
+    this.latestStmt ??= this.storage.connection.prepare<[string], string>(`
       SELECT sample_json FROM resource_stats WHERE server_id = ? ORDER BY sampled_at DESC LIMIT 1
-    `).get(serverId);
-    return row ? JSON.parse(row.sample_json) as ResourceStatsSample : undefined;
+    `).pluck(true);
+    const json = this.latestStmt.get(serverId);
+    return json ? parseSample(json) : undefined;
   }
 
   /** SQLite's single MAX selects the other column from that same newest valid row. */
   activitySamples(serverId: string, from: number, to: number) {
-    return this.storage.connection.prepare<[string, number, number], { sampledAt: number; playersOnline: number }>(`
+    this.activitySamplesStmt ??= this.storage.connection.prepare<[string, number, number], { sampledAt: number; playersOnline: number }>(`
       SELECT MAX(sampled_at) AS sampledAt, json_extract(sample_json, '$.playersOnline') AS playersOnline
       FROM resource_stats
       WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
         AND json_type(sample_json, '$.playersOnline') IN ('integer', 'real')
       GROUP BY CAST((sampled_at + 5000) / 10000 AS INTEGER)
-    `).all(serverId, from, to);
+    `);
+    return this.activitySamplesStmt.all(serverId, from, to);
   }
 
   /**
@@ -75,7 +94,7 @@ export class ResourceStatsRepository {
    */
   latestPerSlice(serverId: string, from: number, to: number, points: number): ResourceStatsSample[] {
     if (points < 1 || to <= from) return [];
-    return this.storage.connection.prepare<[string, number, number, number, number, number, number, string], string>(`
+    this.latestPerSliceStmt ??= this.storage.connection.prepare<[string, number, number, number, number, number, number, string], string>(`
       SELECT stats.sample_json FROM (
         SELECT MAX(sampled_at) AS sampled_at FROM resource_stats
         WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
@@ -83,10 +102,12 @@ export class ResourceStatsRepository {
       ) AS newest
       CROSS JOIN resource_stats AS stats ON stats.server_id = ? AND stats.sampled_at = newest.sampled_at
       ORDER BY newest.sampled_at
-    `).pluck().all(serverId, from, to, points, from, to - from, points, serverId).map(parseSample);
+    `).pluck(true);
+    return this.latestPerSliceStmt.all(serverId, from, to, points, from, to - from, points, serverId).map(parseSample);
   }
 
   prune(cutoff: number) {
-    return this.storage.connection.prepare("DELETE FROM resource_stats WHERE sampled_at < ?").run(cutoff).changes;
+    this.pruneAllStmt ??= this.storage.connection.prepare<[number]>("DELETE FROM resource_stats WHERE sampled_at < ?");
+    return this.pruneAllStmt.run(cutoff).changes;
   }
 }
