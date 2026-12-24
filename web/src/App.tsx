@@ -2,7 +2,7 @@ import { FormEvent, Fragment, Suspense, useCallback, useEffect, useLayoutEffect,
 import { toast } from "sonner";
 import { ApiError, api } from "./api";
 import { demoFixtures, demoServerId, isDemoServerId, loadDemoFixtures } from "./demoRuntime";
-import type { ActivePage, AppState, AuthSession, ConsoleBacklog, ConsoleLine, ConsoleStreamFrame, ContextNode, ManagedNode, ManagedServer, ModuleAccessState, NotificationTone, OperationRecord, PlayerSnapshot, PlayerSnapshotsResponse, ScheduleNavigationTarget, ServerOverviewData, ServerStatus, ServerStorageSummary, ServerTimelineResourcePoint, ServerTimelineResponse, GeneralJob } from "./types";
+import type { ActivePage, AppState, AuthSession, ContextNode, ManagedNode, ManagedServer, ModuleAccessState, NotificationTone, OperationRecord, PlayerSnapshot, PlayerSnapshotsResponse, ScheduleNavigationTarget, ServerOverviewData, ServerStatus, ServerStorageSummary, ServerTimelineResourcePoint, ServerTimelineResponse, GeneralJob } from "./types";
 import type { VersionSwitchResult } from "@serversentinel/contracts";
 import { runtimeTone } from "./utils/format";
 import { hasPermission } from "./utils/permissions";
@@ -20,13 +20,13 @@ import { subscribeToPageReactivation } from "./app/pageReactivation";
 import { lazyPage } from "./app/lazyPage";
 import { isPageAvailable, moduleAccessSignature, moduleForPage, ModsModule, PlayersModule, resolveAvailablePage, SchedulesModule } from "./app/moduleRegistry";
 import { useServerContext } from "./app/serverContext";
+import { normalizeConsoleCommand, rememberConsoleCommand } from "./app/consoleSession";
+import { useConsoleSession } from "./app/useConsoleSession";
 import { copyToClipboard } from "./utils/clipboard";
 import { sameJsonValue } from "./utils/deepEqual";
 import { errorMessage, readCommandHistory, serverConfigValidation, setValidationNotice } from "./utils/appHelpers";
-import { appendCommandHistory } from "./utils/minecraftTerminal";
 import { operationToProvisionActiveJob, serverFromOperation } from "./utils/provisioning";
 import { followOperation } from "./utils/operationPolling";
-import { ConsoleLogStore, consoleLineStart, consoleOfflineContradictsNode, consoleReconnectDelay, consoleUnavailableIsRetryable, isNodeOfflineConsoleMessage, type ConsoleConnectionState } from "./utils/consolePipeline";
 import { ActiveServerStrip } from "./components/ActiveServerStrip";
 import { AppToaster } from "./components/AppToaster";
 import { ToastProgress } from "./components/ToastProgress";
@@ -91,8 +91,6 @@ function preloadActivePage(page: ActivePage, modules: ModuleAccessState[] | unde
   return Promise.resolve();
 }
 
-const localConsoleEpoch = "local";
-
 const provisionJobPollMs = 1_500;
 const serverStatusPollMs = 10_000;
 const nodeOfflineNoticeDelayMs = 3_000;
@@ -116,18 +114,13 @@ export default function App() {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewError, setOverviewError] = useState("");
   const [statusError, setStatusError] = useState("");
-  const [consoleSnapshotReadyServerId, setConsoleSnapshotReadyServerId] = useState("");
-  const [consoleError, setConsoleError] = useState("");
-  const [consoleConnectionState, setConsoleConnectionState] = useState<ConsoleConnectionState>("connecting");
   const [nodeOfflineNoticeVisible, setNodeOfflineNoticeVisible] = useState(false);
-  const [commandSending, setCommandSending] = useState(false);
   const [commandHistory, setCommandHistory] = useState<string[]>(() => readCommandHistory(readConsoleHistoryEnabled()));
   const [notice, setNotice] = useState("");
   const [activeJobs, setActiveJobs] = useState<GeneralJob[]>([]);
   const [provisioningError, setProvisioningError] = useState("");
   const [provisioningErrorDetails, setProvisioningErrorDetails] = useState("");
   const [serverSettingsSaving, setServerSettingsSaving] = useState(false);
-  const [consoleStreamVersion, setConsoleStreamVersion] = useState(0);
   const [runtimeAction, setRuntimeAction] = useState<"start" | "stop" | "restart" | null>(null);
   const [runtimeFeedbackAction, setRuntimeFeedbackAction] = useState<"start" | "restart" | null>(null);
   const [activePage, setActivePage] = useState<ActivePage>(() => readStoredActivePage());
@@ -178,17 +171,8 @@ export default function App() {
     resetDemoState,
     systemDark
   } = usePreferencesState();
-  const consoleLogServerIdRef = useRef("");
   const consoleTabServerIdRef = useRef("");
   const overviewTabServerIdRef = useRef("");
-  const consoleLogStoreRef = useRef<ConsoleLogStore | null>(null);
-  if (consoleLogStoreRef.current === null) {
-    consoleLogStoreRef.current = new ConsoleLogStore(consoleScrollback);
-  }
-  const consoleLogStore = consoleLogStoreRef.current;
-  const consoleCursorRef = useRef<{ epoch: string; since: number }>({ epoch: "", since: 0 });
-  const displaySeqRef = useRef(0);
-  const consoleScrollbackRef = useRef(consoleScrollback);
   const fileWorkspaceServerIdRef = useRef("");
   const overviewDataServerIdRef = useRef("");
   const refreshModsAfterFileMutationRef = useRef<() => Promise<unknown> | unknown>(() => undefined);
@@ -202,12 +186,6 @@ export default function App() {
   const sessionRequestEpochRef = useRef(0);
   const statusRefreshInFlightRef = useRef<Map<string, AbortController>>(new Map());
   const nodeRefreshInFlightRef = useRef(false);
-  const consoleReconnectTimeoutRef = useRef<number | null>(null);
-  const consoleReconnectNoticeTimeoutRef = useRef<number | null>(null);
-  const consoleReconnectAttemptRef = useRef(0);
-  const consoleCommandRefreshTimeoutRef = useRef<number | null>(null);
-  const consoleConnectionStateRef = useRef<ConsoleConnectionState>("connecting");
-  const consoleOfflineRecheckedRef = useRef(false);
   const latestContextNodesRef = useRef<ContextNode[]>([]);
   const latestServersRef = useRef<ManagedServer[]>([]);
   const runtimeFeedbackTimeoutRef = useRef<number | null>(null);
@@ -284,13 +262,6 @@ export default function App() {
     demoEnabledRef.current = authSession?.demoEnabled;
   }, [authSession?.demoEnabled]);
 
-  useEffect(() => {
-    consoleConnectionStateRef.current = consoleConnectionState;
-    if (consoleConnectionState === "live" || consoleConnectionState === "polling") {
-      consoleOfflineRecheckedRef.current = false;
-    }
-  }, [consoleConnectionState]);
-
   useLayoutEffect(() => {
     applyAppearance(document.documentElement, translucency, contrast);
   }, [translucency, contrast]);
@@ -335,6 +306,25 @@ export default function App() {
     activeServerUsesInternalNode,
     activeServerDockerSocketMounted
   } = useServerContext({ appState, activeServerId, status, demoMode, demoSchedules });
+  const {
+    session: consoleSession,
+    connection: consoleConnectionState,
+    error: consoleError,
+    readyServerId: consoleSnapshotReadyServerId,
+    sending: commandSending
+  } = useConsoleSession({
+    serverId: activeServer?.id ?? "",
+    streaming: activePage === "console" && !activeServerIsDemo,
+    blocked: !activeNodeRuntimeBlocked ? null : activeNode.status === "offline" ? "offline" : "error",
+    blockedMessage: activeNodeBlockMessage,
+    scrollback: consoleScrollback,
+    events: {
+      staleSession: handleStaleSession,
+      nodeOffline: () => void refreshNodeConnectivity(),
+      statusChanged: (serverId) => void refreshStatus(serverId)
+    }
+  });
+  const consoleLogStore = consoleSession.store;
   latestContextNodesRef.current = contextNodes;
   latestServersRef.current = effectiveAppState.servers;
   const supportsManagedMods = activeRuntimeDefinition?.managedContent === true;
@@ -684,28 +674,8 @@ export default function App() {
   }, [activePage, activeModules, authSession?.authenticated, overviewTimelineVisible]);
 
   useEffect(() => {
-    return () => {
-      if (consoleReconnectTimeoutRef.current !== null) {
-        window.clearTimeout(consoleReconnectTimeoutRef.current);
-      }
-      if (consoleReconnectNoticeTimeoutRef.current !== null) {
-        window.clearTimeout(consoleReconnectNoticeTimeoutRef.current);
-      }
-      if (consoleCommandRefreshTimeoutRef.current !== null) {
-        window.clearTimeout(consoleCommandRefreshTimeoutRef.current);
-      }
-      consoleLogStoreRef.current?.dispose();
-    };
-  }, []);
-
-  useEffect(() => {
     activeServerIdRef.current = activeServer?.id ?? "";
   }, [activeServer?.id]);
-
-  useEffect(() => {
-    consoleScrollbackRef.current = consoleScrollback;
-    consoleLogStore.setLimit(consoleScrollback);
-  }, [consoleLogStore, consoleScrollback]);
 
   useEffect(() => {
     if (!appStateLoaded || demoMode || !panelOnlyMode || panelFirstRunPromptedRef.current) return;
@@ -806,11 +776,16 @@ export default function App() {
     } else if (isDemoServerId(activeServerId)) {
       setActiveServerId("");
       setStatus(null);
-      resetConsoleBuffer("");
       filesWorkspace.actions.clearWorkspace();
       void refreshApp();
     }
   }, [demoMode]);
+
+  useEffect(() => {
+    setStatusError("");
+    setOverviewData({ events: [], activity: {} });
+    setTimelineLatestSample(undefined);
+  }, [activeServer?.id]);
 
   useEffect(() => {
     if (!activeServer) {
@@ -818,31 +793,9 @@ export default function App() {
       return;
     }
     setActiveServerId(activeServer.id);
-    const serverChanged = consoleLogServerIdRef.current !== activeServer.id;
-    consoleLogServerIdRef.current = activeServer.id;
-    if (serverChanged) {
-      resetConsoleBuffer("");
-      setConsoleSnapshotReadyServerId("");
-      setStatusError("");
-      setConsoleError("");
-      setConsoleConnectionState("connecting");
-      consoleReconnectAttemptRef.current = 0;
-      consoleOfflineRecheckedRef.current = false;
-      if (consoleReconnectNoticeTimeoutRef.current !== null) {
-        window.clearTimeout(consoleReconnectNoticeTimeoutRef.current);
-        consoleReconnectNoticeTimeoutRef.current = null;
-      }
-      setOverviewData({ events: [], activity: {} });
-      setTimelineLatestSample(undefined);
-    }
     if (demoMode && isDemoServerId(activeServer.id)) {
       setStatus(demoFixtures().demoStatus(activeServer, demoRunning));
-      if (serverChanged || !consoleLogStore.length) {
-        consoleCursorRef.current = { epoch: localConsoleEpoch, since: 0 };
-        consoleLogStore.replace(toDisplayLines(demoFixtures().demoConsoleMessages(activeServer.id)));
-      }
-      setConsoleSnapshotReadyServerId(activeServer.id);
-      setConsoleConnectionState("live");
+      if (!consoleLogStore.length) consoleSession.showLocal(demoFixtures().demoConsoleMessages(activeServer.id));
       return;
     }
     if (activeNodeRuntimeBlocked) {
@@ -853,165 +806,14 @@ export default function App() {
         fileWorkspaceServerIdRef.current = "";
         filesWorkspace.actions.clearWorkspace();
       }
-      setConsoleConnectionState(activeNode.status === "offline" ? "offline" : "error");
-      setConsoleError(activeNodeBlockMessage);
       filesWorkspace.actions.setFilesError(activeNodeBlockMessage);
       setOverviewError(activeNodeBlockMessage);
       setOverviewLoading(false);
       filesWorkspace.actions.setFilesLoading(false);
-      setConsoleSnapshotReadyServerId(activeServer.id);
       return;
     }
     void refreshStatus(activeServer.id);
-    if (activePage !== "console") return;
-    if (consoleReconnectTimeoutRef.current !== null) {
-      window.clearTimeout(consoleReconnectTimeoutRef.current);
-      consoleReconnectTimeoutRef.current = null;
-    }
-    if (consoleCommandRefreshTimeoutRef.current !== null) {
-      window.clearTimeout(consoleCommandRefreshTimeoutRef.current);
-      consoleCommandRefreshTimeoutRef.current = null;
-    }
-
-    const serverId = activeServer.id;
-    let closedByCleanup = false;
-    let reconnectScheduled = false;
-    let allowReconnect = true;
-    let pollingAvailable = false;
-    let pollingInFlight = false;
-    let pollingInterval: number | null = null;
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(
-      `${protocol}//${window.location.host}/ws/console?serverId=${encodeURIComponent(serverId)}${consoleCursorQuery()}`
-    );
-
-    function stopPolling() {
-      pollingAvailable = false;
-      if (pollingInterval !== null) {
-        window.clearInterval(pollingInterval);
-        pollingInterval = null;
-      }
-    }
-
-    async function pollConsoleLogs() {
-      if (pollingInFlight || document.hidden || activeServerIdRef.current !== serverId) return;
-      pollingInFlight = true;
-      try {
-        pollingAvailable = await pollConsoleBacklog(serverId);
-        if (pollingAvailable && !closedByCleanup && activeServerIdRef.current === serverId) {
-          if (consoleReconnectNoticeTimeoutRef.current !== null) {
-            window.clearTimeout(consoleReconnectNoticeTimeoutRef.current);
-            consoleReconnectNoticeTimeoutRef.current = null;
-          }
-          setConsoleConnectionState("polling");
-          setConsoleError("");
-        }
-      } finally {
-        pollingInFlight = false;
-      }
-    }
-
-    function startPolling() {
-      if (pollingInterval !== null) return;
-      void pollConsoleLogs();
-      pollingInterval = window.setInterval(() => void pollConsoleLogs(), 2_000);
-    }
-
-    function scheduleReconnect() {
-      if (!allowReconnect || reconnectScheduled || closedByCleanup || activeServerIdRef.current !== serverId) return;
-      reconnectScheduled = true;
-      startPolling();
-      if (consoleReconnectNoticeTimeoutRef.current === null) {
-        consoleReconnectNoticeTimeoutRef.current = window.setTimeout(() => {
-          consoleReconnectNoticeTimeoutRef.current = null;
-          if (!pollingAvailable && activeServerIdRef.current === serverId) setConsoleConnectionState("reconnecting");
-        }, 3_000);
-      }
-      const delay = consoleReconnectDelay(consoleReconnectAttemptRef.current);
-      consoleReconnectAttemptRef.current += 1;
-      consoleReconnectTimeoutRef.current = window.setTimeout(() => {
-        consoleReconnectTimeoutRef.current = null;
-        if (activeServerIdRef.current === serverId) {
-          setConsoleStreamVersion((version) => version + 1);
-        }
-      }, delay);
-    }
-
-    function markConsoleLive() {
-      if (activeServerIdRef.current !== serverId) return;
-      stopPolling();
-      consoleReconnectAttemptRef.current = 0;
-      if (consoleReconnectNoticeTimeoutRef.current !== null) {
-        window.clearTimeout(consoleReconnectNoticeTimeoutRef.current);
-        consoleReconnectNoticeTimeoutRef.current = null;
-      }
-      setConsoleConnectionState("live");
-      setConsoleError("");
-    }
-
-    socket.onopen = markConsoleLive;
-    socket.onmessage = (event) => {
-      if (closedByCleanup || activeServerIdRef.current !== serverId) return;
-      let message: ConsoleStreamFrame;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        setConsoleError("Console stream sent an unreadable message.");
-        setConsoleConnectionState("error");
-        return;
-      }
-      if (message.type === "backlog" || message.type === "log") {
-        markConsoleLive();
-        if (message.type === "backlog") {
-          applyConsoleBacklog(serverId, message);
-        } else {
-          ingestConsoleLines(message.lines);
-        }
-      }
-      if (message.type === "truncated") {
-        queueConsoleLines(toDisplayLines([
-          `[serverSENTINEL] ${message.message ?? "Console output was dropped because this viewer fell behind."}`
-        ]));
-      }
-      if (message.type === "unavailable") {
-        const unavailableMessage = message.message ?? "Console stream is unavailable.";
-        setConsoleError(unavailableMessage);
-        if (isNodeOfflineConsoleMessage(message)) {
-          allowReconnect = false;
-          setConsoleConnectionState("offline");
-          void refreshNodeConnectivity();
-        } else if (consoleUnavailableIsRetryable(message)) {
-          scheduleReconnect();
-        } else {
-          allowReconnect = false;
-          setConsoleConnectionState("error");
-        }
-        socket.close();
-      }
-      if (message.type === "status" || message.type === "heartbeat") {
-        markConsoleLive();
-        if (message.type === "status") void refreshStatus(serverId);
-      }
-      if (message.type === "empty") {
-        markConsoleLive();
-      }
-    };
-    socket.onerror = () => socket.close();
-    socket.onclose = scheduleReconnect;
-    return () => {
-      closedByCleanup = true;
-      if (consoleReconnectTimeoutRef.current !== null) {
-        window.clearTimeout(consoleReconnectTimeoutRef.current);
-        consoleReconnectTimeoutRef.current = null;
-      }
-      if (consoleReconnectNoticeTimeoutRef.current !== null) {
-        window.clearTimeout(consoleReconnectNoticeTimeoutRef.current);
-        consoleReconnectNoticeTimeoutRef.current = null;
-      }
-      stopPolling();
-      socket.close();
-    };
-  }, [activeServer?.id, activePage, consoleStreamVersion, demoMode, activeNodeRuntimeBlocked, activeNodeBlockMessage]);
+  }, [activeServer?.id, activePage, demoMode, activeNodeRuntimeBlocked, activeNodeBlockMessage]);
 
   useEffect(() => {
     if (!activeServer || activePage !== "files" || activeNodeRuntimeBlocked) return;
@@ -1249,11 +1051,7 @@ export default function App() {
     setOverviewError("");
     setOverviewLoading(false);
     setTimelineLatestSample(undefined);
-    setConsoleError("");
     filesWorkspace.actions.setFilesError("");
-    consoleLogServerIdRef.current = "";
-    setConsoleSnapshotReadyServerId("");
-    resetConsoleBuffer("");
     filesWorkspace.actions.clearWorkspace();
     return true;
   }
@@ -1369,9 +1167,6 @@ export default function App() {
     setAppStateLoaded(false);
     setActiveServerId("");
     setStatus(null);
-    consoleLogServerIdRef.current = "";
-    setConsoleSnapshotReadyServerId("");
-    resetConsoleBuffer("");
     staleSessionLogoutRef.current = false;
     staleSessionSuppressUntilRef.current = 0;
     return true;
@@ -1440,25 +1235,10 @@ export default function App() {
       const nextNode = currentServer ? result.nodes.find((node) => node.id === currentServer.nodeId) : undefined;
       setAppState((current) => sameJsonValue(current.nodes, result.nodes) ? current : { ...current, nodes: result.nodes });
 
-      const consoleContradictsNode = nextNode !== undefined && consoleOfflineContradictsNode({
-        consoleConnectionState: consoleConnectionStateRef.current,
-        nodeRuntimeUsable: isNodeRuntimeUsable(nextNode),
-        alreadyRechecked: consoleOfflineRecheckedRef.current
-      });
-      if (consoleContradictsNode) consoleOfflineRecheckedRef.current = true;
       const nodeBecameUsable = currentNode !== undefined && nextNode !== undefined
         && !isNodeRuntimeUsable(currentNode) && isNodeRuntimeUsable(nextNode);
 
-      if (currentServer && (nodeBecameUsable || consoleContradictsNode)) {
-        await refreshApp({ silent: true });
-        if (activeServerIdRef.current !== currentServer.id) return;
-        setStatusError("");
-        setConsoleError("");
-        setConsoleConnectionState("connecting");
-        consoleReconnectAttemptRef.current = 0;
-        await Promise.allSettled([refreshStatus(currentServer.id), pollConsoleBacklog(currentServer.id)]);
-        setConsoleStreamVersion((version) => version + 1);
-      }
+      if (nodeBecameUsable) await refreshApp({ silent: true });
     } catch (error) {
       if (epoch !== sessionRequestEpochRef.current) return;
       if (handleStaleSession(error)) return;
@@ -1487,103 +1267,26 @@ export default function App() {
       if (activeServerIdRef.current === serverId) {
         setStatus((current) => sameJsonValue(current, nextStatus) ? current : nextStatus);
         setStatusError("");
+        consoleSession.nodeReachable();
       }
     } catch (error) {
       if (controller.signal.aborted) return;
       if (handleStaleSession(error)) return;
       if (activeServerIdRef.current === serverId) {
-        setStatusError(errorMessage(error, "Could not refresh server status. Existing status is preserved."));
-        if (error instanceof ApiError && error.code === "NODE_OFFLINE") {
-          setConsoleConnectionState("offline");
-          void refreshNodeConnectivity();
-        }
+        const message = errorMessage(error, "Could not refresh server status. Existing status is preserved.");
+        setStatusError(message);
+        if (error instanceof ApiError && error.code === "NODE_OFFLINE") consoleSession.nodeOffline(message);
       }
     } finally {
       if (statusRefreshInFlightRef.current.get(serverId) === controller) statusRefreshInFlightRef.current.delete(serverId);
     }
   }
 
-  function toDisplayLines(texts: string[]): ConsoleLine[] {
-    return texts.map((text) => {
-      displaySeqRef.current += 1;
-      return { seq: displaySeqRef.current, text: text.endsWith("\n") ? text : `${text}\n` };
-    });
-  }
-
-  function ingestConsoleLines(lines: ConsoleLine[]) {
-    const start = consoleLineStart(lines, consoleCursorRef.current.since);
-    if (start === lines.length) return;
-    consoleCursorRef.current = { ...consoleCursorRef.current, since: lines[lines.length - 1].seq };
-    const displayed: ConsoleLine[] = [];
-    for (let index = Math.max(start, lines.length - consoleScrollbackRef.current); index < lines.length; index++) {
-      const text = lines[index].text;
-      displayed.push({ seq: ++displaySeqRef.current, text: text.endsWith("\n") ? text : `${text}\n` });
-    }
-    queueConsoleLines(displayed);
-  }
-
-  function queueConsoleLines(lines: ConsoleLine[]) {
-    consoleLogStore.enqueue(lines);
-  }
-
-  function flushQueuedConsoleLines() {
-    consoleLogStore.flush();
-  }
-
-  function resetConsoleBuffer(epoch: string) {
-    consoleCursorRef.current = { epoch, since: 0 };
-    consoleLogStore.reset();
-  }
-
-  function consoleCursorQuery() {
-    const { epoch, since } = consoleCursorRef.current;
-    if (!epoch || epoch === localConsoleEpoch) return "";
-    return `&epoch=${encodeURIComponent(epoch)}&since=${since}`;
-  }
-
-  function applyConsoleBacklog(serverId: string, backlog: ConsoleBacklog) {
-    if (backlog.epoch !== consoleCursorRef.current.epoch) resetConsoleBuffer(backlog.epoch);
-    if (backlog.truncated) {
-      queueConsoleLines(toDisplayLines(["[serverSENTINEL] Older console output was dropped while this viewer was away."]));
-    }
-    setConsoleSnapshotReadyServerId(serverId);
-    ingestConsoleLines(backlog.lines);
-    flushQueuedConsoleLines();
-  }
-
-  async function pollConsoleBacklog(serverId = activeServer?.id): Promise<boolean> {
-    if (!serverId) return false;
-    if (demoMode && isDemoServerId(serverId)) return true;
-    try {
-      const backlog = await api<ConsoleBacklog>(`/api/servers/${serverId}/console?${consoleCursorQuery().slice(1)}`);
-      if (activeServerIdRef.current !== serverId) return false;
-      applyConsoleBacklog(serverId, backlog);
-      return true;
-    } catch (error) {
-      if (handleStaleSession(error)) return false;
-      if (activeServerIdRef.current === serverId) {
-        setConsoleError(errorMessage(error, "Could not load console logs. Runtime logs may be unavailable."));
-        if (error instanceof ApiError && error.code === "NODE_OFFLINE") {
-          setConsoleConnectionState("offline");
-          void refreshNodeConnectivity();
-        }
-      }
-      return false;
-    }
-  }
-
   async function retryActiveConnection() {
     const serverId = activeServerIdRef.current;
     if (!serverId) return;
-    if (!nodeOfflineDetected) setConsoleConnectionState("connecting");
-    consoleReconnectAttemptRef.current = 0;
-    await Promise.allSettled([
-      refreshNodeConnectivity(),
-      refreshApp({ silent: true }),
-      refreshStatus(serverId),
-      pollConsoleBacklog(serverId)
-    ]);
-    if (activeServerIdRef.current === serverId) setConsoleStreamVersion((version) => version + 1);
+    consoleSession.retry();
+    await Promise.allSettled([refreshNodeConnectivity(), refreshApp({ silent: true }), refreshStatus(serverId)]);
   }
 
   async function waitForProvisionOperation(operationId: string) {
@@ -1667,9 +1370,7 @@ export default function App() {
       setActiveServerId(server.id);
       activeServerIdRef.current = server.id;
       setActivePage("overview");
-      setConsoleStreamVersion((version) => version + 1);
       await refreshStatus(server.id, { replace: true });
-      await pollConsoleBacklog(server.id);
       notify("success", `Created ${server.displayName}`);
       if (onboardingPending) setOnboardingOpen(true);
       window.setTimeout(() => {
@@ -1816,18 +1517,14 @@ export default function App() {
         if (reason && action !== "start") demoFixtures().recordDemoRuntimeEvent(activeServer.id, action, reason);
         setOverviewData(demoFixtures().demoOverviewData(nextRunning, activeServer.id));
         setPlayerSnapshots(demoFixtures().demoPlayerSnapshots(nextRunning));
-        const demoRestartLines = toDisplayLines([
+        const demoRestartLines = [
           ...(nextRunning ? demoFixtures().demoConsoleMessages(activeServer.id) : []),
           `[demo] ${action === "restart" ? "Restarting" : action === "start" ? "Starting" : "Stopping"} simulated server`,
           ...(reason ? [`[demo] Reason: ${reason}`] : []),
           `[demo] Server is now ${nextRunning ? "running" : "stopped"}`
-        ]);
-        if (nextRunning) {
-          consoleCursorRef.current = { epoch: localConsoleEpoch, since: 0 };
-          consoleLogStore.replace(demoRestartLines);
-        } else {
-          consoleLogStore.appendImmediate(demoRestartLines);
-        }
+        ];
+        if (nextRunning) consoleSession.showLocal(demoRestartLines);
+        else consoleSession.print(demoRestartLines);
         showRuntimeFeedback(action);
         notify("success", `Demo server ${completedLabel}`, runtimeToastId);
         return;
@@ -1839,69 +1536,39 @@ export default function App() {
       await refreshApp({ silent: true, requireFresh: true });
       // A poll that started before the action would report the state the action just changed.
       await refreshStatus(activeServer.id, { replace: true });
-      setConsoleStreamVersion((version) => version + 1);
-      await pollConsoleBacklog(activeServer.id);
+      consoleSession.reconnect();
       if (activeServerIdRef.current === activeServer.id) showRuntimeFeedback(action);
       notify("success", `${activeServer.displayName} ${completedLabel}`, runtimeToastId);
     } catch (error) {
       setNotice((error as Error).message);
       notify("error", (error as Error).message, runtimeToastId);
-      setConsoleStreamVersion((version) => version + 1);
-      await Promise.allSettled([
-        refreshStatus(activeServer.id, { replace: true }),
-        pollConsoleBacklog(activeServer.id)
-      ]);
+      consoleSession.reconnect();
+      await refreshStatus(activeServer.id, { replace: true });
     } finally {
       setRuntimeAction(null);
     }
   }
 
-  async function sendCommand(commandText: string) {
-    if (isProvisioning || commandSending || dockerOperationalLock || !canExpanded) return;
-    if (!activeServer) return;
-    const command = commandText.trim().replace(/^\//, "");
-    if (!command) return;
-    queueConsoleLines(toDisplayLines([`> ${command}`]));
-    setCommandSending(true);
+  async function sendCommand(commandText: string): Promise<boolean> {
+    if (!activeServer || commandSending || !canSendConsoleCommands) return false;
+    const command = normalizeConsoleCommand(commandText);
+    if (!command) return false;
+    const server = activeServer;
     setNotice("");
+    setCommandHistory((current) => rememberConsoleCommand(current, command));
     try {
-      if (activeServerIsDemo) {
-        const snapshot = demoFixtures().demoPlayerSnapshot(true, activeServer.id);
-        const response = command === "list"
-          ? `There are ${snapshot.online} of a max of ${snapshot.maxPlayers} players online: ${snapshot.names.join(", ")}`
-          : command === "seed"
-            ? "Seed: 8675309"
-            : command === "help"
-              ? "Available demo commands: help, list, seed, say, stop"
-              : command.startsWith("say ")
-                ? `[Server] ${command.slice(4)}`
-                : `Executed demo command: ${command}`;
-        queueConsoleLines(toDisplayLines([`[demo] ${response}`]));
-        setCommandHistory((current) => appendCommandHistory(current, command));
-        return;
-      }
-      await api(`/api/servers/${activeServer.id}/command`, {
-        method: "POST",
-        body: JSON.stringify({ command })
-      });
-      setCommandHistory((current) => appendCommandHistory(current, command));
-      if (consoleCommandRefreshTimeoutRef.current !== null) {
-        window.clearTimeout(consoleCommandRefreshTimeoutRef.current);
-        consoleCommandRefreshTimeoutRef.current = null;
-      }
-      if (consoleConnectionStateRef.current !== "live") {
-        consoleCommandRefreshTimeoutRef.current = window.setTimeout(() => {
-          consoleCommandRefreshTimeoutRef.current = null;
-          void pollConsoleBacklog(activeServer.id);
-        }, 1_500);
-      }
+      return await consoleSession.send(command, activeServerIsDemo ? () => demoFixtures().demoCommandReply(command, server.id) : undefined);
     } catch (error) {
+      if (handleStaleSession(error)) return false;
       const message = errorMessage(error, "Could not send the console command. Refresh server status and try again.");
+      if (activeServerIdRef.current !== server.id) {
+        notify("error", `${server.displayName}: ${message}`);
+        return false;
+      }
       setNotice(message);
       notify("error", message);
-      await refreshStatus(activeServer.id);
-    } finally {
-      setCommandSending(false);
+      void refreshStatus(server.id);
+      return false;
     }
   }
 
@@ -1989,7 +1656,7 @@ export default function App() {
   }, []);
   const handleRetryConnection = useCallback(() => { void latestShellActionsRef.current.retryActiveConnection(); }, []);
   const handleResolveRuntimeIssue = useCallback(() => setActivePage("properties"), []);
-  const handleConsoleCommand = useCallback((command: string) => { void latestShellActionsRef.current.sendCommand(command); }, []);
+  const handleConsoleCommand = useCallback((command: string) => latestShellActionsRef.current.sendCommand(command), []);
   const stableNotify = useCallback((type: NotificationTone, text: string, id?: string) => {
     latestShellActionsRef.current.notify(type, text, id);
   }, []);
