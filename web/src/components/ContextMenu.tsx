@@ -103,10 +103,9 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
-    const bounds = menu.getBoundingClientRect();
     setPosition(contextMenuPosition(
       { x, y },
-      { width: bounds.width, height: bounds.height },
+      { width: menu.offsetWidth, height: menu.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight }
     ));
   }, [x, y, items.length, note]);

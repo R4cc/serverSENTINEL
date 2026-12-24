@@ -1003,20 +1003,6 @@
   background: var(--sentinel-warning);
 }
 
-.fileEditorRestriction {
-  flex: 0 1 auto;
-  max-width: min(240px, 32vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid color-mix(in srgb, var(--sentinel-warning) 38%, var(--border-row));
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: color-mix(in srgb, var(--sentinel-warning) 8%, var(--surface));
-  color: color-mix(in srgb, var(--sentinel-warning) 82%, var(--text));
-  font-weight: var(--weight-strong);
-}
-
 .fileEditorMode.unavailable .fileEditorModeDot {
   background: var(--sentinel-warning);
 }
@@ -1405,10 +1391,6 @@
 
   .fileEditorMetaRow {
     align-items: center;
-  }
-
-  .fileEditorRestriction {
-    max-width: min(220px, 58vw);
   }
 
   .fileEditorBody {

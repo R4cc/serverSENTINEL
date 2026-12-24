@@ -199,6 +199,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiPanelHeader--compact h3 { font-size: var(--type-card-title-size); }
 .uiPanelHeader p,
 .uiPanelHeaderCopy p { margin: 0; color: var(--text-muted); font-size: var(--type-helper-size); font-weight: var(--weight-body); line-height: 1.45; }
+.uiPanelHeaderCopy:has(.uiPanelHeaderTitle [class$="SectionIcon"]) > p { margin-left: calc(32px + var(--space-3)); }
 .uiPanelHeaderActions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 
 .uiHelpTooltip {
@@ -534,6 +535,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   z-index: 200;
   top: auto;
   right: auto;
+  width: max-content;
   max-width: min(320px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow-y: auto;
@@ -600,7 +602,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   .uiToolbarPrimary > .uiButton,
   .uiToolbarSecondary > .uiButton { width: 100%; }
   .uiToolbarMeta { white-space: normal; }
-  .uiPanelHeader { align-items: flex-start; }
 }
 /* Busy indicator. Every spinner in the app shares the same ring and timing.
    Loading feedback stays animated regardless of the system motion preference. */
