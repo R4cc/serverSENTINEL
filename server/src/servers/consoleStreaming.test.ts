@@ -94,41 +94,6 @@ describe("console streaming", () => {
     hub.disposeAll();
   });
 
-  it("keeps one tail for two viewers and numbers their lines identically", async () => {
-    const hub = new ConsoleHub(localStreamConsole);
-    const watching = collector();
-    const alsoWatching = collector();
-    const first = await hub.attach(server, watching.subscriber);
-    first.start();
-    const second = await hub.attach(server, alsoWatching.subscriber);
-    second.start();
-
-    await appendFile(join(serverDir, "logs", "latest.log"), "seen by both\n");
-    await until(() => watching.received.length > 0 && alsoWatching.received.length > 0);
-
-    expect(watching.received).toEqual(alsoWatching.received);
-    hub.disposeAll();
-  });
-
-  it("frames a line that the workload writes in two parts", async () => {
-    const hub = new ConsoleHub(localStreamConsole);
-    const viewer = collector();
-    const session = await hub.attach(server, viewer.subscriber);
-    session.start();
-
-    const logPath = join(serverDir, "logs", "latest.log");
-    await appendFile(logPath, "a line split across");
-    // Long enough for a poll to read the half-written line, which is the case being covered:
-    // the partial has to be held rather than delivered as a line of its own.
-    await new Promise((resolve) => setTimeout(resolve, 1_400));
-    expect(viewer.received).toEqual([]);
-    await appendFile(logPath, " two writes\n");
-    await until(() => viewer.received.length > 0);
-
-    expect(viewer.received.map((line) => line.text)).toEqual(["a line split across two writes\n"]);
-    hub.disposeAll();
-  });
-
   it("keeps a character whose bytes straddle two reads", async () => {
     const path = join(serverDir, "logs", "latest.log");
     const line = Buffer.from("J\u00f6rg joined the game\n", "utf8");

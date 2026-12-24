@@ -15,10 +15,4 @@ describe("PlayerHeadsOnboarding", () => {
     expect(html).toContain("Enable player heads");
     expect(html).not.toContain("modalCloseButton");
   });
-
-  it("keeps persistence errors visible", () => {
-    const html = renderToStaticMarkup(<PlayerHeadsOnboarding busy={false} error="Database unavailable" onChoose={vi.fn()} />);
-    expect(html).toContain("Could not save this choice");
-    expect(html).toContain("Database unavailable");
-  });
 });

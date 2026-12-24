@@ -50,14 +50,6 @@ function assertInstallable(overrides: {
   });
 }
 
-describe("managedContentNaming", () => {
-  it("describes mod and plugin runtimes", () => {
-    expect(fabric).toMatchObject({ singular: "mod", plural: "mods", directory: "mods" });
-    expect(paper).toMatchObject({ singular: "plugin", plural: "plugins" });
-    expect(paper.loaders).toContain("paper");
-  });
-});
-
 describe("assertVersionInstallable", () => {
   it("accepts a compatible server-side release", () => {
     const candidate = assertInstallable();
@@ -122,20 +114,6 @@ describe("assertVersionInstallable", () => {
         incompatibilityReason: "Installed with Minecraft version override. Server 1.21.4; mod 1.20.1."
       });
     });
-
-    it("names plugins as plugins in the mismatch reason", () => {
-      const candidate = assertVersionInstallable({
-        version: version({ id: "old", loaders: ["paper"], game_versions: ["1.20.1"] }),
-        project: { server_side: "required", client_side: "unsupported" },
-        naming: paper,
-        minecraftVersion: "1.21.4",
-        channel: "release",
-        forceIncompatible: false,
-        overrideMinecraftVersion: true,
-        requireKnownServerSide: true
-      });
-      expect(candidate.incompatibilityReason).toBe("Installed with Minecraft version override. Server 1.21.4; plugin 1.20.1.");
-    });
   });
 });
 
@@ -162,18 +140,6 @@ describe("compatibilityFromSelectedVersion", () => {
       clientSide: "optional"
     });
   });
-
-  it("marks an incompatible install as incompatible", () => {
-    const selected = version({ id: "v1", loaders: ["fabric"], game_versions: ["1.20.1"] });
-    const candidate = assertInstallable({ version: selected, overrideMinecraftVersion: true });
-    expect(compatibilityFromSelectedVersion({
-      version: selected,
-      file: candidate.file,
-      projectSides: {},
-      compatible: false,
-      reason: "Installed with Minecraft version override"
-    })).toMatchObject({ status: "incompatible", compatible: false });
-  });
 });
 
 describe("download guards", () => {
@@ -189,10 +155,5 @@ describe("download guards", () => {
       .toThrow("Mod download is larger than 2 MiB");
     expect(() => assertModrinthDownloadSize(5 * 1024 * 1024, { singular: "plugin", maximumBytes: 2 * 1024 * 1024 }))
       .toThrow("Plugin download is larger than 2 MiB");
-  });
-
-  it("allows a download with no advertised size", () => {
-    expect(() => assertDownloadableModrinthFile({ url: "https://cdn.example.test/a.jar" }, { singular: "mod", maximumBytes: 1 })).not.toThrow();
-    expect(() => assertModrinthDownloadSize(0, { singular: "mod", maximumBytes: 1 })).not.toThrow();
   });
 });

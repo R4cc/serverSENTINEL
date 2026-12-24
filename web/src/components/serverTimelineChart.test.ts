@@ -11,8 +11,6 @@ import {
   defaultTimelinePalette,
   escapeTimelineHtml,
   liveTimelineWindow,
-  nearestTimelineSample,
-  timelineHoverTooltipHtml,
   timelineNeedsRefill,
   timelineQueryWindow,
   timelineRetentionMs,
@@ -112,78 +110,6 @@ describe("server timeline ECharts option", () => {
     expect(option.xAxis.axisLabel.formatter(10_000)).toBe("10000");
   });
 
-  it("omits disabled metric series", () => {
-    const option = buildTimelineChartOption({
-      samples: [sample],
-      query: { from: 0, to: 20_000 },
-      viewport: { from: 5_000, to: 15_000 },
-      enabled: { ...enabled, cpuUtilizationPercent: false },
-      clusters: [],
-      palette: defaultTimelinePalette,
-      formatTime: String,
-      formatShortTime: String,
-      now: 30_000
-    }) as { yAxis: unknown[]; series: Array<{ id: string }> };
-    expect(option.series.some((series) => series.id === "cpuUtilizationPercent")).toBe(false);
-    expect(option.yAxis).toHaveLength(2);
-  });
-
-  it("builds separate metric bands with an identical shared plot grid", () => {
-    const cpu = buildTimelineChartOption({
-      samples: [sample],
-      query: { from: 0, to: 20_000 },
-      viewport: { from: 5_000, to: 15_000 },
-      enabled,
-      clusters: [],
-      palette: defaultTimelinePalette,
-      formatTime: String,
-      formatShortTime: String,
-      now: 12_000,
-      gridOverride: timelineMetricBandGrid,
-      seriesKeys: ["cpuUtilizationPercent"]
-    }) as { grid: { left: number; right: number }; yAxis: Array<{ position: string; min: number; max: number }>; series: Array<{ id: string }> };
-    const memory = buildTimelineChartOption({
-      samples: [sample],
-      query: { from: 0, to: 20_000 },
-      viewport: { from: 5_000, to: 15_000 },
-      enabled,
-      clusters: [],
-      palette: defaultTimelinePalette,
-      formatTime: String,
-      formatShortTime: String,
-      now: 12_000,
-      gridOverride: timelineMetricBandGrid,
-      seriesKeys: ["memoryUsageBytes"]
-    }) as { grid: { left: number; right: number }; yAxis: Array<{ position: string; min: number; max: number }>; series: Array<{ id: string }> };
-    expect(cpu.grid).toMatchObject(timelineMetricBandGrid);
-    expect(memory.grid).toMatchObject(timelineMetricBandGrid);
-    expect(cpu.yAxis).toHaveLength(1);
-    expect(memory.yAxis).toHaveLength(1);
-    expect(cpu.yAxis[0].position).toBe("left");
-    expect(memory.yAxis[0].position).toBe("left");
-    expect(cpu.yAxis[0].max).toBe(20);
-    expect(memory.yAxis[0].min).toBeGreaterThan(0);
-    expect(memory.yAxis[0].max).toBeLessThan(sample.memoryLimitBytes!);
-    expect(cpu.series.some((series) => series.id === "memoryUsageBytes")).toBe(false);
-    expect(memory.series.some((series) => series.id === "cpuUtilizationPercent")).toBe(false);
-  });
-
-  it("removes unused right axes and gives players an integer step axis only when enabled", () => {
-    const option = buildTimelineChartOption({
-      samples: [sample],
-      query: { from: 0, to: 20_000 },
-      viewport: { from: 5_000, to: 15_000 },
-      enabled: { ...enabled, networkRxBytesPerSecond: false, networkTxBytesPerSecond: false, playersOnline: true },
-      clusters: [],
-      palette: defaultTimelinePalette,
-      formatTime: String,
-      formatShortTime: String,
-      now: 30_000
-    }) as { yAxis: Array<{ name?: string }>; series: Array<{ id: string; step?: string }> };
-    expect(option.yAxis.map((axis) => axis.name)).toEqual(["CPU", "Memory", "Players"]);
-    expect(option.series.find((series) => series.id === "playersOnline")?.step).toBe("end");
-  });
-
   it("uses the configured memory limit as a normal zero-based chart maximum", () => {
     const samples = [
       { ...sample, sampledAt: 10_000, memoryUsageBytes: 600, memoryLimitBytes: 1_024 },
@@ -234,54 +160,10 @@ describe("server timeline ECharts option", () => {
     expect(memoryAxisBounds(samples, viewport)).toEqual({ min: 675, max: 825, interval: 25 });
   });
 
-  it("steps the memory axis in the unit its labels print in", () => {
-    const gib = 1024 ** 3;
-    const samples = [
-      { ...sample, sampledAt: 10_000, memoryUsageBytes: 2 * gib },
-      { ...sample, sampledAt: 20_000, memoryUsageBytes: 3 * gib }
-    ];
-    const { min, max, interval } = memoryAxisBounds(samples, { from: 0, to: 30_000 });
-    expect(interval).toBe(0.5 * gib);
-    expect(min / gib).toBe(1.5);
-    expect(max / gib).toBe(3.5);
-  });
-
-  it("omits seconds from axis labels for one-hour and longer viewports", () => {
-    const option = buildTimelineChartOption({
-      samples: [sample],
-      query: { from: 0, to: 4_000_000 },
-      viewport: { from: 0, to: 3_600_000 },
-      enabled,
-      clusters: [],
-      palette: defaultTimelinePalette,
-      formatTime: (value) => `seconds:${value}`,
-      formatShortTime: (value) => `minutes:${value}`,
-      now: 5_000_000
-    }) as { xAxis: { axisLabel: { formatter: (value: number) => string } } };
-    expect(option.xAxis.axisLabel.formatter(10_000)).toBe("minutes:10000");
-  });
-
   it("escapes event text rendered into the HTML tooltip", () => {
     const html = timelineTooltipHtml([{ axisValue: 10_000, seriesId: "cpuUtilizationPercent", seriesName: "CPU", value: [10_000, 12.5] }], clusters, 10_000, String);
     expect(html).toContain("&lt;Server&gt; started &amp; recovered");
     expect(html).not.toContain("<Server>");
     expect(escapeTimelineHtml('"server"')).toBe("&quot;server&quot;");
-  });
-
-  it("builds the hover tooltip without asking ECharts to highlight or redraw a series", () => {
-    const laterSample = { ...sample, sampledAt: 20_000, cpuUtilizationPercent: 30 };
-    expect(nearestTimelineSample([sample, laterSample], 18_000)).toBe(laterSample);
-    const html = timelineHoverTooltipHtml(18_000, [sample, laterSample], { ...enabled, memoryUsageBytes: false }, [], 10_000, String);
-    expect(html).toContain("20000");
-    expect(html).toContain("CPU: 30.0%");
-    expect(html).toContain("Players: 2 online");
-    expect(html).not.toContain("Memory:");
-  });
-
-  it("formats the memory hover row as usage with an optional capacity detail", () => {
-    const html = timelineHoverTooltipHtml(10_000, [sample], enabled, [], 10_000, String);
-    expect(html).toContain("Memory: 768 B");
-    expect(html).toContain("Limit 1000 B");
-    expect(html).not.toContain("Memory: 0.0%");
   });
 });

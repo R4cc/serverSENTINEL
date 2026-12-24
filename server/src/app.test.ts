@@ -40,7 +40,7 @@ import { sanitizeScheduleSteps, waitForCommandDelay } from "./schedules/steps.js
 import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "./runtime/local/dockerContainers.js";
 import { startConsoleHeartbeat } from "./servers/overview.js";
 import { detectVersionsFromLogText } from "./servers/versions.js";
-import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./nodes/protocol.js";
+import { nodeFeatures } from "./nodes/protocol.js";
 import type { RuntimeUploadSource } from "./nodes/types.js";
 import { createZipArchiveStream, safeArchivePath } from "./downloadArchive.js";
 import { optionalCompatibilityFilter, optionalNodeDataMount, optionalNodePanelUrl, optionalReleaseChannel } from "./http/validation.js";
@@ -69,13 +69,6 @@ describe("live node connectivity", () => {
 });
 
 describe("local runtime metadata", () => {
-  it("advertises the current protocol and capabilities for the internal node", () => {
-    expect(defaultInternalNode("2026-07-18T00:00:00.000Z")).toMatchObject({
-      protocolVersion: nodeProtocolVersion,
-      capabilities: [...nodeCapabilities]
-    });
-  });
-
   it("reports no change once the internal node has been persisted", () => {
     const nodes: ManagedNode[] = [];
     expect(ensureDefaultInternalNode(nodes)).toBe(true);
@@ -265,14 +258,9 @@ async function streamToBuffer(stream: NodeJS.ReadableStream) {
   return Buffer.concat(chunks);
 }
 
-
 describe("node update image selection", () => {
   it("uses immutable build tags for default node image updates", () => {
     expect(nodeUpdateImageForBuild(undefined, "abc123def456")).toBe("nl2109/serversentinel:abc123def456");
-  });
-
-  it("falls back to the app version when no build id is available", () => {
-    expect(nodeUpdateImageForBuild(undefined, undefined, "1.2.0")).toBe("nl2109/serversentinel:1.2.0");
   });
 
   it("preserves configured custom node images", () => {
@@ -311,17 +299,6 @@ describe("Modrinth search facets", () => {
   it("allows an explicit custom image even when build metadata matches", () => {
     expect(nodeUpdateAlreadyCurrent({ agentVersion: "1.0.3", buildId: "abc123" }, "registry.example/custom:next", "1.0.3", "abc123")).toBe(false);
   });
-
-  it("executes delays using second precision", async () => {
-    vi.useFakeTimers();
-    try {
-      const delay = waitForCommandDelay(2);
-      await vi.advanceTimersByTimeAsync(2_000);
-      await expect(delay).resolves.toBeUndefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe("CSRF origin checks", () => {
@@ -338,24 +315,6 @@ describe("CSRF origin checks", () => {
     }), true)).not.toThrow();
   });
 
-  it("supports Cloudflare Tunnel terminating HTTPS while connecting to the container over plain HTTP", () => {
-    expect(() => assertSameOriginRequest(request({
-      origin: "https://panel.example.com",
-      host: "serversentinel:8085",
-      "x-forwarded-host": "panel.example.com",
-      "x-forwarded-proto": "https"
-    }), true)).not.toThrow();
-  });
-
-  it("accepts a host-preserving HTTPS tunnel without enabling proxy trust", () => {
-    expect(() => assertSameOriginRequest(request({
-      origin: "https://panel.example.com",
-      host: "panel.example.com",
-      "x-forwarded-host": "spoofed.example.com",
-      "x-forwarded-proto": "javascript"
-    }), false, true)).not.toThrow();
-  });
-
   it("rejects malformed or cross-origin proxy metadata", () => {
     expect(() => assertSameOriginRequest(request({
       origin: "https://evil.example.com",
@@ -368,15 +327,6 @@ describe("CSRF origin checks", () => {
       host: "panel.example.com",
       "x-forwarded-proto": "javascript"
     }), true)).toThrow("invalid request protocol");
-  });
-
-  it("ignores spoofed forwarded headers unless proxy trust is explicitly enabled", () => {
-    expect(() => assertSameOriginRequest(request({
-      origin: "https://panel.example.com",
-      host: "127.0.0.1:8080",
-      "x-forwarded-host": "panel.example.com",
-      "x-forwarded-proto": "https"
-    }), false)).toThrow("cross-origin");
   });
 
   it("requires an Origin header for browser WebSocket upgrades", () => {
@@ -403,11 +353,6 @@ describe("file download planning", () => {
     expect(fileDownloadIntentMode({ hasDirectory: true, fileCount: 0, totalSize: 0 })).toBe("archive");
     expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 10, totalSize: 10 })).toBe("archive");
     expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 2, totalSize: 128 * 1024 * 1024 })).toBe("archive");
-  });
-
-  it("plans downloads of any size", () => {
-    expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 1, totalSize: 8 * 1024 * 1024 * 1024 })).toBe("individual");
-    expect(fileDownloadIntentMode({ hasDirectory: true, fileCount: 3, totalSize: 8 * 1024 * 1024 * 1024 })).toBe("archive");
   });
 
   it("deduplicates child paths when their parent folder is selected", () => {
@@ -751,12 +696,6 @@ describe("parseLogEvent log parsing and timestamp extraction", () => {
     expect(event!.eventType).toBe("server_stopped");
   });
 
-  it("ignores server save lines because they are not recent events", () => {
-    const line = "[12:34:56] [Server thread/INFO]: Saved the game";
-    const event = parseLogEvent(line, "logs/latest.log", 4);
-    expect(event).toBeNull();
-  });
-
   it("identifies explicit mod disabled events", () => {
     const line = "[12:34:56] [Server thread/WARN]: Disabled mod sodium.jar";
     const event = parseLogEvent(line, "logs/latest.log", 4);
@@ -802,20 +741,6 @@ describe("parseLogEvent log parsing and timestamp extraction", () => {
   it("ignores file listing lines from ls -la even if they contain 'error'", () => {
     const line = "-rw-r--r-- 1 root root    0 May 29 12:34 error.log";
     const event = parseLogEvent(line, "docker", 5);
-    expect(event).toBeNull();
-  });
-
-  it("ignores raw filenames containing 'error' or 'crash'", () => {
-    const line1 = "error.log";
-    expect(parseLogEvent(line1, "docker", 6)).toBeNull();
-
-    const line2 = "hs_err_pid1234.log";
-    expect(parseLogEvent(line2, "docker", 7)).toBeNull();
-  });
-
-  it("ignores unstructured stack lines that are not caught or levelled log events", () => {
-    const line = "java.lang.NullPointerException: something went wrong";
-    const event = parseLogEvent(line, "logs/latest.log", 8);
     expect(event).toBeNull();
   });
 

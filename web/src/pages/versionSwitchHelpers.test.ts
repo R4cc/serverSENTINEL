@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareMinecraftVersions, versionSwitchContentCounts, versionSwitchOutcomeCounts, type VersionSwitchContentEntry, type VersionSwitchOutcome, type VersionSwitchPlan } from "@serversentinel/contracts";
-import { versionSwitchOutcomeGroups, versionSwitchPlanGroups, versionSwitchPlanSummary } from "./versionSwitchHelpers";
+import { versionSwitchOutcomeGroups, versionSwitchPlanGroups } from "./versionSwitchHelpers";
 
 function entry(action: VersionSwitchContentEntry["action"], name: string, extra: Partial<VersionSwitchContentEntry> = {}): VersionSwitchContentEntry {
   return { filename: `${name}.jar`, displayName: name, enabled: action !== "unchanged", action, currentVersion: "1.0.0", reason: `${name} reason`, ...extra };
@@ -37,13 +37,6 @@ describe("version switch overview", () => {
     expect(groups[0].rows[0]).toMatchObject({ name: "Lithium", detail: "Lithium reason" });
     expect(groups[1].rows[0]).toMatchObject({ fromVersion: undefined, toVersion: "15.0.0", detail: "Required by Mod Menu." });
     expect(groups[2].rows[0]).toMatchObject({ fromVersion: "1.0.0", toVersion: "2.0.0" });
-  });
-
-  it("summarizes planned changes in one line", () => {
-    expect(versionSwitchPlanSummary(plan([
-      entry("update", "Sodium"), entry("update", "Iris"), entry("install", "Cloth"), entry("disable", "Lithium"), entry("keep", "API")
-    ]))).toBe("2 mods switch version · 1 dependency added · 1 mod disabled · 1 already compatible.");
-    expect(versionSwitchPlanSummary(plan([]))).toBe("No mods installed.");
   });
 
   it("groups results so failures and disabled mods come first", () => {

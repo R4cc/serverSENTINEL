@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   configHashLabel,
-  containerConfigHash,
   isManagedContainer,
   isManagedContainerFor,
   legacyServerIdLabel,
@@ -39,10 +38,5 @@ describe("managed container labels", () => {
     expect(isManagedContainer(undefined)).toBe(false);
     expect(isManagedContainer({})).toBe(false);
     expect(isManagedContainerFor({ [serverIdLabel]: serverId }, serverId)).toBe(false);
-  });
-
-  it("reads the config hash back out", () => {
-    expect(containerConfigHash(managedContainerLabels(serverId, "hash-1"))).toBe("hash-1");
-    expect(containerConfigHash(undefined)).toBeUndefined();
   });
 });

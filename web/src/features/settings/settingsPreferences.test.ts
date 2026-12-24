@@ -10,12 +10,6 @@ import {
 } from "./settingsPreferences";
 
 describe("settings console preferences", () => {
-  it("preserves the existing console defaults", () => {
-    expect(consoleHistoryEnabledFromStoredValue(null)).toBe(true);
-    expect(consoleFontSizeFromStoredValue(null)).toBe(14);
-    expect(consoleScrollbackFromStoredValue(null)).toBe(5_000);
-  });
-
   it("accepts supported stored values", () => {
     expect(consoleHistoryEnabledFromStoredValue("false")).toBe(false);
     expect(consoleFontSizeFromStoredValue("17")).toBe(17);

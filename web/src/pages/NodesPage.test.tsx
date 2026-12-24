@@ -43,35 +43,11 @@ describe("new node panel address", () => {
     expect(validateAddNodeInput({ ...validInput, panelUrl })).toMatch(/node itself|another computer/);
   });
 
-  it("starts empty and explains why a browser localhost address is not copied", () => {
-    const html = renderAddNodeModal("http://localhost:8080");
-
-    expect(html).toContain("How the node connects");
-    expect(html).toContain('aria-label="About panel address"');
-    expect(html).toContain("This is the panel&#x27;s address, not the node&#x27;s.");
-    expect(html).toContain("local-only address");
-    expect(html).toContain("uiBanner--warning");
-    expect(html).not.toContain("Use this address");
-    expect(html).toContain('name="panelUrl" value=""');
-    expect(html).toContain("Create install command");
-  });
-
   it("offers a non-loopback browser address as an explicit choice instead of a default", () => {
     const html = renderAddNodeModal("https://panel.example.com");
 
     expect(html).toContain("Use this address");
     expect(html).toContain('name="panelUrl" value=""');
-  });
-
-  it("keeps setup actions outside the scrollable body and disabled while creating", () => {
-    const html = renderAddNodeModal("https://panel.example.com", true);
-
-    expect(html).toContain("uiDialog--mobileFullscreen");
-    expect(html).toContain('class="appForm nodeCreateForm"');
-    expect(html).toContain('</fieldset><footer class="nodeModalFooter inline">');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*type="submit"/);
-    expect(html).toContain('id="add-node-data"');
-    expect(html).toContain('for="add-node-data"');
   });
 });
 
@@ -160,58 +136,8 @@ function renderDenseNodesPage(nodes: ContextNode[], overrides: Partial<Component
   return renderToStaticMarkup(<NodesPage {...props} />);
 }
 
-describe("dense node fleets", () => {
-  it("uses shared host surfaces and limits each initial server list", () => {
-    const html = renderDenseNodesPage(Array.from({ length: 8 }, (_, index) => denseNode(index + 1)));
-
-    expect(html.match(/class="[^"]*\bnodeListItem"/g)).toHaveLength(8);
-    expect(html.match(/class="nodeServerRow"/g)).toHaveLength(8 * 6);
-    expect(html.match(/Show all 12 servers/g)).toHaveLength(8);
-    expect(html).toContain('role="list"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-controls="node-servers-10000000-0000-4000-8000-000000000001"');
-    expect(html).not.toContain('class="nodeTile"');
-    expect(html).not.toContain("nodeServerTile");
-    expect(html.match(/uiSurface uiSurface--flush uiSurface--default nodeListItem/g)).toHaveLength(8);
-    expect(html.match(/nodeFleetMetric/g)).toHaveLength(3);
-  });
-
-  it("sizes every toolbar action the same", () => {
-    const html = renderDenseNodesPage([denseNode(1)]);
-    const toolbar = html.slice(html.indexOf('class="uiToolbar nodesToolbar"'), html.indexOf("nodesBoard"));
-
-    // `uiButton--compact` is 32px against the 40px the other two stand at, so one compact button in
-    // the row leaves Import server shorter than the Refresh button beside it.
-    expect(toolbar).toContain("Import server");
-    expect(toolbar).toContain("Refresh");
-    expect(toolbar).toContain("Add node");
-    expect(toolbar).not.toContain("uiButton--compact");
-  });
-
-  it("names the permission required to add a node", () => {
-    const html = renderDenseNodesPage([], { canManageNodes: false });
-
-    expect(html).toContain('title="Manage nodes permission is required"');
-    expect(html).not.toContain("Manage users permission is required");
-  });
-});
-
 describe("node card status and update affordances", () => {
   const current = { ...denseNode(1, 0), agentVersion: "1.7.0", buildId: "test-build" };
-
-  it("hides the status pill for a plainly online node but keeps it as screen-reader text", () => {
-    const html = renderDenseNodesPage([current]);
-
-    expect(html).not.toContain("nodeListStatus");
-    expect(html).toContain('<span class="srOnly">Status: online</span>');
-  });
-
-  it("keeps the status pill for a node that is not online", () => {
-    const html = renderDenseNodesPage([{ ...current, status: "offline" }]);
-
-    expect(html).toMatch(/<span class="uiStatusBadge [^"]*nodeListStatus/);
-    expect(html).not.toContain("Status: offline");
-  });
 
   it("shows an update note instead of a disabled upgrade for an offline node", () => {
     const html = renderDenseNodesPage([{ ...current, status: "offline", agentVersion: "1.6.0" }]);

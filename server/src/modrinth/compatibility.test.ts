@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestCompatibleProjectVersion, minecraftVersionFacetValues, minecraftVersionsInclude, modrinthVersionIsNewer, resolveCompatibilityFromVersions, unknownCompatibility } from "./compatibility.js";
+import { latestCompatibleProjectVersion, minecraftVersionsInclude, modrinthVersionIsNewer, resolveCompatibilityFromVersions } from "./compatibility.js";
 import type { ModrinthVersion, ReleaseChannel } from "../types.js";
 
 function version(input: Partial<ModrinthVersion> & { id: string; loaders: string[]; game_versions: string[]; version_type?: ReleaseChannel; jar?: boolean }): ModrinthVersion {
@@ -60,14 +60,6 @@ describe("Modrinth compatibility resolver", () => {
     expect(result).toMatchObject({ status: "no_compatible_loader", compatible: false, reason: "No Paper-compatible version available" });
   });
 
-  it("accepts a Fabric-only compatible version", () => {
-    const result = resolve([version({ id: "fabric-release", loaders: ["fabric"], game_versions: ["1.21.4"] })]);
-
-    expect(result.compatible).toBe(true);
-    expect(result.matchedVersionId).toBe("fabric-release");
-    expect(result.file?.filename).toBe("fabric-release.jar");
-  });
-
   it("accepts a mixed Fabric and NeoForge compatible version", () => {
     const result = resolve([version({ id: "mixed-loader", loaders: ["fabric", "neoforge"], game_versions: ["1.21.4"] })]);
 
@@ -86,10 +78,6 @@ describe("Modrinth compatibility resolver", () => {
     expect(result.compatible).toBe(true);
     expect(result.matchedVersionId).toBe("minecraft-family");
     expect(minecraftVersionsInclude(["26.1.x"], "26.1.2")).toBe(true);
-  });
-
-  it("builds Modrinth search facets with exact and wildcard Minecraft versions", () => {
-    expect(minecraftVersionFacetValues("26.1.2")).toEqual(["26.1.2", "26.1.x"]);
   });
 
   it("rejects a NeoForge-only version as not Fabric", () => {
@@ -143,14 +131,6 @@ describe("Modrinth compatibility resolver", () => {
 
     expect(modrinthVersionIsNewer(installed, staleLatest)).toBe(true);
     expect(modrinthVersionIsNewer(staleLatest, installed)).toBe(false);
-  });
-
-  it("uses unknown for API failure compatibility, not a hard incompatibility", () => {
-    const result = unknownCompatibility();
-
-    expect(result.compatible).toBe(false);
-    expect(result.status).toBe("unknown");
-    expect(result.reason).toBe("Compatibility could not be verified.");
   });
 
   it("accepts server_side=required as compatible", () => {

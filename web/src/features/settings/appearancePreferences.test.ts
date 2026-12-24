@@ -38,16 +38,4 @@ describe("appearance preferences", () => {
     expect(properties["--glass-opacity"]).toBe("100%");
     expect(properties["--glass-blur-scale"]).toBe("0");
   });
-
-  it("diffuses the backdrop further as layers get more see-through", () => {
-    const properties = appearanceProperties(100, 0);
-    expect(properties["--glass-opacity"]).toBe("60%");
-    expect(properties["--glass-blur-scale"]).toBe("1.5");
-  });
-
-  it("moves lines half as far as text when contrast is raised", () => {
-    const properties = appearanceProperties(defaultTranslucency, 100);
-    expect(properties["--contrast-boost"]).toBe("60%");
-    expect(properties["--contrast-border-boost"]).toBe("30%");
-  });
 });

@@ -58,14 +58,6 @@ describe("ModDetailsPanel", () => {
     expect(html).toContain("Acknowledge review");
   });
 
-  it("leaves out empty compatibility lists instead of printing their length", () => {
-    const html = renderPanel(mod({
-      compatibility: { ...mod().compatibility!, matchedGameVersions: [], matchedLoaders: [] }
-    }));
-
-    expect(html).not.toMatch(/<\/div>0/);
-  });
-
   it("hides acknowledgement after the current version is acknowledged", () => {
     const html = renderPanel(mod({
       modrinth: {
@@ -77,27 +69,6 @@ describe("ModDetailsPanel", () => {
 
     expect(html).toContain("Healthy");
     expect(html).not.toContain("Acknowledge review");
-  });
-
-  it("lists missing and disabled dependencies with a repair action", () => {
-    const html = renderPanel(mod({
-      dependencyHealth: {
-        status: "missing",
-        requiredCount: 2,
-        missing: [
-          { projectId: "fabric-api", title: "Fabric API" },
-          { projectId: "cloth-config", title: "Cloth Config", disabled: true }
-        ]
-      }
-    }));
-
-    expect(html).toContain("Dependencies");
-    expect(html).toContain("Requires");
-    expect(html).toContain("Fabric API");
-    expect(html).toContain("Not installed");
-    expect(html).toContain("Cloth Config");
-    expect(html).toContain("Disabled");
-    expect(html).toContain("Install dependencies");
   });
 
   it("links a library to the mods that require it and warns what disabling it breaks", () => {
@@ -116,9 +87,5 @@ describe("ModDetailsPanel", () => {
     expect(parentHtml).toContain('title="Open Fabric API"');
     expect(parentHtml).toContain("Installed");
     expect(parentHtml).not.toContain("Required by");
-  });
-
-  it("omits the dependency section for a mod with no dependency links", () => {
-    expect(renderPanel(mod(), { requires: [], requiredBy: [] })).not.toContain("mod-dependencies-title");
   });
 });

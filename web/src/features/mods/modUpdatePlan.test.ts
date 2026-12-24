@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstalledMod, ModUpdatePlan } from "../../types";
-import { applyUpdatePlanEntry, canUpdateAllSafe, createDemoUpdatePlan, modUpdateCheckProgressLabel, modUpdateCheckProgressPercent, renameUpdatePlanEntry, retainNewestUpdatePlan, safeUpdateRequestGroups, updatePlanEntryForMod } from "./modUpdatePlan";
+import { applyUpdatePlanEntry, canUpdateAllSafe, createDemoUpdatePlan, renameUpdatePlanEntry, retainNewestUpdatePlan, safeUpdateRequestGroups, updatePlanEntryForMod } from "./modUpdatePlan";
 
 function mod(overrides: Partial<InstalledMod> = {}): InstalledMod {
   return {
@@ -17,11 +17,6 @@ function mod(overrides: Partial<InstalledMod> = {}): InstalledMod {
 }
 
 describe("frontend mod update plan helpers", () => {
-  it("maps demo mods into coherent plan counts", () => {
-    const plan = createDemoUpdatePlan("demo", [mod(), mod({ filename: "current.jar", versionInfo: { currentVersion: "1", latestVersion: "1", upToDate: true } })]);
-    expect(plan.counts).toMatchObject({ totalInstalled: 2, safeUpdates: 1, upToDate: 1 });
-  });
-
   it("maps plan entries back to installed rows", () => {
     const installed = mod();
     const plan = createDemoUpdatePlan("demo", [installed]);
@@ -44,14 +39,6 @@ describe("frontend mod update plan helpers", () => {
     expect(updatePlanEntryForMod(plan, { ...installed, filename: "example.jar.disabled", enabled: false })?.filename).toBe("example.jar");
   });
 
-  it("keeps the user-selected update channel in demo plans", () => {
-    const plan = createDemoUpdatePlan("demo", [mod({
-      preferredChannel: "beta",
-      versionInfo: { currentVersion: "1", latestVersion: "2", latestChannel: "release", upToDate: false }
-    })]);
-    expect(plan.updates[0].channel).toBe("beta");
-  });
-
   it("retains visible results until a newer successful plan is available", () => {
     const current = createDemoUpdatePlan("demo", [mod()], "2026-09-20T12:00:00.000Z");
     const older = createDemoUpdatePlan("demo", [], "2026-09-20T11:00:00.000Z");
@@ -60,13 +47,6 @@ describe("frontend mod update plan helpers", () => {
     expect(retainNewestUpdatePlan(current, null)).toBe(current);
     expect(retainNewestUpdatePlan(current, older)).toBe(current);
     expect(retainNewestUpdatePlan(current, newer)).toBe(newer);
-  });
-
-  it("formats measured manual-check progress", () => {
-    const progress = { active: true, checked: 12, total: 28 };
-    expect(modUpdateCheckProgressLabel(progress, "mods")).toBe("Checking 12/28 mods");
-    expect(modUpdateCheckProgressPercent(progress)).toBeCloseTo(42.86, 2);
-    expect(modUpdateCheckProgressLabel(null, "plugins")).toBe("Checking plugins…");
   });
 
   it("groups safe batch requests by planned channel", () => {

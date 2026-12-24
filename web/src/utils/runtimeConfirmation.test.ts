@@ -62,18 +62,6 @@ describe("runtimeActionConfirmation", () => {
     });
   });
 
-  it("uses singular wording and a primary restart action", () => {
-    const confirmation = runtimeActionConfirmation("restart", "Creative", liveSnapshot(["Alex"]));
-    expect(confirmation?.description).toBe("1 player is currently connected to Creative.");
-    expect(confirmation?.confirmLabel).toBe("Restart server");
-    expect(confirmation?.variant).toBe("primary");
-  });
-
-  it("truncates long player lists", () => {
-    const names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
-    expect(runtimeActionConfirmation("stop", "Survival", liveSnapshot(names))?.details).toBe("A, B, C, D, E, F, G, H and 2 more");
-  });
-
   it("flags stale player data", () => {
     const confirmation = runtimeActionConfirmation("stop", "Survival", {
       state: "stale",

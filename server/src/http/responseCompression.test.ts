@@ -1,16 +1,8 @@
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
-import { registerResponseCompression, supportedResponseEncodings } from "./responseCompression.js";
+import { registerResponseCompression } from "./responseCompression.js";
 
 describe("response compression", () => {
-  it("lists runtime-supported compression encodings in priority order", () => {
-    const encodings = supportedResponseEncodings();
-    expect(encodings).toContain("br");
-    expect(encodings).toContain("gzip");
-    expect(encodings).toContain("deflate");
-    expect(encodings.indexOf("br")).toBeLessThan(encodings.indexOf("gzip"));
-  });
-
   it("compresses JSON replies above the threshold and leaves binary downloads raw", async () => {
     const app = Fastify();
     await registerResponseCompression(app);

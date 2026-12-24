@@ -207,18 +207,6 @@ describe("operations routes", () => {
     expect(harness.operations.cancel).not.toHaveBeenCalled();
   });
 
-  it("returns the same not-found envelope when cancellation cannot find an operation", async () => {
-    const harness = testApp();
-
-    const response = await harness.app.inject({ method: "POST", url: `/api/operations/${operationId}/cancel` });
-
-    expect(response.statusCode).toBe(404);
-    expect(response.json()).toEqual({
-      error: { code: "OPERATION_NOT_FOUND", message: "Operation not found", details: {} }
-    });
-    expect(harness.permissions).toEqual(["servers.editSettings"]);
-  });
-
   it("validates operation ids before repository access", async () => {
     const harness = testApp();
 

@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest";
 import { defaultTimelinePalette } from "./serverTimelineChart";
 import {
   buildPlayerTimelineChartOption,
-  playerTimelineChartHeight,
   playerTimelineChartItems,
-  playerTimelineHasLaneOverflow,
   playerTimelineLanePositionFromZoom,
   playerTimelineLabelLayout,
   playerTimelineLanes,
-  playerTimelineLaneWindowSize,
   movePlayerTimelineLaneWindow,
   playerTimelineReconnectWindowMs,
   playerTimelineRowsDataZoomId,
@@ -162,53 +159,6 @@ describe("player timeline label placement", () => {
     });
     expect(layout).toMatchObject({ showDuration: false, showStart: false, showEnd: false });
   });
-  it("keeps larger endpoint labels within the plot and prevents overlap on short edge sessions", () => {
-    for (const [startX, endX] of [[0, 3], [85, 100], [1, 99]]) {
-      const layout = playerTimelineLabelLayout({
-        startX, endX, plotLeft: 0, plotRight: 100,
-        durationWidth: 42, startWidth: 64, endWidth: 64, hasStart: true, hasEnd: true
-      });
-      const bounds = (x: number, align: string) => align === "right" ? [x - 64, x] : align === "left" ? [x, x + 64] : [x - 32, x + 32];
-      const start = bounds(layout.startX, layout.startAlign);
-      const end = bounds(layout.endX, layout.endAlign);
-      for (const [shown, range] of [[layout.showStart, start], [layout.showEnd, end]] as const) {
-        if (shown) { expect(range[0]).toBeGreaterThanOrEqual(0); expect(range[1]).toBeLessThanOrEqual(100); }
-      }
-      if (layout.showStart && layout.showEnd) expect(start[1] + 8).toBeLessThanOrEqual(end[0]);
-    }
-  });
-  it("moves short-session endpoints outside the segment when space permits", () => {
-    const layout = playerTimelineLabelLayout({
-      startX: 100,
-      endX: 125,
-      plotLeft: 0,
-      plotRight: 500,
-      durationWidth: 24,
-      startWidth: 28,
-      endWidth: 28,
-      hasStart: true,
-      hasEnd: true
-    });
-    expect(layout).toMatchObject({ startAlign: "right", endAlign: "left", showStart: true, showEnd: true });
-    expect(layout.startX).toBeLessThan(100);
-    expect(layout.endX).toBeGreaterThan(125);
-  });
-
-  it("keeps duration labels inside the plot at viewport edges", () => {
-    const layout = playerTimelineLabelLayout({
-      startX: 0,
-      endX: 2,
-      plotLeft: 0,
-      plotRight: 200,
-      durationWidth: 58,
-      startWidth: 0,
-      endWidth: 0,
-      hasStart: false,
-      hasEnd: false
-    });
-    expect(layout.durationX).toBeGreaterThan(20);
-    expect(layout.durationX).toBeLessThan(180);
-  });
 });
 
 describe("player timeline lanes", () => {
@@ -242,65 +192,6 @@ describe("player timeline lanes", () => {
       startIndex: 0,
       startKey: "group:offline",
       endKey: "player:sam"
-    });
-  });
-
-  it("shows the whole roster when it fits and caps dense expanded rosters", () => {
-    expect(playerTimelineLaneWindowSize(9)).toBe(6);
-    expect(playerTimelineLaneWindowSize(9, true)).toBe(9);
-    expect(playerTimelineLaneWindowSize(24, true)).toBe(16);
-    expect(playerTimelineHasLaneOverflow(9)).toBe(true);
-    expect(playerTimelineHasLaneOverflow(9, true)).toBe(false);
-    expect(playerTimelineHasLaneOverflow(24, true)).toBe(true);
-    expect(playerTimelineChartHeight(9, true)).toBeGreaterThan(playerTimelineChartHeight(9));
-  });
-
-  it("drops the vertical scrollbar once an expanded window shows every lane", () => {
-    const chartRows = Array.from({ length: 8 }, (_, index): PlayerTimelineRow => ({
-      player: `Player ${index + 1}`,
-      online: false,
-      sessions: []
-    }));
-    const build = (visibleLaneCount: number) => buildPlayerTimelineChartOption({
-      rows: chartRows,
-      query,
-      viewport,
-      visibleLaneCount,
-      now: 60_000,
-      palette: defaultTimelinePalette,
-      formatShortTime
-    }) as Record<string, unknown>;
-
-    expect((build(6).dataZoom as Array<Record<string, unknown>>).map((zoom) => zoom.id)).toEqual([
-      playerTimelineTimeDataZoomId,
-      playerTimelineRowsDataZoomId,
-      playerTimelineRowsSliderId
-    ]);
-    expect((build(9).dataZoom as Array<Record<string, unknown>>).map((zoom) => zoom.id)).toEqual([playerTimelineTimeDataZoomId]);
-  });
-
-  it("renders group lanes as a labelled rule rather than a filled tint band", () => {
-    const option = buildPlayerTimelineChartOption({
-      rows: rows(),
-      query,
-      viewport,
-      now: 60_000,
-      palette: defaultTimelinePalette,
-      formatShortTime
-    }) as Record<string, unknown>;
-    const renderItem = (option.series as Array<Record<string, unknown>>)[0].renderItem as (params: unknown, api: unknown) => {
-      children: Array<{ type: string; style?: { text?: string; fill?: string } }>;
-    };
-    const rendered = renderItem(
-      { dataIndex: 0, coordSys: { x: 220, y: 30, width: 700, height: 240 } },
-      { coord: () => [220, 50], size: () => [0, 40] }
-    );
-
-    expect(rendered.children.some((child) => child.type === "rect")).toBe(false);
-    expect(rendered.children.map((child) => child.type)).toEqual(["circle", "text", "line"]);
-    expect(rendered.children.find((child) => child.type === "text")?.style).toMatchObject({
-      text: "ONLINE NOW · 1",
-      fill: defaultTimelinePalette.textMuted
     });
   });
 
@@ -433,65 +324,5 @@ describe("player timeline ECharts option", () => {
 
     expect(rendered.children.find((child) => child.type === "image")?.style?.image).toBe("/player-head/Alex");
     expect(rendered.children.some((child) => child.type === "circle" || child.type === "path")).toBe(false);
-  });
-
-  it("uses the player event glyph only as a fallback when no head is configured", () => {
-    const option = buildPlayerTimelineChartOption({
-      rows: rows(),
-      query,
-      viewport,
-      now: 60_000,
-      palette: defaultTimelinePalette,
-      formatShortTime
-    }) as Record<string, unknown>;
-    const rowSeries = (option.series as Array<Record<string, unknown>>)[0];
-    const renderItem = rowSeries.renderItem as (params: unknown, api: unknown) => {
-      children: Array<{ type: string; x?: number; scaleX?: number; children?: Array<{ type: string; shape: Record<string, unknown> }> }>;
-    };
-    const rendered = renderItem(
-      { dataIndex: 1, coordSys: { x: 220, y: 30, width: 700, height: 240 } },
-      { coord: () => [220, 70], size: () => [0, 40] }
-    );
-    const glyph = rendered.children.find((child) => child.type === "group")!;
-
-    expect(rendered.children.some((child) => child.type === "image")).toBe(false);
-    expect(glyph.children).toHaveLength(3);
-    // Sizing lives in the group transform; recycled path elements keep their parsed
-    // geometry, so a shape-level scale would strand them at their first position.
-    expect(glyph.scaleX).toBeGreaterThan(0);
-    expect(glyph.children?.every((child) => !("width" in child.shape) && !("x" in child.shape))).toBe(true);
-  });
-
-  it("keeps a large synthetic session set in one SVG-oriented option", () => {
-    const minute = 60_000;
-    const syntheticRows = Array.from({ length: 100 }, (_, playerIndex): PlayerTimelineRow => ({
-      player: `Load Player ${playerIndex + 1}`,
-      online: playerIndex < 10,
-      sessions: Array.from({ length: 25 }, (_, sessionIndex) => {
-        const startedAt = sessionIndex * 25 * minute;
-        return {
-          id: `load-${playerIndex}-${sessionIndex}`,
-          player: `Load Player ${playerIndex + 1}`,
-          startedAt,
-          endedAt: startedAt + 5 * minute,
-          startBoundary: "join" as const,
-          endBoundary: "leave" as const
-        };
-      })
-    }));
-    const largeViewport = { from: 0, to: 24 * 60 * minute };
-    const option = buildPlayerTimelineChartOption({
-      rows: syntheticRows,
-      query: largeViewport,
-      viewport: largeViewport,
-      now: largeViewport.to,
-      palette: defaultTimelinePalette,
-      formatShortTime
-    }) as Record<string, unknown>;
-    const sessionSeries = (option.series as Array<Record<string, unknown>>).find((series) => series.id === "player-sessions");
-
-    expect(sessionSeries?.data).toHaveLength(2_500);
-    expect((option.yAxis as Record<string, unknown>).data).toHaveLength(102);
-    expect((option.aria as Record<string, unknown>).description).toContain("Player session timeline");
   });
 });

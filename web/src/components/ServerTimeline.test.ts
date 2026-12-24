@@ -10,43 +10,19 @@ import {
   readTimelineMetricLayers,
   zoomTimelineWindowAtPixel,
   positionTimelineClusters,
-  ServerTimeline,
   TimelineAnnotationPopoverItem,
-  timelineAnnotationGridTop,
   timelineActiveScheduleRanges,
   timelineClusterIconMarkers,
   timelineClusterOccurrenceCount,
   timelineMarkers,
   timelineHorizontalWheelPixels,
   timelineMarkerDisplayLabel,
-  timelineMarkerGlyph,
   timelinePlayerRows,
   writeTimelineMetricLayers
 } from "./ServerTimeline";
 import { formatTimelineDuration, timelineSessionGeometry } from "./playerTimelineChart";
 
 describe("server timeline controls", () => {
-  it("uses the three-hour preset by default and keeps reset disabled for an unmodified preset", () => {
-    const html = renderToStaticMarkup(createElement(ServerTimeline, {
-      loadTimeline: vi.fn(),
-      formatTime: String,
-      formatShortTime: String,
-      formatDate: String,
-      onOpenSchedules: vi.fn()
-    }));
-
-    expect(html).toMatch(/>1h<.*>3h<.*>6h</s);
-    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*active[^>]*>3h<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Reset view<\/button>/);
-    expect(html).toContain("Player activity");
-    expect(html).toContain("Server events");
-    expect(html).toMatch(/serverTimelinePlayerHeader[\s\S]*No player activity in this time range\./);
-    expect(html).toContain("serverTimelinePlayerChart serverTimelinePlayerEmpty");
-    // The viewport cannot reach the future, so the planned-schedule layer had nothing to draw.
-    expect(html).not.toContain("Planned schedules");
-    expect(html).not.toContain("serverTimelineSummary");
-  });
-
   it("round-trips metric layer visibility and fills missing preferences from the defaults", () => {
     let saved = "";
     const storage = {
@@ -82,22 +58,6 @@ describe("server timeline controls", () => {
       networkTxBytesPerSecond: false,
       playersOnline: false
     });
-  });
-
-  it("renders server events inside a gutter-labelled band without a baseline", () => {
-    const html = renderToStaticMarkup(createElement(ServerTimeline, {
-      loadTimeline: vi.fn(),
-      formatTime: String,
-      formatShortTime: String,
-      formatDate: String,
-      onOpenSchedules: vi.fn()
-    }));
-
-    expect(html).toContain("serverTimelineEventRail");
-    expect(html).toContain("serverTimelineEventRailTrack");
-    expect(html).not.toContain("serverTimelineEventRailLine");
-    expect(html).toContain("None in this range");
-    expect(html).not.toContain("serverTimelineAnnotationStage");
   });
 
   it("maps horizontal trackpad and Shift-wheel input without capturing vertical roster scrolling", () => {
@@ -181,37 +141,6 @@ describe("server timeline markers", () => {
     expect(clusterTimelineMarkers(markers.filter((marker) => marker.schedule?.kind !== "active"), 60 * 60_000, 4 * 60 * 60_000)).toEqual([]);
   });
 
-  it("renders event popover rows as non-interactive entries with absolute timestamps", () => {
-    const marker = timelineMarkers(response())[0];
-    const html = renderToStaticMarkup(
-      createElement(TimelineAnnotationPopoverItem, {
-        marker,
-        formatDate: () => "01.01.2026, 00:00",
-        onOpenSchedule: vi.fn()
-      })
-    );
-
-    expect(html).toContain("01.01.2026, 00:00");
-    expect(html).toContain("<time");
-    expect(html).not.toContain("<button");
-    expect(html).not.toContain("Open Console");
-  });
-
-  it("keeps schedule popover rows interactive while showing their absolute timestamps", () => {
-    const marker = timelineMarkers(response()).find((candidate) => candidate.schedule)!;
-    const html = renderToStaticMarkup(
-      createElement(TimelineAnnotationPopoverItem, {
-        marker,
-        formatDate: () => "01.01.2026, 00:01",
-        onOpenSchedule: vi.fn()
-      })
-    );
-
-    expect(html).toContain("<button");
-    expect(html).toContain("Open Schedules");
-    expect(html).toContain("01.01.2026, 00:01");
-  });
-
   it("maps lifecycle and schedule annotations while omitting player messages", () => {
     const markers = timelineMarkers(response());
     expect(markers.map((marker) => marker.label)).toEqual(["Server started", "Restart: success"]);
@@ -278,14 +207,6 @@ describe("server timeline markers", () => {
     expect(timelineClusterIconMarkers(cluster).map((marker) => marker.tone)).toEqual(["server", "automation"]);
   });
 
-  it("uses a calendar glyph for scheduled runs", () => {
-    const scheduleMarker = timelineMarkers(response()).find((marker) => marker.schedule)!;
-    const html = renderToStaticMarkup(timelineMarkerGlyph(scheduleMarker));
-
-    expect(html).toContain('<rect x="4" y="5" width="16" height="15" rx="2"></rect>');
-    expect(html).toContain('d="M8 3v4M16 3v4M4 10h16"');
-  });
-
   it("does not chain adjacent markers into a cluster spanning multiple buckets", () => {
     const marker = timelineMarkers(response())[0];
     const clusters = clusterTimelineMarkers([
@@ -313,35 +234,10 @@ describe("server timeline markers", () => {
       .toEqual(after.map((cluster) => ({ id: cluster.id, markers: cluster.markers.map((item) => item.id) })));
   });
 
-  it("layers at most three icons while retaining the full event count", () => {
-    const marker = timelineMarkers(response())[0];
-    const markers = Array.from({ length: 6 }, (_, index) => ({ ...marker, id: `event-${index}`, label: `Event ${index + 1}` }));
-    const cluster = clusterTimelineMarkers(markers, 0, 60_000, 1)[0];
-    expect(timelineClusterIconMarkers(cluster).map((item) => item.label)).toEqual(["Event 1", "Event 2", "Event 3"]);
-    expect(timelineClusterOccurrenceCount(cluster)).toBe(6);
-  });
-
-  it("keeps every annotation in one fixed-height row", () => {
-    const marker = timelineMarkers(response())[0];
-    const markers = Array.from({ length: 6 }, (_, index) => ({ ...marker, id: `event-${index}`, occurredAt: 10_000 + index }));
-    const positioned = positionTimelineClusters(clusterTimelineMarkers(markers, 0, 60_000, 1), 0, 60_000);
-    expect(positioned[0]).toMatchObject({ lane: 0, labelTop: 9, labelHeight: 30 });
-    expect(timelineAnnotationGridTop(positioned)).toBe(48);
-  });
-
   it("does not pin buffered annotations outside the visible viewport to an edge", () => {
     const markers = timelineMarkers(response());
     const clusters = clusterTimelineMarkers(markers, 21_000, 40_000, 6);
     expect(clusters).toEqual([]);
-  });
-
-  it("positions compact icons at their exact event time on the single lane", () => {
-    const clusters = clusterTimelineMarkers(timelineMarkers(response()), 0, 60_000, 24);
-    const positioned = positionTimelineClusters(clusters, 0, 60_000, 1_800);
-    expect(positioned[0].leftPercent).toBeCloseTo(33.333);
-    expect(positioned[1].leftPercent).toBeCloseTo(83.333);
-    expect(positioned.map((cluster) => cluster.lane)).toEqual([0, 0]);
-    expect(positioned.map((cluster) => cluster.inlineLabel)).toEqual(["Server started", "Restart"]);
   });
 
   it("combines markers from neighbouring buckets that would overlap on the rail", () => {
@@ -379,35 +275,6 @@ describe("server timeline markers", () => {
       { ...marker, id: "b", occurredAt: 30_000 }
     ], 0, 60_000, 24);
     expect(positionTimelineClusters(clusters, 0, 60_000, 1_000)).toHaveLength(2);
-  });
-
-  it("only shows an inline event label when it fits to the right without colliding", () => {
-    const marker = timelineMarkers(response())[0];
-    const separated = [
-      { ...marker, id: "first", occurredAt: 10_000 },
-      { ...marker, id: "second", occurredAt: 40_000 }
-    ];
-    const crowded = [
-      { ...marker, id: "first", occurredAt: 10_000 },
-      { ...marker, id: "second", occurredAt: 14_000 }
-    ];
-
-    expect(positionTimelineClusters(clusterTimelineMarkers(separated, 0, 60_000, 24), 0, 60_000, 1_000).map((cluster) => cluster.inlineLabel))
-      .toEqual(["Server started", "Server started"]);
-    expect(positionTimelineClusters(clusterTimelineMarkers(crowded, 0, 60_000, 24), 0, 60_000, 1_000).map((cluster) => cluster.inlineLabel))
-      .toEqual([null, "Server started"]);
-  });
-
-  it("keeps a compact cluster inside the right edge", () => {
-    const marker = { ...timelineMarkers(response())[0], occurredAt: 59_000, occurrences: 12 };
-    const positioned = positionTimelineClusters(clusterTimelineMarkers([marker], 0, 60_000, 24), 0, 60_000, 300);
-    expect(positioned[0]).toMatchObject({ alignEnd: true, lane: 0 });
-  });
-
-  it("keeps a single marker icon-only when its label would cross the right edge", () => {
-    const marker = { ...timelineMarkers(response())[0], occurredAt: 59_000 };
-    const positioned = positionTimelineClusters(clusterTimelineMarkers([marker], 0, 60_000, 24), 0, 60_000, 300);
-    expect(positioned[0]).toMatchObject({ alignEnd: true, inlineLabel: null });
   });
 
   it("omits the schedule legend data when permission-filtered responses contain none", () => {

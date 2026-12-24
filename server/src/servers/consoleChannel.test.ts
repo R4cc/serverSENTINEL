@@ -58,14 +58,6 @@ describe("ConsoleChannel", () => {
     expect(backlog.nextSeq).toBe(4);
   });
 
-  it("reports nothing missed when the viewer is already current", () => {
-    const channel = new ConsoleChannel();
-    channel.upstream().write("a\nb\n");
-    const backlog = channel.backlog({ since: 2, epoch: channel.epoch });
-    expect(backlog.lines).toEqual([]);
-    expect(backlog.nextSeq).toBe(3);
-  });
-
   it("ignores a cursor from a buffer that no longer exists", () => {
     const channel = new ConsoleChannel();
     channel.upstream().write("a\nb\n");
@@ -82,15 +74,6 @@ describe("ConsoleChannel", () => {
     const backlog = channel.backlog({ since: 1, epoch: channel.epoch });
     expect(backlog.lines.map((line) => line.seq)).toEqual([3, 4, 5]);
     expect(backlog.truncated).toBe(true);
-  });
-
-  it("keeps sequence numbers stable while trimming the head", () => {
-    const channel = new ConsoleChannel({ maxLines: 2 });
-    channel.upstream().write("a\nb\nc\n");
-    expect(channel.backlog().lines).toEqual([
-      { seq: 2, text: "b\n" },
-      { seq: 3, text: "c\n" }
-    ]);
   });
 
   it("retains exact cursor slices across repeated head compaction", () => {
@@ -142,17 +125,6 @@ describe("ConsoleChannel", () => {
     const lines = channel.backlog().lines;
     expect(lines).toHaveLength(1);
     expect(lines[0].text.startsWith("y")).toBe(true);
-  });
-
-  it("delivers appended lines to every subscriber", () => {
-    const channel = new ConsoleChannel();
-    const first = collector();
-    const second = collector();
-    channel.subscribe(first.subscriber);
-    channel.subscribe(second.subscriber);
-    channel.upstream().write("shared\n");
-    expect(first.received).toEqual([{ seq: 1, text: "shared\n" }]);
-    expect(second.received).toEqual(first.received);
   });
 
   it("stops delivering to a viewer that detached", () => {

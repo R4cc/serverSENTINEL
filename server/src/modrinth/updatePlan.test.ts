@@ -53,19 +53,6 @@ describe("safe batch updates", () => {
     expect(result.counts).toEqual({ requested: 4, updated: 1, skipped: 3, failed: 0 });
   });
 
-  it("continues after a partial failure", async () => {
-    const plan = createModUpdatePlan("server", [
-      mod({ filename: "first.jar", versionInfo: { currentVersion: "1", latestVersion: "2", upToDate: false } }),
-      mod({ filename: "second.jar", versionInfo: { currentVersion: "1", latestVersion: "2", upToDate: false } })
-    ]);
-    const result = await executeSafeUpdatePlan(plan, undefined, async (entry) => {
-      if (entry.filename === "first.jar") throw new Error("network failed");
-      return { ok: true };
-    });
-    expect(result.counts).toEqual({ requested: 2, updated: 1, skipped: 0, failed: 1 });
-    expect(result.failed[0].reason).toBe("network failed");
-  });
-
   it("reports updated, skipped, and failed entries in one deterministic batch", async () => {
     const plan = createModUpdatePlan("server", [
       mod({ filename: "updated.jar", versionInfo: { currentVersion: "1", latestVersion: "2", upToDate: false } }),

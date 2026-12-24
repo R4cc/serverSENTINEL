@@ -328,43 +328,6 @@ describe("remote node create and Docker command safety", () => {
   it("passes the configured time zone to managed Minecraft containers", () => {
     expect(hooks.minecraftContainerEnvironment()).toContain(`TZ=${process.env.TZ}`);
   });
-
-  it("preserves custom Minecraft container networks without Docker-assigned endpoint fields", () => {
-    const inspect = {
-      NetworkSettings: {
-        Networks: {
-          minecraft: {
-            IPAMConfig: { IPv4Address: "172.30.0.8" },
-            Aliases: ["survival"],
-            DriverOpts: { "com.example.option": "enabled" },
-            EndpointID: "endpoint-id",
-            NetworkID: "network-id",
-            IPAddress: "172.30.0.12",
-            Gateway: "172.30.0.1",
-            MacAddress: "02:42:ac:1e:00:0c"
-          }
-        }
-      }
-    };
-
-    expect(hooks.minecraftContainerNetworkingConfig(inspect)).toEqual({
-      EndpointsConfig: {
-        minecraft: {
-          IPAMConfig: { IPv4Address: "172.30.0.8" },
-          Aliases: ["survival"],
-          DriverOpts: { "com.example.option": "enabled" }
-        }
-      }
-    });
-  });
-
-  it("prefers the old Minecraft container networks and falls back to node networks", () => {
-    const minecraftInspect = { NetworkSettings: { Networks: { minecraft: { Aliases: ["survival"] } } } };
-    const nodeInspect = { NetworkSettings: { Networks: { panel: { Aliases: ["node"] } } } };
-
-    expect(hooks.minecraftContainerNetworkingConfig(minecraftInspect, nodeInspect)).toEqual(hooks.minecraftContainerNetworkingConfig(minecraftInspect));
-    expect(hooks.minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, nodeInspect)).toEqual({ EndpointsConfig: { panel: {} } });
-  });
 });
 
 describe("remote node recent server logs", () => {

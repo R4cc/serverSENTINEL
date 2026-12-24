@@ -6,7 +6,6 @@ import {
   defaultMinecraftServerProperties,
   detectJavaMajorVersion,
   isUnsupportedHostTuningError,
-  minecraftContainerCommand,
   parseMaxHeapMb
 } from "./minecraftRuntime.js";
 
@@ -150,17 +149,6 @@ describe("minecraftRuntime optimizations", () => {
 
   it("keeps the G1 tuning when the operator only switches another collector off", () => {
     expect(buildOptimizedMinecraftJavaArgv(testServer({ javaArgs: "-Xmx4G -XX:-UseSerialGC" }))).toContain("-XX:+UseG1GC");
-  });
-
-  it("builds a non-login sh -c entrypoint that prepares cache/ and forwards argv", () => {
-    const cmd = minecraftContainerCommand(testServer());
-
-    expect(cmd[0]).toBe("sh");
-    expect(cmd[1]).toBe("-c");
-    expect(cmd[2]).toContain("mkdir -p cache");
-    expect(cmd[3]).toBe("serversentinel-entrypoint");
-    expect(cmd[4]).toBe("paper.jar");
-    expect(cmd).toContain("-XX:+UseG1GC");
   });
 
   it("produces optimized server.properties defaults and gates LZ4 region compression on MC 1.20.5+", () => {

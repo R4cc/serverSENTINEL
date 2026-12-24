@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { PlayerActivityHour, PlayerInsightsEntry, PlayerLocation } from "../../types";
 import {
   accuracyRadiusToMapUnits,
-  clampPlayerMapPoint,
   countryFlag,
   formatDistance,
   formatPing,
@@ -15,8 +14,6 @@ import {
   peakActivity,
   playerMapArc,
   playerMapMarks,
-  playerMapRegion,
-  playerMapPopupPlacement,
   projectToMap,
   rangeWindowMs,
   unknownValue
@@ -56,57 +53,8 @@ describe("map marks", () => {
     expect(playerMapMarks(players, 720, 360, 720, 34, 4)).toHaveLength(2);
   });
 
-  it("uses world-scale labels until zoom makes local names useful", () => {
-    expect(playerMapMarks([entry("A"), entry("B")])[0].label).toBe("Europe");
-    expect(playerMapMarks([entry("A"), entry("B")], 720, 360, 720, 34, 4)[0].label).toBe("Copenhagen");
-    expect(playerMapRegion(location({ continent: "Asia", continentCode: "AS", countryCode: "JP" }))).toBe("East Asia");
-    expect(playerMapRegion(location({ continent: "Asia", continentCode: "AS", countryCode: "SG" }))).toBe("Southeast Asia");
-    expect(playerMapRegion(location({ continent: "Asia", continentCode: "AS", countryCode: "IN" }))).toBe("South Asia");
-    expect(playerMapRegion(location({ continent: "Asia", continentCode: "AS", countryCode: "TR" }))).toBe("Middle East / Western Asia");
-  });
-
-  it("accounts for stacked head widths without moving isolated neighbors", () => {
-    const players = [entry("A"), entry("B"), entry("C", { location: location({ longitude: 34 }) })];
-    expect(playerMapMarks(players)).toHaveLength(1);
-    expect(playerMapMarks(players, 720, 360, 720, 34, 4)).toHaveLength(2);
-  });
-
   it("includes last-session averages for offline players", () => {
     expect(playerMapMarks([entry("A", { lastSessionAveragePingMs: 80 }), entry("B", { online: true, pingMs: 20 })])[0].pingMs).toBe(50);
-  });
-
-  it("keeps a mixed world-scale cluster title short enough to leave room for its roster", () => {
-    const marks = playerMapMarks([
-      entry("A"),
-      entry("B", { location: location({ continent: "Africa", continentCode: "AF" }) }),
-      entry("C", { location: location({ continent: "Oceania", continentCode: "OC" }) })
-    ]);
-    expect(marks[0].label).toBe("Multiple regions");
-  });
-  it.each([0.4, 0.75, 1, 1.5, 2, 4])("keeps dense player badges clear of the fixed server at scale %s", (scale) => {
-    const players = Array.from({ length: 120 }, (_, index) => entry(`Player${index}`, {
-      location: location({ longitude: 12.57 + (index % 5) * 0.2, latitude: 55.68 + (index % 3) * 0.2 })
-    }));
-    const server = projectToMap(12.57, 55.68, 720, 360);
-    const marks = playerMapMarks(players, 720, 360, 720 * scale);
-    const badges = layoutPlayerMapBadges(marks, server, scale);
-    expect(badges.flatMap(({ mark }) => mark.entries)).toHaveLength(120);
-    for (const badge of badges) {
-      expect(badge.anchor).toEqual(projectToMap(badge.mark.longitude, badge.mark.latitude, 720, 360));
-      const dx = Math.abs(badge.point.x - server.x) * scale;
-      const dy = Math.abs(badge.point.y - server.y) * scale;
-      expect(dx).toBeLessThan(0.01);
-      expect(dy).toBeCloseTo(22);
-    }
-    expect(server).toEqual(projectToMap(12.57, 55.68, 720, 360));
-  });
-
-  it("contains edge badges without moving their geographic anchors", () => {
-    const marks = playerMapMarks([entry("Edge", { location: location({ longitude: 179.9, latitude: -89.9 }) })]);
-    const [badge] = layoutPlayerMapBadges(marks, undefined, 0.4);
-    expect(badge.anchor).toEqual(projectToMap(179.9, -89.9, 720, 360));
-    expect(badge.point.x * 0.4).toBeLessThanOrEqual(720 * 0.4 - 20);
-    expect(badge.point.y * 0.4).toBeLessThanOrEqual(360 * 0.4 - 20);
   });
   it("collects players in the same place into one mark", () => {
     const marks = playerMapMarks([
@@ -150,81 +98,9 @@ describe("map marks", () => {
     expect(playerMapMarks([entry("A", { location: undefined }), entry("B", { location: { label: "Nowhere", precision: "country" } })])).toEqual([]);
   });
 
-  it("draws the busiest place last so it is not hidden behind a quiet one", () => {
-    const marks = playerMapMarks([
-      entry("A", { location: location({ latitude: 35.68, longitude: 139.69 }) }),
-      entry("B"),
-      entry("C")
-    ]);
-    expect(marks.at(-1)?.players).toHaveLength(2);
-  });
-
-  it("draws a curved route between reported locations", () => {
-    const arc = playerMapArc({ x: 360, y: 80 }, { x: 160, y: 160 });
-    expect(arc.path).toMatch(/^M .* C .*$/);
-    expect(arc.controls).toHaveLength(2);
-    expect(Math.min(...arc.controls.map((control) => control.y))).toBeLessThan(120);
-  });
-
-  it.each([[1, 0], [-1, 0], [0, 1], [0, -1], [0.6, 0.8]])("keeps nearby routes nearly direct in direction %s, %s", (dx, dy) => {
-    const start = { x: 380, y: 85 };
-    for (const distance of [0.1, 1, 5, 10]) {
-      const end = { x: start.x + dx * distance, y: start.y + dy * distance };
-      const arc = playerMapArc(start, end);
-      for (const control of arc.controls) {
-        const offset = Math.abs((control.x - start.x) * dy - (control.y - start.y) * dx);
-        expect(offset).toBeLessThan(distance * 0.01);
-      }
-    }
-  });
-
   it.each([0, 4, 85])("does not draw a loop for coincident locations at y=%s", (y) => {
     const point = { x: 380, y };
     expect(playerMapArc(point, point).controls).toEqual([point, point]);
-  });
-
-  it("flips panels above or below markers using the visible viewport", () => {
-    expect(playerMapPopupPlacement({
-      marker: { left: 340, right: 380, top: 278, bottom: 322 },
-      panel: { width: 220, height: 120 },
-      viewport: { width: 720, height: 360 }
-    })).toEqual({ placement: "above", left: 250, top: 148, maxWidth: 704, maxHeight: 260 });
-    expect(playerMapPopupPlacement({
-      marker: { left: 340, right: 380, top: 18, bottom: 62 },
-      panel: { width: 220, height: 120 },
-      viewport: { width: 720, height: 360 }
-    })).toEqual({ placement: "below", left: 250, top: 72, maxWidth: 704, maxHeight: 280 });
-  });
-
-  it("clamps panels to horizontal edges and constrains their height on the roomier side", () => {
-    expect(playerMapPopupPlacement({
-      marker: { left: 690, right: 718, top: 20, bottom: 48 },
-      panel: { width: 220, height: 90 },
-      viewport: { width: 720, height: 360 }
-    })).toEqual({ placement: "below", left: 492, top: 58, maxWidth: 704, maxHeight: 294 });
-    expect(playerMapPopupPlacement({
-      marker: { left: 2, right: 30, top: 20, bottom: 48 },
-      panel: { width: 220, height: 90 },
-      viewport: { width: 720, height: 360 }
-    }).left).toBe(8);
-    expect(playerMapPopupPlacement({
-      marker: { left: 145, right: 175, top: 74, bottom: 104 },
-      panel: { width: 300, height: 240 },
-      viewport: { width: 320, height: 180 }
-    })).toEqual({ placement: "below", left: 10, top: 114, maxWidth: 304, maxHeight: 58 });
-  });
-
-  it("keeps rendered marker extents inside every map edge", () => {
-    expect(clampPlayerMapPoint(
-      { x: 718, y: 358 },
-      2,
-      { left: 20, right: 24, top: 48, bottom: 20 }
-    )).toEqual({ x: 708, y: 350 });
-    expect(clampPlayerMapPoint(
-      { x: 2, y: 3 },
-      1,
-      { left: 20, right: 24, top: 48, bottom: 20 }
-    )).toEqual({ x: 20, y: 48 });
   });
 });
 

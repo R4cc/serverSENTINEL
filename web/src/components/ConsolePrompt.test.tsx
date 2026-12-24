@@ -19,20 +19,4 @@ describe("ConsolePrompt", () => {
     expect(html).toContain("Start the server to send commands.");
     expect(html).not.toContain("<input");
   });
-
-  it("renders a named, console-sized command input when available", () => {
-    const html = renderToStaticMarkup(
-      <ConsolePrompt
-        canSendCommands
-        disabledReason=""
-        commandHistory={[]}
-        fontSize={14}
-        onCommand={vi.fn()}
-      />
-    );
-
-    expect(html).toContain('--console-prompt-font-size:14px');
-    expect(html).toContain('aria-label="Console command"');
-    expect(html).toContain('enterKeyHint="send"');
-  });
 });

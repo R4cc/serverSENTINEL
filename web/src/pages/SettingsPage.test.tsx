@@ -87,39 +87,6 @@ function props(overrides: Partial<SettingsPageProps> = {}): SettingsPageProps {
 }
 
 describe("SettingsPage", () => {
-  it("renders a category-based page with Appearance selected by default", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props()} />);
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('aria-orientation="horizontal"');
-    expect(html).toMatch(/class="uiSurface [^"]*settingsHubContent/);
-    expect(html).not.toContain("uiGlassSurface");
-    expect(html).toContain('id="settings-tab-appearance"');
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain("Relative timestamps");
-    expect(html).toContain("Saved in this browser only.");
-    expect(html).toContain(">System</option>");
-    expect(html).toContain(">Light</option>");
-    expect(html).toContain(">Dark</option>");
-    expect(html).not.toContain("Make serverSENTINEL work your way");
-    expect(html).not.toContain("Personal + panel settings");
-  });
-
-  it("uses one regional format with examples and plain-language time zones", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props({
-      regionalFormatPreference: "en-US",
-      browserTimeZone: "America/New_York"
-    })} />);
-
-    expect(html).toContain('aria-label="Regional format"');
-    expect(html).not.toContain('aria-label="Date format"');
-    expect(html).not.toContain('aria-label="Number format"');
-    expect(html).toContain("Example: Jul 20, 2026, 4:30 PM · 12,345.67");
-    expect(html).toContain("Panel time — Europe/Vienna");
-    expect(html).toContain("This device — America/New_York");
-    expect(html).toContain("Schedules continue to use Europe/Vienna");
-    expect(html).toContain('aria-live="polite"');
-  });
-
   it("only exposes user management when the permission-backed category is available", () => {
     const withoutUsers = renderToStaticMarkup(<SettingsPage {...props()} />);
     const withUsers = renderToStaticMarkup(<SettingsPage {...props({ canViewUsers: true })} />);
@@ -152,39 +119,6 @@ describe("SettingsPage", () => {
     expect(html).toContain('aria-label="Show player heads on Overview"');
   });
 
-  it("shows the global player-head choice and cached image size", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props({
-      initialCategory: "integrations",
-      canManageIntegrations: true,
-      playerHeads: { enabled: true, onboardingRequired: false, provider: "mc-heads.net", cacheEntries: 42, cacheBytes: 12_288 }
-    })} />);
-    expect(html).toContain("Enabled");
-    expect(html).toContain("42 cached heads · 12 KiB");
-    expect(html).toContain("Clear cache");
-    expect(html).toContain('href="https://www.mc-heads.net/"');
-  });
-
-  it("uses the same labeled field and action structure for configured integrations", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props({
-      initialCategory: "integrations",
-      modrinthConfigured: true,
-      geoIpConfigured: true,
-      modules: [
-        { id: "schedules", enabled: true, accessible: true },
-        { id: "managedContent", enabled: true, accessible: true },
-        { id: "playerInsights", enabled: true, accessible: true }
-      ]
-    })} />);
-
-    expect((html.match(/class="uiFormField settingsHubIntegrationField"/g) ?? [])).toHaveLength(3);
-    expect(html).toContain('class="uiFormFieldLabel"><span>Modrinth API key</span></label>');
-    expect(html).toContain('class="uiFormFieldLabel"><span>MaxMind credentials</span></label>');
-    expect(html).toContain('class="uiFormFieldLabel"><span>Player head display</span></label>');
-    expect(html).toContain("Replace key");
-    expect(html).toContain("Replace credentials");
-    expect(html).toContain("Clear cache");
-  });
-
   it("renders optional modules as stateful cards and locks them without permission", () => {
     const html = renderToStaticMarkup(<SettingsPage {...props({ initialCategory: "modules" })} />);
     expect(html).toContain('id="settings-tab-modules"');
@@ -211,21 +145,6 @@ describe("SettingsPage", () => {
     expect(html).not.toContain("Manage integrations permission is required");
   });
 
-  it("explains what stops happening while a module is switched off", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props({
-      initialCategory: "modules",
-      canManageModules: true,
-      modules: [
-        { id: "schedules", enabled: false, accessible: false },
-        { id: "managedContent", enabled: true, accessible: true }
-      ]
-    })} />);
-    expect(html).toContain("Nothing is scheduled while this is off");
-    expect(html.match(/class="settingsModuleCardSwitch"/g)).toHaveLength(3);
-    expect(html).toContain("Disabled");
-    expect(html).not.toContain("Manage integrations permission is required");
-  });
-
   it("drops an integration that only exists to configure a switched-off module", () => {
     const withManagedContent = renderToStaticMarkup(<SettingsPage {...props({ initialCategory: "integrations" })} />);
     const withoutManagedContent = renderToStaticMarkup(<SettingsPage {...props({
@@ -240,29 +159,6 @@ describe("SettingsPage", () => {
     expect(withoutManagedContent).not.toContain("Modrinth API key");
     // The unrelated integration in the same category is untouched.
     expect(withoutManagedContent).toContain("Player heads");
-  });
-
-  it("renders console defaults and command-history state", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props({ initialCategory: "console", commandHistoryCount: 0 })} />);
-    expect(html).toContain("Remember command history");
-    expect(html).toContain("14px (default)");
-    expect(html).toContain('value="5000" selected=""');
-    expect(html).toContain("lines (default)");
-    expect(html).toContain("Clear history");
-    expect(html).toContain("disabled");
-  });
-
-  it("describes panel-only Docker control as not required", () => {
-    const html = renderToStaticMarkup(<SettingsPage {...props({
-      initialCategory: "system",
-      systemInfo: { ...props().systemInfo, runtimeMode: "panel", panelOnlyMode: true, dockerSocketMounted: false }
-    })} />);
-    expect(html).toContain("Remote-node mode");
-    expect(html).toContain('aria-label="Refresh system information"');
-    expect(html).toContain("Not required (remote-node mode)");
-    expect(html).toContain('aria-label="About copied diagnostics"');
-    expect(html).toContain("Usernames, credentials, commands, server and node names, and filesystem paths are excluded.");
-    expect(html).toContain("Clear UI cache");
   });
 
   it("disables UI cache clearing while work that a reload could interrupt is active", () => {

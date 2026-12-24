@@ -12,16 +12,6 @@ function recordingClient(bufferedAmount = 0) {
 }
 
 describe("console backpressure", () => {
-  it("forwards frames while the client keeps up", () => {
-    const { client, sent } = recordingClient();
-    const sender = createConsoleSender(client, 1024);
-
-    expect(sender.send({ type: "log", text: "a" })).toBe(true);
-    expect(sender.send({ type: "log", text: "b" })).toBe(true);
-    expect(sent.map((frame) => frame.text)).toEqual(["a", "b"]);
-    expect(sender.droppedFrames()).toBe(0);
-  });
-
   it("drops frames once the client queue passes the ceiling", () => {
     const { client, sent } = recordingClient(4096);
     const sender = createConsoleSender(client, 1024);

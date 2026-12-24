@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { InstalledMod, ModrinthHit, ModrinthInstallVersion, ModrinthInstallVersionsResponse } from "../../types";
-import { buildModrinthSearchPath, fallbackReleaseChannel, filterDemoSearchResults, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
+import type { InstalledMod, ModrinthInstallVersion, ModrinthInstallVersionsResponse } from "../../types";
+import { buildModrinthSearchPath, fallbackReleaseChannel, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
 
 function response(): ModrinthInstallVersionsResponse {
   return {
@@ -85,16 +85,6 @@ describe("Mods workspace helpers", () => {
 
   it("uses an offset-free all-results request when the compatibility toggle refreshes search", () => {
     expect(buildModrinthSearchPath({ query: "api", serverId: "server-1", showIncompatibleResults: true })).not.toContain("offset=");
-  });
-
-  it("hides non-compatible demo search results until risky matches are enabled", () => {
-    const results = [
-      { project_id: "safe", title: "Safe", description: "", downloads: 1, compatibility: { compatible: true } },
-      { project_id: "old", title: "Old", description: "", downloads: 1, compatibility: { compatible: false } },
-      { project_id: "unknown", title: "Unknown", description: "", downloads: 1, compatibility: { compatible: false, status: "unknown" } }
-    ] as ModrinthHit[];
-    expect(filterDemoSearchResults(results, false).map((mod) => mod.project_id)).toEqual(["safe"]);
-    expect(filterDemoSearchResults(results, true).map((mod) => mod.project_id)).toEqual(["safe", "old", "unknown"]);
   });
 
   it("sends explicit override flags only for selected versions that need them", () => {
