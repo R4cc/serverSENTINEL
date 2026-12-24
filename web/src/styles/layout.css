@@ -50,7 +50,6 @@
   background: var(--sentinel-accent-soft);
   color: var(--sentinel-accent-strong);
   border-color: color-mix(in srgb, var(--accent) 40%, var(--surface-border));
-  transform: translateY(-1px);
 }
 
 .buttonIcon {
@@ -212,7 +211,7 @@ button .buttonIcon {
 .sideNav button {
   position: relative;
   width: 100%;
-  min-height: calc(var(--sidebar-row-height) * 1.2);
+  min-height: calc(var(--sidebar-row-height) + 6px);
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -295,7 +294,7 @@ button .buttonIcon {
 .sidebarSectionLabel {
   display: block;
   padding: var(--space-3) var(--space-2) var(--space-1);
-  color: color-mix(in srgb, var(--sidebar-foreground-muted) 80%, transparent);
+  color: var(--sidebar-foreground-muted);
   font-size: 11px;
   font-weight: var(--weight-meta);
   line-height: 1.3;
@@ -414,8 +413,7 @@ button .buttonIcon {
   max-height: min(520px, calc(100dvh - 260px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 4px;
+  scrollbar-width: thin;
   border-color: var(--glass-border);
   border-radius: var(--radius-md);
   background: var(--glass-surface-menu);
@@ -500,7 +498,6 @@ button .buttonIcon {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-body);
-  opacity: 0.8;
 }
 
 .accountChip {
@@ -1026,29 +1023,6 @@ button .buttonIcon {
   filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--overlay) 25%, transparent));
 }
 
-.sonnerToast [data-close-button] {
-  top: 50% !important;
-  right: 6px !important;
-  left: auto !important;
-  width: 32px !important;
-  height: 32px !important;
-  border: 0 !important;
-  border-radius: var(--radius-sm) !important;
-  background: transparent !important;
-  color: var(--text-muted) !important;
-  transform: translateY(-50%) !important;
-}
-
-.sonnerToast [data-close-button]:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent) !important;
-  color: var(--text) !important;
-}
-
-.sonnerToast [data-close-button] svg {
-  width: 14px;
-  height: 14px;
-}
-
 .sonnerToast [data-content] {
   flex: 1;
   min-width: 0;
@@ -1152,25 +1126,23 @@ button .buttonIcon {
 .sonnerToast [data-close-button] {
   position: absolute !important;
   left: auto !important;
-  right: 8px !important;
-  top: 8px !important;
+  right: 6px !important;
+  top: 6px !important;
   transform: none !important;
-  
   min-height: unset !important;
-  height: 20px !important;
-  width: 20px !important;
+  height: 28px !important;
+  width: 28px !important;
   padding: 0 !important;
   z-index: 2 !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
   pointer-events: auto !important;
-  
   background: transparent !important;
   border: none !important;
   color: var(--text-muted) !important;
   box-shadow: none !important;
-  border-radius: 50% !important;
+  border-radius: var(--radius-sm) !important;
   transition: background var(--motion-duration-base) var(--motion-ease-standard), color var(--motion-duration-base) var(--motion-ease-standard) !important;
 }
 
@@ -1186,8 +1158,8 @@ button .buttonIcon {
 }
 
 .sonnerToast [data-close-button] svg {
-  width: 10px !important;
-  height: 10px !important;
+  width: 14px !important;
+  height: 14px !important;
   color: currentColor !important;
 }
 
@@ -1812,9 +1784,12 @@ button .buttonIcon {
   background: var(--text-soft);
 }
 
-.serverCommandStatusDot.running,
-.serverCommandStatusDot.starting {
+.serverCommandStatusDot.running {
   background: var(--sentinel-success);
+}
+
+.serverCommandStatusDot.starting {
+  background: var(--sentinel-warning);
 }
 
 .serverCommandStatusDot.stopped,
@@ -1838,12 +1813,11 @@ button .buttonIcon {
 
 .activeServerStrip .runtimeBadge {
   flex: 0 0 auto;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-color: var(--surface-border);
   background: var(--fill-subtle);
   color: var(--text-muted);
   font-size: var(--type-badge-size);
-  font-weight: var(--weight-meta);
   letter-spacing: var(--tracking-ui);
   text-transform: none;
 }
@@ -1925,6 +1899,7 @@ button .buttonIcon {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -2009,9 +1984,9 @@ button .buttonIcon {
 }
 
 .activeServerStrip .refreshStatusButton {
-  width: 40px;
+  width: var(--control-height-default);
   height: var(--control-height-default);
-  min-width: 40px;
+  min-width: var(--control-height-default);
   min-height: var(--control-height-default);
   border-color: var(--control-secondary-edge);
 }
