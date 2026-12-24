@@ -1,4 +1,3 @@
-import type Database from "better-sqlite3";
 import { inferRolePreset, isFullAccessUser, normalizePermissions, rolePresetFromUnknown, ROLE_PRESETS } from "../permissions.js";
 import type { Permission, Session, StoredUser } from "../types.js";
 import { asArray, asObject, optionalString, requiredString } from "./valueValidation.js";
@@ -116,40 +115,24 @@ function userFromRow(row: UserRow): StoredUser {
 }
 
 export class UsersRepository {
-  private listStmt?: Database.Statement<[], UserRow>;
-  private anyUserStmt?: Database.Statement<[]>;
-  private insertSessionStmt?: Database.Statement<[string, string, string]>;
-  private findByIdStmt?: Database.Statement<[string], UserRow>;
-  private findMetaByUsernameStmt?: Database.Statement<[string], { id: string; created_at: string }>;
-  private findMetaByIdStmt?: Database.Statement<[string], { id: string; created_at: string }>;
-  private findDuplicateUsernameStmt?: Database.Statement<[string, string], { id: string }>;
-  private insertUserStmt?: Database.Statement<[string, string, string, string, string, string, string, string]>;
-  private updateUserStmt?: Database.Statement<[string, string, string, string, string, string, string, string]>;
-  private deleteUserStmt?: Database.Statement<[string]>;
-
   constructor(private readonly storage: StorageDatabase) {}
 
   list(): StoredUser[] {
-    this.listStmt ??= this.storage.connection.prepare<[], UserRow>(`
+    return this.storage.sql<[], UserRow>`
       SELECT id, username, password_hash, salt, role_preset, permissions_json,
              created_at, updated_at
       FROM users ORDER BY created_at, id
-    `);
-    return this.listStmt.all().map(userFromRow);
+    `.all().map(userFromRow);
   }
 
   createFirst(user: StoredUser, session: Session) {
     this.storage.transaction(() => {
-      this.anyUserStmt ??= this.storage.connection.prepare("SELECT 1 FROM users LIMIT 1");
-      if (this.anyUserStmt.get()) {
+      if (this.storage.sql<[]>`SELECT 1 FROM users LIMIT 1`.get()) {
         throwHttp(403, "Initial registration is already complete", { code: "PERMISSION_DENIED" });
       }
       this.save(user, false);
       this.assertHasAdmin();
-      this.insertSessionStmt ??= this.storage.connection.prepare<[string, string, string]>(
-        "INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)"
-      );
-      this.insertSessionStmt.run(session.id, session.userId, session.createdAt);
+      this.storage.sql<[string, string, string]>`INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)`.run(session.id, session.userId, session.createdAt);
     });
   }
 
@@ -163,16 +146,10 @@ export class UsersRepository {
   repairSystemUser(value: StoredUser): StoredUser {
     const desired = normalizeStoredUser(value);
     return this.storage.transaction(() => {
-      this.findMetaByUsernameStmt ??= this.storage.connection.prepare<[string], { id: string; created_at: string }>(
-        "SELECT id, created_at FROM users WHERE username = ? COLLATE NOCASE"
-      );
-      const byUsername = this.findMetaByUsernameStmt.get(desired.username);
+      const byUsername = this.storage.sql<[string], { id: string; created_at: string }>`SELECT id, created_at FROM users WHERE username = ? COLLATE NOCASE`.get(desired.username);
       let existing = byUsername;
       if (!existing) {
-        this.findMetaByIdStmt ??= this.storage.connection.prepare<[string], { id: string; created_at: string }>(
-          "SELECT id, created_at FROM users WHERE id = ?"
-        );
-        existing = this.findMetaByIdStmt.get(desired.id);
+        existing = this.storage.sql<[string], { id: string; created_at: string }>`SELECT id, created_at FROM users WHERE id = ?`.get(desired.id);
       }
       const repaired = normalizeStoredUser({
         ...desired,
@@ -204,48 +181,41 @@ export class UsersRepository {
       if (isFullAccessUser(user) && this.list().filter(isFullAccessUser).length <= 1) {
         badUserRequest("At least one admin user is required");
       }
-      this.deleteUserStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM users WHERE id = ?");
-      this.deleteUserStmt.run(id);
+      this.storage.sql<[string]>`DELETE FROM users WHERE id = ?`.run(id);
       userRowCache.delete(id);
       return user;
     });
   }
 
   findById(id: string) {
-    this.findByIdStmt ??= this.storage.connection.prepare<[string], UserRow>(`
+    const row = this.storage.sql<[string], UserRow>`
       SELECT id, username, password_hash, salt, role_preset, permissions_json,
              created_at, updated_at FROM users WHERE id = ?
-    `);
-    const row = this.findByIdStmt.get(id);
+    `.get(id);
     return row ? userFromRow(row) : undefined;
   }
 
   private save(value: StoredUser, update: boolean) {
     const user = normalizeStoredUser(value);
-    this.findDuplicateUsernameStmt ??= this.storage.connection.prepare<[string, string], { id: string }>(
-      "SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?"
-    );
-    const duplicate = this.findDuplicateUsernameStmt.get(user.username, user.id);
+    const duplicate = this.storage.sql<[string, string], { id: string }>`SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?`.get(user.username, user.id);
     if (duplicate) badUserRequest("A user with that username already exists");
     const permissionsJson = JSON.stringify(user.permissions);
     if (update) {
-      this.updateUserStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string, string, string]>(`
+      this.storage.sql<[string, string, string, string, string, string, string, string]>`
         UPDATE users SET username = ?, password_hash = ?, salt = ?, role_preset = ?,
           permissions_json = ?, created_at = ?, updated_at = ?
         WHERE id = ?
-      `);
-      this.updateUserStmt.run(
+      `.run(
         user.username, user.passwordHash, user.salt, user.rolePreset, permissionsJson,
         user.createdAt, user.updatedAt, user.id
       );
     } else {
-      this.insertUserStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string, string, string]>(`
+      this.storage.sql<[string, string, string, string, string, string, string, string]>`
         INSERT INTO users (
           id, username, password_hash, salt, role_preset, permissions_json,
           created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      this.insertUserStmt.run(
+      `.run(
         user.id, user.username, user.passwordHash, user.salt, user.rolePreset, permissionsJson,
         user.createdAt, user.updatedAt
       );

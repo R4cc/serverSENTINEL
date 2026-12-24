@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type Database from "better-sqlite3";
 import type { FileEditLease } from "../types.js";
 import { normalizePublicFilePath } from "../core.js";
 import type { StorageDatabase } from "./database.js";
@@ -55,14 +54,6 @@ class FileLeaseError extends Error {
 }
 
 export class FileEditLeasesRepository {
-  private insertStmt?: Database.Statement<[string, string, string, string, string, string, number, number, number, string]>;
-  private heartbeatStmt?: Database.Statement<[number, number, string]>;
-  private releaseStmt?: Database.Statement<[string]>;
-  private forceReleaseStmt?: Database.Statement<[string, string]>;
-  private pruneExpiredStmt?: Database.Statement<[number]>;
-  private findByIdStmt?: Database.Statement<[string], LeaseRow>;
-  private findByPathStmt?: Database.Statement<[string, string], LeaseRow>;
-
   constructor(private readonly storage: StorageDatabase) {}
 
   acquire(input: { serverId: string; path: string; fileRevision: string; owner: LeaseOwner }, now = Date.now()) {
@@ -79,13 +70,12 @@ export class FileEditLeasesRepository {
       }
       const leaseId = randomUUID();
       const expiresAt = now + fileEditLeaseTimeoutMs;
-      this.insertStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string, number, number, number, string]>(`
+      this.storage.sql<[string, string, string, string, string, string, number, number, number, string]>`
         INSERT INTO file_edit_leases (
           lease_id, server_id, path, user_id, session_id, display_name,
           acquired_at, refreshed_at, expires_at, file_revision
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      this.insertStmt.run(
+      `.run(
         leaseId, input.serverId, path, input.owner.userId, input.owner.sessionId,
         input.owner.displayName, now, now, expiresAt, input.fileRevision
       );
@@ -111,10 +101,7 @@ export class FileEditLeasesRepository {
       const lease = this.findById(leaseId);
       this.assertOwner(lease, owner);
       const expiresAt = now + fileEditLeaseTimeoutMs;
-      this.heartbeatStmt ??= this.storage.connection.prepare<[number, number, string]>(
-        "UPDATE file_edit_leases SET refreshed_at = ?, expires_at = ? WHERE lease_id = ?"
-      );
-      this.heartbeatStmt.run(now, expiresAt, leaseId);
+      this.storage.sql<[number, number, string]>`UPDATE file_edit_leases SET refreshed_at = ?, expires_at = ? WHERE lease_id = ?`.run(now, expiresAt, leaseId);
       return {
         ...lease,
         refreshedAt: new Date(now).toISOString(),
@@ -141,24 +128,19 @@ export class FileEditLeasesRepository {
       const lease = this.findById(leaseId);
       if (!lease) return false;
       this.assertOwner(lease, owner);
-      this.releaseStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM file_edit_leases WHERE lease_id = ?");
-      return this.releaseStmt.run(leaseId).changes > 0;
+      return this.storage.sql<[string]>`DELETE FROM file_edit_leases WHERE lease_id = ?`.run(leaseId).changes > 0;
     });
   }
 
   forceRelease(leaseId: string, serverId: string, now = Date.now()) {
     return this.storage.transaction(() => {
       this.pruneExpired(now);
-      this.forceReleaseStmt ??= this.storage.connection.prepare<[string, string]>(
-        "DELETE FROM file_edit_leases WHERE lease_id = ? AND server_id = ?"
-      );
-      return this.forceReleaseStmt.run(leaseId, serverId).changes > 0;
+      return this.storage.sql<[string, string]>`DELETE FROM file_edit_leases WHERE lease_id = ? AND server_id = ?`.run(leaseId, serverId).changes > 0;
     });
   }
 
   pruneExpired(now = Date.now()) {
-    this.pruneExpiredStmt ??= this.storage.connection.prepare<[number]>("DELETE FROM file_edit_leases WHERE expires_at <= ?");
-    return this.pruneExpiredStmt.run(now).changes;
+    return this.storage.sql<[number]>`DELETE FROM file_edit_leases WHERE expires_at <= ?`.run(now).changes;
   }
 
   findForServer(leaseId: string, serverId: string) {
@@ -167,16 +149,12 @@ export class FileEditLeasesRepository {
   }
 
   private findById(leaseId: string) {
-    this.findByIdStmt ??= this.storage.connection.prepare<[string], LeaseRow>("SELECT * FROM file_edit_leases WHERE lease_id = ?");
-    const row = this.findByIdStmt.get(leaseId);
+    const row = this.storage.sql<[string], LeaseRow>`SELECT * FROM file_edit_leases WHERE lease_id = ?`.get(leaseId);
     return row ? leaseFromRow(row) : undefined;
   }
 
   private findByPath(serverId: string, path: string) {
-    this.findByPathStmt ??= this.storage.connection.prepare<[string, string], LeaseRow>(
-      "SELECT * FROM file_edit_leases WHERE server_id = ? AND path = ?"
-    );
-    const row = this.findByPathStmt.get(serverId, path);
+    const row = this.storage.sql<[string, string], LeaseRow>`SELECT * FROM file_edit_leases WHERE server_id = ? AND path = ?`.get(serverId, path);
     return row ? leaseFromRow(row) : undefined;
   }
 

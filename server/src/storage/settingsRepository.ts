@@ -1,4 +1,3 @@
-import type Database from "better-sqlite3";
 import type { AppSettings } from "../types.js";
 import type { StorageDatabase } from "./database.js";
 
@@ -12,21 +11,16 @@ type SettingsRow = {
 
 export class SettingsRepository {
   private cached: AppSettings | undefined;
-  private getStmt?: Database.Statement<[], SettingsRow>;
-  private setModrinthApiKeyStmt?: Database.Statement<[string | null]>;
-  private setPlayerHeadsEnabledStmt?: Database.Statement<[number]>;
-  private setMaxmindCredentialsStmt?: Database.Statement<[string | null, string | null]>;
 
   constructor(private readonly storage: StorageDatabase) {}
 
   get(): AppSettings {
     if (!this.cached) {
-      this.getStmt ??= this.storage.connection.prepare<[], SettingsRow>(`
+      const row = this.storage.sql<[], SettingsRow>`
         SELECT modrinth_api_key, player_heads_enabled, player_heads_onboarding_completed,
           maxmind_account_id, maxmind_license_key
         FROM app_settings WHERE id = 1
-      `);
-      const row = this.getStmt.get();
+      `.get();
       this.cached = {
         modrinthApiKey: row?.modrinth_api_key?.trim() || undefined,
         playerHeadsEnabled: row?.player_heads_enabled === 1,
@@ -41,11 +35,10 @@ export class SettingsRepository {
   setModrinthApiKey(value: string) {
     const modrinthApiKey = value.trim();
     try {
-      this.setModrinthApiKeyStmt ??= this.storage.connection.prepare<[string | null]>(`
+      this.storage.sql<[string | null]>`
         INSERT INTO app_settings (id, modrinth_api_key) VALUES (1, ?)
         ON CONFLICT(id) DO UPDATE SET modrinth_api_key = excluded.modrinth_api_key
-      `);
-      this.setModrinthApiKeyStmt.run(modrinthApiKey || null);
+      `.run(modrinthApiKey || null);
     } finally {
       this.cached = undefined;
     }
@@ -53,13 +46,12 @@ export class SettingsRepository {
 
   setPlayerHeadsEnabled(enabled: boolean) {
     try {
-      this.setPlayerHeadsEnabledStmt ??= this.storage.connection.prepare<[number]>(`
+      this.storage.sql<[number]>`
         INSERT INTO app_settings (id, player_heads_enabled, player_heads_onboarding_completed) VALUES (1, ?, 1)
         ON CONFLICT(id) DO UPDATE SET
           player_heads_enabled = excluded.player_heads_enabled,
           player_heads_onboarding_completed = 1
-      `);
-      this.setPlayerHeadsEnabledStmt.run(enabled ? 1 : 0);
+      `.run(enabled ? 1 : 0);
     } finally {
       this.cached = undefined;
     }
@@ -69,13 +61,12 @@ export class SettingsRepository {
     const account = accountId.trim();
     const license = licenseKey.trim();
     try {
-      this.setMaxmindCredentialsStmt ??= this.storage.connection.prepare<[string | null, string | null]>(`
+      this.storage.sql<[string | null, string | null]>`
         INSERT INTO app_settings (id, maxmind_account_id, maxmind_license_key) VALUES (1, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           maxmind_account_id = excluded.maxmind_account_id,
           maxmind_license_key = excluded.maxmind_license_key
-      `);
-      this.setMaxmindCredentialsStmt.run(account || null, license || null);
+      `.run(account || null, license || null);
     } finally {
       this.cached = undefined;
     }
