@@ -20,7 +20,7 @@ const dockerHttpAgent = typeof http.Agent === "function"
       keepAlive: true,
       keepAliveMsecs: 15_000,
       maxSockets: 64,
-      maxFreeSockets: 16,
+      maxFreeSockets: 64,
       scheduling: "lifo"
     })
   : undefined;
@@ -89,6 +89,8 @@ async function dockerSocketRequest(
   const payload = options.payload;
   const statuses = okStatuses(expectedStatus);
   const maxBytes = options.maxBytes ?? config.dockerResponseMaxBytes;
+  // A read that started before a change must not answer a caller that asks after it.
+  if (method !== "GET") pendingReads.clear();
   return new Promise<Buffer>((resolveRequest, rejectRequest) => {
     const request = http.request(
       {
@@ -136,7 +138,21 @@ async function dockerSocketRequest(
     request.on("error", rejectRequest);
     if (payload !== undefined) request.write(payload);
     request.end();
+  }).finally(() => { if (method !== "GET") pendingReads.clear(); });
+}
+
+const pendingReads = new Map<string, Promise<Buffer>>();
+
+/** Joins an identical read already on the wire: the collectors inspect every container in the same few milliseconds. */
+function sharedRead(path: string, expectedStatus: number | number[]) {
+  const key = `${expectedStatus} ${path}`;
+  const pending = pendingReads.get(key);
+  if (pending) return pending;
+  const read = dockerSocketRequest("GET", path, expectedStatus).finally(() => {
+    if (pendingReads.get(key) === read) pendingReads.delete(key);
   });
+  pendingReads.set(key, read);
+  return read;
 }
 
 /**
@@ -151,7 +167,10 @@ export async function dockerRequest<T>(
   signal?: AbortSignal,
   timeoutMs?: number
 ): Promise<T> {
-  return dockerJsonBody<T>((await dockerSocketRequest(method, path, expectedStatus, { signal, timeoutMs })).toString("utf8"));
+  const body = method === "GET" && !signal && timeoutMs === undefined
+    ? await sharedRead(path, expectedStatus)
+    : await dockerSocketRequest(method, path, expectedStatus, { signal, timeoutMs });
+  return dockerJsonBody<T>(body.toString("utf8"));
 }
 
 export async function dockerBufferRequest(method: "GET" | "POST", path: string, expectedStatus: number | number[] = 200, timeoutMs = 15000, signal?: AbortSignal, maxBytes?: number) {
