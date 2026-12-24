@@ -458,6 +458,15 @@ describe("file download archives", () => {
     await expect(streamToBuffer(stream)).rejects.toThrow("disconnected during transfer");
   });
 
+  it("archives a file that changed size after planning only where the caller allows it", async () => {
+    const entries = [{ sourcePath: "latest.log", archivePath: "logs/latest.log", type: "file" as const, size: 3 }];
+    const open = async () => Readable.from(Buffer.from("grown log"));
+
+    const archive = await streamToBuffer(createZipArchiveStream(entries, open, { sizesMayChange: true }));
+    expect(archive.includes(Buffer.from("grown log"))).toBe(true);
+    await expect(streamToBuffer(createZipArchiveStream(entries, open))).rejects.toThrow("unexpected number of bytes");
+  });
+
   // A client disconnect destroys only the archive stream; the member being piped stayed open,
   // holding its file handle or remote transfer until the process exited.
   it("destroys the member being streamed when the archive stream is destroyed", async () => {

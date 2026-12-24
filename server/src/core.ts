@@ -247,8 +247,9 @@ export async function openContainedReadStream(target: string): Promise<{ stream:
     throw error;
   }
   // The stream owns the handle and closes it when it ends or is destroyed, so the descriptor is never
-  // reopened by name and never double-closed.
-  return { stream: handle.createReadStream(), size: stats.size, mtime: stats.mtime };
+  // reopened by name and never double-closed. A growing log must not exceed the announced size.
+  const stream = handle.createReadStream(stats.size > 0 ? { start: 0, end: stats.size - 1 } : undefined);
+  return { stream, size: stats.size, mtime: stats.mtime };
 }
 
 export function normalizePublicFilePath(path: string) {

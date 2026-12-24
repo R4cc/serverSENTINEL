@@ -33,9 +33,9 @@ export function safeArchivePath(path: string) {
 
 type ZipArchiveStreamOptions = {
   /**
-   * File downloads stay stored so the archive size is predictable enough to announce up front. An
-   * export is spooled to disk and measured afterwards, so it can afford to deflate -- which matters
-   * a great deal for a world folder of region and NBT data.
+   * File downloads stay stored, which keeps the panel's CPU out of an interactive transfer. An
+   * export is spooled to disk and can afford to deflate -- which matters a great deal for a world
+   * folder of region and NBT data.
    */
   compress?: boolean;
   /**
@@ -43,6 +43,8 @@ type ZipArchiveStreamOptions = {
    * When set, this takes precedence over `compress` so callers can mix stored and compressed members.
    */
   compressionLevel?: number | ((entry: FileArchiveEntry) => number);
+  /** For live servers, whose files may grow between planning and reading. Off, a changed size fails the archive. */
+  sizesMayChange?: boolean;
 };
 
 function compressionOptions(entry: FileArchiveEntry, options: ZipArchiveStreamOptions) {
@@ -90,7 +92,7 @@ export function createZipArchiveStream(
       {
         ...(mtime && !Number.isNaN(mtime.getTime()) ? { mtime } : {}),
         ...compressionOptions(entry, options),
-        size: entry.size
+        ...(options.sizesMayChange ? {} : { size: entry.size })
       },
       (callback) => {
         openStream(entry)
