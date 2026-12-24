@@ -51,7 +51,7 @@
 .fileFilterBar .uiSearchField { width: 100%; }
 .filesPage .fileNameText { display: grid; min-width: 0; text-align: left; }
 .fileNameText > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fileCompactMetadata { display: none; color: var(--text-muted); font-size: 11px; font-weight: normal; }
+.fileCompactMetadata { display: none; color: var(--text-muted); font-size: var(--type-meta-size); font-weight: normal; }
 
 @media (max-width: 720px) {
   .fileCompactMetadata { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -218,7 +218,6 @@
 
 .filesPage .fileTableRow {
   cursor: default;
-  border-radius: var(--radius-sm);
 }
 
 @container (max-width: 1100px) {
@@ -289,6 +288,7 @@
 .filesPage .fileModifiedCell,
 .filesPage .fileTypeCell,
 .filesPage .fileSizeCell {
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -320,6 +320,7 @@
 
 .filesPage .fileDetailsContent dl div {
   grid-template-columns: 88px minmax(0, 1fr);
+  align-items: baseline;
   padding-block: 9px;
   border-bottom: var(--border-subtle) solid var(--border-row);
 }
@@ -429,31 +430,6 @@
     height: auto;
     min-height: 260px;
   }
-}
-
-@media (max-width: 900px) {
-  .filesPage .fileNavBar {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .filesPage .fileToolbar {
-    grid-column: 1 / -1;
-    justify-content: stretch;
-  }
-
-  .filesPage .fileToolbar .uiButton {
-    flex: 1 1 0;
-    justify-content: center;
-  }
-
-  .filesPage .selectionActionBar {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .filesPage .selectionActions {
-    justify-content: flex-end;
-  }
-
 }
 
 @media (max-width: 720px) {
@@ -686,7 +662,10 @@
 
 .filesPage .fileListSurface > .selectionActionBar { background: transparent; }
 .filesPage .fileTableHead { background: var(--glass-surface); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
-.filesPage .fileTableRow { border-radius: var(--radius-sm); background: transparent; }
+.filesPage .fileTableRow { background: transparent; }
+.filesPage .fileTableRow:hover,
+.filesPage .fileTableRow.selected,
+.filesPage .fileTableRow.fileDropTarget { border-radius: var(--radius-sm); }
 .filesPage .fileTableRow:hover { background: var(--fill-subtle); }
 .filesPage .fileTableRow:focus-visible { outline-offset: -2px; }
 .filesPage .fileTableRow.selected { background: var(--sentinel-accent-soft); }
@@ -1028,6 +1007,9 @@
   }
 
   .workspacePage-files .filesPage .fileNavBar .fileToolbar .fileToolbarLabel { display: inline; }
+}
+
+@media (max-width: 900px) {
   .workspacePage-files .filesPage .fileNavBar .fileToolbar .uiButton:last-child .fileToolbarLabel { display: none; }
 }
 
@@ -1038,6 +1020,8 @@
 
 .filesPage .fileBreadcrumbs button,
 .filesPage .fileBreadcrumbs button.active {
+  display: block;
+  max-width: min(180px, 100%);
   min-width: 0;
   border-color: transparent;
   border-radius: var(--radius-sm);
@@ -1246,6 +1230,10 @@
 }
 
 @media (min-width: 721px) {
+  .filesPage .selectionActions:has(> .filePhoneSort:only-child) {
+    display: none;
+  }
+
   .modalBackdrop.fileActionBackdrop {
     align-items: start;
     padding-top: min(18vh, 160px);
