@@ -9,7 +9,7 @@ const bundle = await build({
     import { createRoot } from 'react-dom/client';
     import { useFilesWorkspace } from './web/src/features/files/useFilesWorkspace';
     import { FilesPage } from './web/src/features/files/FilesPage';
-    window.requests = []; window.notifications = [];
+    window.requests = []; window.notifications = []; window.jobs = [];
     const noop = () => {};
     const options = {
       activeServer: { id: 'one' }, activeServerIsDemo: false,
@@ -20,7 +20,8 @@ const bundle = await build({
       runtimeControlsDisabledReason: '', serverRequiresStoppedForMutableConfig: false,
       stoppedServerMutationMessage: '', formatDisplayDate: String,
       notify: (...args) => window.notifications.push(args), setNotice: noop,
-      handleStaleSession: () => false, refreshModsAfterFilesChange: noop, setActiveJobs: noop
+      handleStaleSession: () => false, refreshModsAfterFilesChange: noop, requestConfirmation: async () => true,
+      setActiveJobs: update => { window.jobs = update(window.jobs); }
     };
     function Harness() {
       const workspace = useFilesWorkspace(options);
@@ -142,6 +143,35 @@ try {
   await page.keyboard.press("Tab");
   await contextMenu.waitFor({ state: "detached" });
   assert(await page.evaluate(() => Boolean(document.activeElement?.closest(".fileTableRow"))), "Tab did not continue from the invoking file row");
+  const post = () => page.evaluate(() => window.requests.findLast(r => r.options.method && r.url.endsWith("/file")).options);
+  await action("selectFileEntry", "/alpha.txt");
+  await action("openRenameDialog");
+  await action("setFileActionDialogValue", "renamed.txt");
+  await action("submitFileActionDialog");
+  assert.deepEqual(JSON.parse((await post()).body), { path: "/alpha.txt", name: "renamed.txt" });
+  await finish(await request("/file"), "Rename refused", true);
+  assert.equal(await page.evaluate(() => window.workspace.state.fileActionDialog.error), "Rename refused");
+  await action("closeFileActionDialog");
+
+  await action("loadFiles", "one", "/");
+  await finish(await request("/files?path=%2F"), { ...listing, entries: [...listing.entries, file("world.zip")] });
+  await action("selectFileEntry", "/world.zip");
+  await action("openZipDestinationPicker");
+  await finish(await request("/files?path=%2F"), { path: "/config", entries: [] });
+  assert.equal(await page.evaluate(() => window.workspace.data.zipDestinationListing.path), "/config");
+  await action("confirmZipDestination");
+  assert.equal(await page.evaluate(() => window.workspace.state.fileOperationBusy), "zip-extract");
+  const operation = { id: "zip", type: "file.extract", serverId: "one", status: "running", progress: 40, task: "Extracting", result: { archivePath: "/world.zip" } };
+  await finish(await request("/files/archive/extract"), operation);
+  assert.equal(await page.evaluate(() => window.workspace.state.zipOperationId), "zip");
+  assert.equal(await page.evaluate(() => window.workspace.state.canDeleteSelectedItems), false, "Files can change during extraction");
+  await action("resumeZipOperation", operation);
+  assert.equal(await page.evaluate(() => window.jobs.length), 1);
+  await finish(await request("/api/operations/zip"), { ...operation, status: "succeeded", progress: 100 });
+  assert.equal(await page.evaluate(() => window.jobs[0].finalNotification.text), "ZIP extraction completed.");
+  await finish(await request("/files?path=%2F"), listing);
+  assert.equal(await page.evaluate(() => window.workspace.state.zipOperationId), "");
+  assert.equal(await page.evaluate(() => window.requests.some(r => !r.used && r.url.includes("/api/operations/"))), false, "An operation was followed twice");
   await action("clearFileSelection");
   for (const width of [1440, 768, 390, 320]) {
     for (const theme of ["themeLight", "themeDark"]) {
@@ -162,7 +192,7 @@ try {
   assert.equal(await search.inputValue(), "", "Navigation should reset the folder filter");
   await page.getByText("This folder is empty", { exact: true }).waitFor();
   await page.evaluate(() => window.unmount());
-  console.log("Files workspace passed: filtering, selection, keyboard, preview races, duplicate uploads, and responsive layouts.");
+  console.log("Files workspace passed: filtering, selection, keyboard, preview races, duplicate uploads, renaming, ZIP extraction, and responsive layouts.");
 } finally {
   await browser.close();
 }
