@@ -23,7 +23,7 @@ import { exportOperationResult, exportOperationServerIds } from "../exportArtifa
 import { exportArtifactFilename, exportDownloadStream } from "../importExport.js";
 import { normalizeExportSelection } from "../servers/exportSelection.js";
 import { validateOperationId } from "../http/validation.js";
-import { apiErrorResponse, throwHttp } from "../http/errors.js";
+import { apiErrorResponse, badRequest, operationInProgress, throwHttp } from "../http/errors.js";
 import { isInsideServersDirectory } from "../storage/serverIdentity.js";
 import { services } from "../appServices.js";
 import { isFullAccessUser } from "../permissions.js";
@@ -45,7 +45,7 @@ function importPendingPath(importId: string) {
 
 function validateImportId(value: unknown) {
   const importId = typeof value === "string" ? value.trim() : "";
-  if (!/^[0-9a-f-]{36}$/i.test(importId)) throw new Error("A valid uploaded archive id is required");
+  if (!/^[0-9a-f-]{36}$/i.test(importId)) badRequest("A valid uploaded archive id is required", { code: "VALIDATION_ERROR" });
   return importId;
 }
 
@@ -58,26 +58,20 @@ function optionalExportInventoryId(value: unknown) {
 
 async function resolveUploadedArchive(importId: string) {
   const path = resolve(importStagingPath(importId));
-  if (!isInsideServersDirectory(config.importsDir, path)) {
-    throw new Error("Uploaded archive is not available");
-  }
   try {
     await stat(path);
   } catch {
-    throw new Error("Uploaded archive is no longer available. Upload it again.");
+    throwHttp(404, "Uploaded archive is no longer available. Upload it again.", { code: "IMPORT_NOT_FOUND" });
   }
   return path;
 }
 
 async function resolvePendingUpload(importId: string) {
   const path = resolve(importPendingPath(importId));
-  if (!isInsideServersDirectory(config.importsDir, path)) {
-    throw new Error("Pending import upload is not available");
-  }
   try {
     await stat(path);
   } catch {
-    throw new Error("Pending import upload is no longer available. Start the upload again.");
+    throwHttp(404, "Pending import upload is no longer available. Start the upload again.", { code: "IMPORT_NOT_FOUND" });
   }
   return path;
 }
@@ -91,7 +85,7 @@ function multipartField(part: MultipartFile, name: string) {
 function positiveUploadSize(value: unknown) {
   const size = typeof value === "number" ? value : Number.NaN;
   if (!Number.isSafeInteger(size) || size < 1 || size > config.importMaxExpandedBytes) {
-    throw new Error(`Export archive size must be between 1 byte and ${Math.floor(config.importMaxExpandedBytes / 1024 / 1024 / 1024)} GiB`);
+    badRequest(`Export archive size must be between 1 byte and ${Math.floor(config.importMaxExpandedBytes / 1024 / 1024 / 1024)} GiB`, { code: "PAYLOAD_TOO_LARGE" });
   }
   return size;
 }
@@ -181,7 +175,7 @@ app.get<{ Params: { operationId: string } }>("/api/exports/:operationId/download
   }
   const artifactPath = result?.artifactPath;
   if (!artifactPath || !isInsideServersDirectory(config.exportsDir, artifactPath)) {
-    throw new Error("Export artifact is not available");
+    throwHttp(404, "Export artifact is not available", { code: "EXPORT_NOT_FOUND" });
   }
   try {
     await stat(artifactPath);
@@ -227,7 +221,7 @@ app.post<{ Params: { importId: string } }>("/api/imports/:importId/chunks", impo
   await requireRequestPermission(request, "servers.create");
   const importId = validateImportId(request.params.importId);
   if (activeImportUploads.has(importId)) {
-    throw new Error("Another chunk is already being saved for this import");
+    operationInProgress("Another chunk is already being saved for this import", "IMPORT_UPLOAD_IN_PROGRESS");
   }
   activeImportUploads.add(importId);
   let path: string | undefined;
@@ -235,26 +229,26 @@ app.post<{ Params: { importId: string } }>("/api/imports/:importId/chunks", impo
   try {
     path = await resolvePendingUpload(importId);
     const part = await request.file({ limits: { fileSize: importUploadChunkMaxBytes, files: 1 } });
-    if (!part) throw new Error("An export archive chunk is required");
+    if (!part) badRequest("An export archive chunk is required", { code: "VALIDATION_ERROR" });
     const offset = Number(multipartField(part, "offset"));
     const current = await stat(path);
     startingSize = current.size;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset !== startingSize) {
       part.file.destroy();
-      throw new Error(`Import upload offset ${offset} does not match the saved size ${startingSize}`);
+      throwHttp(409, `Import upload offset ${offset} does not match the saved size ${startingSize}`, { code: "IMPORT_OFFSET_MISMATCH", details: { received: startingSize } });
     }
     if (startingSize >= config.importMaxExpandedBytes) {
       part.file.destroy();
-      throw new Error("Export archive has reached the configured import limit");
+      throwHttp(413, "Export archive has reached the configured import limit", { code: "PAYLOAD_TOO_LARGE" });
     }
     await pipeline(part.file, createWriteStream(path, { flags: "a", mode: 0o600 }));
     const written = await stat(path);
     if (part.file.truncated || written.size > config.importMaxExpandedBytes) {
       await truncate(path, startingSize);
-      throw new Error(`Export archive chunk exceeds the ${Math.floor(importUploadChunkMaxBytes / 1024 / 1024)} MiB chunk limit`);
+      throwHttp(413, `Export archive chunk exceeds the ${Math.floor(importUploadChunkMaxBytes / 1024 / 1024)} MiB chunk limit`, { code: "PAYLOAD_TOO_LARGE" });
     }
     if (written.size === startingSize) {
-      throw new Error("Export archive chunk is empty");
+      badRequest("Export archive chunk is empty", { code: "VALIDATION_ERROR" });
     }
     return { received: written.size };
   } catch (error) {
@@ -269,7 +263,7 @@ app.post<{ Body: { size?: unknown }; Params: { importId: string } }>("/api/impor
   await requireRequestPermission(request, "servers.create");
   const importId = validateImportId(request.params.importId);
   if (activeImportUploads.has(importId)) {
-    throw new Error("The final import chunk is still being saved");
+    operationInProgress("The final import chunk is still being saved", "IMPORT_UPLOAD_IN_PROGRESS");
   }
   activeImportUploads.add(importId);
   try {
@@ -277,7 +271,7 @@ app.post<{ Body: { size?: unknown }; Params: { importId: string } }>("/api/impor
     const expectedSize = positiveUploadSize(request.body?.size);
     const written = await stat(path);
     if (written.size !== expectedSize) {
-      throw new Error(`Import upload is incomplete: received ${written.size} of ${expectedSize} bytes`);
+      throwHttp(409, `Import upload is incomplete: received ${written.size} of ${expectedSize} bytes`, { code: "IMPORT_INCOMPLETE" });
     }
     await rename(path, importStagingPath(importId));
     return { importId, size: written.size };
@@ -291,7 +285,7 @@ app.post<{ Body: { size?: unknown }; Params: { importId: string } }>("/api/impor
 app.post("/api/imports/upload", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "servers.create");
   const part = await request.file({ limits: { fileSize: config.importMaxExpandedBytes, files: 1 } });
-  if (!part) throw new Error("An export archive file is required");
+  if (!part) badRequest("An export archive file is required", { code: "VALIDATION_ERROR" });
   const importId = randomUUID();
   const path = importStagingPath(importId);
   await mkdir(config.importsDir, { recursive: true, mode: 0o700 });
@@ -303,7 +297,7 @@ app.post("/api/imports/upload", destructiveRateLimit, async (request) => {
   }
   if (part.file.truncated) {
     await rm(path, { force: true }).catch(() => undefined);
-    throw new Error(`Export archive exceeds the ${Math.floor(config.importMaxExpandedBytes / 1024 / 1024 / 1024)} GiB upload limit`);
+    throwHttp(413, `Export archive exceeds the ${Math.floor(config.importMaxExpandedBytes / 1024 / 1024 / 1024)} GiB upload limit`, { code: "PAYLOAD_TOO_LARGE" });
   }
   const written = await stat(path);
   return { importId, size: written.size };
@@ -341,10 +335,11 @@ app.delete<{ Params: { importId: string } }>("/api/imports/:importId", async (re
   await requireRequestPermission(request, "servers.create");
   const importId = validateImportId(request.params.importId);
   if (activeImportUploads.has(importId)) {
-    throw new Error("Import upload is still being saved");
+    operationInProgress("Import upload is still being saved", "IMPORT_UPLOAD_IN_PROGRESS");
   }
   await Promise.all([
-    rm(importStagingPath(importId), { force: true }),
+    // A running restore reopens its archive by path and removes it once it settles.
+    appliedImports.has(importId) ? undefined : rm(importStagingPath(importId), { force: true }),
     rm(importPendingPath(importId), { force: true })
   ]);
   return { ok: true };

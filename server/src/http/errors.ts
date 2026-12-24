@@ -52,6 +52,7 @@ export function stableErrorCode(error: unknown, statusCode: number) {
   const explicitCode = error instanceof Error && "code" in error && typeof (error as HttpError).code === "string"
     ? (error as HttpError).code
     : undefined;
+  if (explicitCode === "ENOENT") return "NOT_FOUND";
   if (explicitCode) return toStableErrorCode(explicitCode);
 
   const message = error instanceof Error ? error.message : String(error);

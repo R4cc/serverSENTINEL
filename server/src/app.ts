@@ -83,7 +83,8 @@ import { PlayerHeadService } from "./playerHeadService.js";
 import { OperationService } from "./operations/operationService.js";
 import { ExportArtifactMaintenance } from "./exportArtifactMaintenance.js";
 import { ExportCoordinator } from "./exportCoordinator.js";
-import { errorStatusCode, publicApiError, throwHttp } from "./http/errors.js";
+import { badRequest, errorStatusCode, publicApiError, throwHttp } from "./http/errors.js";
+import { requestRoute } from "./http/requestRoute.js";
 import { authRateLimit, destructiveRateLimit, globalRateLimit } from "./http/rateLimits.js";
 import { registerConditionalApiGet } from "./http/conditionalGet.js";
 import { registerResponseCompression } from "./http/responseCompression.js";
@@ -107,6 +108,15 @@ const operationRetentionMs = 30 * 24 * 60 * 60 * 1000;
 const operationRetentionMaxRows = 1_000;
 const exportMaintenanceIntervalMs = 15 * 60 * 1000;
 const readOnlyHttpMethods = new Set(["GET", "HEAD", "OPTIONS"]);
+// Loaded by `<img>` or a download link, which cannot set a header; each route checks its own permission.
+const headerExemptRoutes = new Set([
+  "/api/servers/:id/mods/icon",
+  "/api/modrinth/icon",
+  "/api/servers/:id/player-head/:name",
+  "/api/exports/:operationId/download",
+  "/api/servers/:id/file/download",
+  "/api/servers/:id/files/download/archive/:token"
+]);
 
 let activeAppReservation: symbol | undefined;
 
@@ -156,7 +166,7 @@ app.setErrorHandler((error, request, reply) => {
   reply.code(statusCode).send(publicApiError(error, statusCode));
 });
 app.addHook("onResponse", (request, reply, done) => {
-  if (request.raw.url?.startsWith("/api/") && request.headers.upgrade?.toLowerCase() !== "websocket") {
+  if (requestRoute(request).startsWith("/api/") && request.headers.upgrade?.toLowerCase() !== "websocket") {
     logInfo({
       ...routeLogFields(request, reply.statusCode),
       action: "api_request",
@@ -314,47 +324,40 @@ await app.register(websocket, {
 registerConditionalApiGet(app);
 await registerResponseCompression(app);
 
-app.addHook("onRequest", async (request, reply) => {
-  if (request.url.startsWith("/ws/")) {
+app.addHook("onRequest", async (request) => {
+  const route = requestRoute(request);
+  if (route.startsWith("/ws/")) {
     assertSameOriginRequest(request, config.trustProxy, true);
     return;
   }
-  if (request.method === "GET" && !request.url.startsWith("/api/")) {
-    return;
+  if (!route.startsWith("/api/") || route === "/api/nodes/connect") return;
+  if (request.method === "GET" && headerExemptRoutes.has(route)) return;
+  if (!readOnlyHttpMethods.has(request.method)) assertSameOriginRequest(request, config.trustProxy);
+  if (request.headers["x-requested-with"] !== "XMLHttpRequest") {
+    throwHttp(400, "CSRF protection: missing or invalid X-Requested-With header", { code: "CSRF_REJECTED" });
   }
-  // Mod icons are loaded by <img>, which cannot send the header. Anchored, so a GET to any other
-  // route that merely mentions "/mods/icon" in its query string is not exempted with it.
-  if (request.method === "GET" && /^\/api\/servers\/[^/?]+\/mods\/icon(?:\?|$)/.test(request.url)) {
-    return;
+});
+
+// Must stay `onRequest`: later hooks run after the body of an anonymous request has been parsed.
+app.addHook("onRequest", async (request) => {
+  const route = requestRoute(request);
+  // Websocket routes are gated too. Scoping this to `/api/` left `/ws/console` outside it, and the
+  // demo account holds every permission, so demo mode streamed a real server's live console while
+  // `/api/app` was busy hiding that the server existed at all.
+  const isApiRequest = route.startsWith("/api/");
+  if (!isApiRequest && !route.startsWith("/ws/")) return;
+  if (route.startsWith("/api/auth/") || route === "/api/nodes/connect") return;
+  if (await isDemoModeRequest(request)) {
+    if (request.method === "GET" && (route === "/api/app" || route.startsWith("/api/runtime/"))) return;
+    throwHttp(403, "Demo mode is active. Disable demo mode before managing real servers.", { code: "DEMO_MODE_ACTIVE" });
   }
-  if (request.method === "GET" && request.url.startsWith("/api/modrinth/icon")) {
-    return;
-  }
-  if (request.method === "GET" && /^\/api\/servers\/[^/?]+\/player-head\/[^/?]+(?:\?|$)/.test(request.url)) {
-    return;
-  }
-  // Browser-managed downloads cannot set custom headers. Only these read-only attachment
-  // routes are exempt: they still authenticate the SameSite=Strict session cookie and check
-  // export ownership or file-path permissions, including every entry in an archive.
-  if (request.method === "GET" && (
-    /^\/api\/exports\/[^/?]+\/download(?:\?|$)/.test(request.url)
-    || /^\/api\/servers\/[^/?]+\/(?:file\/download|files\/download\/archive\/[^/?]+)(?:\?|$)/.test(request.url)
-  )) {
-    return;
-  }
-  if (request.raw.url?.split("?", 1)[0] === "/api/nodes/connect") {
-    return;
-  }
-  if (request.url.startsWith("/api/")) {
-    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
-      assertSameOriginRequest(request, config.trustProxy);
-    }
-    const requestedWith = request.headers["x-requested-with"];
-    if (requestedWith !== "XMLHttpRequest") {
-      reply.code(400);
-      throw new Error("CSRF protection: missing or invalid X-Requested-With header");
-    }
-  }
+  if (isApiRequest) await requireRequestPermission(request);
+});
+
+app.addHook("preValidation", async (request) => {
+  if (!requestRoute(request).startsWith("/api/") || readOnlyHttpMethods.has(request.method)) return;
+  if (request.body === undefined || request.body === null) request.body = {};
+  else if (typeof request.body !== "object" || Array.isArray(request.body)) badRequest("The request body must be a JSON object", { code: "VALIDATION_ERROR" });
 });
 
 // WebSocket endpoints intentionally do not use the JSON API error envelope:
@@ -389,35 +392,6 @@ registerAuthRoutes(app, {
   activeOperationCount: () => services.operationsRepository.countActive(),
   logInfo,
   logWarn
-});
-
-app.addHook("preHandler", async (request) => {
-  const url = request.raw.url ?? "";
-  const path = url.split("?", 1)[0];
-  // Websocket routes are gated too. Scoping this to `/api/` left `/ws/console` outside it, and the
-  // demo account holds every permission, so demo mode streamed a real server's live console while
-  // `/api/app` was busy hiding that the server existed at all.
-  const isApiRequest = url.startsWith("/api/");
-  const isWebsocketRequest = url.startsWith("/ws/");
-  if (!isApiRequest && !isWebsocketRequest) {
-    return;
-  }
-  if (isApiRequest && url.startsWith("/api/auth/")) {
-    return;
-  }
-  if (path === "/api/nodes/connect") {
-    return;
-  }
-  const demoMode = await isDemoModeRequest(request);
-  if (demoMode) {
-    if (request.method === "GET" && (url === "/api/app" || url.startsWith("/api/runtime/"))) {
-      return;
-    }
-    throwHttp(403, "Demo mode is active. Disable demo mode before managing real servers.", { code: "DEMO_MODE_ACTIVE" });
-  }
-  if (isApiRequest) {
-    await requireRequestPermission(request);
-  }
 });
 
 registerAppInfoRoutes(app);

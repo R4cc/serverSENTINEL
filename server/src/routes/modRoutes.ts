@@ -3,12 +3,12 @@ import { modHistoryBackupAvailable, modHistoryRepository, modRevertConflict, mod
 import { hasPermission } from "../permissions.js";
 import { runtimeForServer, services } from "../appServices.js";
 import { durationSince, errorLogFields, logDebug, logError, logInfo } from "../logging.js";
-import { apiErrorResponse, throwHttp } from "../http/errors.js";
+import { apiErrorResponse, badRequest, throwHttp } from "../http/errors.js";
 import { modChangeRateLimit } from "../http/rateLimits.js";
 import { multipartUpload } from "../http/multipart.js";
 import { optionalBoundedInteger, optionalCompatibilityFilter, optionalReleaseChannel, validateModrinthProjectId, validateServerId } from "../http/validation.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
-import { asArray, requiredString } from "../storage/valueValidation.js";
+import { asArray, optionalString, requiredString } from "../storage/valueValidation.js";
 import { safeInstalledModFilename } from "../core.js";
 import { getServer } from "../servers/store.js";
 import { publicInstalledModsResult } from "../servers/publicViews.js";
@@ -105,7 +105,7 @@ app.get<{ Params: { id: string }; Querystring: { filename?: string; v?: string }
     return apiErrorResponse("ICON_NOT_FOUND", "Icon not found");
   }
   reply.header("Content-Type", icon.contentType);
-  reply.header("Cache-Control", "public, max-age=604800, immutable");
+  reply.header("Cache-Control", "private, max-age=604800, immutable");
   return reply.send(icon.stream);
 });
 
@@ -113,7 +113,7 @@ app.get<{ Querystring: { url?: string } }>("/api/modrinth/icon", async (request,
   await requireRequestPermission(request, "mods.view");
   const icon = await fetchModrinthIcon(request.query.url);
   reply.header("Content-Type", icon.contentType);
-  reply.header("Cache-Control", "public, max-age=86400");
+  reply.header("Cache-Control", "private, max-age=86400");
   return reply.send(icon.bytes);
 });
 
@@ -152,7 +152,7 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/mods/upload", modChangeRa
   const server = await getServer(request.params.id);
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
-  if (!request.isMultipart()) throw new Error("Mod and plugin uploads require multipart form data");
+  if (!request.isMultipart()) throwHttp(415, "Mod and plugin uploads require multipart form data", { code: "UNSUPPORTED_MEDIA_TYPE" });
   const uploadRequest = await multipartUpload(request, modFileSizeLimit);
   return withRecordedModMutation(server, user, () => recordOperation({
     type: "mod.upload",
@@ -197,7 +197,7 @@ app.post<{ Params: { id: string }; Body: { filename?: string } }>("/api/servers/
     const mods = modsFromListResult(listed);
     const current = mods.find((mod) => mod.filename === filename);
     const metadata = remoteModMetadata(current?.modrinth);
-    if (!current || !metadata) throw new Error("Installed Modrinth metadata could not be found for that mod");
+    if (!current || !metadata) throwHttp(404, "Installed Modrinth metadata could not be found for that mod", { code: "NOT_FOUND" });
     const health = current.dependencyHealth as { status?: string; missing?: Array<{ projectId?: string; versionId?: string; disabled?: boolean }> } | undefined;
     if (!health || health.status === "unknown") throw new Error("Required dependencies could not be resolved from Modrinth");
     if (health.status === "satisfied" || !health.missing?.length) return { ok: true, installed: [], enabled: [], alreadySatisfied: true };
@@ -309,7 +309,7 @@ app.get<{ Params: { projectId: string }; Querystring: { serverId?: string; chann
 
 app.get<{ Querystring: { query?: string; serverId?: string; channel?: ReleaseChannel; compatibility?: string; offset?: string; limit?: string } }>("/api/modrinth/search", async (request) => {
   await requireRequestPermission(request, "mods.view");
-  const query = request.query.query?.trim();
+  const query = optionalString(request.query.query, "query")?.trim();
   if (!query) {
     return { hits: [], status: "no_project_found" };
   }
@@ -487,7 +487,7 @@ app.post<{ Body: { serverId?: string; filenames?: string[]; channel?: ReleaseCha
     const filenames = request.body.filenames === undefined
       ? undefined
       : asArray(request.body.filenames, "filenames").map((filename) => safeInstalledModFilename(requiredString(filename, "filename")));
-    if (filenames && filenames.length > 100) throw new Error(`A safe update batch is limited to 100 ${managedContentRuntime(server).plural}`);
+    if (filenames && filenames.length > 100) badRequest(`A safe update batch is limited to 100 ${contentPlural}`, { code: "VALIDATION_ERROR" });
     const startedAt = Date.now();
     const plan = await buildModUpdatePlan(server, { forceRefresh: true, channel });
     const result = await executeSafeUpdatePlan(plan, filenames, (entry) => updateModrinthMod(server, { filename: entry.filename, channel }));

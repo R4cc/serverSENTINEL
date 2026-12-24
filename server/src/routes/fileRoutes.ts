@@ -4,7 +4,8 @@ import { stat } from "node:fs/promises";
 import { runtimeForServer, services } from "../appServices.js";
 
 import { destructiveRateLimit } from "../http/rateLimits.js";
-import { throwHttp } from "../http/errors.js";
+import { badRequest, operationInProgress, throwHttp } from "../http/errors.js";
+import { attachmentDisposition } from "../http/contentDisposition.js";
 
 import { multipartUpload } from "../http/multipart.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
@@ -39,8 +40,8 @@ app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/server
 
 async function resolveZipArchive(runtime: NodeRuntime, server: ManagedServer, path?: string) {
   const target = await runtime.resolveExistingPath(server, path ?? "");
-  if (!/\.zip$/i.test(basename(target))) throw new Error("Only .zip archives can be opened");
-  if (server.nodeId === localNodeId && !(await stat(target)).isFile()) throw new Error("Archive path is not a file");
+  if (!/\.zip$/i.test(basename(target))) badRequest("Only .zip archives can be opened", { code: "UNSUPPORTED_FILE_TYPE" });
+  if (server.nodeId === localNodeId && !(await stat(target)).isFile()) badRequest("Archive path is not a file", { code: "VALIDATION_ERROR" });
   return target;
 }
 
@@ -56,7 +57,7 @@ async function resolveArchiveDestination(runtime: NodeRuntime, server: ManagedSe
 
 function requireNoRunningFileExtraction(serverId: string) {
   const running = services.operationsRepository.listActive(serverId).some((operation) => operation.type === "file.extract");
-  if (running) throw new Error("File mutations are unavailable while ZIP extraction is running");
+  if (running) operationInProgress("File mutations are unavailable while ZIP extraction is running", "FILE_EXTRACTION_IN_PROGRESS");
 }
 
 async function requireRelocationPermissions(
@@ -118,9 +119,9 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
   await requireFilePathPermission(request, runtime, server, archive, "files.view");
   const destination = await resolveArchiveDestination(runtime, server, request.body.destinationPath);
   const conflictPolicy = request.body.conflictPolicy;
-  if (conflictPolicy !== "replace" && conflictPolicy !== "skip") throw new Error("conflictPolicy must be replace or skip");
+  if (conflictPolicy !== "replace" && conflictPolicy !== "skip") badRequest("conflictPolicy must be replace or skip", { code: "VALIDATION_ERROR" });
   const alreadyRunning = services.operationsRepository.listActive(server.id).some((operation) => operation.type === "file.extract");
-  if (alreadyRunning) throw new Error("Another ZIP extraction is already running for this server");
+  if (alreadyRunning) operationInProgress("Another ZIP extraction is already running for this server", "FILE_EXTRACTION_IN_PROGRESS");
   const user = await requireRequestPermission(request);
   const lease = serverMutations.acquire(server.id);
   try {
@@ -145,7 +146,7 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
       let touchesServerSettings: boolean;
       try {
         const plan = await runtime.planArchiveExtraction(server, archive, destination);
-        if (plan.blocked.length) throw new Error(`Extraction is blocked by ${plan.blocked[0].path}`);
+        if (plan.blocked.length) throwHttp(409, `Extraction is blocked by ${plan.blocked[0].path}`, { code: "EXTRACTION_BLOCKED" });
         ({ touchesMods, touchesServerSettings } = await requireArchiveExtractionPermissions(request, server, runtime, destination, plan));
       } catch (error) {
         // The claim must not outlive a refusal, or the server is left unable to accept file mutations.
@@ -182,12 +183,12 @@ app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/server
   const target = await runtime.resolveExistingPath(server, request.query.path ?? "");
   await requireFilePathPermission(request, runtime, server, target, "files.download");
   const selection = await downloadSelection(runtime, server, target);
-  if (selection.type !== "file") throw new Error("Only files can be downloaded");
+  if (selection.type !== "file") badRequest("Only files can be downloaded", { code: "VALIDATION_ERROR" });
   const download = await runtime.downloadFile(server, target);
   return reply
     .header("Content-Type", "application/octet-stream")
     .header("Content-Length", download.size)
-    .header("Content-Disposition", `attachment; filename="${encodeURIComponent(download.filename)}"`)
+    .header("Content-Disposition", attachmentDisposition(download.filename))
     .send(download.stream);
 });
 
@@ -195,12 +196,12 @@ app.post<{ Params: { id: string }; Body: { paths?: unknown } }>("/api/servers/:i
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
   const rawPaths = Array.isArray(request.body.paths) ? request.body.paths : [];
-  if (rawPaths.length < 1) throw new Error("At least one file or folder path is required");
-  if (rawPaths.length > 200) throw new Error("A download selection is limited to 200 items");
+  if (rawPaths.length < 1) badRequest("At least one file or folder path is required", { code: "VALIDATION_ERROR" });
+  if (rawPaths.length > 200) badRequest("A download selection is limited to 200 items", { code: "VALIDATION_ERROR" });
 
   const selections: DownloadSelection[] = [];
   for (const rawPath of rawPaths) {
-    if (typeof rawPath !== "string") throw new Error("Download paths must be strings");
+    if (typeof rawPath !== "string") badRequest("Download paths must be strings", { code: "VALIDATION_ERROR" });
     const target = await runtime.resolveExistingPath(server, rawPath);
     await requireFilePathPermission(request, runtime, server, target, "files.download");
     selections.push(await downloadSelection(runtime, server, target));
@@ -238,7 +239,7 @@ app.post<{ Params: { id: string }; Body: { paths?: unknown } }>("/api/servers/:i
 app.get<{ Params: { id: string; token: string } }>("/api/servers/:id/files/download/archive/:token", { compress: false }, async (request, reply) => {
   cleanupArchiveDownloadTokens();
   const token = archiveDownloadTokens.get(request.params.token);
-  if (!token || token.serverId !== request.params.id) throw new Error("Download archive is no longer available");
+  if (!token || token.serverId !== request.params.id) throwHttp(410, "This download has expired. Start it again.", { code: "DOWNLOAD_EXPIRED" });
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
   for (const entry of token.entries) {
@@ -248,7 +249,7 @@ app.get<{ Params: { id: string; token: string } }>("/api/servers/:id/files/downl
   const download = await runtime.downloadArchive(server, token.entries, token.filename);
   return reply
     .header("Content-Type", "application/zip")
-    .header("Content-Disposition", `attachment; filename="${encodeURIComponent(download.filename)}"`)
+    .header("Content-Disposition", attachmentDisposition(download.filename))
     .send(download.stream);
 });
 
@@ -341,14 +342,12 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/files/upload", destructiv
   services.exportCoordinator.assertMutationAllowed(server.id);
   requireNoRunningFileExtraction(server.id);
   const runtime = runtimeForServer(server);
-  if (!request.isMultipart()) throw new Error("File uploads require multipart form data");
+  if (!request.isMultipart()) throwHttp(415, "File uploads require multipart form data", { code: "UNSUPPORTED_MEDIA_TYPE" });
   const uploadRequest = await multipartUpload(request, fileUploadSizeLimit);
   const parent = await runtime.resolveExistingPath(server, uploadRequest.path ?? ".");
   if (server.nodeId === localNodeId) {
     const parentStat = await stat(parent);
-    if (!parentStat.isDirectory()) {
-      throw new Error("Upload path is not a directory");
-    }
+    if (!parentStat.isDirectory()) badRequest("Upload path is not a directory", { code: "VALIDATION_ERROR" });
   }
   const filename = safeFileManagerName(uploadRequest.filename);
   const target = join(parent, filename);
@@ -370,7 +369,7 @@ app.patch<{ Params: { id: string }; Body: { path?: string; name?: string } }>("/
   const runtime = runtimeForServer(server);
   const source = await runtime.resolveExistingPath(server, request.body.path ?? "");
   if (resolve(source) === resolve(server.serverDir)) {
-    throw new Error("Refusing to rename the server root directory");
+    badRequest("Refusing to rename the server root directory", { code: "VALIDATION_ERROR" });
   }
   const targetName = safeFileManagerName(request.body.name);
   const target = await runtime.resolveWritableResolvedPath(server, join(dirname(source), targetName));
@@ -387,7 +386,7 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
   requireNoRunningFileExtraction(server.id);
   const runtime = runtimeForServer(server);
   const source = await runtime.resolveExistingPath(server, request.body.path ?? "");
-  if (resolve(source) === resolve(server.serverDir)) throw new Error("Refusing to move the server root directory");
+  if (resolve(source) === resolve(server.serverDir)) badRequest("Refusing to move the server root directory", { code: "VALIDATION_ERROR" });
   const destination = await runtime.resolveExistingPath(server, request.body.destinationPath ?? ".");
   const targetInput = destination === "." ? basename(source) : `${destination.replace(/[\\/]+$/, "")}/${basename(source)}`;
   const target = await runtime.resolveWritableResolvedPath(server, targetInput);

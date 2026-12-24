@@ -632,7 +632,11 @@ export class StorageDatabase {
 
   close() {
     if (this.connection.open) {
-      this.connection.pragma("optimize");
+      try {
+        this.connection.pragma("optimize");
+      } catch {
+        // Only refreshes planner statistics; another process holding the write lock makes it throw.
+      }
       this.checkpointWal("PASSIVE");
       this.connection.close();
     }

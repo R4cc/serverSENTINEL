@@ -6,14 +6,15 @@ import { commandRateLimit, destructiveRateLimit, provisionRateLimit, runtimeActi
 import { badRequest, validateRuntimeActionReason } from "../http/validation.js";
 import { apiErrorResponse, throwHttp } from "../http/errors.js";
 import { consoleLogLineLimit } from "../consoleLogs.js";
-import { hasPermission } from "../permissions.js";
+import { optionalString } from "../storage/valueValidation.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { activeScheduledRunsFor } from "../schedules/activeRuns.js";
 import { requireNoActiveModMutation } from "../mods/modService.js";
 import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { assertNodePortsAvailable, normalizeCreateServerPorts } from "../servers/ports.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";
-import { currentSessionUser, requireRequestPermission } from "../auth/sessionService.js";
+import { hasPermission } from "../permissions.js";
+import { currentSessionUser, requireRequestPermission, schedulesVisibleTo } from "../auth/sessionService.js";
 import { watchSocketAuthorization } from "../auth/socketAuthorization.js";
 import { getServer, listManagedServers } from "../servers/store.js";
 import { applyServerSettingsUpdate } from "../servers/serverSettingsUpdate.js";
@@ -49,13 +50,20 @@ function storageByteValue(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+function assertCreateServerInput(input: CreateServerInput) {
+  for (const field of ["nodeId", "displayName", "dockerContainer", "dockerImage", "dockerPorts", "queryPort", "javaArgs", "serverPort"] as const) {
+    if (input[field] !== null) optionalString(input[field], field);
+  }
+}
+
 export function registerServerRoutes(app: FastifyInstance) {
 app.post<{
   Body: CreateServerInput;
 }>("/api/servers", provisionRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "servers.create");
+  assertCreateServerInput(request.body);
   const nodeId = request.body.nodeId?.trim() || (config.runtimeMode === "all-in-one" ? localNodeId : "");
-  if (!nodeId) throw new Error("nodeId is required when serverSENTINEL runs in panel mode");
+  if (!nodeId) badRequest("nodeId is required when serverSENTINEL runs in panel mode", { code: "VALIDATION_ERROR" });
   const existingServers = await listManagedServers();
   const { dockerPorts, queryPort } = normalizeCreateServerPorts(request.body, existingServers, nodeId);
   assertNodePortsAvailable(existingServers, nodeId, dockerPorts);
@@ -77,8 +85,9 @@ app.post<{
 
 app.post<{ Body: CreateServerInput }>("/api/servers/provision", provisionRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "servers.create");
+  assertCreateServerInput(request.body);
   if (!request.body.nodeId && config.runtimeMode === "panel") {
-    throw new Error("nodeId is required when serverSENTINEL runs in panel mode");
+    badRequest("nodeId is required when serverSENTINEL runs in panel mode", { code: "VALIDATION_ERROR" });
   }
   return startProvisionOperation(request.body, user.id);
 });
@@ -143,7 +152,7 @@ app.post<{ Params: { id: string }; Body: { refresh?: boolean } }>("/api/servers/
     const runtimeProfile = runtimeProfileForServer(server);
     const runtimeDefinition = serverRuntimeDefinition(runtimeProfile.runtimeType);
     if (!runtimeDefinition.managedProvisioning) {
-      throw new Error(`${runtimeDefinition.displayName} runtime refresh is not available until its provider is enabled`);
+      throwHttp(409, `${runtimeDefinition.displayName} runtime refresh is not available until its provider is enabled`, { code: "UNSUPPORTED_OPERATION" });
     }
     const refreshed = await serverJarProvider.resolveServerJar({
       runtimeType: runtimeProfile.runtimeType,
@@ -429,7 +438,7 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
         latestRaw.cpuCapacityCores
       ).at(-1)
     : undefined;
-  const scheduleAnnotationsAvailable = hasPermission(user, "schedules.view");
+  const scheduleAnnotationsAvailable = schedulesVisibleTo(user);
   const scheduleResult = scheduleAnnotationsAvailable
     ? timelineScheduleMarkers({
         runs: services.serversRepository.scheduledRunsInRange(server.id, from, to),
@@ -474,7 +483,7 @@ app.get<{ Params: { id: string } }>("/api/servers/:id/events", async (request) =
     timelineEvents: services.timelineEventsRepository.list(server.id, from, now),
     transientEvents: overview.events,
     operations: services.operationsRepository.listRecentRuntimeActions(server.id, new Date(from).toISOString()),
-    scheduledRuns: hasPermission(user, "schedules.view")
+    scheduledRuns: schedulesVisibleTo(user)
       ? services.serversRepository.scheduledRunsInRange(server.id, from, now)
       : []
   });

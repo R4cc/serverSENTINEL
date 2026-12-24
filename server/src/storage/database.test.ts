@@ -57,6 +57,23 @@ describe("SQLite storage", () => {
     expect(columnNames(storage.connection, "player_geo_locations").join(" ")).not.toMatch(/address|ip_/);
   });
 
+  it("closes the connection even while another process holds the write lock", async () => {
+    const path = await temporaryDatabasePath();
+    const storage = openStorageDatabase(path);
+    storage.connection.pragma("busy_timeout = 50");
+    const insert = storage.connection.prepare("INSERT INTO storage_metadata (key, value) VALUES (?, 'x')");
+    storage.transaction(() => { for (let index = 0; index < 2_000; index += 1) insert.run(`key-${index}`); });
+    for (let index = 0; index < 3; index += 1) storage.connection.prepare("SELECT * FROM storage_metadata WHERE key > 'key-5' ORDER BY key").all();
+    const other = new Database(path);
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      expect(() => storage.close()).not.toThrow();
+      expect(storage.connection.open).toBe(false);
+    } finally {
+      other.close();
+    }
+  });
+
   it("opens the current schema idempotently", async () => {
     const path = await temporaryDatabasePath();
     openStorageDatabase(path).close();

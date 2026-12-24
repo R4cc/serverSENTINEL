@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import type { ManagedNode } from "../types.js";
 import { asArray, asObject, optionalString, requiredString } from "./valueValidation.js";
-import { throwHttp } from "../http/errors.js";
+import { conflict, throwHttp } from "../http/errors.js";
 import type { StorageDatabase } from "./database.js";
 import { deleteServerScopedMetadata } from "./serversRepository.js";
 
@@ -135,7 +135,7 @@ export class NodesRepository {
         "SELECT COUNT(*) AS count FROM servers WHERE node_id = ?"
       );
       const serverCount = this.countServersForNodeStmt.get(id)?.count ?? 0;
-      if (serverCount > 0 && !deleteServers) throw new Error("Cannot delete a node while servers are assigned to it");
+      if (serverCount > 0 && !deleteServers) conflict("Cannot delete a node while servers are assigned to it");
       if (deleteServers) {
         this.listServerIdsForNodeStmt ??= this.storage.connection.prepare<[string], string>(
           "SELECT id FROM servers WHERE node_id = ?"
@@ -149,6 +149,7 @@ export class NodesRepository {
       }
       this.deleteNodeStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM nodes WHERE id = ?");
       this.deleteNodeStmt.run(id);
+      for (const prefix of ["node-update-failure:", "node-update-notifications:", "node.startup."]) this.storage.deleteMetadata(`${prefix}${id}`);
       return { node, deletedServers: deleteServers ? serverCount : 0 };
     }));
   }

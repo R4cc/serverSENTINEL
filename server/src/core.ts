@@ -3,6 +3,7 @@ import { lstat, open, realpath, rename, rm, type FileHandle } from "node:fs/prom
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
+import { httpError } from "./http/errors.js";
 
 export type ServerPathScope = {
   serverDir: string;
@@ -26,7 +27,7 @@ function assertPathInside(root: string, target: string, message: string) {
   const normalizedRoot = normalizedPath(root);
   const normalizedTarget = normalizedPath(target);
   if (normalizedTarget !== normalizedRoot && !normalizedTarget.startsWith(normalizedRoot + sep)) {
-    throw new Error(message);
+    throw httpError(400, message, { code: "UNSAFE_PATH" });
   }
 }
 
@@ -40,9 +41,11 @@ export const missingParentMessage = "Parent directory does not exist inside the 
 export const inaccessibleServerRootMessage = "Managed server root directory is not accessible";
 
 function pathSafetyError(message: string, code?: string) {
-  const error = new Error(message) as NodeJS.ErrnoException;
-  if (code) error.code = code;
-  return error;
+  return httpError(code === "ENOENT" ? 404 : code === "EFBIG" ? 413 : 400, message, { code });
+}
+
+function inaccessibleServerRoot() {
+  return Object.assign(new Error(inaccessibleServerRootMessage), { code: "ENOENT" });
 }
 
 function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string) {
@@ -106,13 +109,13 @@ async function realServerDir(server: ServerPathScope) {
     realpath(server.serverDir)
   ]);
   if (linkResult.status === "rejected") {
-    throw pathSafetyError(inaccessibleServerRootMessage, "ENOENT");
+    throw inaccessibleServerRoot();
   }
   if (linkResult.value.isSymbolicLink()) {
     throw pathSafetyError("Managed server root cannot be a symbolic link", "ELOOP");
   }
   if (realResult.status === "rejected") {
-    throw pathSafetyError(inaccessibleServerRootMessage, "ENOENT");
+    throw inaccessibleServerRoot();
   }
   return realResult.value;
 }
@@ -327,7 +330,7 @@ export function normalizePublicFilePath(path: string) {
   }
   if (path === "/") return "/";
   if (path.endsWith("/")) {
-    throw new Error("File path must not have a trailing slash");
+    throw httpError(400, "File path must not have a trailing slash", { code: "VALIDATION_ERROR" });
   }
   const segments = path.slice(1).split("/");
   if (segments.some((segment) => !segment || segment === "." || segment === "..")) {

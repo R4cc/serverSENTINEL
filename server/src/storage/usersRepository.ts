@@ -37,9 +37,9 @@ function badUserRequest(message: string): never {
 /** Permissions added to existing role presets after accounts could already have been stored. */
 const legacyPresetAdditions = ["servers.export", "players.view", "players.manage"] as const satisfies readonly Permission[];
 
-export function validateUsername(username?: string) {
-  const value = username?.trim();
-  if (!value || value.length < 3 || value.length > 32 || !/^[a-zA-Z0-9_.-]+$/.test(value)) {
+export function validateUsername(username?: unknown) {
+  const value = typeof username === "string" ? username.trim() : "";
+  if (value.length < 3 || value.length > 32 || !/^[a-zA-Z0-9_.-]+$/.test(value)) {
     badUserRequest("Username must be 3-32 characters and use letters, numbers, dots, dashes, or underscores");
   }
   return value;

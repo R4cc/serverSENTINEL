@@ -1,5 +1,6 @@
 import * as crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { requestRoute } from "./requestRoute.js";
 
 const jsonContentType = /(?:^|\/|\+)json(?:;|$)/i;
 const sha256OneShot = typeof (crypto as { hash?: unknown }).hash === "function"
@@ -75,8 +76,8 @@ export function registerConditionalApiGet(app: FastifyInstance) {
       done(null, payload);
       return;
     }
-    const url = request.raw.url ?? "";
-    if (!url.startsWith("/api/") || url.startsWith("/api/auth/")) {
+    const route = requestRoute(request);
+    if (!route.startsWith("/api/") || route.startsWith("/api/auth/")) {
       done(null, payload);
       return;
     }

@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { appBuildId, appVersion } from "../buildInfo.js";
 import { destructiveRateLimit, nodeJoinRateLimit } from "../http/rateLimits.js";
 import { optionalNodeDataMount, optionalNodePanelUrl, requireStrictBoolean, validateDockerImageName, validateNodeName } from "../http/validation.js";
-import { apiErrorResponse, operationInProgress, throwHttp } from "../http/errors.js";
+import { apiErrorResponse, badRequest, operationInProgress, throwHttp } from "../http/errors.js";
 import { dockerAvailable, dockerRequest } from "../docker/dockerClient.js";
 import { compareVersionStrings } from "@serversentinel/contracts";
 import { requireRequestPermission } from "../auth/sessionService.js";
@@ -15,7 +15,11 @@ import { activeNodeUpdates, cleanupNodeServerContainers, createJoinToken, hashNo
 import { setNodeUpdateNotificationsEnabled } from "../nodes/nodeUpdateNotifications.js";
 import { clearNodeUpdateFailure, setNodeUpdateFailure } from "../nodes/nodeUpdateStatus.js";
 
+import { optionalString } from "../storage/valueValidation.js";
 import { listManagedServers } from "../servers/store.js";
+import { consoleHub } from "../servers/consoleService.js";
+import { serverLogFields } from "../servers/serverLogFields.js";
+import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { CreateNodeResponse } from "@serversentinel/contracts";
 
@@ -86,7 +90,7 @@ app.post<{ Params: { nodeId: string }; Body: { tokenTtlMinutes?: number; dataMou
   const dataMount = optionalNodeDataMount(request.body.dataMount);
   const updatedNode = services.nodesRepository.updateById(request.params.nodeId, (node) => {
     if (node.isInternal) {
-      throw new Error("Internal node tokens cannot be rotated");
+      badRequest("Internal node tokens cannot be rotated", { code: "VALIDATION_ERROR" });
     }
     return {
       ...node,
@@ -128,17 +132,18 @@ app.put<{ Params: { nodeId: string }; Body: { enabled?: boolean } }>("/api/nodes
 app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:nodeId/update", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
   const body = request.body ?? {};
+  optionalString(body.image, "image");
   const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
   if (!node) nodeNotFound(request.params.nodeId);
   if (node.isInternal) {
-    throw new Error("Internal node cannot be updated from the Nodes page.");
+    badRequest("Internal node cannot be updated from the Nodes page.", { code: "VALIDATION_ERROR" });
   }
   const nodePanelVersionComparison = compareVersionStrings(node.agentVersion, appVersion);
   if (nodePanelVersionComparison === 1) {
-    throw new Error(`Node agent ${node.agentVersion} is newer than this panel (${appVersion}). Update the panel before updating this node image.`);
+    throwHttp(409, `Node agent ${node.agentVersion} is newer than this panel (${appVersion}). Update the panel before updating this node image.`, { code: "NODE_VERSION_CONFLICT" });
   }
   if (node.agentVersion && node.agentVersion !== appVersion && nodePanelVersionComparison === null) {
-    throw new Error(`Node agent version ${node.agentVersion} could not be compared with panel version ${appVersion}. Update the panel and node to matching release versions.`);
+    throwHttp(409, `Node agent version ${node.agentVersion} could not be compared with panel version ${appVersion}. Update the panel and node to matching release versions.`, { code: "NODE_VERSION_CONFLICT" });
   }
   const alreadyCurrent = nodeUpdateAlreadyCurrent(node, body.image);
   if (alreadyCurrent) {
@@ -230,11 +235,11 @@ app.post<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/restart", destructi
   if (!node) nodeNotFound(request.params.nodeId);
   if (node.isInternal) {
     if (!dockerAvailable()) {
-      throw new Error("Docker socket is not mounted on the panel container. Mount the Docker socket to restart the panel container.");
+      throwHttp(409, "Docker socket is not mounted on the panel container. Mount the Docker socket to restart the panel container.", { code: "DOCKER_UNAVAILABLE" });
     }
     const containerId = process.env.HOSTNAME || "";
     if (!containerId) {
-      throw new Error("Could not determine the panel container ID.");
+      throwHttp(409, "Could not determine the panel container ID.", { code: "PANEL_CONTAINER_UNKNOWN" });
     }
     setTimeout(() => {
       void dockerRequest("POST", `/containers/${encodeURIComponent(containerId)}/restart?t=10`, 204).catch((error) => {
@@ -265,7 +270,7 @@ app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/ap
   const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
   if (!node) nodeNotFound(request.params.nodeId);
   if (node.isInternal) {
-    throw new Error("Internal node cannot be deleted");
+    badRequest("Internal node cannot be deleted", { code: "VALIDATION_ERROR" });
   }
   const servers = await listManagedServers();
   const assignedServers = servers.filter((server) => server.nodeId === request.params.nodeId);
@@ -278,7 +283,7 @@ app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/ap
   });
   const cleanupError = nodeServerCleanupError(serverCleanup);
   if (cleanupError && !force) {
-    throw new Error(`${cleanupError} Use force remove only if the node is stale or you will clean up containers manually.`);
+    throwHttp(409, `${cleanupError} Use force remove only if the node is stale or you will clean up containers manually.`, { code: "NODE_CLEANUP_FAILED" });
   }
   const canAttemptSelfRemoval = !cleanupError && nodeAdvertisesCapability(node, "node.remove") && panelNodeConnections.isConnected(node.id);
   let selfRemoval: { ok: boolean; message: string } = canAttemptSelfRemoval
@@ -299,6 +304,13 @@ app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/ap
   }
   const { deletedServers } = services.nodesRepository.deleteWithServers(request.params.nodeId, force || assignedServers.length > 0);
   panelNodeConnections.disconnect(request.params.nodeId);
+  activeNodeUpdates.delete(request.params.nodeId);
+  for (const server of assignedServers) {
+    await removeModHistoryArchives(server).catch((error) => {
+      logWarn({ ...serverLogFields(server), action: "remove_mod_history", ...errorLogFields(error) }, "Mod history cleanup failed; continuing");
+    });
+    consoleHub.dispose(server.id);
+  }
   return { ok: true, deletedServers, selfRemoval, serverCleanup: assignedServers.length ? serverCleanup : undefined };
 });
 
@@ -339,6 +351,8 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
   });
 
   const acceptHello = async (raw: Buffer) => {
+    // A hello can still arrive after the timeout closed the socket; accepting it would burn the join token.
+    if (ws.readyState !== ws.OPEN) return;
     if (helloTimer) clearTimeout(helloTimer);
     if (raw.byteLength > 64 * 1024) {
       reject("Node hello is too large");

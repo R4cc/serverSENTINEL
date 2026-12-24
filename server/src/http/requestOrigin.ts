@@ -24,13 +24,22 @@ function requestHost(request: OriginRequest, trustProxy: boolean) {
 }
 
 function requestProtocol(request: OriginRequest, trustProxy: boolean): "http" | "https" | null {
+  // Traefik reports a websocket upgrade as `ws`/`wss`; the browser's Origin still says http(s).
   const forwardedProtocol = trustProxy
-    ? firstHeaderToken(request.headers["x-forwarded-proto"]).toLowerCase()
+    ? firstHeaderToken(request.headers["x-forwarded-proto"]).toLowerCase().replace(/^ws(s?)$/, "http$1")
     : "";
   if (forwardedProtocol) {
     return forwardedProtocol === "http" || forwardedProtocol === "https" ? forwardedProtocol : null;
   }
   return request.protocol === "https" ? "https" : "http";
+}
+
+function originOf(protocol: string, host: string) {
+  try {
+    return new URL(`${protocol}://${host}`).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 export function sameOriginFailure(request: OriginRequest, trustProxy: boolean, requireOrigin = false) {
@@ -50,12 +59,12 @@ export function sameOriginFailure(request: OriginRequest, trustProxy: boolean, r
     return "invalid request origin";
   }
 
-  if (actualOrigin === `${protocol}://${host}`) return undefined;
+  if (actualOrigin === originOf(protocol, host)) return undefined;
   // A host-preserving TLS terminator (including a default Cloudflare Tunnel
   // route) receives HTTPS from the browser and connects to this listener over
   // HTTP. The raw Host header still provides a trustworthy same-origin match,
   // so forwarded headers are not needed for CSRF validation in this topology.
-  if (!trustProxy && protocol === "http" && actualOrigin === `https://${host}`) {
+  if (!trustProxy && protocol === "http" && actualOrigin === originOf("https", host)) {
     return undefined;
   }
 
@@ -73,7 +82,7 @@ export function requestUsesPublicHttps(request: OriginRequest, trustProxy: boole
   const origin = singleHeaderValue(request.headers.origin);
   if (!origin) return false;
   try {
-    return new URL(origin).origin === `https://${host}`;
+    return new URL(origin).origin === originOf("https", host);
   } catch {
     return false;
   }
