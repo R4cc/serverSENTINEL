@@ -104,7 +104,7 @@ try {
   };
 
   await open(); await edit();
-  const editor = page.getByRole('textbox', { name: 'Edit a.txt', exact: true });
+  const editor = page.getByRole('textbox', { name: 'a.txt contents', exact: true });
   const dialog = page.getByRole('dialog', { name: 'a.txt', exact: true });
   const focused = locator => locator.evaluate(element => element === document.activeElement);
   await page.locator('[data-file-code-editor-measured="true"] .cm-content[aria-readonly="false"]').waitFor();
