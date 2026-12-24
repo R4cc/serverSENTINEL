@@ -902,7 +902,7 @@ export function SchedulePage({
                 {/* One feedback line in every state: the format hint holds the slot until the
                     expression parses, so the section never changes height as it is edited. */}
                 {cronError
-                  ? <span id="schedule-cron-error" className="fieldErrorBubble scheduleCronFeedback" role="tooltip">{cronError}</span>
+                  ? <span id="schedule-cron-error" className="fieldError scheduleCronFeedback">{cronError}</span>
                   : <span id="schedule-cron-description" className="scheduleCronFeedback valid">{cronDescription}</span>}
               </section>
 

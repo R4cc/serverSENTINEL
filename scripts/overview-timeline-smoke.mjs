@@ -26,7 +26,7 @@ function assertNear(actual, expected, tolerance, message) {
 
 async function waitForTimeline(page) {
   const panel = page.locator('.serverTimelinePanel[aria-busy="false"]');
-  await panel.getByRole("heading", { name: "Server Timeline", exact: true }).waitFor();
+  await panel.getByRole("heading", { name: "Server timeline", exact: true }).waitFor();
   await page.waitForFunction(() => {
     const charts = document.querySelectorAll('.serverTimelinePanel[aria-busy="false"] .serverTimelineEChart');
     return charts.length > 0 && [...charts].every((chart) => chart.querySelector("svg"));

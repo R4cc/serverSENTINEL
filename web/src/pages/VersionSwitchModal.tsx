@@ -163,7 +163,8 @@ export function VersionSwitchModal({
         });
       setResult(applied);
       setStep("done");
-      await onSwitched(applied);
+      // The switch is already done: a failed refresh must not send the dialog back to the review.
+      await Promise.resolve(onSwitched(applied)).catch(() => undefined);
     } catch (reason) {
       setError(errorMessage(reason, "The version switch failed. Review the plan and try again."));
       setStep("review");

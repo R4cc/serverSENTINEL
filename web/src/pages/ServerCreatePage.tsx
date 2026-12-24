@@ -50,7 +50,7 @@ export function ManagedServerForm({
   totalMemory?: number;
   provisioning?: boolean;
   disabledReason?: string;
-  /** Blocks only the final Create Server action, so every step can still be reviewed. */
+  /** Blocks only the final Create server action, so every step can still be reviewed. */
   createDisabledReason?: string;
   onRefreshNodes?: () => Promise<void> | void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -64,6 +64,8 @@ export function ManagedServerForm({
   // the visitor tries to continue past it.
   const [displayNameTouched, setDisplayNameTouched] = useState(false);
   const displayNameInputRef = useRef<HTMLInputElement>(null);
+  const wizardCardRef = useRef<HTMLElement>(null);
+  const shownWizardStepRef = useRef(1);
   const [dockerContainer, setDockerContainer] = useState("");
   const [dockerImage, setDockerImage] = useState("");
   const [dockerImageCustomized, setDockerImageCustomized] = useState(false);
@@ -123,7 +125,7 @@ export function ManagedServerForm({
   }, [compatibleRuntimeVersions, runtimeType, showSnapshots]);
   const recommendedRuntime = runtimeOptions.find((version) => version.recommended) || runtimeOptions.find((version) => version.stable !== false) || runtimeOptions[0];
   // 21 stands in until a version is picked; it is what every current release resolves to.
-  const summaryJavaVersion = javaMajorVersionForMinecraft(minecraftVersion) ?? 21;
+  const summaryJavaVersion = Number(dockerImage.match(/:(\d+)/)?.[1]) || (javaMajorVersionForMinecraft(minecraftVersion) ?? 21);
   const runtimeCompatible = runtimeDefinition.managedProvisioning
     && !minecraftVersionsLoading
     && !runtimeVersionsLoading
@@ -218,6 +220,12 @@ export function ManagedServerForm({
       setWizardError("");
     }
   }, [identityReady, placementBlocked, resourcesReady, runtimeCompatible, wizardError]);
+
+  useEffect(() => {
+    if (shownWizardStepRef.current === activeWizardStep) return;
+    shownWizardStepRef.current = activeWizardStep;
+    wizardCardRef.current?.querySelector("h3")?.focus();
+  }, [activeWizardStep]);
 
   function updateDockerImage(value: string) {
     setDockerImageCustomized(true);
@@ -334,12 +342,12 @@ export function ManagedServerForm({
     <form className="createWizardPage" onSubmit={submitWizard}>
       <CreateServerStepper activeStep={activeWizardStep} />
 
-      <section className="createWizardCard">
+      <section className="createWizardCard" ref={wizardCardRef}>
         {wizardError && <Banner tone="error" className="createWizardAlert" title="Check server details" message={wizardError} />}
         {activeWizardStep === 1 ? (
           <>
             <div className="modInstallStepIntro">
-              <h3>Placement & Identity</h3>
+              <h3 tabIndex={-1}>Placement & identity</h3>
             </div>
 
             <div className="createWizardFields">
@@ -371,7 +379,7 @@ export function ManagedServerForm({
                   <Button
                     variant="secondary"
                     iconOnly
-                    className="iconButton nodeRefreshInlineButton"
+                    className="iconButton"
                     onClick={() => void refreshNodeStatus()}
                     disabled={provisioning || refreshingNodes || !onRefreshNodes}
                     aria-label="Refresh node list"
@@ -497,7 +505,7 @@ export function ManagedServerForm({
           />
         )}
         {/* Each step's actions are keyed apart. Reusing one element for step 3's Next and step 4's
-            Create Server turned it into a submit button during its own click, so the browser
+            Create server turned it into a submit button during its own click, so the browser
             submitted the form and the review step was skipped. */}
         <div className="modInstallFooter createWizardFooter" key={`footer-${activeWizardStep}`}>
           {activeWizardStep === 1 ? (
@@ -519,11 +527,11 @@ export function ManagedServerForm({
                 setActiveWizardStep(1);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Placement & Identity</span>
+                <span>Back: Placement & identity</span>
               </Button>
               <span className="modInstallFooterSpacer" />
               <Button onClick={continueFromRuntime} disabled={!runtimeCompatible}>
-                <span>Next: Resources & Network</span>
+                <span>Next: Resources & network</span>
                 <AppIcon name="chevronRight" />
               </Button>
             </>
@@ -543,7 +551,7 @@ export function ManagedServerForm({
                 disabled={!resourcesReady}
                 title={!resourcesReady ? resourcesBlockedReason || "Complete resources and network settings before continuing." : undefined}
               >
-                <span>Next: Review & Create</span>
+                <span>Next: Review & create</span>
                 <AppIcon name="chevronRight" />
               </Button>
             </>
@@ -554,17 +562,17 @@ export function ManagedServerForm({
                 setActiveWizardStep(3);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Resources & Network</span>
+                <span>Back: Resources & network</span>
               </Button>
               <span className="modInstallFooterSpacer" />
               <Button
                 type="submit"
                 disabled={provisioning || Boolean(createDisabledReason)}
                 title={createDisabledReason || undefined}
-                reserveLabel={<><AppIcon name="server" /><span>Create Server</span></>}
+                reserveLabel={<><AppIcon name="server" /><span>Create server</span></>}
               >
                 <AppIcon name="server" />
-                <span>{provisioning ? "Creating…" : "Create Server"}</span>
+                <span>{provisioning ? "Creating…" : "Create server"}</span>
               </Button>
             </>
           )}
@@ -615,7 +623,7 @@ export function RuntimeWizardStep({
   minecraftVersionsLoading?: boolean;
   runtimeVersionsLoading?: boolean;
   showSnapshots: boolean;
-  javaVersion: 17 | 21 | 25;
+  javaVersion: number;
   runtimeCompatible: boolean;
   onRuntimeTypeChange: (value: ServerRuntimeType) => void;
   onMinecraftVersionChange: (value: string) => void;
@@ -625,7 +633,7 @@ export function RuntimeWizardStep({
   return (
     <>
       <div className="modInstallStepIntro">
-        <h3>Runtime</h3>
+        <h3 tabIndex={-1}>Runtime</h3>
       </div>
 
       <div className="createWizardFields runtimeWizardFields">
@@ -755,14 +763,13 @@ function RuntimeSummary({
   runtimeDefinition: ServerRuntimeDefinition;
   minecraftVersion: string;
   runtimeVersion: string;
-  javaVersion: 17 | 21 | 25;
+  javaVersion: number;
   runtimeCompatible: boolean;
 }) {
   return (
     <section className="runtimeSummaryCard" aria-labelledby="runtime-summary-title">
       <div className="runtimeSummaryHeader">
         <strong id="runtime-summary-title">Runtime summary</strong>
-        <span>Review your selected runtime details.</span>
       </div>
       <div className="runtimeSummaryGrid">
         <RuntimeSummaryItem label="Minecraft version" value={minecraftVersion || "Choose version"} icon="grass" />
@@ -892,7 +899,7 @@ function ResourcesNetworkWizardStep({
   return (
     <>
       <div className="modInstallStepIntro">
-        <h3>Resources & Network</h3>
+        <h3 tabIndex={-1}>Resources & network</h3>
       </div>
 
       <div className="createWizardFields resourcesWizardFields">
@@ -1042,7 +1049,7 @@ function ResourcesNetworkWizardStep({
               </label>
 
               <label className="advancedResourceField" htmlFor="create-docker-image">
-                <span>Docker runtime image</span>
+                <span>Docker image</span>
                 <select
                   id="create-docker-image"
                   value={dockerImage}
@@ -1055,7 +1062,7 @@ function ResourcesNetworkWizardStep({
               </label>
 
               <label className="advancedResourceField" htmlFor="create-server-jar">
-                <span>Server jar filename</span>
+                <span>Server JAR filename</span>
                 <input
                   id="create-server-jar"
                   type="text"
@@ -1123,10 +1130,11 @@ function ProtocolInput({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={invalid}
+          aria-describedby={error ? `${id}-error` : undefined}
         />
         <strong>{protocol}</strong>
       </span>
-      {error && <span className="fieldErrorBubble" role="tooltip">{error}</span>}
+      {error && <span id={`${id}-error`} className="fieldError" role="alert">{error}</span>}
     </div>
   );
 }
@@ -1220,7 +1228,7 @@ function AdditionalPortBindingsPanel({
               </div>
             ))}
           </div>
-          {bindings.length === 0 && <EmptyState compact title="No additional ports have been added." />}
+          {bindings.length === 0 && <EmptyState compact title="No additional ports" />}
           {!valid && bindings.length > 0 && <span className="fieldError">Each additional binding needs unique, valid host and container ports that do not reuse the server port, Query port, or another port on this node.</span>}
           <Button variant="secondary" className="addPortBindingButton" onClick={onAdd}>
             <AppIcon name="plus" />
@@ -1265,7 +1273,7 @@ function ReviewCreateWizardStep({
   javaArgs: string;
   minecraftVersion: string;
   runtimeVersion: string;
-  javaVersion: 17 | 21 | 25;
+  javaVersion: number;
   minimumHeapGb: number;
   maximumHeapGb: number;
   serverPort: string;
@@ -1279,11 +1287,11 @@ function ReviewCreateWizardStep({
   return (
     <>
       <div className="modInstallStepIntro">
-        <h3>Review & Create</h3>
+        <h3 tabIndex={-1}>Review & create</h3>
       </div>
 
       <div className="createWizardFields reviewWizardFields">
-        <ReviewSummaryCard title="Placement & Identity" onEdit={() => onEditStep(1)}>
+        <ReviewSummaryCard title="Placement & identity" onEdit={() => onEditStep(1)}>
           <ReviewSummaryItem label="Node" value={nodeDisplayName(node)} icon="node" />
           <ReviewSummaryItem label="Node status" value={nodeStatusTextLabel(node)} tone={node?.status === "online" ? "ok" : "warning"} />
           <ReviewSummaryItem label="Display name" value={displayName || "Missing"} />
@@ -1299,7 +1307,7 @@ function ReviewCreateWizardStep({
           <ReviewSummaryItem label="Server JAR filename" value={serverJar || runtimeDefinition.serverJarFilename} />
         </ReviewSummaryCard>
 
-        <ReviewSummaryCard title="Resources & Network" onEdit={() => onEditStep(3)}>
+        <ReviewSummaryCard title="Resources & network" onEdit={() => onEditStep(3)}>
           <ReviewSummaryItem label="Minimum heap" value={`${minimumHeapGb} GB`} sublabel="Xms" />
           <ReviewSummaryItem label="Maximum heap" value={`${maximumHeapGb} GB`} sublabel="Xmx" />
           <ReviewSummaryItem label="Java arguments" value={javaArgs || "Default memory args"} />
@@ -1376,10 +1384,10 @@ function ReviewNodeIcon() {
 }
 
 const createWizardSteps = [
-  { title: "Placement & Identity" },
+  { title: "Placement & identity" },
   { title: "Runtime" },
-  { title: "Resources & Network" },
-  { title: "Review & Create" }
+  { title: "Resources & network" },
+  { title: "Review & create" }
 ];
 
 export function CreateServerStepper({ activeStep }: { activeStep: number }) {

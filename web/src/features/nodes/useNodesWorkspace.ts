@@ -384,7 +384,7 @@ export function useNodesWorkspace({
       warning: node.isInternal
         ? "Your current session will disconnect temporarily while the Panel restarts."
         : "The node will disconnect briefly while its container restarts.",
-      confirmLabel: node.isInternal ? "Restart Panel" : "Restart node",
+      confirmLabel: node.isInternal ? "Restart panel" : "Restart node",
       variant: "primary"
     });
     if (!confirmed || !ownsSelection()) return;

@@ -815,14 +815,9 @@
 }
 
 .modInstallStepIntro h3 {
-  margin: 0 0 var(--space-2);
-  font-size: 20px;
-}
-
-.modInstallStepIntro p {
   margin: 0;
-  color: var(--text-muted);
-  font-weight: var(--weight-strong);
+  outline: none;
+  scroll-margin-top: 96px;
 }
 
 /* The install drawer's version step, standing in for itself while Modrinth answers.

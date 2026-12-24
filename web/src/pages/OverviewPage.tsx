@@ -195,7 +195,7 @@ export function OverviewSummary({
       <MetricTile className="summaryTile" label="Uptime" icon={<Clock />} iconPlacement="leading" value={loading ? <SkeletonBlock className="overviewSummaryValueSkeleton" /> : running ? formatUptime(activity.lastStartedAt, running) : <span className="overviewSummaryTextState">Not running</span>} />
       <MetricTile
         className="summaryTile"
-        label="World Size"
+        label="World size"
         icon={<Globe />}
         iconPlacement="leading"
         value={worldSizeBytes === null
@@ -206,7 +206,7 @@ export function OverviewSummary({
       />
       <MetricTile
         className="summaryTile storageRemainingTile"
-        label="Free Space"
+        label="Free space"
         icon={<HardDrive />}
         iconPlacement="leading"
         tone={storageLow ? "warning" : "neutral"}
@@ -337,7 +337,7 @@ export function ActivePlayersPanel({
   return (
     <OverviewCard
       className="playersPanel overviewOperationsPanel"
-      title="Active Players"
+      title="Active players"
       actions={<StatusBadge tone={countTone}>{countLabel}</StatusBadge>}
       loading={loading}
     >

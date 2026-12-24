@@ -576,7 +576,7 @@ export function FilesPage({
               </label>
               {([
                 ["name", "Name"],
-                ["modifiedAt", "Date Modified"],
+                ["modifiedAt", "Date modified"],
                 ["type", "Type"],
                 ["size", "Size"]
               ] as const).map(([id, label]) => (

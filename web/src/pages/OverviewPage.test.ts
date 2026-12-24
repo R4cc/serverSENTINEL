@@ -108,9 +108,9 @@ describe("overview summary", () => {
     expect(html).toContain("5.2%");
     expect(html).toContain(">Memory<");
     expect(html).toContain("73.4%");
-    expect(html).toContain(">World Size<");
+    expect(html).toContain(">World size<");
     expect(html).toContain("7.39 GiB");
-    expect(html).toContain(">Free Space<");
+    expect(html).toContain(">Free space<");
     expect(html).toContain("8 GiB");
     expect(html).toContain('aria-label="8 GiB remaining, storage almost full"');
     expect(html).toContain("lucide-triangle-alert");

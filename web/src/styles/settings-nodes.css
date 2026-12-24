@@ -579,11 +579,6 @@
   gap: var(--space-2);
 }
 
-.nodeRefreshInlineButton {
-  width: 44px;
-  min-width: 44px;
-}
-
 /* The wizard spans the workspace like every other page, so its edges line up with the page
    title and the Cancel action above it. */
 .createServerPanel {
@@ -1345,21 +1340,6 @@
 
 .protocolInputWrap input[aria-invalid="true"] {
   color: var(--sentinel-danger);
-}
-
-.fieldErrorBubble {
-  width: fit-content;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  border: var(--border-subtle) solid color-mix(in srgb, var(--sentinel-danger) 62%, var(--border));
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface) 80%, var(--sentinel-danger) 20%);
-  color: var(--sentinel-danger);
-  padding: 5px 8px;
-  font-size: 12px;
-  font-weight: var(--weight-meta);
-  line-height: 1.25;
 }
 
 .resourceDisclosure {

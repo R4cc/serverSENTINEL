@@ -221,7 +221,7 @@ export function NodeDetailsDrawer({
   if (actionIds.has("restart")) {
     menuItems.push({
       id: "restart",
-      label: node.isInternal ? "Restart Panel" : "Restart node",
+      label: node.isInternal ? "Restart panel" : "Restart node",
       icon: <AppIcon name="refresh" />,
       onSelect: () => onRestartNode(node),
       disabled: nodeBusy || operation?.phase === "waiting" || (!node.isInternal && node.status !== "online"),
