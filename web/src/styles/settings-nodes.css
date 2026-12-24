@@ -81,13 +81,9 @@
 
 .nodeModalPanel:focus { outline: none; }
 
-.nodeModalHeader,
-.nodeModalBody {
-  padding: var(--space-5);
-}
-
 .nodeModalHeader {
   flex: 0 0 auto;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-row);
 }
 
@@ -98,6 +94,7 @@
   gap: var(--space-5);
   min-height: 0;
   min-width: 0;
+  padding: var(--space-4);
   overflow-y: auto;
 }
 
@@ -109,8 +106,8 @@
 }
 
 .nodeCreateForm > fieldset.nodeModalBody {
-  margin: 0;
-  padding: var(--space-5);
+  gap: var(--space-4);
+  padding: var(--space-4);
 }
 
 .nodeModalTitle {
@@ -142,7 +139,7 @@
   display: grid;
   gap: var(--space-3);
   border-block: 1px solid var(--border-row);
-  padding: var(--space-5) 0;
+  padding: var(--space-4) 0;
 }
 
 .nodeConnectionIntro {
@@ -417,9 +414,6 @@
 
 .addNodeStepLabel {
   color: var(--text);
-  font-size: 11px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
   line-height: 1.25;
   text-align: center;
 }
@@ -430,9 +424,9 @@
 }
 
 .addNodeStep.active .addNodeStepCircle {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--swiss-white);
+  border-color: var(--control-primary-fill);
+  background: var(--control-primary-fill);
+  color: var(--control-primary-text);
 }
 
 .addNodeStep.active .addNodeStepLabel {
@@ -502,10 +496,6 @@
 }
 
 @media (max-width: 720px) {
-  .nodeConnectionSetup {
-    padding: var(--space-4) 0;
-  }
-
   .nodeConnectionIntro,
   .panelAddressSuggestion {
     grid-template-columns: minmax(0, 1fr);
@@ -2221,7 +2211,6 @@
   margin-top: var(--space-2);
   color: var(--text-soft);
   font-size: var(--type-meta-size);
-  text-transform: capitalize;
 }
 
 .nodeManualCommand {
@@ -2362,7 +2351,7 @@
 }
 
 .nodeDrawerFacts dd.ready {
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
 .nodeDrawerFacts dd.limited {
@@ -2567,11 +2556,6 @@
   }
 }
 
-.nodeModalHeader,
-.nodeModalBody {
-  padding: var(--space-4);
-}
-
 @media (max-width: 640px) {
 
   .nodeModalPanel {
@@ -2615,7 +2599,7 @@
   margin-top: 0;
   flex: 0 0 auto;
   border-top: 1px solid var(--border-row);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-4);
 }
 
 @media (max-width: 720px) {
@@ -2627,8 +2611,6 @@
     min-height: 44px;
   }
 
-  .nodeCreateForm > fieldset.nodeModalBody { padding: var(--space-4); }
-  .nodeModalFooter.inline { padding: var(--space-3) var(--space-4); }
   .nodeModalFooter .uiButton, .installTabs .uiButton { min-height: 44px; }
   .installCopyButton.uiButton { width: 44px; min-width: 44px; height: 44px; }
   .nodeCreateForm { flex: 1 1 auto; }
@@ -2667,11 +2649,4 @@
 
 .nodeModalBody {
   background: transparent;
-}
-@media (max-width: 720px) {
-
-  .nodeModalHeader,
-  .nodeModalBody {
-    padding: var(--space-3);
-  }
 }

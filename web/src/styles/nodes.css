@@ -43,8 +43,9 @@
 .nodeServerRowPlayers.unknown { color: var(--text-soft); }
 .nodePlayerIcon svg { width: 13px; height: 13px; }
 .nodeListMore.uiButton { margin: var(--space-2) var(--space-3); }
-.nodeCardFooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-row); background: var(--fill-subtle); }
-.nodeListActions { display: flex; align-items: center; gap: var(--space-2); }
+.nodeServersEmpty.uiEmptyState { border: 0; background: transparent; }
+.nodeCardFooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--border-row); background: var(--fill-subtle); }
+.nodeListActions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
 .nodeUpgradeButton.uiButton { color: var(--sentinel-accent-strong); }
 .nodeUpdateNote { color: var(--text-muted); font-size: var(--type-meta-size); font-weight: var(--weight-title); }
 @media (max-width: 720px) {
@@ -55,14 +56,15 @@
   .nodesToolbar { grid-template-columns: minmax(0, 1fr); }
   .nodesToolbar .uiToolbarPrimary { display: flex; }
   .nodesToolbar .uiSearchField { width: 100%; }
-  .nodesToolbar .uiToolbarSecondary { display: flex; flex-wrap: wrap; justify-content: flex-start; }
-  .nodesToolbar .uiToolbarSecondary .uiButton { width: auto; flex: 1 1 auto; }
-  .nodeListRow { padding: var(--space-3); }
-  .nodeServersHeader { padding-inline: var(--space-3); }
-  .nodeServerRow { grid-template-columns: 18px minmax(0, 1fr) auto 52px 14px; padding-inline: var(--space-3); gap: 6px; }
+  .nodesToolbar .uiToolbarSecondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nodesToolbar .uiToolbarSecondary > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  .nodeListRow { padding: var(--space-4); }
+  .nodeServersHeader { padding-inline: var(--space-4); }
+  .nodeServerRow { grid-template-columns: 18px minmax(0, 1fr) auto 52px 14px; padding-inline: var(--space-4); gap: 6px; }
   .nodeServerRowName { white-space: normal; overflow-wrap: anywhere; }
   .nodeListRow { flex-wrap: wrap; }
   .nodeListBadges { max-width: 100%; justify-content: flex-start; }
-  .nodeCardFooter { padding-inline: var(--space-3); }
+  .nodeListMore.uiButton { margin-inline: var(--space-1); }
+  .nodeCardFooter { padding-inline: var(--space-1); }
   .nodeCardFooter .uiButton { min-height: 44px; }
 }

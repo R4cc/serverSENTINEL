@@ -10,6 +10,7 @@ import { defaultNodeDataPath } from "../app/appConfig";
 import { isNodeRuntimeUsable, nodeBlockReason } from "../utils/nodes";
 import { nodeBuildUpdateAvailable as hasNodeBuildUpdate, nodeUpdateAvailable as hasNodeUpdate, nodeVersionState as getNodeVersionState } from "../utils/nodeUpdates";
 import { NodeDetailsDrawer } from "./NodeDetailsDrawer";
+import { nodeStatusText } from "./serverSettingsHelpers";
 
 type AddNodeInput = {
   name: string;
@@ -659,7 +660,7 @@ export function NodesPage({
                         className={`nodeListStatus ${operation ? operation.phase : statusTone(node.status)}`}
                       >
                         {operation?.phase === "waiting" && <Spinner size="xs" />}
-                        {operationLabel || node.status}
+                        {operationLabel || nodeStatusText(node)}
                       </StatusBadge>
                     )}
                     {nodePanelUpdateRequired(node) && (
@@ -705,7 +706,7 @@ export function NodesPage({
                       })}
                     </div>
                   ) : (
-                    <EmptyState compact title="No servers on this node yet" />
+                    <EmptyState compact className="nodeServersEmpty" title="No servers on this node yet" />
                   )}
                   {node.servers.length > collapsedServerLimit && !search && (
                     <Button
