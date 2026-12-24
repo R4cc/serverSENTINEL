@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from "react";
 import { ArrowDown } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -8,319 +8,190 @@ import "@xterm/xterm/css/xterm.css";
 import { terminalPreferenceOptions, type ConsoleFontSize, type ConsoleScrollback } from "../features/settings/settingsPreferences";
 import type { ConsoleLogStore } from "../utils/consolePipeline";
 import { ConsoleTerminalWriter } from "../utils/consoleTerminalWriter";
-import { consumeTerminalTouchScroll, terminalViewportAtBottom } from "../utils/minecraftTerminal";
+import { consumeTerminalTouchScroll } from "../utils/minecraftTerminal";
+import { TerminalLoadingSkeleton } from "./LoadingSkeletons";
 import { loadTerminalRenderer } from "./terminalResources";
-
-export type TerminalSelection = {
-  text: string;
-  clear(): void;
-};
 
 type MinecraftTerminalProps = {
   snapshotReady: boolean;
   logStore: ConsoleLogStore;
   fontSize: ConsoleFontSize;
   scrollback: ConsoleScrollback;
-  onSelectionChange?: (selection: TerminalSelection) => void;
+  terminalRef: MutableRefObject<Terminal | null>;
 };
 
-type TerminalTheme = ReturnType<typeof terminalTheme>;
-
-export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, snapshotReady, fontSize, scrollback, onSelectionChange }: MinecraftTerminalProps) {
-  const shellRef = useRef<HTMLDivElement | null>(null);
+export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, snapshotReady, fontSize, scrollback, terminalRef }: MinecraftTerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const terminalRef = useRef<Terminal | null>(null);
-  const selectionListenerRef = useRef(onSelectionChange);
-  const fitRef = useRef<() => void>(() => {});
-  const initialRenderCompleteRef = useRef(false);
-  const writerRef = useRef<ConsoleTerminalWriter | null>(null);
-  const writtenGenerationRef = useRef(logStore.generation);
-  const logStoreRef = useRef(logStore);
   const snapshotReadyRef = useRef(snapshotReady);
-  const appliedThemeRef = useRef<TerminalTheme | null>(null);
+  const scheduleFitRef = useRef(() => {});
+  const [revealed, setRevealed] = useState(false);
   const [newOutputAvailable, setNewOutputAvailable] = useState(false);
+  const empty = useSyncExternalStore(logStore.subscribe, () => logStore.length === 0);
 
-  logStoreRef.current = logStore;
   snapshotReadyRef.current = snapshotReady;
-  selectionListenerRef.current = onSelectionChange;
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const styles = window.getComputedStyle(container);
-    const initialTheme = terminalTheme(styles);
-    appliedThemeRef.current = initialTheme;
+    let theme = terminalTheme(styles);
     const terminal = new Terminal({
       allowTransparency: true,
-      convertEol: false,
       cursorInactiveStyle: "none",
       disableStdin: true,
       fontFamily: styles.getPropertyValue("--font-mono") || "ui-monospace, SFMono-Regular, Consolas, monospace",
+      minimumContrastRatio: 4.5,
       tabStopWidth: 2,
-      theme: initialTheme,
+      theme,
       ...terminalPreferenceOptions(fontSize, scrollback)
     });
     const fitAddon = new FitAddon();
-    const webLinksAddon = new WebLinksAddon();
-
     terminal.loadAddon(fitAddon);
-    terminal.loadAddon(webLinksAddon);
+    terminal.loadAddon(new WebLinksAddon());
     terminal.open(container);
     if (terminal.textarea) {
       terminal.textarea.tabIndex = -1;
       terminal.textarea.setAttribute("aria-hidden", "true");
     }
     terminalRef.current = terminal;
-    let terminalDisposed = false;
-    let revealListener: { dispose(): void } | null = null;
-    let viewportInteraction = 0;
-    let resizeFollowInteraction: number | null = null;
-    const handleViewportInteraction = () => { viewportInteraction++; };
-    container.addEventListener("wheel", handleViewportInteraction, { passive: true, capture: true });
-    container.addEventListener("touchstart", handleViewportInteraction, { passive: true, capture: true });
-    container.addEventListener("pointerdown", handleViewportInteraction, { passive: true, capture: true });
-    const writer = new ConsoleTerminalWriter(terminal, (replaced, completedGeneration) => {
-      if (logStoreRef.current.generation !== completedGeneration) return;
-      if (replaced || resizeFollowInteraction === viewportInteraction) terminal.scrollToBottom();
-      else if (!terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY)) setNewOutputAvailable(true);
+
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    let started = false;
+    let starting = false;
+    let painted = false;
+    let revealListener: { dispose(): void } | undefined;
+    // xterm loses the bottom while a resize settles, so hold on to it until the user scrolls.
+    let pinnedToBottom = false;
+    let fitFrame = 0;
+    let pinFrame = 0;
+
+    const atBottom = () => terminal.buffer.active.viewportY >= terminal.buffer.active.baseY;
+    const unpin = () => { pinnedToBottom = false; };
+    for (const gesture of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      container.addEventListener(gesture, unpin, { passive: true, capture: true, signal });
+    }
+    terminal.onScroll(() => {
+      if (atBottom()) setNewOutputAvailable(false);
+    });
+
+    const writer = new ConsoleTerminalWriter(terminal, (replaced, generation) => {
+      if (logStore.generation !== generation) return;
+      if (replaced || pinnedToBottom) terminal.scrollToBottom();
+      setNewOutputAvailable(!replaced && !pinnedToBottom && !atBottom());
+      if (painted) return;
       // The write callback means parsed, not painted.
-      if (shellRef.current?.classList.contains("initializing")) {
-        const generationAtReveal = logStoreRef.current.generation;
+      revealListener?.dispose();
+      revealListener = terminal.onRender(() => {
         revealListener?.dispose();
-        revealListener = terminal.onRender(() => {
-          revealListener?.dispose();
-          revealListener = null;
-          if (logStoreRef.current.generation === generationAtReveal) shellRef.current?.classList.remove("initializing");
-        });
-        terminal.refresh(0, terminal.rows - 1);
-      }
-    });
-    writerRef.current = writer;
-
-    let webglAddon: WebglAddon | null = null;
-    const disposeWebgl = () => {
-      webglAddon?.dispose();
-      webglAddon = null;
-    };
-    let contextLoss: { dispose(): void } | undefined;
-    const activateWebgl = async () => {
-      try {
-        const renderer = await loadTerminalRenderer();
-        if (terminalDisposed || !renderer) return;
-        webglAddon = new renderer.WebglAddon();
-        contextLoss = webglAddon.onContextLoss(disposeWebgl);
-        terminal.loadAddon(webglAddon);
-      } catch {
-        disposeWebgl();
-      }
-    };
-    const rendererReady = activateWebgl();
-
-    const selectionChange = terminal.onSelectionChange(() => {
-      selectionListenerRef.current?.({
-        text: terminal.getSelection(),
-        clear: () => terminal.clearSelection()
+        if (logStore.generation !== generation) return;
+        painted = true;
+        setRevealed(true);
       });
+      terminal.refresh(0, terminal.rows - 1);
     });
-    const scrollChange = terminal.onScroll((viewportY) => {
-      if (terminalViewportAtBottom(viewportY, terminal.buffer.active.baseY)) {
-        setNewOutputAvailable(false);
+    const writeNewLines = () => {
+      if (started) writer.update(logStore, logStore.generation);
+    };
+    const unsubscribe = logStore.subscribe(writeNewLines);
+
+    const rendererReady = loadTerminalRenderer().then((renderer) => {
+      if (signal.aborted || !renderer) return;
+      let webgl: WebglAddon | undefined;
+      try {
+        webgl = new renderer.WebglAddon();
+        webgl.onContextLoss(() => webgl?.dispose());
+        terminal.loadAddon(webgl);
+      } catch {
+        webgl?.dispose();
       }
     });
 
-    let previousTouchY: number | null = null;
-    let touchScrollRemainder = 0;
-    const handleTouchStart = (event: TouchEvent) => {
-      previousTouchY = event.touches.length === 1 ? event.touches[0].clientY : null;
-      touchScrollRemainder = 0;
-    };
-    const handleTouchMove = (event: TouchEvent) => {
-      if (previousTouchY === null || event.touches.length !== 1) return;
-      const currentTouchY = event.touches[0].clientY;
-      const pixelDelta = previousTouchY - currentTouchY;
-      previousTouchY = currentTouchY;
-
-      const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
-      const rowHeight = screen?.clientHeight ? screen.clientHeight / terminal.rows : 1;
-      const scroll = consumeTerminalTouchScroll(touchScrollRemainder, pixelDelta, rowHeight);
-      touchScrollRemainder = scroll.remainder;
-      if (scroll.lines !== 0) {
-        terminal.scrollLines(scroll.lines);
-      }
-
-      // Claim the gesture, or the page scrolls instead.
-      if (event.cancelable) event.preventDefault();
-    };
-    const handleTouchEnd = () => {
-      previousTouchY = null;
-    };
-
-    container.addEventListener("touchstart", handleTouchStart, { passive: true });
-    container.addEventListener("touchmove", handleTouchMove, { passive: false });
-    container.addEventListener("touchend", handleTouchEnd, { passive: true });
-    container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
-
-    let followFitFrame: number | null = null;
-    let followFitInteraction = 0;
     const fit = () => {
       if (!container.clientWidth || !container.clientHeight) return false;
-      try {
-        const following = resizeFollowInteraction === viewportInteraction
-          || terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
-        const previousRows = terminal.rows;
-        const previousCols = terminal.cols;
-        fitAddon.fit();
-        if (following && (previousRows !== terminal.rows || previousCols !== terminal.cols)) {
-          if (followFitFrame !== null) window.cancelAnimationFrame(followFitFrame);
-          resizeFollowInteraction = viewportInteraction;
-          followFitInteraction = viewportInteraction;
-          followFitFrame = window.requestAnimationFrame(() => {
-            followFitFrame = null;
-            if (!terminalDisposed && followFitInteraction === viewportInteraction) terminal.scrollToBottom();
-          });
-        }
-        return true;
-      } catch {
-        return false;
+      const { rows, cols } = terminal;
+      const wasAtBottom = pinnedToBottom || atBottom();
+      fitAddon.fit();
+      if (rows === terminal.rows && cols === terminal.cols) return true;
+      if (wasAtBottom || atBottom()) {
+        pinnedToBottom = true;
+        setNewOutputAvailable(false);
+        window.cancelAnimationFrame(pinFrame);
+        pinFrame = window.requestAnimationFrame(() => {
+          if (pinnedToBottom) terminal.scrollToBottom();
+        });
       }
+      return true;
     };
-
-    let initialized = false;
-    let initializationPending = false;
-    const initialize = () => {
-      if (initializationPending || !snapshotReadyRef.current || !fit()) return;
-      initializationPending = true;
+    const start = () => {
+      if (starting || !snapshotReadyRef.current || !fit()) return;
+      starting = true;
       void rendererReady.then(() => {
-        initializationPending = false;
-        if (terminalDisposed || !snapshotReadyRef.current || !fit()) return;
-        initialized = true;
-        initialRenderCompleteRef.current = true;
-        const store = logStoreRef.current;
-        writtenGenerationRef.current = store.generation;
-        writer.update(store, store.generation);
+        starting = false;
+        if (signal.aborted || !snapshotReadyRef.current || !fit()) return;
+        started = true;
+        writeNewLines();
       });
     };
-
-    let fitFrame: number | null = null;
     const scheduleFit = () => {
-      if (fitFrame !== null) return;
+      window.cancelAnimationFrame(fitFrame);
       fitFrame = window.requestAnimationFrame(() => {
-        fitFrame = null;
-        if (initialized) fit();
-        else initialize();
+        if (started) fit();
+        else start();
       });
     };
-    fitRef.current = scheduleFit;
-
-    const visualViewport = window.visualViewport;
-    visualViewport?.addEventListener("resize", scheduleFit);
-    window.addEventListener("resize", scheduleFit);
-
-    scheduleFit();
-
+    scheduleFitRef.current = scheduleFit;
     const resizeObserver = new ResizeObserver(scheduleFit);
     resizeObserver.observe(container);
 
+    const themeObserver = new MutationObserver(() => {
+      const next = terminalTheme(window.getComputedStyle(container));
+      if (next.background === theme.background && next.foreground === theme.foreground) return;
+      theme = next;
+      terminal.options.theme = theme;
+    });
+    for (const element of [document.documentElement, container.closest(".appShell")]) {
+      if (element) themeObserver.observe(element, { attributes: true, attributeFilter: ["class"] });
+    }
+
+    scrollByTouch(container, terminal, signal);
+
     return () => {
-      if (fitFrame !== null) window.cancelAnimationFrame(fitFrame);
-      if (followFitFrame !== null) window.cancelAnimationFrame(followFitFrame);
-      revealListener?.dispose();
+      listeners.abort();
+      unsubscribe();
+      window.cancelAnimationFrame(fitFrame);
+      window.cancelAnimationFrame(pinFrame);
       writer.dispose();
-      writerRef.current = null;
       resizeObserver.disconnect();
-      container.removeEventListener("wheel", handleViewportInteraction, true);
-      container.removeEventListener("touchstart", handleViewportInteraction, true);
-      container.removeEventListener("pointerdown", handleViewportInteraction, true);
-      container.removeEventListener("touchstart", handleTouchStart);
-      container.removeEventListener("touchmove", handleTouchMove);
-      container.removeEventListener("touchend", handleTouchEnd);
-      container.removeEventListener("touchcancel", handleTouchEnd);
-      visualViewport?.removeEventListener("resize", scheduleFit);
-      window.removeEventListener("resize", scheduleFit);
-      contextLoss?.dispose();
-      selectionChange.dispose();
-      scrollChange.dispose();
-      selectionListenerRef.current?.({ text: "", clear: () => {} });
-      fitRef.current = () => {};
+      themeObserver.disconnect();
       terminalRef.current = null;
-      appliedThemeRef.current = null;
-      initialRenderCompleteRef.current = false;
-      // Browsers limit how many WebGL contexts are alive.
-      terminalDisposed = true;
-      disposeWebgl();
       terminal.dispose();
+      setRevealed(false);
     };
-  }, []);
+  }, [logStore, fontSize, scrollback, terminalRef]);
 
   useEffect(() => {
-    if (snapshotReady) fitRef.current();
+    if (snapshotReady) scheduleFitRef.current();
   }, [snapshotReady]);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const applyTheme = () => {
-      const terminal = terminalRef.current;
-      if (!terminal) return;
-      const nextTheme = terminalTheme(window.getComputedStyle(container));
-      if (appliedThemeRef.current && sameTerminalTheme(appliedThemeRef.current, nextTheme)) return;
-      appliedThemeRef.current = nextTheme;
-      terminal.options.theme = nextTheme;
-    };
-
-    const observer = new MutationObserver(applyTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    const shell = container.closest(".appShell");
-    if (shell) observer.observe(shell, { attributes: true, attributeFilter: ["class"] });
-    applyTheme();
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) return;
-    terminal.options.fontSize = fontSize;
-    fitRef.current();
-  }, [fontSize]);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) return;
-    terminal.options.scrollback = scrollback;
-  }, [scrollback]);
-
-  useEffect(() => {
-    const syncStore = () => {
-      const terminal = terminalRef.current;
-      if (!terminal || !initialRenderCompleteRef.current) return;
-      const wasAtBottom = terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
-      const generation = logStore.generation;
-      const replaced = writtenGenerationRef.current !== generation;
-      writtenGenerationRef.current = generation;
-      const changed = writerRef.current?.update(logStore, generation);
-      if (replaced) setNewOutputAvailable(false);
-      else if (changed && !wasAtBottom) setNewOutputAvailable(true);
-    };
-    syncStore();
-    return logStore.subscribe(syncStore);
-  }, [logStore]);
-
-  function jumpToBottom() {
-    terminalRef.current?.scrollToBottom();
-    setNewOutputAvailable(false);
-  }
-
   return (
-    <div ref={shellRef} className="minecraftTerminal initializing" role="region" aria-label="Minecraft server console">
+    <div className={`minecraftTerminal ${revealed ? "" : "initializing"}`} role="region" aria-label="Minecraft server console">
       <div ref={containerRef} className="minecraftTerminalViewport" />
+      {!revealed && <TerminalLoadingSkeleton />}
+      {revealed && empty && <p className="consoleEmptyOutput">No output yet</p>}
       {newOutputAvailable && (
         <button
           type="button"
           className="consoleJumpToBottom"
           aria-label="Jump to bottom of console"
           title="Jump to bottom"
-          onClick={jumpToBottom}
+          // Keeps a phone keyboard open.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            terminalRef.current?.scrollToBottom();
+            setNewOutputAvailable(false);
+          }}
         >
           <ArrowDown aria-hidden="true" />
           <span>New output</span>
@@ -329,6 +200,60 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     </div>
   );
 });
+
+function scrollByTouch(container: HTMLElement, terminal: Terminal, signal: AbortSignal) {
+  let touchY: number | null = null;
+  let movedAt = 0;
+  let velocity = 0;
+  let remainder = 0;
+  let glideFrame = 0;
+  let stoppedGlide = false;
+
+  const scrollBy = (pixels: number) => {
+    const rowHeight = (container.querySelector(".xterm-screen")?.clientHeight ?? 0) / terminal.rows;
+    const scroll = consumeTerminalTouchScroll(remainder, pixels, rowHeight);
+    remainder = scroll.remainder;
+    if (scroll.lines !== 0) terminal.scrollLines(scroll.lines);
+  };
+  const glide = (previous: number) => {
+    glideFrame = window.requestAnimationFrame((now) => {
+      const elapsed = Math.max(0, now - previous);
+      scrollBy(velocity * elapsed);
+      velocity *= 0.998 ** elapsed;
+      glideFrame = 0;
+      if (Math.abs(velocity) > 0.03) glide(now);
+    });
+  };
+
+  container.addEventListener("touchstart", (event) => {
+    stoppedGlide = glideFrame !== 0;
+    window.cancelAnimationFrame(glideFrame);
+    glideFrame = 0;
+    touchY = event.touches.length === 1 ? event.touches[0].clientY : null;
+    movedAt = event.timeStamp;
+    velocity = 0;
+    remainder = 0;
+  }, { passive: true, signal });
+  container.addEventListener("touchmove", (event) => {
+    if (touchY === null || event.touches.length !== 1) return;
+    const pixels = touchY - event.touches[0].clientY;
+    const elapsed = Math.max(1, event.timeStamp - movedAt);
+    touchY = event.touches[0].clientY;
+    movedAt = event.timeStamp;
+    velocity = velocity * 0.3 + (pixels / elapsed) * 0.7;
+    scrollBy(pixels);
+    // Claim the gesture, or the page scrolls instead.
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false, signal });
+  container.addEventListener("touchend", (event) => {
+    if (touchY !== null && event.timeStamp - movedAt < 100 && Math.abs(velocity) > 0.2) glide(performance.now());
+    // The tap that stops a glide must not also open the link under it.
+    else if (stoppedGlide && event.cancelable) event.preventDefault();
+    touchY = null;
+  }, { passive: false, signal });
+  container.addEventListener("touchcancel", () => { touchY = null; }, { passive: true, signal });
+  signal.addEventListener("abort", () => window.cancelAnimationFrame(glideFrame));
+}
 
 function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string) {
   return styles.getPropertyValue(name).trim() || fallback;
@@ -341,11 +266,4 @@ function terminalTheme(styles: CSSStyleDeclaration) {
     cursor: "rgba(0, 0, 0, 0)",
     selectionBackground: "rgba(112, 208, 255, 0.28)"
   };
-}
-
-function sameTerminalTheme(left: TerminalTheme, right: TerminalTheme) {
-  return left.background === right.background
-    && left.foreground === right.foreground
-    && left.cursor === right.cursor
-    && left.selectionBackground === right.selectionBackground;
 }

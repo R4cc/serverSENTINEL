@@ -4,6 +4,9 @@ import { minecraftLogToTerminalText } from "./minecraftTerminal";
 
 type Output = { write(text: string, complete: () => void): void };
 
+// xterm parses a whole write in one task, so this bounds how long the page can freeze.
+const chunkCharacters = 256 * 1024;
+
 export class ConsoleTerminalWriter {
   private entries: ConsoleLineSequence<ConsoleLine> = [];
   private generation: number | undefined;
@@ -16,9 +19,8 @@ export class ConsoleTerminalWriter {
   constructor(private output: Output, private onIdle: (replaced: boolean, generation: number) => void) {}
 
   update(entries: ConsoleLineSequence<ConsoleLine>, generation: number) {
-    if (this.disposed) return false;
+    if (this.disposed) return;
     this.entries = entries;
-    const changed = this.generation !== generation || consoleLineStart(entries, this.sequence) < entries.length;
     if (this.generation !== generation) {
       this.generation = generation;
       this.sequence = 0;
@@ -26,7 +28,6 @@ export class ConsoleTerminalWriter {
       this.replacing = true;
     }
     this.pump();
-    return changed;
   }
 
   dispose() {
@@ -35,42 +36,21 @@ export class ConsoleTerminalWriter {
   }
 
   private pump() {
-    if (this.disposed || this.writing) return;
-    const entries = this.entries;
-    const total = entries.length;
-    const start = consoleLineStart(entries, this.sequence);
-    if (start === total && !this.resetPending) return;
-    const generation = this.generation;
-    if (generation === undefined) return;
-    const reset = this.resetPending;
+    const { entries, generation } = this;
+    if (this.disposed || this.writing || generation === undefined) return;
+    let next = consoleLineStart(entries, this.sequence);
+    if (next === entries.length && !this.resetPending) return;
+    let chunk = "";
+    for (; next < entries.length && chunk.length < chunkCharacters; next += 1) {
+      const line = entries.at(next)!;
+      chunk += line.text;
+      this.sequence = line.seq;
+    }
+    const begin = this.resetPending ? "\x1bc\x1b[?2026h" : "";
+    const end = this.replacing && next === entries.length ? "\x1b[?2026l" : "";
     this.resetPending = false;
-    let end = start;
-    let length = 0;
-    const budget = this.replacing ? 4 * 1024 * 1024 : 256 * 1024;
-    const isArray = Array.isArray(entries);
-    while (end < total && length < budget) {
-      const line = isArray ? entries[end] : entries.at(end)!;
-      length += line.text.length;
-      end += 1;
-    }
-    const count = end - start;
-    let rawChunk = "";
-    if (count === 1) {
-      rawChunk = (isArray ? entries[start] : entries.at(start)!).text;
-    } else if (count > 1) {
-      const texts = new Array<string>(count);
-      for (let index = 0; index < count; index += 1) {
-        texts[index] = (isArray ? entries[start + index] : entries.at(start + index)!).text;
-      }
-      rawChunk = texts.join("");
-    }
-    const lastEntry = end > start ? (isArray ? entries[end - 1] : entries.at(end - 1)) : undefined;
-    this.sequence = lastEntry?.seq ?? this.sequence;
     this.writing = true;
-    const begin = reset ? "\x1bc\x1b[?2026h" : "";
-    const endReplacement = this.replacing && end === total ? "\x1b[?2026l" : "";
-    const formatted = rawChunk ? minecraftLogToTerminalText(rawChunk) : "";
-    this.output.write(`${begin}${formatted}${endReplacement}`, () => {
+    this.output.write(`${begin}${minecraftLogToTerminalText(chunk)}${end}`, () => {
       this.writing = false;
       if (this.disposed) return;
       if (this.generation !== generation || consoleLineStart(this.entries, this.sequence) < this.entries.length) {

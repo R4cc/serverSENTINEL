@@ -65,10 +65,6 @@ export function consumeTerminalTouchScroll(remainder: number, pixelDelta: number
   };
 }
 
-export function terminalViewportAtBottom(viewportY: number, baseY: number) {
-  return viewportY >= baseY;
-}
-
 export function recallPreviousCommand(history: string[], state: TerminalHistoryState): TerminalHistoryState {
   if (!history.length) return state;
   const historyIndex = state.historyIndex === null ? history.length - 1 : Math.max(0, state.historyIndex - 1);
@@ -105,111 +101,69 @@ type ConsoleCopyKeystroke = {
 };
 
 export function shouldCopyTerminalSelection(event: ConsoleCopyKeystroke, selected: {
-  terminal: string;
+  terminal: boolean;
   input: boolean;
   document: string;
 }) {
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;
   if (event.key.toLowerCase() !== "c") return false;
-  return Boolean(selected.terminal) && !selected.input && !selected.document;
+  return selected.terminal && !selected.input && !selected.document;
 }
 
-const minecraftFormatPattern = /[§&]([0-9a-fl-or]|#[0-9a-f]{6})/gi;
+const controlCharacter = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+// Everything a server TTY can send except colours: cursor moves, screen switches, titles, charsets, cut-off sequences.
+const nonColourControl = /\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-ln-~]|\x1b\[[0-?]*(?![0-?m])|\x1b[ -/]+[0-~]?|\x1b(?!\[)[0-~]?|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f-\x9f]/g;
+const colourSequence = /\x1b\[[0-?]*m/g;
 
-export function minecraftFormattingToAnsi(text: string) {
-  if (!text.includes("§") && !text.includes("&")) return text;
-  return text.replace(minecraftFormatPattern, (_token, code: string) => {
-    const mapped = minecraftAnsiCodes[code];
-    if (mapped) return mapped;
-    return `\x1b[38;2;${hexByte(code, 1)};${hexByte(code, 3)};${hexByte(code, 5)}m`;
+function cleanLogLine(line: string) {
+  if (!controlCharacter.test(line)) return line;
+  const visible = line.replace(nonColourControl, "").replace(/\r+$/, "");
+  return visible.slice(visible.lastIndexOf("\r") + 1);
+}
+
+const formatToken = /https?:\/\/[^\s§?]*\?[^\s§]*|§x(?:§[0-9a-f]){6}|[§&](?:#[0-9a-f]{6}|[0-9a-fl-or])/gi;
+// "R&D" and "Q&A" are text; a line only uses & codes if one starts a word.
+const ampersandFormatting = /(?:^|\W)&(?:#[0-9a-f]{6}|[0-9a-fl-or])/i;
+
+function replaceFormatting(line: string, replacement: (code: string) => string) {
+  if (!line.includes("§") && !line.includes("&")) return line;
+  const ampersands = ampersandFormatting.test(line);
+  return line.replace(formatToken, (token) => {
+    if (/^http/i.test(token) || (token[0] === "&" && !ampersands)) return token;
+    if (/^§x/i.test(token)) return replacement(`#${token.replace(/§x?/gi, "")}`);
+    return replacement(token.slice(1));
   });
 }
 
-function isAsciiDigit(code: number) {
-  return code >= 48 && code <= 57;
+export function minecraftFormattingToAnsi(line: string) {
+  return replaceFormatting(line, (code) => minecraftAnsiCodes[code]
+    ?? `\x1b[38;2;${hexByte(code, 1)};${hexByte(code, 3)};${hexByte(code, 5)}m`);
 }
 
-function timestampEndIndex(text: string, start: number, end: number) {
-  if (end - start < 10) return -1;
-  if (
-    text.charCodeAt(start) !== 91 // '['
-    || !isAsciiDigit(text.charCodeAt(start + 1))
-    || !isAsciiDigit(text.charCodeAt(start + 2))
-    || text.charCodeAt(start + 3) !== 58 // ':'
-    || !isAsciiDigit(text.charCodeAt(start + 4))
-    || !isAsciiDigit(text.charCodeAt(start + 5))
-    || text.charCodeAt(start + 6) !== 58 // ':'
-    || !isAsciiDigit(text.charCodeAt(start + 7))
-    || !isAsciiDigit(text.charCodeAt(start + 8))
-  ) {
-    return -1;
-  }
-  let cursor = start + 9;
-  if (cursor < end && text.charCodeAt(cursor) === 46) { // '.'
-    cursor += 1;
-    const digitsStart = cursor;
-    while (cursor < end && isAsciiDigit(text.charCodeAt(cursor))) cursor += 1;
-    if (cursor === digitsStart) return -1;
-  }
-  return cursor < end && text.charCodeAt(cursor) === 93 ? cursor : -1; // ']'
-}
-
+const timestamp = /^\[\d\d:\d\d:\d\d(?:\.\d+)?\]/;
 const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
 
-function dimStampedLine(line: string, stampLength: number) {
-  const rest = line.slice(stampLength);
+function terminalLine(rawLine: string) {
+  const line = cleanLogLine(rawLine);
+  let text = minecraftFormattingToAnsi(line);
+  if (text !== line && !text.endsWith("\x1b[0m")) text += "\x1b[0m";
+  const stamp = timestamp.exec(text)?.[0];
+  if (!stamp) return text;
+  const rest = text.slice(stamp.length);
   const level = logLevel.exec(rest)?.[1];
   const colour = level ? (level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m") : "";
-  return `\x1b[2m${line.slice(0, stampLength)}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`;
+  return `\x1b[2m${stamp}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`;
 }
 
 export function minecraftLogToTerminalText(text: string) {
-  if (!text) return "";
-  const formatted = minecraftFormattingToAnsi(text);
-  const len = formatted.length;
-  const firstNl = formatted.indexOf("\n");
-  if (firstNl === -1) {
-    const hadCr = len > 0 && formatted.charCodeAt(len - 1) === 13;
-    const contentEnd = hadCr ? len - 1 : len;
-    const stampEnd = timestampEndIndex(formatted, 0, contentEnd);
-    if (stampEnd === -1) return hadCr ? formatted.slice(0, contentEnd) : formatted;
-    return dimStampedLine(formatted.slice(0, contentEnd), stampEnd + 1);
-  }
-  const parts: string[] = [];
-  let pos = 0;
-  let nl = firstNl;
-  while (pos < len) {
-    const hasNl = nl !== -1;
-    const lineEnd = hasNl ? nl : len;
-    const hadCr = lineEnd > pos && formatted.charCodeAt(lineEnd - 1) === 13;
-    const contentEnd = hadCr ? lineEnd - 1 : lineEnd;
-    const stampEnd = timestampEndIndex(formatted, pos, contentEnd);
-    const eol = hasNl ? "\r\n" : "";
-    if (stampEnd !== -1) {
-      parts.push(dimStampedLine(formatted.slice(pos, contentEnd), stampEnd + 1 - pos) + eol);
-    } else if (hasNl && hadCr) {
-      parts.push(formatted.slice(pos, lineEnd + 1));
-    } else {
-      parts.push(eol ? `${formatted.slice(pos, contentEnd)}${eol}` : formatted.slice(pos, contentEnd));
-    }
-    pos = hasNl ? nl + 1 : len;
-    nl = hasNl ? formatted.indexOf("\n", pos) : -1;
-  }
-  return parts.length === 1 ? parts[0] : parts.join("");
+  return text.split("\n").map(terminalLine).join("\r\n");
 }
 
-export function minecraftLogToPlainText(
-  lines: readonly { text: string }[] | { readonly length: number; at(index: number): { text: string } | undefined }
-) {
-  const count = lines.length;
-  if (count === 0) return "";
-  const isArray = Array.isArray(lines);
-  const plain = new Array<string>(count);
-  for (let index = 0; index < count; index += 1) {
-    const text = (isArray ? lines[index] : lines.at(index)!).text.replace(/\r?\n$/, "");
-    plain[index] = text.includes("§") || text.includes("&")
-      ? text.replace(minecraftFormatPattern, "")
-      : text;
+export function minecraftLogToPlainText(lines: { readonly length: number; at(index: number): { text: string } | undefined }) {
+  const plain = new Array<string>(lines.length);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = cleanLogLine(lines.at(index)!.text.replace(/\n$/, ""));
+    plain[index] = replaceFormatting(line.includes("\x1b") ? line.replace(colourSequence, "") : line, () => "");
   }
   return plain.join("\n");
 }

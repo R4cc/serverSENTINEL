@@ -9,7 +9,6 @@ import {
   recallNextCommand,
   recallPreviousCommand,
   shouldCopyTerminalSelection,
-  terminalViewportAtBottom,
   type TerminalHistoryState
 } from "./minecraftTerminal";
 
@@ -31,11 +30,11 @@ describe("Minecraft terminal helpers", () => {
 
   it("copies the terminal's own selection on Ctrl+C and leaves every other copy alone", () => {
     const ctrlC = { key: "c", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
-    const onlyTerminal = { terminal: "[12:00:00] Done (5.1s)!", input: false, document: "" };
+    const onlyTerminal = { terminal: true, input: false, document: "" };
 
     expect(shouldCopyTerminalSelection(ctrlC, onlyTerminal)).toBe(true);
     expect(shouldCopyTerminalSelection({ ...ctrlC, ctrlKey: false, metaKey: true }, onlyTerminal)).toBe(true);
-    expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, terminal: "" })).toBe(false);
+    expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, terminal: false })).toBe(false);
     expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, input: true })).toBe(false);
     expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, document: "picked with the mouse" })).toBe(false);
     expect(shouldCopyTerminalSelection({ ...ctrlC, shiftKey: true }, onlyTerminal)).toBe(false);
@@ -61,12 +60,6 @@ describe("Minecraft terminal helpers", () => {
     expect(consumeTerminalTouchScroll(0, 8, 20)).toEqual({ lines: 0, remainder: 8 });
     expect(consumeTerminalTouchScroll(8, 17, 20)).toEqual({ lines: 1, remainder: 5 });
     expect(consumeTerminalTouchScroll(-8, -17, 20)).toEqual({ lines: -1, remainder: -5 });
-  });
-
-  it("distinguishes the live edge from older console output", () => {
-    expect(terminalViewportAtBottom(40, 40)).toBe(true);
-    expect(terminalViewportAtBottom(41, 40)).toBe(true);
-    expect(terminalViewportAtBottom(39, 40)).toBe(false);
   });
 
   it("converts Minecraft formatting codes into ANSI SGR sequences for xterm", () => {
@@ -107,6 +100,49 @@ describe("minecraftLogToTerminalText log levels", () => {
       .toBe("\x1b[2m[12:00:04]\x1b[22m\x1b[31m [Main/FATAL]: OOM\x1b[39m\r\n\x1b[2m[12:00:05]\x1b[22m\x1b[31m [Main/SEVERE]: Fail\x1b[39m\r\n");
     expect(minecraftLogToTerminalText("[12:00:06] [Thread/INFO]: path /foo/bar and /WARN without bracket"))
       .toBe("\x1b[2m[12:00:06]\x1b[22m [Thread/INFO]: path /foo/bar and /WARN without bracket");
+  });
+
+  it("keeps an unclosed colour on its own line", () => {
+    expect(minecraftLogToTerminalText("§cred\nplain\n")).toBe("\x1b[38;2;255;85;85mred\x1b[0m\r\nplain\r\n");
+  });
+
+  it("does not take an ampersand in ordinary text or a link for a colour code", () => {
+    for (const text of ["Steve: Q&A for the R&D team", "open https://example.com/?a=1&b=2&c=3 now", "you&me"]) {
+      expect(minecraftFormattingToAnsi(text)).toBe(text);
+      expect(minecraftLogToPlainText([{ text }])).toBe(text);
+    }
+    expect(minecraftLogToPlainText([{ text: "&aOpen&r https://example.com/?a=1&b=2 &cnow" }])).toBe("Open https://example.com/?a=1&b=2 now");
+  });
+
+  it("reads the section-sign hex form servers write", () => {
+    expect(minecraftFormattingToAnsi("§x§1§8§A§6§f§fhex")).toBe("\x1b[38;2;24;166;255mhex");
+    expect(minecraftLogToPlainText([{ text: "§x§1§8§A§6§f§fhex§r" }])).toBe("hex");
+  });
+
+  it("drops terminal control sequences that would disturb the rest of the log", () => {
+    const cases = [
+      ["\x1b[?1049h\x1b[2J\x1b[Hafter", "after"],
+      ["\x1b(0line\x0e drawing", "line drawing"],
+      ["\x1bcreset \x1b=\x1b[?2004hprompt", "reset prompt"],
+      ["\x1b]0;window title\x07text\x07", "text"],
+      ["cut \x1b[3", "cut "],
+      ["cut \x1b", "cut "],
+      ["\tat Main.java", "\tat Main.java"]
+    ];
+    for (const [raw, shown] of cases) {
+      expect(minecraftLogToTerminalText(`${raw}\nnext`)).toBe(`${shown}\r\nnext`);
+      expect(minecraftLogToPlainText([{ text: `${raw}\n` }])).toBe(shown);
+    }
+  });
+
+  it("shows only the last state of a line the server redrew", () => {
+    expect(minecraftLogToTerminalText("> \r\x1b[K[12:00:02] [Server thread/WARN]: Slow\r\n"))
+      .toBe("\x1b[2m[12:00:02]\x1b[22m\x1b[33m [Server thread/WARN]: Slow\x1b[39m\r\n");
+    expect(minecraftLogToPlainText([{ text: "10%\r55%\r100%\r\n" }])).toBe("100%");
+  });
+
+  it("leaves ANSI colours out of copied text", () => {
+    expect(minecraftLogToPlainText([{ text: "\x1b[36;1m[LuckPerms]\x1b[0m \x1b[38;5;82mready\x1b[m\n" }])).toBe("[LuckPerms] ready");
   });
 
   it("extracts plain text directly from a wrapped ConsoleLineRingBuffer", () => {

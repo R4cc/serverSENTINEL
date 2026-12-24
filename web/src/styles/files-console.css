@@ -45,6 +45,21 @@
   visibility: hidden;
 }
 
+.minecraftTerminal > .terminalLoadingSkeleton,
+.consoleEmptyOutput {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+}
+
+.consoleEmptyOutput {
+  margin: 0;
+  padding: 8px 10px;
+  color: color-mix(in srgb, var(--terminal-text) 66%, var(--terminal-bg));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .minecraftTerminal .xterm {
   height: 100%;
   padding: 8px 10px;
@@ -142,6 +157,11 @@
   font-weight: var(--weight-meta);
 }
 
+.consolePromptStatus:empty,
+.consolePromptStatus:not(:empty) + .consolePrompt:not(:focus-within):has(.consolePromptInput:placeholder-shown) {
+  display: none;
+}
+
 .consolePrompt {
   flex: 0 0 auto;
   display: flex;
@@ -207,7 +227,7 @@
 }
 
 /* iOS zooms the page for inputs below 16px. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) {
   .consolePrompt {
     align-items: stretch;
     min-height: 44px;
@@ -215,7 +235,8 @@
     font-size: max(var(--console-prompt-font-size, var(--type-code-size)), 16px);
   }
 
-  .consolePromptMarker {
+  .consolePromptMarker,
+  .consolePromptSending {
     display: flex;
     align-items: center;
   }
@@ -225,6 +246,16 @@
     align-items: center;
     min-height: 44px;
     padding-block: var(--space-1);
+  }
+
+  .consoleJumpToBottom {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+
+  /* Clears the home indicator; an open keyboard already does. */
+  .minecraftTerminalShell:not(:has(.consolePromptInput:focus)) {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 

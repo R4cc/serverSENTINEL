@@ -246,6 +246,29 @@ async function assertTerminalSelectionCopiesOnCtrlC(page) {
   await input.fill("");
 }
 
+async function assertSwipeKeepsGliding(context) {
+  const { page, browserErrors } = await createConsolePage(context, { width: 390, height: 844 });
+  await openConsole(page, { mobile: true });
+  const input = page.locator(".consolePromptInput");
+  for (let index = 0; index < 60; index += 1) {
+    await input.fill(`say swipe filler ${index}`);
+    await page.keyboard.press("Enter");
+  }
+  await page.waitForFunction(() => document.querySelector(".minecraftTerminal .xterm-rows").textContent.includes("filler 59"));
+  const touch = await context.newCDPSession(page);
+  const send = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 150, y }] });
+  await send("touchStart", 300);
+  for (let y = 330; y <= 480; y += 30) await send("touchMove", y);
+  await send("touchEnd");
+  const released = await terminalRows(page);
+  await page.waitForFunction((firstRow) => {
+    const row = document.querySelector(".minecraftTerminal .xterm-rows > div").textContent.trimEnd();
+    return row !== firstRow;
+  }, released[0], { timeout: 3_000 });
+  assert.deepEqual(browserErrors, [], `Touch browser errors: ${browserErrors.join("\n")}`);
+  await page.close();
+}
+
 async function assertCompactLandscapeKeepsCommandLineVisible(page) {
   const layout = await page.evaluate(() => {
     const prompt = document.querySelector(".consolePrompt")?.getBoundingClientRect();
@@ -421,12 +444,17 @@ try {
   assert.deepEqual(mobile.browserErrors, [], `Mobile browser errors: ${mobile.browserErrors.join("\n")}`);
   await mobile.page.close();
 
+  const touchContext = await browser.newContext({ locale: "en-US", timezoneId: "UTC", hasTouch: true, isMobile: true });
+  await signInThroughApi(touchContext, baseUrl);
+  await assertSwipeKeepsGliding(touchContext);
+  await touchContext.close();
+
   rendererBrowser = await launchBrowser(chromium);
   const rendererContext = await rendererBrowser.newContext({ locale: "en-US", timezoneId: "UTC" });
   await signInThroughApi(rendererContext, baseUrl);
   await assertRendererIsStableAfterReveal(rendererContext);
 
-  console.log("Console smoke passed: stable renderer, output-only terminal, usable command line, unseen-output jump, compact landscape layout, ordered output, and navigation survival.");
+  console.log("Console smoke passed: stable renderer, output-only terminal, usable command line, unseen-output jump, compact landscape layout, ordered output, touch glide, and navigation survival.");
 } finally {
   if (browser) await browser.close();
   if (rendererBrowser) await rendererBrowser.close();

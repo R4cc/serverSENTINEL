@@ -36,6 +36,7 @@ try {
       const failedRequests = [];
       let overviewRequests = 0;
       const submittedCommands = [];
+      let serverRunning = true;
       let completeFirstCommand;
       const commandInFlight = new Promise(resolve => { completeFirstCommand = resolve; });
       page.on("pageerror", error => errors.push(error.message));
@@ -81,7 +82,7 @@ try {
         if (path === "/api/auth/session") return json({ ...session, demo: false });
         if (path === "/api/app") return json({ ...base, servers: [server, beta], nodes, currentUser: session.user, dockerSocketMounted: true });
         if (path === "/api/nodes") return json({ nodes });
-        if (path.endsWith("/status")) return json({ server: path.includes(beta.id) ? beta : server, docker: { configured: true, available: true, controllable: true, running: true, state: "running" }, lifecycle: { state: "running", intent: "running" }, commandInputAvailable: true, fileLogsAvailable: true });
+        if (path.endsWith("/status")) return json({ server: path.includes(beta.id) ? beta : server, docker: { configured: true, available: true, controllable: true, running: serverRunning, state: serverRunning ? "running" : "exited" }, lifecycle: { state: serverRunning ? "running" : "stopped", intent: "running" }, commandInputAvailable: serverRunning, fileLogsAvailable: true });
         if (path.endsWith("/events")) {
           overviewRequests += 1;
           return json({ events: [], activity: {} });
@@ -264,12 +265,55 @@ try {
           await prompt.fill("say next");
           await prompt.press("Enter");
           assert.equal(await prompt.inputValue(), "say next", "An in-flight command discarded the next draft");
+          const nextCommand = page.waitForResponse(response => response.request().postDataJSON()?.command === "say next");
           completeFirstCommand();
-          await pendingStatus.waitFor({ state: "hidden" });
-          const nextCommand = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/command"));
-          await prompt.press("Enter");
-          assert.ok((await nextCommand).ok());
+          assert.ok((await nextCommand).ok(), "Enter during an in-flight command was lost");
           assert.deepEqual(submittedCommands, ["list", "say next"]);
+          await pendingStatus.waitFor({ state: "hidden" });
+          assert.equal(await prompt.inputValue(), "", "A sent command stayed in the prompt");
+
+          const setRunning = async running => {
+            serverRunning = running;
+            const status = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/status"));
+            socket.send(JSON.stringify({ type: "status" }));
+            await status;
+          };
+          const unavailable = page.locator(".consolePromptStatus:not(:empty)");
+          await prompt.pressSequentially("say half");
+          await setRunning(false);
+          await unavailable.waitFor();
+          await prompt.press("Enter");
+          await setRunning(true);
+          await unavailable.waitFor({ state: "detached" });
+          assert.deepEqual(
+            await prompt.evaluate(field => ({ value: field.value, focused: document.activeElement === field })),
+            { value: "say half", focused: true },
+            "A short interruption took the draft or the focus"
+          );
+          assert.equal(submittedCommands.length, 2, "A command was sent to a stopped server");
+          await prompt.fill("");
+          await prompt.blur();
+          await setRunning(false);
+          await prompt.waitFor({ state: "hidden" });
+          await setRunning(true);
+          await prompt.waitFor();
+
+          const sendLines = added => {
+            lines.push(...added);
+            socket.send(JSON.stringify({ type: "log", epoch, lines: added }));
+          };
+          sendLines(payload(40, 3));
+          await waitForTail(42);
+          await page.locator(".minecraftTerminal").hover();
+          for (let notch = 0; notch < 5; notch++) await page.mouse.wheel(0, -100);
+          await page.waitForFunction(() => !document.querySelector(".xterm-rows").textContent.includes("ROW_42_END"));
+          sendLines(payload(1, 43));
+          await jump.waitFor();
+          await page.setViewportSize({ width, height: 2400 });
+          await jump.waitFor({ state: "detached" });
+          sendLines(payload(200, 44));
+          await waitForTail(243);
+          await page.setViewportSize({ width, height: 900 });
           const overviewLoaded = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/events"));
           await navigate("overview");
           assert.ok((await overviewLoaded).ok(), "Opening Overview did not refresh its events");

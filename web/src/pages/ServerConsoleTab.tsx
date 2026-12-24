@@ -2,8 +2,8 @@ import { memo, Suspense, useCallback, useEffect, useRef, useState, useSyncExtern
 import { lazyPage } from "../app/lazyPage";
 import type { ConsoleFontSize, ConsoleScrollback } from "../features/settings/settingsPreferences";
 import type { ConsoleLogStore } from "../utils/consolePipeline";
-import type { TerminalSelection } from "../components/MinecraftTerminal";
-import { loadMinecraftTerminalModule, loadTerminalFonts, loadTerminalRenderer } from "../components/terminalResources";
+import type { Terminal } from "@xterm/xterm";
+import { loadMinecraftTerminalModule, preloadTerminalResources } from "../components/terminalResources";
 import { ConsolePrompt } from "../components/ConsolePrompt";
 import { TerminalLoadingSkeleton } from "../components/LoadingSkeletons";
 import { Button, PanelHeader, Surface } from "../components/UiPrimitives";
@@ -17,11 +17,6 @@ const { Component: MinecraftTerminal, preload: loadTerminalComponent } = lazyPag
   loadMinecraftTerminalModule,
   (module) => module.MinecraftTerminal
 );
-export function loadMinecraftTerminal() {
-  void loadTerminalRenderer();
-  return Promise.all([loadTerminalComponent(), loadTerminalFonts()]).then(() => {});
-}
-
 function reportCopyFailure() {
   toast.error("Could not copy to clipboard", { id: "console-copy-failed", duration: 7000, closeButton: true, dismissible: true });
 }
@@ -57,7 +52,8 @@ const ConsoleOutputHeader = memo(function ConsoleOutputHeader({
     anchor.href = url;
     anchor.download = `${slug}-console.log`;
     anchor.click();
-    URL.revokeObjectURL(url);
+    // Safari cancels a download whose URL is gone before it has read it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   return (
@@ -102,37 +98,34 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
   commandHistory: string[];
   fontSize: ConsoleFontSize;
   scrollback: ConsoleScrollback;
-  onCommand: (command: string) => void;
+  onCommand: (command: string) => void | Promise<boolean>;
 }) {
-  const selectionRef = useRef<TerminalSelection | null>(null);
+  const terminalRef = useRef<Terminal | null>(null);
   const [terminalCodeReady, setTerminalCodeReady] = useState(false);
-  const handleSelectionChange = useCallback((selection: TerminalSelection) => {
-    selectionRef.current = selection;
-  }, []);
 
   useEffect(() => {
     let disposed = false;
     const ready = () => { if (!disposed) setTerminalCodeReady(true); };
-    void loadMinecraftTerminal().then(ready, ready);
+    void Promise.all([loadTerminalComponent(), preloadTerminalResources()]).then(ready, ready);
     return () => { disposed = true; };
   }, []);
 
   const handleCopyShortcut = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    const selection = selectionRef.current;
+    const terminal = terminalRef.current;
     const target = event.target as Partial<HTMLInputElement> | null;
     // On Linux, xterm mirrors the selection into its hidden textarea.
     const terminalTarget = target instanceof Element && Boolean(target.closest(".minecraftTerminal"));
     const copyable = shouldCopyTerminalSelection(event, {
-      terminal: selection?.text ?? "",
+      terminal: Boolean(terminal?.hasSelection()),
       input: !terminalTarget && target?.selectionStart != null && target.selectionStart !== target.selectionEnd,
       document: terminalTarget ? "" : window.getSelection()?.toString() ?? ""
     });
-    if (!copyable || !selection) return;
+    if (!copyable || !terminal) return;
 
     event.preventDefault();
     event.stopPropagation();
-    void copyToClipboard(selection.text).then((copied) => {
-      if (copied) selection.clear();
+    void copyToClipboard(terminal.getSelection()).then((copied) => {
+      if (copied) terminal.clearSelection();
       else reportCopyFailure();
     });
   }, []);
@@ -143,7 +136,7 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
         <ConsoleOutputHeader logStore={logStore} serverName={serverName} />
         <div className="terminal">
           <div
-            className={`minecraftTerminalShell ${canSendCommands ? "" : "disabled"}`}
+            className="minecraftTerminalShell"
             onKeyDownCapture={handleCopyShortcut}
           >
             {terminalCodeReady ? (
@@ -153,7 +146,7 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
                   logStore={logStore}
                   fontSize={fontSize}
                   scrollback={scrollback}
-                  onSelectionChange={handleSelectionChange}
+                  terminalRef={terminalRef}
                 />
               </Suspense>
             ) : <TerminalLoadingSkeleton />}
