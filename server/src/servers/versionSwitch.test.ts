@@ -179,4 +179,21 @@ describe("applyMinecraftVersionSwitch", () => {
     expect(lithium?.status).toBe("failed");
     expect(lithium?.reason).toContain("Node offline");
   });
+
+  it("does not install a dependency again that an earlier install already brought in", async () => {
+    const dependsOn = (target: ModrinthVersion, project_id: string) => ({ ...target, dependencies: [{ project_id, dependency_type: "required" }] });
+    vi.mocked(latestCompatibleVersionFor).mockImplementation(async (projectId) => ({
+      sodium: dependsOn(version("sodium", "0.6.0"), "alib"),
+      alib: dependsOn(version("alib", "1.0.0"), "base"),
+      base: version("base", "1.0.0")
+    })[projectId]);
+    vi.mocked(installModWithRemoteVersionFallback).mockImplementation(async (_server, input) => {
+      if ((input as { projectId: string }).projectId === "base") throw new Error("A mod with that filename already exists");
+      return { installed: [{ projectId: "alib" }, { projectId: "base" }] } as never;
+    });
+
+    const { result } = await applyMinecraftVersionSwitch(server, { minecraftVersion: "1.21.4" }, admin);
+
+    expect(result.counts).toMatchObject({ installed: 2, failed: 0 });
+  });
 });

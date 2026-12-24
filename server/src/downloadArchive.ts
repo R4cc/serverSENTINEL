@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { crc32, createDeflateRaw, type DeflateRaw } from "node:zlib";
+import { pipeline } from "node:stream/promises";
+import { crc32, createDeflateRaw } from "node:zlib";
 import { bulkStreamHighWaterMark, openContainedReadStream } from "./core.js";
 
 export type FileArchiveEntry = {
@@ -29,22 +30,16 @@ export function safeArchivePath(path: string) {
 }
 
 type ZipArchiveStreamOptions = {
-  /**
-   * File downloads stay stored so the archive size is predictable enough to announce up front. An
-   * export is spooled to disk and measured afterwards, so it can afford to deflate -- which matters
-   * a great deal for a world folder of region and NBT data.
-   */
   compress?: boolean;
   /**
    * Selects a zlib level globally or per archive member. Level 0 stores bytes without DEFLATE.
    * When set, this takes precedence over `compress` so callers can mix stored and compressed members.
    */
   compressionLevel?: number | ((entry: FileArchiveEntry) => number);
-  /**
-   * Optional progress callback invoked as uncompressed member bytes are consumed, avoiding an
-   * intermediate Transform or async-generator wrapper around every member stream.
-   */
+  /** Called with the uncompressed byte count of every chunk read from a member. */
   onInputBytes?: (bytes: number) => void;
+  /** For live servers, whose files may grow between planning and reading. Off, a changed size fails the archive. */
+  sizesMayChange?: boolean;
 };
 
 const LOCAL_FILE_HEADER_FIXED_SIZE = 30;
@@ -69,7 +64,7 @@ const ZIP64_LIMIT = 0xfffffffe;
 const MIN_DOS_DATE = new Date(1980, 0, 1);
 const MAX_DOS_DATE = new Date(2107, 11, 31, 23, 59, 58);
 
-type PreparedArchiveEntry = {
+type ArchiveMember = {
   entry: FileArchiveEntry;
   utf8Name: Buffer;
   isDirectory: boolean;
@@ -78,20 +73,10 @@ type PreparedArchiveEntry = {
   dosDate: number;
   dosTime: number;
   expectedSize: number | undefined;
-};
-
-type CompletedArchiveEntry = {
-  utf8Name: Buffer;
-  isDirectory: boolean;
-  compressionMethod: number;
-  mtime: Date;
-  dosDate: number;
-  dosTime: number;
   crc: number;
   compressedSize: number;
   uncompressedSize: number;
-  relativeOffsetOfLocalHeader: number;
-  crcAndSizeKnownInLocalHeader: boolean;
+  offset: number;
 };
 
 function resolveCompressionLevel(entry: FileArchiveEntry, options: ZipArchiveStreamOptions) {
@@ -123,80 +108,86 @@ function writeUInt64LE(buffer: Buffer, value: number, offset: number) {
   buffer.writeUInt32LE(high, offset + 4);
 }
 
-function entryNeedsZip64(uncompressedSize: number, compressedSize: number, offset: number) {
-  return uncompressedSize > ZIP64_LIMIT || compressedSize > ZIP64_LIMIT || offset > ZIP64_LIMIT;
+function needsZip64(member: ArchiveMember) {
+  return member.uncompressedSize > ZIP64_LIMIT || member.compressedSize > ZIP64_LIMIT || member.offset > ZIP64_LIMIT;
 }
 
-function buildLocalFileHeader(item: PreparedArchiveEntry) {
-  const header = Buffer.allocUnsafe(LOCAL_FILE_HEADER_FIXED_SIZE + item.utf8Name.length);
-  const generalPurposeBitFlag = item.isDirectory ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
-  const compressionMethod = item.compressionLevel === 0 ? 0 : 8;
+function compressionMethod(member: ArchiveMember) {
+  return member.compressionLevel === 0 ? 0 : 8;
+}
+
+function flags(member: ArchiveMember) {
+  return member.isDirectory ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
+}
+
+function buildLocalFileHeader(member: ArchiveMember) {
+  const header = Buffer.allocUnsafe(LOCAL_FILE_HEADER_FIXED_SIZE + member.utf8Name.length);
   header.writeUInt32LE(0x04034b50, 0);
   header.writeUInt16LE(VERSION_NEEDED_UTF8, 4);
-  header.writeUInt16LE(generalPurposeBitFlag, 6);
-  header.writeUInt16LE(compressionMethod, 8);
-  header.writeUInt16LE(item.dosTime, 10);
-  header.writeUInt16LE(item.dosDate, 12);
+  header.writeUInt16LE(flags(member), 6);
+  header.writeUInt16LE(compressionMethod(member), 8);
+  header.writeUInt16LE(member.dosTime, 10);
+  header.writeUInt16LE(member.dosDate, 12);
   header.writeUInt32LE(0, 14);
   header.writeUInt32LE(0, 18);
   header.writeUInt32LE(0, 22);
-  header.writeUInt16LE(item.utf8Name.length, 26);
+  header.writeUInt16LE(member.utf8Name.length, 26);
   header.writeUInt16LE(0, 28);
-  item.utf8Name.copy(header, LOCAL_FILE_HEADER_FIXED_SIZE);
+  member.utf8Name.copy(header, LOCAL_FILE_HEADER_FIXED_SIZE);
   return header;
 }
 
-function buildDataDescriptor(crc: number, compressedSize: number, uncompressedSize: number, useZip64: boolean) {
-  if (!useZip64) {
+function buildDataDescriptor(member: ArchiveMember) {
+  const { crc, compressedSize, uncompressedSize } = member;
+  if (!needsZip64(member)) {
     const descriptor = Buffer.allocUnsafe(DATA_DESCRIPTOR_SIZE);
     descriptor.writeUInt32LE(0x08074b50, 0);
-    descriptor.writeUInt32LE(crc >>> 0, 4);
+    descriptor.writeUInt32LE(crc, 4);
     descriptor.writeUInt32LE(compressedSize, 8);
     descriptor.writeUInt32LE(uncompressedSize, 12);
     return descriptor;
   }
   const descriptor = Buffer.allocUnsafe(ZIP64_DATA_DESCRIPTOR_SIZE);
   descriptor.writeUInt32LE(0x08074b50, 0);
-  descriptor.writeUInt32LE(crc >>> 0, 4);
+  descriptor.writeUInt32LE(crc, 4);
   writeUInt64LE(descriptor, compressedSize, 8);
   writeUInt64LE(descriptor, uncompressedSize, 16);
   return descriptor;
 }
 
-function buildCentralDirectoryRecord(record: CompletedArchiveEntry) {
-  const useZip64 = entryNeedsZip64(record.uncompressedSize, record.compressedSize, record.relativeOffsetOfLocalHeader);
+function buildCentralDirectoryRecord(member: ArchiveMember) {
+  const useZip64 = needsZip64(member);
   const extraLength = INFO_ZIP_UT_EXTRA_SIZE + (useZip64 ? ZIP64_EXTRA_SIZE : 0);
-  const buffer = Buffer.allocUnsafe(CENTRAL_DIRECTORY_RECORD_FIXED_SIZE + record.utf8Name.length + extraLength);
-  const generalPurposeBitFlag = record.crcAndSizeKnownInLocalHeader ? FLAG_UTF8 : FLAG_UTF8 | FLAG_DATA_DESCRIPTOR;
+  const buffer = Buffer.allocUnsafe(CENTRAL_DIRECTORY_RECORD_FIXED_SIZE + member.utf8Name.length + extraLength);
   const versionNeeded = useZip64 ? VERSION_NEEDED_ZIP64 : VERSION_NEEDED_UTF8;
 
   buffer.writeUInt32LE(0x02014b50, 0);
   buffer.writeUInt16LE(VERSION_MADE_BY, 4);
   buffer.writeUInt16LE(versionNeeded, 6);
-  buffer.writeUInt16LE(generalPurposeBitFlag, 8);
-  buffer.writeUInt16LE(record.compressionMethod, 10);
-  buffer.writeUInt16LE(record.dosTime, 12);
-  buffer.writeUInt16LE(record.dosDate, 14);
-  buffer.writeUInt32LE(record.crc >>> 0, 16);
-  buffer.writeUInt32LE(useZip64 ? 0xffffffff : record.compressedSize, 20);
-  buffer.writeUInt32LE(useZip64 ? 0xffffffff : record.uncompressedSize, 24);
-  buffer.writeUInt16LE(record.utf8Name.length, 28);
+  buffer.writeUInt16LE(flags(member), 8);
+  buffer.writeUInt16LE(compressionMethod(member), 10);
+  buffer.writeUInt16LE(member.dosTime, 12);
+  buffer.writeUInt16LE(member.dosDate, 14);
+  buffer.writeUInt32LE(member.crc, 16);
+  buffer.writeUInt32LE(useZip64 ? 0xffffffff : member.compressedSize, 20);
+  buffer.writeUInt32LE(useZip64 ? 0xffffffff : member.uncompressedSize, 24);
+  buffer.writeUInt16LE(member.utf8Name.length, 28);
   buffer.writeUInt16LE(extraLength, 30);
   buffer.writeUInt16LE(0, 32);
   buffer.writeUInt16LE(0, 34);
   buffer.writeUInt16LE(0, 36);
-  buffer.writeUInt32LE(record.isDirectory ? DIRECTORY_EXTERNAL_ATTRIBUTES : FILE_EXTERNAL_ATTRIBUTES, 38);
-  buffer.writeUInt32LE(useZip64 ? 0xffffffff : record.relativeOffsetOfLocalHeader, 42);
+  buffer.writeUInt32LE(member.isDirectory ? DIRECTORY_EXTERNAL_ATTRIBUTES : FILE_EXTERNAL_ATTRIBUTES, 38);
+  buffer.writeUInt32LE(useZip64 ? 0xffffffff : member.offset, 42);
 
   let offset = CENTRAL_DIRECTORY_RECORD_FIXED_SIZE;
-  record.utf8Name.copy(buffer, offset);
-  offset += record.utf8Name.length;
+  member.utf8Name.copy(buffer, offset);
+  offset += member.utf8Name.length;
 
   // Info-ZIP Universal Timestamp extra field ("UT")
   buffer.writeUInt16LE(0x5455, offset);
   buffer.writeUInt16LE(INFO_ZIP_UT_EXTRA_SIZE - 4, offset + 2);
   buffer.writeUInt8(0x03, offset + 4);
-  let timestamp = Math.floor(record.mtime.getTime() / 1000);
+  let timestamp = Math.floor(member.mtime.getTime() / 1000);
   if (timestamp < -0x80000000) timestamp = -0x80000000;
   else if (timestamp > 0x7fffffff) timestamp = 0x7fffffff;
   buffer.writeInt32LE(timestamp, offset + 5);
@@ -205,9 +196,9 @@ function buildCentralDirectoryRecord(record: CompletedArchiveEntry) {
   if (useZip64) {
     buffer.writeUInt16LE(0x0001, offset);
     buffer.writeUInt16LE(ZIP64_EXTRA_SIZE - 4, offset + 2);
-    writeUInt64LE(buffer, record.uncompressedSize, offset + 4);
-    writeUInt64LE(buffer, record.compressedSize, offset + 12);
-    writeUInt64LE(buffer, record.relativeOffsetOfLocalHeader, offset + 20);
+    writeUInt64LE(buffer, member.uncompressedSize, offset + 4);
+    writeUInt64LE(buffer, member.compressedSize, offset + 12);
+    writeUInt64LE(buffer, member.offset, offset + 20);
   }
   return buffer;
 }
@@ -249,38 +240,9 @@ function buildEndOfCentralDirectory(entryCount: number, centralDirectorySize: nu
   return combined;
 }
 
-function waitForDrain(stream: PassThrough | DeflateRaw): Promise<void> {
-  if (stream.destroyed) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      stream.off("drain", onDrain);
-      stream.off("close", onClose);
-      stream.off("error", onError);
-    };
-    const onDrain = () => {
-      cleanup();
-      resolve();
-    };
-    const onClose = () => {
-      cleanup();
-      resolve();
-    };
-    const onError = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-    stream.once("drain", onDrain);
-    stream.once("close", onClose);
-    stream.once("error", onError);
-  });
-}
-
 /**
  * Archive members are opened lazily, long after the plan was validated, so each one is opened without
  * following a final-component symlink rather than reopened by name with whatever it now points at.
- *
- * Writes ZIP/ZIP64 streams directly using Node's native `zlib.crc32`, 256 KiB stream buffers, and
- * O(1) entry progression to avoid per-entry scanning and pure-JS CRC32 overhead on large worlds.
  */
 export function createZipArchiveStream(
   entries: FileArchiveEntry[],
@@ -288,7 +250,7 @@ export function createZipArchiveStream(
   options: ZipArchiveStreamOptions = {}
 ) {
   const now = new Date();
-  const prepared: PreparedArchiveEntry[] = entries.map((entry) => {
+  const members: ArchiveMember[] = entries.map((entry) => {
     const normalized = safeArchivePath(entry.archivePath);
     const isDirectory = entry.type === "directory";
     const metadataPath = isDirectory ? `${normalized}/` : normalized;
@@ -307,281 +269,71 @@ export function createZipArchiveStream(
       mtime,
       dosDate,
       dosTime,
-      expectedSize: isDirectory ? 0 : entry.size
+      expectedSize: options.sizesMayChange ? undefined : entry.size,
+      crc: 0,
+      compressedSize: 0,
+      uncompressedSize: 0,
+      offset: 0
     };
   });
 
+  const { onInputBytes } = options;
   const output = new PassThrough({ highWaterMark: bulkStreamHighWaterMark });
-  let activeSource: Readable | undefined;
-  let activeDeflate: DeflateRaw | undefined;
+  let source: Readable | undefined;
+  output.once("close", () => source?.destroy());
 
-  // Destroying the output (a client disconnect, a cancelled export) must immediately tear down the
-  // active member stream and compressor so file handles and remote transfers never linger.
-  output.once("close", () => {
-    if (activeSource && !activeSource.destroyed) activeSource.destroy();
-    if (activeDeflate && !activeDeflate.destroyed) activeDeflate.destroy();
-    activeSource = undefined;
-    activeDeflate = undefined;
-  });
+  async function* archive() {
+    let written = 0;
+    const count = (chunk: Buffer) => {
+      written += chunk.byteLength;
+      return chunk;
+    };
 
-  let cursor = 0;
-  const writeOutput = (chunk: Buffer): Promise<void> | undefined => {
-    if (output.destroyed) return undefined;
-    cursor += chunk.byteLength;
-    return output.write(chunk) ? undefined : waitForDrain(output);
-  };
+    for (const member of members) {
+      member.offset = written;
+      yield count(buildLocalFileHeader(member));
+      if (member.isDirectory) continue;
 
-  const pump = async () => {
-    const completed: CompletedArchiveEntry[] = [];
-    const onInputBytes = options.onInputBytes;
-
-    for (const item of prepared) {
-      if (output.destroyed) return;
-      const relativeOffsetOfLocalHeader = cursor;
-      const localHeader = buildLocalFileHeader(item);
-      const headerDrain = writeOutput(localHeader);
-      if (headerDrain) await headerDrain;
-      if (output.destroyed) return;
-
-      if (item.isDirectory) {
-        completed.push({
-          utf8Name: item.utf8Name,
-          isDirectory: true,
-          compressionMethod: 0,
-          mtime: item.mtime,
-          dosDate: item.dosDate,
-          dosTime: item.dosTime,
-          crc: 0,
-          compressedSize: 0,
-          uncompressedSize: 0,
-          relativeOffsetOfLocalHeader,
-          crcAndSizeKnownInLocalHeader: true
-        });
-        continue;
-      }
-
-      const source = await openStream(item.entry);
-      // Always attach an error handler immediately (before checking `source.errored` or
-      // `output.destroyed`): `stream.destroy(err)` sets `errored` synchronously while deferring
-      // the `'error'` emission to `process.nextTick`, which would otherwise throw uncaught.
-      const onSourceError = (error: Error) => {
-        if (!output.destroyed) output.destroy(error);
-      };
-      source.on("error", onSourceError);
+      source = await openStream(member.entry);
+      // Unhandled, a member failing outside the loops below would exit the process.
+      source.on("error", () => undefined);
       if (output.destroyed) {
-        if (!source.destroyed) source.destroy();
+        source.destroy();
         return;
       }
-      if (source.errored) throw source.errored;
-
-      activeSource = source;
-      let crc = 0;
-      let uncompressedSize = 0;
-      let compressedSize = 0;
-
-      try {
-        if (item.compressionLevel === 0) {
-          await new Promise<void>((resolveStream, rejectStream) => {
-            let settled = false;
-            const finish = (error?: unknown) => {
-              if (settled) return;
-              settled = true;
-              source.off("data", onData);
-              source.off("end", onEnd);
-              source.off("error", onErr);
-              source.off("close", onClose);
-              output.off("drain", onDrain);
-              output.off("close", onOutputClose);
-              if (error) rejectStream(error);
-              else resolveStream();
-            };
-            const onDrain = () => {
-              if (!settled && !source.destroyed) source.resume();
-            };
-            const onData = (rawChunk: Buffer | string) => {
-              if (output.destroyed) {
-                finish();
-                return;
-              }
-              const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
-              if (chunk.byteLength === 0) return;
-              crc = crc32(chunk, crc);
-              uncompressedSize += chunk.byteLength;
-              compressedSize += chunk.byteLength;
-              onInputBytes?.(chunk.byteLength);
-              cursor += chunk.byteLength;
-              if (!output.write(chunk)) source.pause();
-            };
-            const onEnd = () => finish();
-            const onErr = (error: Error) => finish(error);
-            const onClose = () => {
-              if (!source.readableEnded && !output.destroyed) {
-                finish(source.errored ?? new Error("Archive member stream closed prematurely"));
-              } else {
-                finish();
-              }
-            };
-            const onOutputClose = () => finish();
-
-            output.on("drain", onDrain);
-            output.once("close", onOutputClose);
-            source.on("data", onData);
-            source.once("end", onEnd);
-            source.once("error", onErr);
-            source.once("close", onClose);
-          });
-        } else {
-          const deflate = createDeflateRaw({
-            level: item.compressionLevel,
-            chunkSize: bulkStreamHighWaterMark
-          });
-          activeDeflate = deflate;
-
-          await new Promise<void>((resolveStream, rejectStream) => {
-            let settled = false;
-            const finish = (error?: unknown) => {
-              if (settled) return;
-              settled = true;
-              source.off("data", onSourceData);
-              source.off("end", onSourceEnd);
-              source.off("error", onErr);
-              source.off("close", onSourceClose);
-              deflate.off("data", onDeflateData);
-              deflate.off("end", onDeflateEnd);
-              deflate.off("drain", onDeflateDrain);
-              deflate.off("error", onErr);
-              output.off("drain", onOutputDrain);
-              output.off("close", onOutputClose);
-              if (error) {
-                if (!source.destroyed) source.destroy();
-                if (!deflate.destroyed) deflate.destroy();
-                rejectStream(error);
-              } else {
-                resolveStream();
-              }
-            };
-            const onDeflateDrain = () => {
-              if (!settled && !source.destroyed) source.resume();
-            };
-            const onOutputDrain = () => {
-              if (!settled && !deflate.destroyed) deflate.resume();
-            };
-            const onSourceData = (rawChunk: Buffer | string) => {
-              if (output.destroyed || deflate.destroyed) return;
-              const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
-              if (chunk.byteLength === 0) return;
-              crc = crc32(chunk, crc);
-              uncompressedSize += chunk.byteLength;
-              onInputBytes?.(chunk.byteLength);
-              if (!deflate.write(chunk)) source.pause();
-            };
-            const onSourceEnd = () => {
-              if (!deflate.destroyed) deflate.end();
-            };
-            const onDeflateData = (rawCompressed: Buffer | string) => {
-              if (output.destroyed) {
-                finish();
-                return;
-              }
-              const compressed = Buffer.isBuffer(rawCompressed) ? rawCompressed : Buffer.from(rawCompressed);
-              if (compressed.byteLength === 0) return;
-              compressedSize += compressed.byteLength;
-              cursor += compressed.byteLength;
-              if (!output.write(compressed)) deflate.pause();
-            };
-            const onDeflateEnd = () => finish();
-            const onErr = (error: Error) => finish(error);
-            const onSourceClose = () => {
-              if (!source.readableEnded && !output.destroyed) {
-                finish(source.errored ?? new Error("Archive member stream closed prematurely"));
-              }
-            };
-            const onOutputClose = () => finish();
-
-            deflate.on("drain", onDeflateDrain);
-            deflate.on("data", onDeflateData);
-            deflate.once("end", onDeflateEnd);
-            deflate.once("error", onErr);
-            output.on("drain", onOutputDrain);
-            output.once("close", onOutputClose);
-            source.on("data", onSourceData);
-            source.once("end", onSourceEnd);
-            source.once("error", onErr);
-            source.once("close", onSourceClose);
-          });
+      const measured = async function* (chunks: AsyncIterable<Buffer | string>) {
+        for await (const raw of chunks) {
+          const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+          member.crc = crc32(chunk, member.crc);
+          member.uncompressedSize += chunk.byteLength;
+          onInputBytes?.(chunk.byteLength);
+          yield chunk;
         }
-      } finally {
-        if (activeSource === source) activeSource = undefined;
-        if (activeDeflate) {
-          if (!activeDeflate.destroyed) activeDeflate.destroy();
-          activeDeflate = undefined;
-        }
-        if (!source.destroyed) source.off("error", onSourceError);
+      };
+      let body: AsyncIterable<Buffer> = measured(source);
+      if (member.compressionLevel !== 0) {
+        const deflate = createDeflateRaw({ level: member.compressionLevel, chunkSize: bulkStreamHighWaterMark });
+        pipeline(source, measured, deflate).catch(() => undefined);
+        body = deflate;
       }
-
-      if (output.destroyed) return;
-      if (item.expectedSize !== undefined && uncompressedSize !== item.expectedSize) {
+      for await (const chunk of body) {
+        member.compressedSize += chunk.byteLength;
+        yield count(chunk);
+      }
+      if (member.expectedSize !== undefined && member.uncompressedSize !== member.expectedSize) {
         throw new Error("file data stream has unexpected number of bytes");
       }
-
-      const useZip64 = entryNeedsZip64(uncompressedSize, compressedSize, relativeOffsetOfLocalHeader);
-      const descriptorDrain = writeOutput(buildDataDescriptor(crc, compressedSize, uncompressedSize, useZip64));
-      if (descriptorDrain) await descriptorDrain;
-
-      completed.push({
-        utf8Name: item.utf8Name,
-        isDirectory: false,
-        compressionMethod: item.compressionLevel === 0 ? 0 : 8,
-        mtime: item.mtime,
-        dosDate: item.dosDate,
-        dosTime: item.dosTime,
-        crc,
-        compressedSize,
-        uncompressedSize,
-        relativeOffsetOfLocalHeader,
-        crcAndSizeKnownInLocalHeader: false
-      });
+      yield count(buildDataDescriptor(member));
     }
 
-    if (output.destroyed) return;
-    const centralDirectoryOffset = cursor;
-    let pendingChunks: Buffer[] = [];
-    let pendingBytes = 0;
-
-    for (const record of completed) {
-      const encoded = buildCentralDirectoryRecord(record);
-      pendingChunks.push(encoded);
-      pendingBytes += encoded.byteLength;
-      if (pendingBytes >= bulkStreamHighWaterMark) {
-        const drain = writeOutput(Buffer.concat(pendingChunks, pendingBytes));
-        pendingChunks = [];
-        pendingBytes = 0;
-        if (drain) await drain;
-        if (output.destroyed) return;
-      }
+    const centralDirectoryOffset = written;
+    for (let index = 0; index < members.length; index += 1000) {
+      yield count(Buffer.concat(members.slice(index, index + 1000).map(buildCentralDirectoryRecord)));
     }
-    if (pendingBytes > 0) {
-      const drain = writeOutput(pendingChunks.length === 1 ? pendingChunks[0] : Buffer.concat(pendingChunks, pendingBytes));
-      if (drain) await drain;
-      if (output.destroyed) return;
-    }
+    yield buildEndOfCentralDirectory(members.length, written - centralDirectoryOffset, centralDirectoryOffset, written);
+  }
 
-    const centralDirectorySize = cursor - centralDirectoryOffset;
-    const eocd = buildEndOfCentralDirectory(completed.length, centralDirectorySize, centralDirectoryOffset, cursor);
-    const eocdDrain = writeOutput(eocd);
-    if (eocdDrain) await eocdDrain;
-    if (!output.destroyed) output.end();
-  };
-
-  pump().catch((error: unknown) => {
-    if (activeSource && !activeSource.destroyed) activeSource.destroy();
-    if (activeDeflate && !activeDeflate.destroyed) activeDeflate.destroy();
-    activeSource = undefined;
-    activeDeflate = undefined;
-    if (!output.destroyed) {
-      output.destroy(error instanceof Error ? error : new Error(String(error)));
-    }
-  });
-
+  // The pipeline destroys `output` with the cause, which is where the consumer sees it.
+  pipeline(archive, output).catch(() => undefined);
   return output as Readable;
 }

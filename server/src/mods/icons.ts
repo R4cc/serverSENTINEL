@@ -119,6 +119,7 @@ function iconExtension(iconUrl: string, contentType: string | null) {
   if (contentType?.includes("webp")) return ".webp";
   if (contentType?.includes("jpeg")) return ".jpg";
   if (contentType?.includes("png")) return ".png";
+  if (contentType?.includes("gif")) return ".gif";
   const extension = extname(new URL(iconUrl).pathname).toLowerCase();
   return [".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(extension) ? extension : ".png";
 }
@@ -372,8 +373,12 @@ export async function ensureModrinthIconForFile(
         unknownModrinthJarHashes.add(hash);
         return undefined;
       }
-      const versionResponse = await modrinthFetch(`https://api.modrinth.com/v2/version_file/${hash}?algorithm=sha1`);
-      const version = await versionResponse.json() as { project_id?: string };
+      const version = await modrinthFetch(`https://api.modrinth.com/v2/version_file/${hash}?algorithm=sha1`)
+        .then((response) => response.json() as Promise<{ project_id?: string }>)
+        .catch((error: { details?: { upstreamStatus?: number } }) => {
+          if (error.details?.upstreamStatus === 404) return { project_id: undefined };
+          throw error;
+        });
       if (version.project_id) {
         const project = await fetchProject(version.project_id);
         await saveModIcon(server, filename, project.icon_url);

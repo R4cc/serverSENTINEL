@@ -9,7 +9,7 @@ import { runtimeForServer, services } from "../appServices.js";
 import { durationSince, errorLogFields, logError, logInfo, logOperationFailure, logWarn } from "../logging.js";
 import { operationInProgress } from "../http/errors.js";
 import { optionalReleaseChannel, optionalStrictBoolean, requireStrictBoolean, validateModrinthProjectId, validateModrinthVersionId } from "../http/validation.js";
-import { ensureInsideServer, ensureWritableInsideServer, openContainedReadStream, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, validateExistingResolvedInsideServer } from "../core.js";
+import { ensureInsideServer, ensureWritableInsideServer, mapWithConcurrency, openContainedReadStream, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename, validateExistingInsideServer, validateExistingResolvedInsideServer } from "../core.js";
 import { asObject, optionalString, requiredString } from "../storage/valueValidation.js";
 import { ModHashCache } from "../modHashCache.js";
 import { ModUpdatePlanRepository } from "../storage/modUpdatePlanRepository.js";
@@ -70,31 +70,6 @@ const modListRequests = new Map<string, ModListRequest>();
 const hashScanConcurrency = 4;
 const batchChunkConcurrency = 4;
 const jarDownloadConcurrency = 4;
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T, index: number) => Promise<R>,
-  signal?: AbortSignal
-): Promise<R[]> {
-  if (items.length === 0) return [];
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  let failed = false;
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (!failed && cursor < items.length) {
-      signal?.throwIfAborted();
-      const index = cursor++;
-      try {
-        results[index] = await worker(items[index], index);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-    }
-  }));
-  return results;
-}
 
 function stringArraysEqual(left?: readonly string[], right?: readonly string[]) {
   if (left === right) return true;
@@ -403,6 +378,8 @@ export async function withTrackedModMutation<T>(server: ManagedServer, action: (
     } catch (error) {
       actionError = error;
     }
+    // A listing that started before the change must not answer for the state after it.
+    for (const key of modListRequests.keys()) if (key.startsWith(`${server.id}|`)) modListRequests.delete(key);
 
     let reconciliationError: unknown;
     if (actor) {
@@ -546,7 +523,6 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
     const project = projectId ? projects.get(projectId) : undefined;
     let metadata = existingMetadata;
     if (version?.project_id) {
-      const primaryFile = version.files?.find((file) => file.hashes?.sha1 === sha1 || file.primary);
       metadata = {
         ...existingMetadata,
         projectId: version.project_id,
@@ -556,7 +532,7 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
         versionType: versionChannel(version.version_type),
         gameVersions: version.game_versions ?? [],
         loaders: version.loaders ?? [],
-        hashes: primaryFile?.hashes ?? { sha1 },
+        hashes: version.files?.find((file) => file.hashes?.sha1 === sha1)?.hashes ?? { sha1 },
         installedAt: existingMetadata?.installedAt ?? new Date().toISOString(),
         installedWithForceIncompatible: existingMetadata?.installedWithForceIncompatible ?? false,
         clientSide: project?.client_side ?? existingMetadata?.clientSide,
@@ -699,6 +675,7 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
   let scannedBytes = 0;
   const scanReadLimit = 4 * 1024 * 1024 * 1024;
   const prepare = async (entry: typeof modEntries[number]) => {
+    options.signal?.throwIfAborted();
     const modPath = await validateExistingResolvedInsideServer(server, join(modsDir, entry.name));
     const modStat = await stat(modPath);
     if (modStat.size > modFileSizeLimit) throw new Error(`Mod file exceeds the ${modFileSizeLimit} byte size limit`);
@@ -718,7 +695,7 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
     return { entry, modPath, modStat, sha1 };
   };
   // Keep a bounded worker pool of 4 active hashing streams without wave-barrier stalls.
-  const prepared = await mapWithConcurrency(modEntries, hashScanConcurrency, prepare, options.signal);
+  const prepared = await mapWithConcurrency(modEntries, hashScanConcurrency, prepare);
   // Saved identity belongs to the bytes it was recorded for. A JAR replaced in place under the same
   // name kept the previous project's identity, so the next update replaced it with that project.
   const identityChanged = (name: string, sha1: string) => {
@@ -780,7 +757,7 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
               versionType: normalizeReleaseChannel(current.version_type),
               gameVersions: current.game_versions,
               loaders: current.loaders,
-              hashes: current.files?.find((file) => file.hashes?.sha1 === sha1 || file.primary)?.hashes || { sha1 },
+              hashes: current.files?.find((file) => file.hashes?.sha1 === sha1)?.hashes ?? { sha1 },
               installedAt: new Date().toISOString(),
               installedWithForceIncompatible: false,
               clientSide: project?.client_side,
@@ -1244,6 +1221,7 @@ export async function switchModrinthModVersion(server: ManagedServer, input: unk
         overrideReason: request.overrideMinecraftVersion && !matchesMinecraft ? incompatibilityReason : undefined,
         clientSide: project.client_side,
         serverSide: project.server_side,
+        iconUrl: modrinthIconProxyUrl(project.icon_url) ?? metadata.iconUrl,
         forceIncompatible: request.forceIncompatible && !compatibility.compatible
       }
     };
@@ -1582,7 +1560,11 @@ export async function localInstallMod(server: ManagedServer, input: unknown) {
     const installed: Array<{ projectId: string; version: string; filename: string; dependencyType: "root" | "required"; path: string }> = [];
     const previousPrefs = await readModPreferences(server);
     const prefs = { ...previousPrefs };
-    const installedProjectIds = new Set(Object.values(previousPrefs).map((pref) => pref.modrinth?.projectId).filter(Boolean));
+    const contentDirectory = ensureInsideServer(server, contentDefinition.directory);
+    // Preferences outlive a jar deleted outside the panel.
+    const installedProjectIds = new Set(Object.entries(previousPrefs)
+      .filter(([filename]) => existsSync(join(contentDirectory, filename)))
+      .map(([, pref]) => pref.modrinth?.projectId).filter(Boolean));
     const toStage: Array<{ planned: PlannedModInstall; destination: string; temporaryDestination: string }> = [];
     const seenDestinations = new Set<string>();
     await sweepAbandonedInstallTemporaries(server, contentDefinition.directory);
@@ -1591,7 +1573,7 @@ export async function localInstallMod(server: ManagedServer, input: unknown) {
       if (planned.dependencyType === "required" && installedProjectIds.has(planned.projectId)) continue;
       assertDownloadableModrinthFile(planned.file, { singular: contentDefinition.singular, maximumBytes: modFileSizeLimit });
       const destination = await ensureWritableInsideServer(server, join(contentDefinition.directory, safeModFilename(planned.file.filename)));
-      if (existsSync(destination) || seenDestinations.has(destination)) {
+      if (existsSync(destination) || existsSync(`${destination}.disabled`) || seenDestinations.has(destination)) {
         if (planned.dependencyType === "required") continue;
         throw new Error(`A ${contentDefinition.singular} with that filename already exists`);
       }
@@ -1604,21 +1586,11 @@ export async function localInstallMod(server: ManagedServer, input: unknown) {
       });
     }
 
-    const staged: Array<{ planned: PlannedModInstall; destination: string; temporaryDestination: string }> = [];
     try {
-      const downloaded = await mapWithConcurrency(toStage, jarDownloadConcurrency, async (item) => {
-        try {
-          await pipeline(
-            await downloadModrinthJarStream(item.planned.file, { singular: contentDefinition.singular }),
-            createWriteStream(item.temporaryDestination, { flags: "wx" })
-          );
-          return item;
-        } catch (error) {
-          await rm(item.temporaryDestination, { force: true }).catch(() => {});
-          throw error;
-        }
-      });
-      staged.push(...downloaded);
+      await mapWithConcurrency(toStage, jarDownloadConcurrency, async (item) => pipeline(
+        await downloadModrinthJarStream(item.planned.file, { singular: contentDefinition.singular }),
+        createWriteStream(item.temporaryDestination, { flags: "wx" })
+      ));
     } catch (error) {
       await Promise.allSettled(toStage.map((item) => rm(item.temporaryDestination, { force: true })));
       throw error;
@@ -1626,7 +1598,7 @@ export async function localInstallMod(server: ManagedServer, input: unknown) {
 
     const committed: Array<{ filename: string; destination: string; project: ModrinthProject }> = [];
     try {
-      for (const { planned, destination, temporaryDestination } of staged) {
+      for (const { planned, destination, temporaryDestination } of toStage) {
       await rename(temporaryDestination, destination);
       const filename = basename(destination);
       prefs[filename] = {
@@ -1663,7 +1635,7 @@ export async function localInstallMod(server: ManagedServer, input: unknown) {
       await writeModPreferences(server, prefs);
     } catch (error) {
       await Promise.allSettled([
-        ...staged.map((item) => rm(item.temporaryDestination, { force: true })),
+        ...toStage.map((item) => rm(item.temporaryDestination, { force: true })),
         ...committed.map((item) => rm(item.destination, { force: true }))
       ]);
       await writeModPreferences(server, previousPrefs).catch(() => undefined);
@@ -1836,17 +1808,15 @@ export async function installModWithRemoteVersionFallback(server: ManagedServer,
     const nextPrefs = { ...previousPrefs };
 
     const toDownload: Array<{ planned: PlannedModInstall; filename: string }> = [];
-    const reservedProjects = new Set(installedProjectIds);
-    const reservedFilenames = new Set(installedFilenames);
     for (const planned of installPlan.installs) {
-      if (planned.dependencyType === "required" && reservedProjects.has(planned.projectId)) continue;
+      if (planned.dependencyType === "required" && installedProjectIds.has(planned.projectId)) continue;
       const filename = safeModFilename(safeInstalledModFilename(planned.file.filename));
-      if (reservedFilenames.has(filename) || reservedFilenames.has(`${filename}.disabled`)) {
+      if (installedFilenames.has(filename) || installedFilenames.has(`${filename}.disabled`)) {
         if (planned.dependencyType === "required") continue;
         throw new Error(`A ${contentDefinition.singular} with that filename already exists`);
       }
-      reservedProjects.add(planned.projectId);
-      reservedFilenames.add(filename);
+      installedProjectIds.add(planned.projectId);
+      installedFilenames.add(filename);
       toDownload.push({ planned, filename });
     }
     const staged = await mapWithConcurrency(toDownload, jarDownloadConcurrency, async ({ planned, filename }) => ({
@@ -1858,8 +1828,6 @@ export async function installModWithRemoteVersionFallback(server: ManagedServer,
       for (const { planned, filename, content } of staged) {
       const written = await uploadManagedContentBuffer(runtime, server, filename, content) as { path?: string };
       createdFilenames.push(filename);
-      installedProjectIds.add(planned.projectId);
-      installedFilenames.add(filename);
       installed.push({
         projectId: planned.projectId,
         version: planned.version.version_number,

@@ -535,6 +535,18 @@ describe("import manifest validation", () => {
     expect(() => assertExportManifest(manifest)).toThrow(/more than 200 servers/);
   });
 
+  it("accepts the settings revision that earlier releases wrote into the archive", () => {
+    const manifest = manifestFixture({ server: managedServer({ configurationRevision: "3" }) });
+    expect(() => assertExportManifest(manifest)).not.toThrow();
+  });
+
+  it("rejects schedule steps the editor would not save", () => {
+    const [schedule] = managedServer().schedules!;
+    const steps = [{ type: "action", procedure: "explode", delaySeconds: 0 }] as unknown as typeof schedule.steps;
+    expect(() => assertExportManifest(manifestFixture({ server: managedServer({ schedules: [{ ...schedule, steps }] }) })))
+      .toThrow("schedules[0].steps");
+  });
+
   it("reports missing and non-local node targets without writing", () => {
     const manifest = manifestFixture();
 
@@ -793,5 +805,64 @@ describe("import application", () => {
 
     expect(repositories.serversRepository.list()).toEqual([]);
     expect(await readdir(join(root, "servers"))).toEqual([]);
+  });
+
+  it("round-trips a server whose settings were edited and whose schedules start and stop it", async () => {
+    const root = await tempRoot("serversentinel-import-edited-");
+    const source = await tempRoot("serversentinel-import-source-");
+    await seedServerDirectory(source);
+    const repositories = await createRepositories(root);
+    const schedule = managedServer().schedules![0];
+    const steps: NonNullable<ManagedServer["schedules"]>[number]["steps"] = [
+      { type: "action", procedure: "stop", delaySeconds: 0 },
+      { type: "action", procedure: "start", delaySeconds: 60 }
+    ];
+    const { plan, written } = await buildArchive(root, [managedServer({
+      serverDir: source,
+      configurationRevision: "4",
+      schedules: [{ ...schedule, steps }]
+    })]);
+    expect(plan.manifest.servers[0].server).not.toHaveProperty("configurationRevision");
+    const manifest = await readExportManifest(written.path);
+
+    await applyImportArchive(written.path, manifest, {
+      targetNodeId: nodeId,
+      localNodeId: nodeId,
+      existingServers: [],
+      serversDir: join(root, "servers"),
+      tmpDir: join(root, "tmp"),
+      storage: repositories.storage,
+      serversRepository: repositories.serversRepository,
+      modPreferencesRepository: repositories.modPreferencesRepository
+    });
+
+    expect(repositories.serversRepository.list()[0].schedules?.[0].steps).toEqual(steps);
+  });
+
+  it("keeps the files of registered servers when a later step fails", async () => {
+    const root = await tempRoot("serversentinel-import-late-");
+    const source = await tempRoot("serversentinel-import-source-");
+    await seedServerDirectory(source);
+    const repositories = await createRepositories(root);
+    const { written } = await buildArchive(root, [managedServer({ serverDir: source })]);
+    const manifest = await readExportManifest(written.path);
+
+    await expect(applyImportArchive(written.path, manifest, {
+      targetNodeId: nodeId,
+      localNodeId: nodeId,
+      existingServers: [],
+      serversDir: join(root, "servers"),
+      tmpDir: join(root, "tmp"),
+      storage: repositories.storage,
+      serversRepository: repositories.serversRepository,
+      modPreferencesRepository: repositories.modPreferencesRepository,
+      restoreRuntimeJar: async () => undefined,
+      report: () => {
+        if (repositories.serversRepository.list().length) throw new Error("operation record was removed");
+      }
+    })).rejects.toThrow("operation record was removed");
+
+    const [imported] = repositories.serversRepository.list();
+    await expect(stat(join(imported.serverDir, "world", "level.dat"))).resolves.toBeTruthy();
   });
 });

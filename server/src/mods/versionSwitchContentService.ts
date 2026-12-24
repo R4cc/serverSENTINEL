@@ -89,9 +89,14 @@ export async function applyContentPlan(server: ManagedServer, plan: VersionSwitc
     outcome(entry, { status: versionSwitchPlannedStatus[entry.action], version: entry.currentVersion, reason: entry.reason });
   }
   for (const entry of planned("disable")) await disable(entry, entry.reason);
+  // Installing one dependency also installs its own, which may be planned here too.
+  const installedProjects = new Set<string | undefined>();
   for (const entry of planned("install")) {
     try {
-      await installModWithRemoteVersionFallback(server, { projectId: entry.projectId, versionId: entry.targetVersionId, channel: "release" });
+      if (!installedProjects.has(entry.projectId)) {
+        const result = await installModWithRemoteVersionFallback(server, { projectId: entry.projectId, versionId: entry.targetVersionId, channel: "release" }) as { installed?: Array<{ projectId: string }> } | undefined;
+        for (const item of result?.installed ?? []) installedProjects.add(item.projectId);
+      }
       outcome(entry, { status: "installed", version: entry.targetVersion, finalFilename: entry.targetFilename, reason: entry.reason });
     } catch (error) {
       outcome(entry, { status: "failed", reason: `Could not install: ${failure(error)}` });

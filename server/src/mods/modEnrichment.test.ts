@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import type { NodeRuntime } from "../nodes/types.js";
 import { StorageDatabase } from "../storage/database.js";
 import { ModPreferencesRepository } from "../storage/modPreferencesRepository.js";
 import type { ManagedServer, ModPreference, ModrinthVersion } from "../types.js";
-import { buildModUpdatePlan, listModsWithPanelMetadata, localListMods } from "./modService.js";
+import { buildModUpdatePlan, listModsWithPanelMetadata, localInstallMod, localListMods } from "./modService.js";
 import { createModUpdatePlan } from "../modrinth/updatePlan.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import * as core from "../core.js";
@@ -192,6 +192,16 @@ describe("local batched mod identification", () => {
     expect(vi.mocked(modrinthFetch).mock.calls.some(([url]) => url.includes("/version_file/"))).toBe(false);
   });
 
+  it("saves the hashes of the file on disk rather than those of the version's primary file", async () => {
+    const { filename, hash } = await addJar(0);
+    const version = versions.get(hash)!;
+    version.files = [{ ...version.files[0], filename: "primary.jar", hashes: { sha1: "f".repeat(40) } }, { ...version.files[0], primary: false }];
+
+    await localListMods(server, { forceRefresh: true });
+
+    expect(services.modPreferencesRepository.list(server.id)[filename].modrinth?.hashes).toEqual({ sha1: hash });
+  });
+
   it("finishes an unavailable identification batch without losing saved preferences", async () => {
     await addJar(0, false);
     services.modPreferencesRepository.replaceAll(server.id, { "mod-0.jar": { channel: "beta" } });
@@ -202,6 +212,55 @@ describe("local batched mod identification", () => {
     expect(progress).toHaveBeenLastCalledWith({ checked: 1, total: 1 });
     expect(services.modPreferencesRepository.list(server.id)["mod-0.jar"].channel).toBe("beta");
     expect(modrinthFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("local Modrinth installs", () => {
+  const jar = Buffer.from("PK\u0003\u0004installed");
+
+  function publish(projectId: string, dependencies: string[] = []) {
+    versions.set(projectId, {
+      id: `${projectId}-v1`, project_id: projectId, version_number: "1", version_type: "release", loaders: ["fabric"], game_versions: ["1.21.4"],
+      files: [{ filename: `${projectId}.jar`, primary: true, url: `https://cdn.modrinth.com/${projectId}.jar`, size: jar.length, hashes: { sha1: createHash("sha1").update(jar).digest("hex") } }],
+      dependencies: dependencies.map((project_id) => ({ project_id, dependency_type: "required" }))
+    });
+  }
+
+  beforeEach(() => {
+    vi.mocked(modrinthFetch).mockImplementation(async (url, options) => {
+      const { hostname, pathname } = new URL(url);
+      if (hostname === "cdn.modrinth.com") return new Response(jar);
+      const project = pathname.match(/^\/v2\/project\/([^/]+)$/)?.[1];
+      return project ? new Response(JSON.stringify({ id: project, title: project, server_side: "required", client_side: "optional" })) : respond(url, options);
+    });
+    publish("root", ["library"]);
+    publish("library");
+  });
+
+  it("installs a dependency whose jar was deleted outside the panel", async () => {
+    services.modPreferencesRepository.replaceAll(server.id, { "library.jar": { ...newerPreference(), modrinth: { ...newerPreference().modrinth!, projectId: "library", filename: "library.jar" } } });
+
+    await localInstallMod(server, { projectId: "root" });
+
+    expect((await readdir(join(directory, "mods"))).sort()).toEqual(expect.arrayContaining(["library.jar", "root.jar"]));
+  });
+
+  it("does not install a second copy next to a disabled one", async () => {
+    await writeFile(join(directory, "mods", "root.jar.disabled"), jar);
+    await expect(localInstallMod(server, { projectId: "root" })).rejects.toThrow("already exists");
+    expect(await readdir(join(directory, "mods"))).toEqual(["root.jar.disabled"]);
+  });
+
+  it("leaves nothing behind when one of several downloads fails", async () => {
+    const respondInstall = vi.mocked(modrinthFetch).getMockImplementation()!;
+    vi.mocked(modrinthFetch).mockImplementation(async (url, options) => {
+      if (url.endsWith("/root.jar")) return new Response("not a jar");
+      if (url.endsWith("/library.jar")) await new Promise((resolve) => setTimeout(resolve, 50));
+      return respondInstall(url, options);
+    });
+    await expect(localInstallMod(server, { projectId: "root" })).rejects.toThrow("valid .jar");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await readdir(join(directory, "mods"))).toEqual([]);
   });
 });
 

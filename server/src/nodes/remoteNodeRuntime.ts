@@ -503,7 +503,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
       stream: createZipArchiveStream(entries, async (entry) => {
         const download = await this.downloadFile(server, entry.sourcePath);
         return download.stream;
-      })
+      }, { sizesMayChange: true })
     };
   }
 

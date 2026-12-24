@@ -50,8 +50,8 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const timeoutError = () => modrinthPublicError(`Modrinth request timed out after ${timeoutMs}ms`, 424, "MODRINTH_REQUEST_TIMED_OUT");
-  const timeout = setTimeout(() => controller.abort(timeoutError()), timeoutMs);
-  timeout.unref?.();
+  const startTimeout = () => setTimeout(() => controller.abort(timeoutError()), timeoutMs).unref();
+  let timeout = startTimeout();
   let removeAbortListener = () => {};
   const cleanup = () => { clearTimeout(timeout); removeAbortListener(); };
   try {
@@ -64,6 +64,7 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
     });
     if (!response.body) { cleanup(); return response; }
     const reader = response.body.getReader();
+    if (options.bodyTimeout === "idle") clearTimeout(timeout);
     let finished = false;
     const body = new ReadableStream<Uint8Array>({
       start(stream) {
@@ -80,7 +81,9 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
       },
       async pull(stream) {
         try {
+          if (options.bodyTimeout === "idle") timeout = startTimeout();
           const chunk = await reader.read();
+          if (options.bodyTimeout === "idle") clearTimeout(timeout);
           if (finished) return;
           if (chunk.done) {
             finished = true;
@@ -214,6 +217,8 @@ type ModrinthFetchOptions = {
   method?: "GET" | "POST";
   json?: unknown;
   signal?: AbortSignal;
+  /** "idle" limits each wait for more of the body instead of the whole transfer, for large files. */
+  bodyTimeout?: "total" | "idle";
 };
 
 async function executeModrinthFetch(url: string, options: ModrinthFetchOptions = {}) {

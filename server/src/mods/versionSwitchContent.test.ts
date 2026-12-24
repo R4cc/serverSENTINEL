@@ -168,6 +168,20 @@ describe("planVersionSwitchContent", () => {
     expect(plan.map((entry) => [entry.projectId, entry.action])).toEqual([["iris", "disable"]]);
   });
 
+  it("drops the dependencies of a new dependency that is not installed after all", async () => {
+    const plan = await planVersionSwitchContent(
+      [mod("iris")],
+      context,
+      lookups({
+        iris: version("iris", "1.8.0", ["sodium"]),
+        sodium: version("sodium", "0.6.0", ["cloth", "missing-lib"]),
+        cloth: version("cloth", "15.0.0", ["base"]),
+        base: version("base", "1.0.0")
+      })
+    );
+    expect(plan.map((entry) => [entry.projectId, entry.action])).toEqual([["iris", "disable"]]);
+  });
+
   it("checks a kept mod's dependencies against what the switch disables", async () => {
     const kept = mod("modmenu", { gameVersions: ["1.21.4"] });
     const plan = await planVersionSwitchContent(
