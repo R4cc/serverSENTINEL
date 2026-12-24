@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -110,6 +110,21 @@ describe("import uploads", () => {
     const missing = "22222222-2222-4222-8222-222222222222";
     expect(await send("POST", `/api/imports/${missing}/complete`)).toMatchObject({ status: 404, code: "IMPORT_NOT_FOUND" });
     expect(await send("POST", "/api/imports/validate", { importId: missing })).toMatchObject({ status: 404, code: "IMPORT_NOT_FOUND" });
+  });
+});
+
+describe("server file paths", () => {
+  it.each([
+    ["/missing.txt", 404, "NOT_FOUND"],
+    ["/missing-folder/missing.txt", 404, "NOT_FOUND"],
+    ["/folder/", 400, "VALIDATION_ERROR"]
+  ])("reading %s answers %i %s", async (path, status, code) => {
+    expect(await send("GET", `/api/servers/${serverId}/file?path=${encodeURIComponent(path)}`)).toMatchObject({ status, code });
+  });
+
+  it("refuses a symlink that leaves the server directory", async () => {
+    await symlink(dataDir, join(dataDir, "servers", serverId, "escape"));
+    expect(await send("GET", `/api/servers/${serverId}/files?path=%2Fescape`)).toMatchObject({ status: 400, code: "UNSAFE_PATH" });
   });
 });
 
