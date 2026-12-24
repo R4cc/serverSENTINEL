@@ -15,7 +15,7 @@ export const DEFAULT_MINECRAFT_JAVA_ARGS = "-Xms4G -Xmx4G";
  * pick up updated JVM launch flags and container host tuning on their next start
  * without disturbing already-running containers.
  */
-export const MINECRAFT_RUNTIME_OPTIMIZATION_VERSION = "2";
+export const MINECRAFT_RUNTIME_OPTIMIZATION_VERSION = "3";
 
 /**
  * Linux per-network-namespace sysctls applied to managed Minecraft containers.
@@ -53,7 +53,7 @@ export function minecraftContainerHostTuning() {
  */
 export function isUnsupportedHostTuningError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /\b(?:sysctl|sysctls|ulimit|ulimits|rlimit|nofile)\b|host network mode|not namespaced/i.test(message);
+  return /\b(?:sysctls?|ulimits?|(?:set)?rlimits?|nofile)\b|RLIMIT_|\/proc\/sys\/|host network mode|not namespaced/i.test(message);
 }
 
 const nonG1GcFlags = new Set([
@@ -98,9 +98,13 @@ function extractFlagKeys(argv: readonly string[]) {
 
 /** Parses the effective `-Xmx` size in MiB (HotSpot uses the last `-Xmx` flag on the command line). */
 export function parseMaxHeapMb(argv: readonly string[]): number | null {
+  return lastSizeMb(argv, /^-Xmx(\d+)([kKmMgG]?)$/);
+}
+
+function lastSizeMb(argv: readonly string[], pattern: RegExp): number | null {
   let result: number | null = null;
   for (const token of argv) {
-    const match = /^-Xmx(\d+)([kKmMgG]?)$/.exec(token);
+    const match = pattern.exec(token);
     if (!match) continue;
     const raw = Number(match[1]);
     if (!Number.isFinite(raw) || raw <= 0) continue;
@@ -143,9 +147,12 @@ export function buildOptimizedMinecraftJavaArgv(
 ): string[] {
   const userArgv = javaArgsToArgv(server.javaArgs || DEFAULT_MINECRAFT_JAVA_ARGS);
   const { xxKeys, systemProps, hasShareFlag } = extractFlagKeys(userArgv);
-  const hasNonG1Gc = [...nonG1GcFlags].some((flag) => xxKeys.has(flag));
+  const hasNonG1Gc = [...nonG1GcFlags].some((flag) => userArgv.includes(`-XX:+${flag}`));
+  // The JVM refuses to start when asked to dump a CDS archive with an agent loaded.
+  const hasAgent = userArgv.some((token) => /^-(?:javaagent|agentlib|agentpath):/.test(token));
   const maxHeapMb = parseMaxHeapMb(userArgv) ?? 4096;
   const largeHeap = maxHeapMb >= 12 * 1024;
+  const regionSizeMb = lastSizeMb(userArgv, /^-XX:G1HeapRegionSize=(\d+)([kKmMgG]?)$/) ?? (largeHeap ? 16 : 8);
   const profile = runtimeProfileForServer(server as ManagedServer);
   const javaMajorVersion = detectJavaMajorVersion(server.dockerImage, profile.javaMajorVersion);
 
@@ -164,15 +171,19 @@ export function buildOptimizedMinecraftJavaArgv(
   };
 
   if (!hasNonG1Gc) {
+    // Must precede the experimental flags below even when the operator's own copy follows them.
+    injected.push("-XX:+UnlockExperimentalVMOptions");
     // Heap-adaptive Aikar's G1GC tuning for stable 20 TPS and bounded young-gen pause times.
     addXX("UseG1GC", "-XX:+UseG1GC");
     addXX("ParallelRefProcEnabled", "-XX:+ParallelRefProcEnabled");
     addXX("MaxGCPauseMillis", "-XX:MaxGCPauseMillis=200");
-    addXX("UnlockExperimentalVMOptions", "-XX:+UnlockExperimentalVMOptions");
     addXX("DisableExplicitGC", "-XX:+DisableExplicitGC");
     addXX("AlwaysPreTouch", "-XX:+AlwaysPreTouch");
-    addXX("G1NewSizePercent", `-XX:G1NewSizePercent=${largeHeap ? 40 : 30}`);
-    addXX("G1MaxNewSizePercent", `-XX:G1MaxNewSizePercent=${largeHeap ? 50 : 40}`);
+    // HotSpot requires new <= max, so half of our pair must not meet half of the operator's.
+    if (!xxKeys.has("G1NewSizePercent") && !xxKeys.has("G1MaxNewSizePercent")) {
+      addXX("G1NewSizePercent", `-XX:G1NewSizePercent=${largeHeap ? 40 : 30}`);
+      addXX("G1MaxNewSizePercent", `-XX:G1MaxNewSizePercent=${largeHeap ? 50 : 40}`);
+    }
     addXX("G1HeapRegionSize", `-XX:G1HeapRegionSize=${largeHeap ? "16M" : "8M"}`);
     addXX("G1ReservePercent", `-XX:G1ReservePercent=${largeHeap ? 15 : 20}`);
     addXX("G1HeapWastePercent", "-XX:G1HeapWastePercent=5");
@@ -180,9 +191,10 @@ export function buildOptimizedMinecraftJavaArgv(
     addXX("InitiatingHeapOccupancyPercent", `-XX:InitiatingHeapOccupancyPercent=${largeHeap ? 20 : 15}`);
     addXX("G1MixedGCLiveThresholdPercent", "-XX:G1MixedGCLiveThresholdPercent=90");
     addXX("G1RSetUpdatingPauseTimePercent", "-XX:G1RSetUpdatingPauseTimePercent=5");
-    addXX("SurvivorRatio", "-XX:SurvivorRatio=32");
+    // HotSpot rejects a ratio above the number of heap regions.
+    if (maxHeapMb >= 32 * regionSizeMb) addXX("SurvivorRatio", "-XX:SurvivorRatio=32");
     addXX("PerfDisableSharedMem", "-XX:+PerfDisableSharedMem");
-    addXX("MaxTenuringThreshold", "-XX:MaxTenuringThreshold=1");
+    if (!xxKeys.has("InitialTenuringThreshold")) addXX("MaxTenuringThreshold", "-XX:MaxTenuringThreshold=1");
     addXX("UseStringDeduplication", "-XX:+UseStringDeduplication");
     addProp("using.aikars.flags", "-Dusing.aikars.flags=https://mcflags.emc.gs");
     addProp("aikars.new.flags", "-Daikars.new.flags=true");
@@ -200,6 +212,7 @@ export function buildOptimizedMinecraftJavaArgv(
   if (
     !hasNonG1Gc
     && !hasShareFlag
+    && !hasAgent
     && javaMajorVersion !== undefined
     && javaMajorVersion >= 19
     && !xxKeys.has("AutoCreateSharedArchive")

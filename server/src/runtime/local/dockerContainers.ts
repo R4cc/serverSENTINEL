@@ -177,6 +177,11 @@ export async function removeManagedDockerContainer(server: ManagedServer) {
   return true;
 }
 
+export function isMissingContainerError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /No such container|Docker API (?:request )?(?:returned|failed with) 404|status(?:Code)? 404/i.test(message);
+}
+
 export async function inspectDockerContainer(server: ManagedServer) {
   try {
     return await dockerRequest<DockerContainerInspect>(
@@ -185,10 +190,7 @@ export async function inspectDockerContainer(server: ManagedServer) {
       200
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (message.includes("No such container") || message.includes("404")) {
-      return null;
-    }
+    if (isMissingContainerError(error)) return null;
     throw error;
   }
 }
@@ -269,11 +271,14 @@ export function dockerNetworkingConfigFromInspect(inspect?: Pick<DockerContainer
 }
 
 export function minecraftContainerNetworkingConfig(existing?: Pick<DockerContainerInspect, "NetworkSettings"> | null, fallback?: Pick<DockerContainerInspect, "NetworkSettings"> | null) {
-  return dockerNetworkingConfigFromInspect(existing) ?? dockerNetworkingConfigFromInspect(fallback);
+  const networks = Object.keys(fallback?.NetworkSettings?.Networks ?? {});
+  // Join the panel's or node's networks without claiming its static address or DNS names.
+  return dockerNetworkingConfigFromInspect(existing)
+    ?? (networks.length ? { EndpointsConfig: Object.fromEntries(networks.map((name) => [name, {}])) } : undefined);
 }
 
 async function currentContainerNetworkingConfig() {
-  return dockerNetworkingConfigFromInspect(await currentContainerInspect().catch(() => null));
+  return minecraftContainerNetworkingConfig(null, await currentContainerInspect().catch(() => null));
 }
 
 export async function ensureDockerContainer(
@@ -496,13 +501,17 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
     const query = action === "start" ? "" : dockerStopQuery();
     const timeoutMs = action === "start" ? undefined : dockerStopRequestTimeoutMs();
     const requestAction = () => dockerRequest("POST", `/containers/${encodeURIComponent(dockerContainerName(server))}/${action}${query}`, [200, 204, 304], undefined, timeoutMs);
-    try {
-      await requestAction();
-    } catch (error) {
+    let hostTuning = true;
+    // One recreation can uncover the other failure, so allow one recovery from each.
+    for (let recoveries = 0; ; recoveries += 1) {
+      const failure = await requestAction().then(() => undefined, (error: unknown) => ({ error }));
+      if (!failure) break;
+      const { error } = failure;
       // Docker accepts sysctls and ulimits at create time and only applies them when the container
       // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
-      const unsupportedHostTuning = isUnsupportedHostTuningError(error);
-      if ((action !== "start" && action !== "restart") || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
+      const unsupportedHostTuning = hostTuning && isUnsupportedHostTuningError(error);
+      if (action === "stop" || recoveries >= 2 || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
+      if (unsupportedHostTuning) hostTuning = false;
       const existing = await inspectDockerContainer(server);
       const networkingConfig = minecraftContainerNetworkingConfig(existing, await currentContainerInspect({ bypassCache: true }).catch(() => null));
       logWarn(
@@ -512,8 +521,7 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
           : "Recreating managed Docker container after its network attachment became stale"
       );
       await removeManagedDockerContainer(server);
-      await ensureDockerContainer(server, networkingConfig, null, { hostTuning: !unsupportedHostTuning });
-      await requestAction();
+      await ensureDockerContainer(server, networkingConfig, null, { hostTuning });
     }
     if (action === "start" || action === "restart") {
       // Two short checks catch rapid startup exits (bad JVM flags, missing jar) in ~250ms while

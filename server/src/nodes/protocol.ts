@@ -4,6 +4,7 @@ import { asObject as objectValue } from "../storage/valueValidation.js";
 import type { ManagedNode, ManagedServer } from "../types.js";
 
 export const nodeProtocolVersion = NODE_PROTOCOL_VERSION;
+export const nodeProtocolMaxDeadlineMs = 30 * 60 * 1000;
 export const nodeProtocolControlMessageMaxBytes = 8 * 1024 * 1024;
 export const nodeProtocolMaxActiveRequests = 64;
 export const nodeProtocolMaxActiveStreams = 32;
@@ -585,7 +586,7 @@ function optionalPositiveNumber(value: unknown, field: string) {
 function optionalDuration(value: unknown) {
   if (value === undefined) return undefined;
   const duration = nonNegativeNumber(value, "deadlineMs");
-  if (duration > 30 * 60 * 1000) throw new Error("deadlineMs exceeds the protocol limit");
+  if (duration > nodeProtocolMaxDeadlineMs) throw new Error("deadlineMs exceeds the protocol limit");
   return duration;
 }
 

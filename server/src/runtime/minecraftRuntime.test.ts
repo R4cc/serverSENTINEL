@@ -118,6 +118,40 @@ describe("minecraftRuntime optimizations", () => {
     expect(customG1).not.toContain("-XX:+AutoCreateSharedArchive");
   });
 
+  // Each combination was checked against Temurin 8, 21 and 25: the JVM exits before starting Minecraft.
+  describe("never combines injected flags with operator flags into a JVM that refuses to start", () => {
+    const argvFor = (javaArgs: string) => buildOptimizedMinecraftJavaArgv(testServer({ javaArgs }));
+
+    it("unlocks experimental options before using them when the operator also unlocks them", () => {
+      const argv = argvFor("-Xmx4G -XX:+UnlockExperimentalVMOptions -XX:G1ReservePercent=15");
+      expect(argv.indexOf("-XX:+UnlockExperimentalVMOptions")).toBeLessThan(argv.findIndex((flag) => flag.startsWith("-XX:G1NewSizePercent")));
+    });
+
+    it.each(["-XX:G1NewSizePercent=50", "-XX:G1MaxNewSizePercent=20"])("leaves the young generation bounds to an operator who sets %s", (flag) => {
+      expect(argvFor(`-Xmx4G ${flag}`).filter((token) => /G1(?:Max)?NewSizePercent/.test(token))).toEqual([flag]);
+    });
+
+    it("omits the survivor ratio when the heap has fewer regions than the ratio", () => {
+      expect(argvFor("-Xmx200M")).not.toContain("-XX:SurvivorRatio=32");
+      expect(argvFor("-Xmx768M -XX:G1HeapRegionSize=32M")).not.toContain("-XX:SurvivorRatio=32");
+      expect(argvFor("-Xmx256M")).toContain("-XX:SurvivorRatio=32");
+    });
+
+    it("does not cap the tenuring threshold below an operator's initial one", () => {
+      expect(argvFor("-Xmx4G -XX:InitialTenuringThreshold=7")).not.toContain("-XX:MaxTenuringThreshold=1");
+    });
+
+    it.each(["-javaagent:authlib-injector.jar=example", "-agentlib:jdwp=transport=dt_socket", "-agentpath:/data/agent.so"])("does not request a CDS archive alongside %s", (agent) => {
+      const argv = argvFor(`-Xmx4G ${agent}`);
+      expect(argv).toContain(agent);
+      expect(argv).not.toContain("-XX:+AutoCreateSharedArchive");
+    });
+  });
+
+  it("keeps the G1 tuning when the operator only switches another collector off", () => {
+    expect(buildOptimizedMinecraftJavaArgv(testServer({ javaArgs: "-Xmx4G -XX:-UseSerialGC" }))).toContain("-XX:+UseG1GC");
+  });
+
   it("builds a non-login sh -c entrypoint that prepares cache/ and forwards argv", () => {
     const cmd = minecraftContainerCommand(testServer());
 
@@ -155,6 +189,8 @@ describe("minecraftRuntime optimizations", () => {
     expect(isUnsupportedHostTuningError(new Error("conflicting options: host network mode cannot set sysctls"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("error setting rlimit nofile: operation not permitted"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("runc create failed: open sysctl net.ipv4.tcp_slow_start_after_idle file: no such file or directory"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("crun: open `/proc/sys/net/core/somaxconn`: Permission denied: OCI permission denied"))).toBe(true);
+    expect(isUnsupportedHostTuningError(new Error("crun: setrlimit `RLIMIT_NOFILE`: Operation not permitted: OCI permission denied"))).toBe(true);
     expect(isUnsupportedHostTuningError(new Error("Bind for 0.0.0.0:25565 failed: port is already allocated"))).toBe(false);
     expect(isUnsupportedHostTuningError(new Error("No such image: eclipse-temurin:21-jre"))).toBe(false);
   });

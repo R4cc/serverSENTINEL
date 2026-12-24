@@ -4,7 +4,7 @@ import { logWarn, errorLogFields } from "../logging.js";
 
 import { serverLogFields } from "./serverLogFields.js";
 
-import { blockingRuntimeOperationTypes, mutableServerConfigurationBlockedReason } from "./mutableConfigurationGate.js";
+import { absentContainerMessage, blockingRuntimeOperationTypes, mutableServerConfigurationBlockedReason } from "./mutableConfigurationGate.js";
 import { unresolvedServerPortIssues } from "./ports.js";
 import { conflict as requestConflict } from "../http/errors.js";
 import { serverMutations } from "./mutationCoordinator.js";
@@ -46,8 +46,7 @@ function runtimeStatusRunning(value: unknown): boolean | undefined {
   if (status.running === true || status.docker?.running === true) return true;
   if (status.docker?.available === false) return undefined;
   if (status.docker?.state === "unknown") {
-    const message = typeof status.docker.message === "string" ? status.docker.message : "";
-    return /container (?:will be created|not found|does not exist)|configured container does not exist/i.test(message) ? false : undefined;
+    return typeof status.docker.message === "string" && absentContainerMessage.test(status.docker.message) ? false : undefined;
   }
   if (status.running === false || status.docker?.running === false) return false;
   return undefined;

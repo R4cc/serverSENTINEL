@@ -149,4 +149,9 @@ describe("player snapshot coordinator", () => {
     observation = { state: "stopped", instanceId: "container:start-a", maxPlayers: 20, sampledAt: "2026-07-16T12:00:10.000Z" };
     await expect(snapshots.collect(server)).resolves.toMatchObject({ state: "stopped", online: 0, names: [] });
   });
+
+  it("publishes a server that is over its player limit", async () => {
+    const snapshots = coordinator(async () => ({ ...live(new Date().toISOString()), maxPlayers: 1 }) as PlayerObservation, () => Date.now());
+    await expect(snapshots.collect(server)).resolves.toMatchObject({ state: "live", online: 2, maxPlayers: 1 });
+  });
 });

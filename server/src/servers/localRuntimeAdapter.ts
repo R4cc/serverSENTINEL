@@ -104,11 +104,6 @@ export async function localUpdateServer(serverId: string, input: unknown) {
     // the panel describing the old runtime, and the next start rebuilt a container for that old
     // profile around the new jar.
     services.serversRepository.replaceMetadata(updated);
-    if (containerConfigChanged && dockerAvailable() && !status.running) {
-      const networkingConfig = minecraftContainerNetworkingConfig(await inspectDockerContainer(current).catch(() => null));
-      await removeManagedDockerContainer(current);
-      await ensureDockerContainer(updated, networkingConfig);
-    }
     await writeVersionMetadataFile(updated);
     if (serverPort || queryPort !== currentQueryPort) {
       await updateServerProperties(updated, {
@@ -116,6 +111,11 @@ export async function localUpdateServer(serverId: string, input: unknown) {
         "enable-query": "true",
         "query.port": String(queryPort)
       });
+    }
+    if (containerConfigChanged && dockerAvailable() && !status.running) {
+      const networkingConfig = minecraftContainerNetworkingConfig(await inspectDockerContainer(current).catch(() => null));
+      await removeManagedDockerContainer(current);
+      await ensureDockerContainer(updated, networkingConfig);
     }
 
     updatedServer = updated;

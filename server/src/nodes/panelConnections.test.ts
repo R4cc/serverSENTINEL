@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
 import { PanelNodeConnections } from "./panelConnections.js";
-import { encodeTransferChunk, nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
+import { encodeTransferChunk, nodeCapabilities, nodeFeatures, nodeProtocolVersion, normalizePanelToNodeMessage } from "./protocol.js";
 
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
@@ -98,6 +98,17 @@ describe("PanelNodeConnections", () => {
     expect(request.deadlineMs).toBe(5);
     expect(frames).toContainEqual(expect.objectContaining({ type: "cancel", id: request.id }));
     connections.close();
+  });
+
+  it("never sends a deadline the node would reject as a protocol violation", async () => {
+    const connections = new PanelNodeConnections();
+    const socket = new FakeSocket();
+    connections.connect(node(), socket as unknown as WebSocket);
+    const pending = connections.request(node(), "server.stop", {}, 3_630_000);
+    const request = JSON.parse(String(socket.sent.at(-1)));
+    expect(() => normalizePanelToNodeMessage(request)).not.toThrow();
+    connections.close();
+    await expect(pending).rejects.toBeDefined();
   });
 
   it("does not send a request when its caller has already cancelled", async () => {

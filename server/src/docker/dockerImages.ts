@@ -1,4 +1,4 @@
-import { dockerAvailable, dockerBufferRequest, dockerRequest } from "./dockerClient.js";
+import { dockerBufferRequest, dockerRequest } from "./dockerClient.js";
 import { logInfo } from "../logging.js";
 
 /** A cold Minecraft image pull can take several minutes. */
@@ -45,9 +45,13 @@ export async function ensureDockerImage(image: string) {
   } catch (error) {
     // Only a genuinely absent image is worth a pull. A daemon that is unreachable or unconfigured
     // must surface that, not be retried as if the image were merely missing.
-    if (!dockerAvailable()) throw error;
+    if (!/No such image|Docker API returned 404/i.test((error as Error).message)) throw error;
   }
   logInfo({ image }, "Pulling Minecraft runtime image");
+  await pullDockerImage(image);
+}
+
+export async function pullDockerImage(image: string) {
   const { fromImage, tag } = splitImage(image);
   const body = await dockerBufferRequest(
     "POST",

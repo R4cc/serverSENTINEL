@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ManagedServer, ServerEvent, ServerTimelineEvent } from "./types.js";
 import { TimelineEventCollector } from "./timelineEventCollector.js";
+import { parseLogEvent } from "./servers/logEvents.js";
 
 function event(timestamp?: string): ServerEvent {
   return {
@@ -147,7 +148,7 @@ describe("TimelineEventCollector", () => {
     expect(appendMany).not.toHaveBeenCalled();
   });
 
-  it("skips redundant reparsing when log text is unchanged and reprocesses when text changes or a new observer subscribes", async () => {
+  it("skips redundant reparsing when log text is unchanged but keeps feeding observers", async () => {
     const timestamp = new Date().toISOString();
     let currentText = "Alex joined\n";
     const parseLine = vi.fn(() => event(timestamp));
@@ -173,9 +174,8 @@ describe("TimelineEventCollector", () => {
     await collector.collectAll();
     expect(parseLine).toHaveBeenCalledTimes(initialParses);
     expect(appendMany).toHaveBeenCalledTimes(1);
-    expect(firstObserver).toHaveBeenCalledTimes(1);
+    expect(firstObserver).toHaveBeenCalledTimes(2);
 
-    // Subscribing a new observer invalidates the skip cache so the observer receives the current log.
     collector.observeLogs(secondObserver);
     await collector.collectAll();
     expect(secondObserver).toHaveBeenCalledTimes(1);
@@ -184,5 +184,42 @@ describe("TimelineEventCollector", () => {
     currentText = "Alex joined\nSteve joined\n";
     await collector.collectAll();
     expect(parseLine.mock.calls.length).toBeGreaterThan(initialParses);
+  });
+
+  it("records a quiet server's lines once instead of again on each following day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let currentText = "[10:00:00] [Server thread/INFO]: Alex joined the game\n";
+      const recorded = new Map<string, string>();
+      const collector = new TimelineEventCollector({
+        intervalMs: 10_000,
+        retentionMs: 30 * 24 * 60 * 60 * 1000,
+        readServers: async () => [{ id: "server-1" } as ManagedServer],
+        readLogs: async () => ({ text: currentText, source: "logs/latest.log" }),
+        parseLine: parseLogEvent,
+        repository: {
+          appendMany: (_id: string, events: Array<{ eventKey: string; event: ServerEvent }>) => {
+            for (const { eventKey, event } of events) recorded.set(eventKey, event.message);
+          },
+          prune: vi.fn()
+        } as never
+      });
+
+      for (const day of [1, 2, 3]) {
+        vi.setSystemTime(new Date(2026, 5, day, 12));
+        await collector.collectAll();
+      }
+      expect([...recorded.values()]).toEqual(["Alex joined"]);
+
+      currentText = `${currentText}[11:00:00] [Server thread/INFO]: Alex left the game\n`;
+      await collector.collectAll();
+      expect([...recorded.values()]).toEqual(["Alex joined", "Alex left"]);
+
+      currentText = `${currentText.slice(12)}[11:30:00] [Server thread/INFO]: Steve joined the game\n`;
+      await collector.collectAll();
+      expect([...recorded.values()]).toEqual(["Alex joined", "Alex left", "Steve joined"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

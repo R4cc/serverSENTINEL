@@ -128,4 +128,35 @@ describe("console streaming", () => {
     expect(viewer.received.map((line) => line.text)).toEqual(["a line split across two writes\n"]);
     hub.disposeAll();
   });
+
+  it("keeps a character whose bytes straddle two reads", async () => {
+    const path = join(serverDir, "logs", "latest.log");
+    const line = Buffer.from("J\u00f6rg joined the game\n", "utf8");
+    let output = "";
+    const stop = await localStreamConsole(server, {
+      write: (text: string) => { output += text; },
+      notice: () => {}, unavailable: () => {}, empty: () => {}
+    });
+    await appendFile(path, line.subarray(0, 2));
+    await until(() => output.startsWith("J"));
+    await appendFile(path, line.subarray(2));
+    await until(() => output.endsWith("\n"));
+    stop();
+    expect(output).toBe(line.toString("utf8"));
+  });
+
+  it("releases a producer that attaches after its console was replaced", async () => {
+    const attached: Array<(stop: () => void) => void> = [];
+    const hub = new ConsoleHub(() => new Promise((resolve) => { attached.push(resolve); }));
+    const stops: string[] = [];
+    const first = hub.attach(server, collector().subscriber);
+    hub.dispose(server.id);
+    const second = hub.attach(server, collector().subscriber);
+    attached[0](() => stops.push("first"));
+    attached[1](() => stops.push("second"));
+    await Promise.all([first, second]);
+    expect(stops).toEqual(["first"]);
+    hub.disposeAll();
+    expect(stops).toEqual(["first", "second"]);
+  });
 });

@@ -625,6 +625,8 @@ describe("mutable server configuration guard", () => {
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "created" } })).toBe("");
     expect(mutableServerConfigurationBlockedReason({ docker: { configured: false, available: false, running: false, state: "unknown", message: "No Docker integration is configured" } })).toBe("");
     expect(mutableServerConfigurationBlockedReason({ docker: { available: true, running: false, state: "unknown", message: "Container not found on remote node" } })).toBe("");
+    expect(mutableServerConfigurationBlockedReason({ docker: { available: true, running: false, state: "unknown", message: "Managed container is missing and will be recreated from persistent server files on start." } })).toBe("");
+    expect(mutableServerConfigurationBlockedReason({ docker: { available: false, running: false, state: "unknown" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: true, state: "running" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "paused" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "restarting" } })).toBe(message);
@@ -641,6 +643,15 @@ describe("mutable server configuration guard", () => {
 });
 
 describe("parseLogEvent log parsing and timestamp extraction", () => {
+  it("does not turn what players type into server events", () => {
+    for (const message of [
+      "<Steve> Stopping server",
+      "[Not Secure] <Steve> Alex joined the game",
+      "* Steve OutOfMemoryError",
+      "Steve issued server command: /msg Alex This crash report has been saved to: nowhere"
+    ]) expect(parseLogEvent(`[12:00:00] [Server thread/INFO]: ${message}`, "docker", 0)).toBeNull();
+  });
+
   it("keeps source order lexical for events sharing a timestamp", () => {
     const line = "[12:34:56] [Server thread/INFO]: Antigravity joined the game";
     const ninth = parseLogEvent(line, "docker", 9)!;
@@ -1190,13 +1201,14 @@ describe("Minecraft Docker network preservation", () => {
       NetworkSettings: {
         Networks: {
           panel: {
-            Aliases: ["serversentinel"]
+            Aliases: ["serversentinel"],
+            IPAMConfig: { IPv4Address: "172.30.0.2" }
           }
         }
       }
     };
 
     expect(minecraftContainerNetworkingConfig(customNetworkInspect, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(customNetworkInspect));
-    expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(panelInspect));
+    expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual({ EndpointsConfig: { panel: {} } });
   });
 });

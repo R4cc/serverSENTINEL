@@ -47,6 +47,12 @@ const unlimitedTransferBytes = Number.MAX_SAFE_INTEGER;
  * is still saving the world.
  */
 const lifecycleCommandTimeoutMs = Math.max(defaultRemoteCommandTimeoutMs, (config.minecraftStopTimeoutSeconds + 30) * 1_000);
+/** Starting may first replace the container, which can pull a new Java image. */
+const lifecycleTimeoutMs = {
+  start: provisioningCommandTimeoutMs,
+  stop: lifecycleCommandTimeoutMs,
+  restart: lifecycleCommandTimeoutMs + provisioningCommandTimeoutMs
+} satisfies Record<RuntimeAction, number>;
 const eulaAcceptedPattern = /^eula\s*=\s*true\s*$/im;
 
 function normalizeRemotePath(path: string) {
@@ -215,7 +221,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async deleteServer(server: ManagedServer, input: unknown) {
-    const result = await this.command(server, "server.delete", { input });
+    const result = await this.command(server, "server.delete", { input }, provisioningCommandTimeoutMs);
     await this.deleteServerRecord(server.id);
     return result;
   }
@@ -243,7 +249,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   async lifecycle(server: ManagedServer, action: RuntimeAction) {
     const command = action === "start" ? "server.start" : action === "stop" ? "server.stop" : "server.restart";
     this.invalidateObservations(server, ["status", "stats", "players", "logs"]);
-    const result = await this.reconciledStatus(server, await this.command(server, command, undefined, action === "start" ? defaultRemoteCommandTimeoutMs : lifecycleCommandTimeoutMs));
+    const result = await this.reconciledStatus(server, await this.command(server, command, undefined, lifecycleTimeoutMs[action]));
     this.invalidateObservations(server, ["status", "stats", "players", "logs"]);
     if (action !== "start" && action !== "restart") return result;
     const commandConfirmedRunning = Boolean((result as { running?: boolean; docker?: { running?: boolean } } | undefined)?.running
@@ -559,11 +565,11 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   duplicateFile(server: ManagedServer, source: string, name: unknown) {
-    return this.mutation(server, ["overviewFiles", "logs"], this.command(server, "files.copy", { path: normalizeRemotePath(source), name, parent: normalizeRemotePath(dirname(source)) }));
+    return this.mutation(server, ["overviewFiles", "logs"], this.command(server, "files.copy", { path: normalizeRemotePath(source), name, parent: normalizeRemotePath(dirname(source)) }, provisioningCommandTimeoutMs));
   }
 
   deleteFile(server: ManagedServer, target: string, recursive: unknown) {
-    return this.mutation(server, ["overviewFiles", "logs"], this.command(server, "files.delete", { path: normalizeRemotePath(target), recursive }));
+    return this.mutation(server, ["overviewFiles", "logs"], this.command(server, "files.delete", { path: normalizeRemotePath(target), recursive }, provisioningCommandTimeoutMs));
   }
 
   listMods(server: ManagedServer, options?: { forceRefresh?: boolean }) {

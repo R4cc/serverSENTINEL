@@ -11,7 +11,7 @@ vi.mock("../../docker/dockerClient.js", () => ({
   dockerJsonRequest: (...args: unknown[]) => dockerJsonRequestMock(...args),
   dockerBufferRequest: vi.fn(),
   dockerLogTailMaxBytes: 1024,
-  isMissingDockerNetworkError: () => false,
+  isMissingDockerNetworkError: (error: Error) => /network [a-f0-9]{12} not found/.test(error.message),
   sendDockerContainerStdinLine: vi.fn()
 }));
 
@@ -90,7 +90,9 @@ describe("Minecraft container host tuning and one-shot stats", () => {
     expect(createCalls[1][2].HostConfig.Ulimits).toBeUndefined();
   });
 
-  it.each(["start", "restart"] as const)("recreates the container without host tuning when the host rejects it on %s", async (action) => {
+  it.each([["start", []], ["restart", []], ["start", ["network deadbeefcafe not found"]]] as const)("recreates the container without host tuning when the host rejects it on %s after %j", async (action, earlierFailures) => {
+    const failures = [...earlierFailures, "OCI runtime create failed: error setting rlimit type 7: operation not permitted"];
+    const recoveries = failures.length;
     let created = 0;
     let running = false;
     let attempts = 0;
@@ -109,7 +111,7 @@ describe("Minecraft container host tuning and one-shot stats", () => {
       }
       if (method === "POST" && path.startsWith(`/containers/serversentinel-optimized/${action}`)) {
         attempts += 1;
-        if (attempts === 1) throw new Error("OCI runtime create failed: error setting rlimit type 7: operation not permitted");
+        if (failures.length) throw new Error(failures.shift());
         running = true;
       }
       return {};
@@ -119,13 +121,14 @@ describe("Minecraft container host tuning and one-shot stats", () => {
     await expect(dockerAction(server, action)).resolves.toMatchObject({ running: true });
 
     const bodies = dockerJsonRequestMock.mock.calls.map(([, , body]) => body);
-    expect(attempts).toBe(2);
-    expect(bodies).toHaveLength(2);
+    expect(attempts).toBe(recoveries + 1);
+    expect(bodies).toHaveLength(recoveries + 1);
     expect(bodies[0].HostConfig.Ulimits).toBeDefined();
-    expect(bodies[1].HostConfig.Ulimits).toBeUndefined();
-    expect(bodies[1].HostConfig.Sysctls).toBeUndefined();
-    expect(bodies[1].HostConfig.Mounts).toEqual(bodies[0].HostConfig.Mounts);
-    expect(bodies[1].NetworkingConfig.EndpointsConfig).toHaveProperty("app");
+    const last = bodies.at(-1);
+    expect(last.HostConfig.Ulimits).toBeUndefined();
+    expect(last.HostConfig.Sysctls).toBeUndefined();
+    expect(last.HostConfig.Mounts).toEqual(bodies[0].HostConfig.Mounts);
+    expect(last.NetworkingConfig.EndpointsConfig).toHaveProperty("app");
   });
 
   it("uses one-shot Docker stats and computes CPU percent across consecutive polls", async () => {

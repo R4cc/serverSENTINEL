@@ -1,4 +1,5 @@
 import http from "node:http";
+import { StringDecoder } from "node:string_decoder";
 import { stat } from "node:fs/promises";
 import { readServerConfiguration } from "../runtime/local/configurationFiles.js";
 
@@ -82,7 +83,7 @@ export async function serverOverviewData(server: ManagedServer) {
 
 export async function readLocalPlayerObservation(server: ManagedServer) {
   const props = parseServerProperties(await readServerConfiguration(server, "server.properties").catch(() => ""));
-  const minecraftInspect = dockerControlConfigured(server) ? await inspectDockerContainer(server).catch(() => null) : null;
+  const minecraftInspect = dockerControlConfigured(server) && dockerAvailable() ? await inspectDockerContainer(server) : null;
   const running = minecraftInspect?.State?.Running === true;
   const callerInspect = running && dockerAvailable() ? await currentContainerInspect().catch(() => null) : null;
   const [endpoint = null, ...fallbackEndpoints] = running ? resolveMinecraftQueryEndpoints(server, props, minecraftInspect, callerInspect) : [];
@@ -94,6 +95,7 @@ export async function readLocalPlayerObservation(server: ManagedServer) {
 
 export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUpstream) {
   let offset = 0;
+  let decoder = new StringDecoder("utf8");
   let closed = false;
   let announcedEmpty = false;
   let lastLoggedError = "";
@@ -112,6 +114,7 @@ export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUp
 
       if (logStat.size < offset) {
         offset = 0;
+        decoder = new StringDecoder("utf8");
       }
 
       if (logStat.size > offset) {
@@ -121,11 +124,12 @@ export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUp
         const chunk = await readFileRange(logPath, start, logStat.size - 1);
         offset = logStat.size;
         if (skipped > 0) {
+          decoder = new StringDecoder("utf8");
           // Numbered in place rather than sent as a side-channel frame, so the gap keeps its
           // position in the console instead of arriving wherever the viewer happens to be.
           upstream.notice(`[serverSENTINEL] Skipped ${skipped} bytes of logs/latest.log written faster than the console could read them.`);
         }
-        upstream.write(chunk.toString("utf8"));
+        upstream.write(decoder.write(chunk));
       } else if (offset === 0 && !announcedEmpty) {
         offset = logStat.size;
         announcedEmpty = true;

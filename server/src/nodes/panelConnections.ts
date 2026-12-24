@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
-import { decodeTransferChunk, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError, utf8ExceedsBytes } from "./protocol.js";
+import { decodeTransferChunk, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolMaxDeadlineMs, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError, utf8ExceedsBytes } from "./protocol.js";
 import { NodeReadBackpressure, sendTransferBody } from "./transport.js";
 import type { NodeCancelMessage, NodeCapability, NodeRequestMessage, NodeResponseMessage, NodeStreamDataMessage, NodeStreamEndMessage, NodeStreamEvent, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferReadyMessage, NodeTransferResultMessage, NodeTransferStartMessage } from "./protocol.js";
 
@@ -151,7 +151,7 @@ export class PanelNodeConnections {
       id,
       command,
       payload,
-      deadlineMs: supportsCancel ? timeoutMs : undefined
+      deadlineMs: supportsCancel ? Math.min(timeoutMs, nodeProtocolMaxDeadlineMs) : undefined
     };
     const serialized = JSON.stringify(message);
     if (connected.node.protocolVersion === nodeProtocolVersion && utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)) {
@@ -258,6 +258,7 @@ export class PanelNodeConnections {
     let resultResolve!: (value: unknown) => void;
     let resultReject!: (error: Error) => void;
     const result = new Promise<unknown>((resolve, reject) => { resultResolve = resolve; resultReject = reject; });
+    void result.catch(() => undefined);
     const timeout = this.transferTimeout(connected, id, command, timeoutMs, resultReject);
     connected.transfers.set(id, { direction: "upload", ready: readyResolve, resolve: resultResolve, reject: resultReject, timeout, source });
     const start: NodeTransferStartMessage = { type: "transferStart", id, direction: "upload", command, payload, size };
