@@ -7,7 +7,6 @@ function removeStoredValue(storage: Storage, key: string) {
   try {
     storage.removeItem(key);
   } catch {
-    // Browser storage can be unavailable; callers still receive their fallback.
   }
 }
 
@@ -34,6 +33,5 @@ export function writeExpiringStoredValue(storage: Storage, key: string, value: s
   try {
     storage.setItem(key, JSON.stringify({ value, savedAt: now } satisfies StoredValue));
   } catch {
-    // Browser storage can be unavailable; the value still works in memory.
   }
 }

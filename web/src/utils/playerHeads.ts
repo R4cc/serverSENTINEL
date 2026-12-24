@@ -22,7 +22,6 @@ function demoPlayerHeadIndex(playerName: string) {
   return (hash >>> 0) % demoPlayerHeadNames.length;
 }
 
-/** Stable pseudo-random assignment: varied between demo players, unchanged across refreshes. */
 export function demoPlayerHeadSource(playerName: string) {
   const sourceName = demoPlayerHeadNames[demoPlayerHeadIndex(playerName)];
   return `/demo-player-heads/${sourceName.toLowerCase()}.png`;
@@ -33,7 +32,6 @@ export function playerHeadSource(serverId: string, playerName: string, version: 
   return `/api/servers/${encodeURIComponent(serverId)}/player-head/${encodeURIComponent(playerName)}?v=${version}`;
 }
 
-/** Cache-busting stamp that only changes once per hour, so heads stay browser-cached in between. */
 export function playerHeadVersion(atMs = Date.now()) {
   return Math.floor(atMs / playerHeadCacheWindowMs);
 }

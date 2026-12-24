@@ -23,8 +23,6 @@ describe("export state polling", () => {
   });
 });
 
-// The poll runs for the whole session and its result feeds the guard layer the files, mods and
-// schedules workspaces read, so an unchanged response has to be recognised as unchanged.
 describe("export state equality", () => {
   it("treats a repeated response as unchanged", () => {
     expect(sameServerExportState(state("running"), state("running"))).toBe(true);

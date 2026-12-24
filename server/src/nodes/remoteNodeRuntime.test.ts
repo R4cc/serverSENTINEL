@@ -24,7 +24,6 @@ function testRuntimeProfile(): ServerRuntimeProfile {
   };
 }
 
-/** Stands in for the console buffer a node's forwarded output is written into. */
 function testUpstream() {
   const written: string[] = [];
   const failures: Array<{ message: string; code?: string; retryable?: boolean }> = [];
@@ -61,8 +60,6 @@ function testNode(): ManagedNode {
 
 function testServer(): ManagedServer {
   return {
-    // Server ids are UUIDs in practice (newServerId is randomUUID) and the panel validates that shape
-    // on anything a node returns, so the fixture uses a realistic one.
     id: "33333333-3333-4333-8333-333333333333",
     nodeId: "node-1",
     displayName: "Survival",
@@ -125,7 +122,6 @@ function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Part
 
 async function drain(stream: Readable) {
   for await (const _chunk of stream) {
-    // Drain the stream so lazy archive entries open their remote transfers.
   }
 }
 
@@ -492,9 +488,6 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(overview.events[0].details).toContain("tick task failed");
   });
 
-  // The remote overview once carried its own log parser, so the events shown on the
-  // overview disagreed with the ones the timeline collector persisted for the same
-  // server. Both sides now share parseLogEvent; this pins them together.
   it("derives remote overview events with the same parser the timeline collector uses", async () => {
     const logLines = [
       "[12:00:00] [Server thread/INFO]: Starting minecraft server version 1.21.4",
@@ -530,11 +523,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
 
     expect(overview.events.map((event) => event.signature).sort())
       .toEqual(collectorEvents.map((event) => event.signature).sort());
-    // "Starting minecraft server" is a starting line, not a started one; only the
-    // "Done (...)" line may raise server_started.
     expect(overview.events.filter((event) => event.eventType === "server_started")).toHaveLength(1);
-    // Time-only log stamps are canonicalized to an instant before crossing the API
-    // boundary so clients in another zone do not reinterpret the wall clock.
     for (const event of overview.events) {
       expect(event.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
@@ -561,8 +550,6 @@ describe("RemoteNodeRuntime command timeouts", () => {
       code: "NODE_OFFLINE",
       retryable: true
     });
-    // Nothing was attached, so the console must not be held as live. Recording it is what left a
-    // recovered node still reading as offline to every viewer that came afterwards.
     expect(sink.ends).toHaveLength(1);
   });
 

@@ -28,8 +28,6 @@ try {
         if (section === "mods") await page.locator(".modsWorkspaceRow:not(.modsWorkspaceSkeletonRow)").first().waitFor();
         if (section === "players") await page.locator(".playerRosterTable tbody tr").first().waitFor();
         if (section === "settings") {
-          // Demo hides user administration. Expose the normal read-only view using
-          // the harness's existing admin session; never create a testing account.
           await page.route("**/api/auth/session", async (route) => {
             const response = await route.fetch();
             await route.fulfill({ response, json: { ...await response.json(), demo: false } });
@@ -84,7 +82,6 @@ try {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
         assert(!overflow, `${name} ${section}: document overflow`);
         if (section === "mods" && width <= 720) {
-          // Stress the real row's layout without changing demo or server data.
           const row = page.locator(".modsWorkspaceRow").filter({ has: page.locator(".modsUpdateAction") }).first();
           await row.evaluate((element) => {
             element.querySelector(".modsWorkspaceIdentity strong").textContent = "A very long mod name with compatibility extensions";

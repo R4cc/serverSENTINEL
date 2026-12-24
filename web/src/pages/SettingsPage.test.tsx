@@ -157,7 +157,6 @@ describe("SettingsPage", () => {
 
     expect(withManagedContent).toContain("Modrinth API key");
     expect(withoutManagedContent).not.toContain("Modrinth API key");
-    // The unrelated integration in the same category is untouched.
     expect(withoutManagedContent).toContain("Player heads");
   });
 

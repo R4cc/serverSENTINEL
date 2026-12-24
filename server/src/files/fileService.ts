@@ -42,12 +42,6 @@ type ArchiveDownloadToken = {
 export const archiveDownloadTokens = new Map<string, ArchiveDownloadToken>();
 
 export const filePreviewSizeLimit = 96 * 1024;
-/**
- * Downloads have no byte limit, but a download plan still needs bounds: a tree of empty files costs
- * nothing in bytes yet retains one entry object per descendant, and the plan then lives in a global token map for minutes.
- * The depth bound additionally stops a compromised node from recursing forever by listing itself as its
- * own child.
- */
 export const fileDownloadMaxEntries = config.fileDownloadMaxEntries;
 export const fileDownloadMaxDepth = 64;
 export const archiveDownloadTokenMaxCount = 64;
@@ -136,17 +130,10 @@ export async function requireFilePathPermission(request: { headers: { cookie?: s
 }
 
 function archiveSegment(name: string) {
-  // Letters and digits in any script are kept: zip names are UTF-8, and folding every non-ASCII
-  // character to "_" made siblings such as 日本.txt and 中文.txt both "__.txt".
   const segment = basename(name).trim().replace(/[^\p{L}\p{M}\p{N}._ -]/gu, "_");
   return segment && segment !== "." && segment !== ".." ? segment : "download";
 }
 
-/**
- * Sanitizing can still map two siblings onto one member name, and a zip that repeats a name loses
- * one file when extracted. Compared case-insensitively because the archive is usually extracted on
- * a case-insensitive filesystem.
- */
 function uniqueArchiveSegment(segment: string, used: Set<string>) {
   const dot = segment.lastIndexOf(".");
   const stem = dot > 0 ? segment.slice(0, dot) : segment;
@@ -338,8 +325,6 @@ export async function collectArchiveEntries(
   }));
 
   const isLocal = server.nodeId === localNodeId;
-  // Resolve child paths, permissions (cached per distinct permission), and local lstat checks with
-  // bounded concurrency while preserving deterministic archive member order.
   const resolvedChildren = await mapWithConcurrency(children, archiveEntryResolveConcurrency, async (child) => {
     const childTarget = await runtime.resolveExistingPath(server, child.entry.path);
     await requireDownloadPermissionCached(request, runtime, server, childTarget, state);
@@ -349,8 +334,6 @@ export async function collectArchiveEntries(
     return { childSelection, childArchivePath: child.childArchivePath };
   });
 
-  // Collect subdirectories in bounded concurrency into per-child buckets so output order matches
-  // the original listing order deterministically.
   const childBuckets = new Array<FileArchiveEntry[] | undefined>(resolvedChildren.length);
   const directoryIndices: number[] = [];
 
@@ -432,8 +415,6 @@ export function cleanupArchiveDownloadTokens(now = Date.now()) {
 
 export function createArchiveDownloadToken(serverId: string, prepared: PreparedDownload) {
   cleanupArchiveDownloadTokens();
-  // Tokens live for five minutes, so expiry alone lets a caller hold many plans at once. Retire the
-  // oldest once the map is full rather than letting concurrent preparations accumulate without bound.
   while (archiveDownloadTokens.size >= archiveDownloadTokenMaxCount) {
     const oldest = [...archiveDownloadTokens.entries()].reduce((least, entry) => entry[1].expiresAt < least[1].expiresAt ? entry : least);
     archiveDownloadTokens.delete(oldest[0]);
@@ -451,7 +432,6 @@ export function createArchiveDownloadToken(serverId: string, prepared: PreparedD
 
 function pathIsInsideRoot(root: string, target: string) {
   const rel = relative(resolve(root), resolve(target));
-  // A child may be named "..backup"; only ".." itself or a "../" prefix leaves the root.
   return !rel || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 

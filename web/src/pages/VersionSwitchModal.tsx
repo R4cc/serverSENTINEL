@@ -15,7 +15,6 @@ type Step = "choose" | "review" | "applying" | "done";
 
 export type VersionSwitchRequestBody = { minecraftVersion: string; runtimeVersion?: string };
 
-/** Demo servers live in the browser; the page supplies these instead of calling the panel. */
 export type VersionSwitchSimulation = {
   plan: (request: VersionSwitchRequestBody) => Promise<VersionSwitchPlan>;
   apply: (request: VersionSwitchRequestBody) => Promise<VersionSwitchResult>;
@@ -115,7 +114,6 @@ export function VersionSwitchModal({
     const stable = minecraftVersions.filter((version) => version.stable || version.version === profile.minecraftVersion);
     return stable.length ? stable : minecraftVersions;
   }, [minecraftVersions, profile.minecraftVersion]);
-  // Until one is picked, the newest release other than the current one: the common case.
   const minecraftVersion = pickedVersion
     || choices.find((version) => version.version !== profile.minecraftVersion)?.version
     || (choices.length ? profile.minecraftVersion : "");
@@ -151,7 +149,6 @@ export function VersionSwitchModal({
     if (!plan) return;
     setStep("applying");
     setError("");
-    // The reviewed target, with the runtime version it resolved to, not the form's "latest".
     const reviewed: VersionSwitchRequestBody = { minecraftVersion: plan.target.minecraftVersion, runtimeVersion: plan.target.runtimeVersion };
     try {
       const applied = simulation
@@ -163,7 +160,6 @@ export function VersionSwitchModal({
         });
       setResult(applied);
       setStep("done");
-      // The switch is already done: a failed refresh must not send the dialog back to the review.
       await Promise.resolve(onSwitched(applied)).catch(() => undefined);
     } catch (reason) {
       setError(errorMessage(reason, "The version switch failed. Review the plan and try again."));
@@ -219,8 +215,6 @@ export function VersionSwitchModal({
                 </select>
               </FormField>
               <FormField htmlFor={runtimeId} label={runtime.versionLabel} descriptionPlacement="after" description={`Currently ${profile.runtimeVersion || "unknown"}`}>
-                {/* While the catalog for a newly chosen Minecraft version loads, the previous version's
-                    builds are hidden so a fast pick cannot pair them with the new target. */}
                 <select id={runtimeId} value={runtimeLoading ? "" : runtimeVersion} disabled={!minecraftVersion || runtimeLoading} onChange={(event) => setRuntimeVersion(event.target.value)}>
                   <option value="">{runtimeLoading ? "Latest stable (loading…)" : "Latest stable"}</option>
                   {!runtimeLoading && runtimeVersions.map((version) => (

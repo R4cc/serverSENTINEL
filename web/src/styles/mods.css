@@ -1,4 +1,3 @@
-/* Cohesive Mods workspace */
 .modsMobileActions { display: none; }
 .modHistoryPage { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
 .modHistoryHeading h2 { margin: 0 0 var(--space-2); }
@@ -22,9 +21,6 @@
 .modHistoryPagination { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 @media (max-width: 700px) {
   .modHistoryTable .uiSortHeaderButton, .modHistoryTable td:last-child .uiButton { min-height: 44px; }
-  /* Phones stack each change into a card so the change and its Revert action share one view
-     instead of sitting at opposite ends of a 900px table. The sort headers stay, as a wrapping
-     row of buttons above the cards. */
   .modHistoryTable { min-width: 0; }
   .modHistoryTable, .modHistoryTable tbody, .modHistoryTable thead { display: block; }
   .modHistoryTable thead tr {
@@ -63,8 +59,6 @@
   }
 }
 .modsWorkspacePage { display: flex; flex-direction: column; gap: var(--space-4); height: max(560px, calc(100vh - 238px)); min-height: 0; max-width: none; }
-/* The metric tiles are the shared uiMetricTile--summary variant; this file only
-   owns how they are arranged. */
 .modsWorkspaceToolbar { padding: 0; display: grid; flex: 0 0 auto; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); }
 .modsWorkspaceToolbar > div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .modsWorkspaceToolbar .uiToolbarPrimary { justify-self: start; }
@@ -74,8 +68,6 @@
 .modsWorkspaceUpdateActions { justify-content: flex-end; }
 .modsWorkspaceLastChecked { color: var(--text-muted); font-size: .78rem; white-space: nowrap; }
 .modsWorkspaceInstalled { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; border: 1px solid var(--border); }
-/* Inline padding matches the table head and rows below, so the heading starts on
-   the same edge as the mod icons rather than one pixel off it. */
 .modsWorkspaceListHeader { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .modsWorkspaceSearch { width: clamp(280px, 34vw, 440px); min-width: 0; }
 .modsWorkspaceSearch > .uiSearchField { width: 100%; }
@@ -84,8 +76,6 @@
 .modsWorkspaceTable.isDragTarget { outline: 2px solid var(--sentinel-accent); outline-offset: -2px; }
 .modsWorkspaceDropOverlay { position: absolute; z-index: 5; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 150px; color: var(--text); background: color-mix(in srgb, var(--surface-raised) 88%, transparent); pointer-events: none; }
 .modsWorkspaceDropOverlay svg { width: 28px; height: 28px; color: var(--sentinel-accent); }
-/* Status is wide enough for a health chip and a restart chip on one line, and Update for a
-   version and its button without pressing against the switch. */
 .modsWorkspaceTableHead, .modsWorkspaceRow { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(200px, 250px) minmax(130px, 180px) minmax(190px, 260px) 64px 56px; align-items: center; gap: var(--space-3); }
 .modsWorkspaceTableHead > span:last-child { text-align: center; }
 .modsWorkspaceTableHead { position: sticky; z-index: 2; top: 0; min-height: 38px; padding: 0 var(--space-4); background: var(--surface-muted); }
@@ -94,14 +84,9 @@
 .modsWorkspaceRow.isDisabled { opacity: .62; }
 .modsWorkspaceIdentity { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); width: 100%; min-width: 0; padding: 0; border: 0; color: inherit; background: none; text-align: left; box-shadow: none; }
 .modsWorkspaceIdentity:hover:not(:disabled) { transform: none; background: none; color: inherit; }
-/* A project icon and the lettered fallback occupy the same slot, so they share one
-   box and one radius wherever a mod is shown. */
 .modsWorkspaceIdentity img, .modsDetailsTitle img, .modsReviewHero img, .modsResultCard > img { width: 39px; height: 39px; flex: 0 0 auto; border-radius: var(--radius-sm); object-fit: cover; }
 .modsWorkspaceIdentity img { border: 1px solid var(--border-panel); }
-/* The name block takes the free width, so the details chevron sits at the identity column's
-   right edge and lines up across rows instead of following each name's length. */
 .modsWorkspaceIdentity > span { display: grid; min-width: 0; gap: 3px; text-align: left; }
-/* Only the name and description grow; the fallback icon tile keeps its fixed size. */
 .modsWorkspaceIdentity > span:not(.modsWorkspaceFallback) { flex: 1 1 auto; }
 .modsWorkspaceIdentity > svg { width: 16px; height: 16px; flex: 0 0 auto; color: var(--text-soft); opacity: .7; transition: opacity var(--control-transition), transform var(--control-transition); }
 .modsWorkspaceIdentity:hover > svg, .modsWorkspaceIdentity:focus-visible > svg { opacity: 1; transform: translateX(2px); }
@@ -116,8 +101,6 @@
 }
 .modsWorkspaceVersion { overflow: hidden; font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
 .modsWorkspaceUpdate { min-width: 0; }
-/* The version sits in a fixed-width track so every row's button starts at the same x,
-   close to its version rather than pushed to the column's far edge. */
 .modsUpdateCell { display: grid; grid-template-columns: minmax(0, 6.5rem) auto; justify-content: start; align-items: center; gap: var(--space-2); min-width: 0; }
 .modsUpdateVersions { display: flex; align-items: center; min-width: 0; gap: 6px; line-height: 1.15; }
 .modsUpdateArrow { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -142,7 +125,6 @@
 .modsDrawerBackdrop { position: fixed; z-index: 150; inset: 0; display: flex; justify-content: flex-end; background: var(--overlay); -webkit-backdrop-filter: var(--glass-filter-scrim); backdrop-filter: var(--glass-filter-scrim); animation: modsFadeIn 75ms ease-out; }
 .modsWorkflowDrawer, .modsDetailsDrawer { display: flex; flex-direction: column; width: min(620px, 96vw); height: 100%; border-left: var(--border-subtle) solid var(--border-row); box-shadow: var(--shadow-elevated); animation: modsSlideIn 100ms ease-out; }
 .modsDetailsDrawer { width: min(960px, max(640px, 48vw), 96vw); }
-/* Details keep shared controls and surfaces, with room to review. */
 .modsDetailsDrawer { --mods-details-padding: clamp(24px, 2.5vw, 40px); }
 .modsDetailsDrawer .modsDrawerHeader,
 .modsDetailsDrawer .modsDrawerFooter { flex-shrink: 0; padding: var(--space-5) var(--mods-details-padding); }
@@ -240,8 +222,6 @@
 .modsCompatibilityCard p { margin: 5px 0 0; color: var(--text-muted); font-size: .82rem; line-height: 1.5; }
 .modsCompatibilityCard details, .modsTechnicalDetails, .modsAdvancedOptions, .modsDependencySummary { margin-top: var(--space-4); }
 .modsCompatibilityCard summary, .modsTechnicalDetails summary, .modsAdvancedOptions summary, .modsDependencySummary summary { cursor: pointer; color: var(--text-muted); font-size: .8rem; font-weight: var(--weight-strong); }
-/* `summary` is keyboard-reachable, and a disclosure that only reacts to the mouse
-   reads as inert to anyone driving the drawer from the keyboard. */
 .modsCompatibilityCard summary:hover, .modsTechnicalDetails summary:hover, .modsAdvancedOptions summary:hover, .modsDependencySummary summary:hover { color: var(--text); }
 .modsCompatibilityCard summary:focus-visible, .modsTechnicalDetails summary:focus-visible, .modsAdvancedOptions summary:focus-visible, .modsDependencySummary summary:focus-visible { border-radius: var(--radius-sm); outline-offset: 3px; }
 .modsCompatibilityCard details[open] > summary { margin-bottom: var(--space-3); color: var(--text); }
@@ -274,15 +254,11 @@
 .modsAdvancedOptions > p { color: var(--text-muted); font-size: .8rem; }
 .modsChannelPicker { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-3) 0; }
 .modsChannelPicker button { padding: 6px 10px; color: var(--text-muted); background: transparent; text-transform: capitalize; }
-/* The picked channel is the only state this control has, so it has to survive the
-   flattening the rule above applies to every button in the group. */
 .modsChannelPicker button[aria-pressed="true"] { border-color: var(--accent); color: var(--sentinel-accent-strong); background: var(--sentinel-accent-soft); }
 .modsVersionList { display: grid; max-height: 270px; overflow: auto; margin-bottom: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .modsVersionList button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 0; border-bottom: 1px solid var(--border); border-radius: 0; color: inherit; background: transparent; box-shadow: none; text-align: left; }
 .modsVersionList button:last-child { border-bottom: 0; }
 .modsVersionList button:hover:not(:disabled) { transform: none; color: inherit; background: color-mix(in srgb, var(--accent) 7%, transparent); }
-/* The list scrolls inside a rounded frame, so an outset ring is clipped at the
-   first and last row. Inset it instead of losing it. */
 .modsVersionList button:focus-visible { outline-offset: -2px; }
 .modsVersionList button[aria-pressed="true"] { color: var(--sentinel-accent-strong); background: var(--sentinel-accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .modsVersionList button span:first-child { display: grid; gap: 2px; min-width: 0; }
@@ -307,9 +283,6 @@
 @keyframes modsFadeIn { from { opacity: 0; } }
 @keyframes modsSlideIn { from { transform: translateX(24px); opacity: .8; } }
 
-/* The drawer arrives from the edge of the screen, which is exactly the motion
-   vestibular sensitivity reacts to. The panel still has to appear, so the entrance
-   is dropped rather than slowed. */
 @media (prefers-reduced-motion: reduce) {
   .modsDrawerBackdrop,
   .modsWorkflowDrawer,
@@ -318,9 +291,6 @@
   }
 }
 
-/* Tablet: the actions keep a full row and the update check sits under them with its timestamp,
-   matching the desktop reading order. Each mod is a two-line card: identity, then every control
-   on one line, so a mod without an update never leaves a control alone on an empty row. */
 @media (max-width: 1100px) {
   .modsWorkspaceToolbar { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-2); }
   .modsWorkspaceToolbar .uiToolbarPrimary { grid-column: 1 / -1; grid-row: 1; }
@@ -409,9 +379,6 @@
 
   .modsWorkspaceTable { flex: none; scrollbar-gutter: auto; }
 }
-
-/* Mods layout cohesion */
-/* Mods and Nodes shared layout -------------------------------------------- */
 
 .nodeWarnings span {
   border: var(--border-subtle) solid color-mix(in srgb, var(--sentinel-warning) 36%, var(--border-row));
@@ -510,9 +477,6 @@
   transition: background var(--control-transition), opacity var(--control-transition);
 }
 
-/* Keyboard focus lands on a control inside the row, so the row has to answer for it
-   the same way it answers a pointer — otherwise tabbing through the list moves an
-   outline across an otherwise inert table. */
 .modsWorkspaceRow:hover,
 .modsWorkspaceRow:focus-within {
   background: var(--sentinel-accent-soft);
@@ -534,8 +498,6 @@
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
 
-/* The update action is the one thing in the row that changes the server, so it is a
-   solid primary pill; the target version sits beside it as plain information. */
 .modsWorkspaceUpdate .modsUpdateAction {
   flex: 0 0 auto;
   gap: 6px;
@@ -563,9 +525,6 @@
   color: var(--accent);
 }
 
-/* Chip text is badge-sized, uppercase and tracked out, which is the hardest thing
-   on a page to read at low contrast. The status foreground tokens are the readable
-   pair for a tinted status surface; the raw signal colors are for fills and strokes. */
 .modsStatusChip.ready {
   border-color: color-mix(in srgb, var(--sentinel-success) 34%, transparent);
   background: color-mix(in srgb, var(--sentinel-success) 10%, var(--surface));
@@ -597,8 +556,6 @@
   color: var(--status-neutral-foreground);
 }
 
-/* Healthy is the normal state, so it reads as a quiet line of text with a dot rather than
-   a pill that competes with the rows that need attention. */
 .modsHealthQuiet {
   display: inline-flex;
   align-items: center;
@@ -704,8 +661,6 @@
     grid-column: 1 / -1;
   }
 
-  /* Pair both update actions at phone widths; when only the update check is
-     available it uses the full toolbar row instead of leaving an empty cell. */
   .modsWorkspaceUpdateActions .modsWorkspaceBatchAction {
     grid-column: auto;
   }
@@ -720,8 +675,6 @@
     text-align: center;
   }
 }
-
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 .modsWorkspaceInstalled.uiSurface {
   border-color: var(--surface-border);
@@ -871,10 +824,6 @@
   .modsWorkspaceLastChecked { text-align: left; white-space: normal; }
 }
 
-/* Dependency links. A library names the mod that needs it from inside its own Status cell, and the
-   row under the pointer tints every row it is linked to, so the relationship reads across the list
-   before anything is opened. The chip is a link, not a status, so it stays quieter than the health
-   chips: muted text, the parent's name as the only emphasis, and the accent only on intent. */
 .modsDependencyChipMenu { min-width: 0; max-width: 100%; }
 .modsDependencyChip,
 .modsDependencyChipMenu .modsDependencyChip.uiButton {
@@ -899,7 +848,6 @@
   white-space: nowrap;
   transition: background-color var(--control-transition), border-color var(--control-transition), color var(--control-transition), transform 160ms var(--motion-ease-standard);
 }
-/* The visible pill is short enough to sit beside a health chip; the hit area is not. */
 .modsDependencyChip::after { content: ""; position: absolute; inset: -6px -2px; }
 .modsDependencyChip > svg { width: 13px; height: 13px; flex: 0 0 auto; stroke-width: 2.25; }
 .modsDependencyChip > svg:first-child { color: var(--accent); }
@@ -922,7 +870,6 @@
 .modsDependencyChip[aria-expanded="true"] .modsDependencyChipEnd { opacity: 1; transform: rotate(180deg); }
 .modsDependencyChip:active:not(:disabled) { transform: scale(0.96); }
 .modsDependencyChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Off while something enabled still needs it: the link now explains why those mods fail. */
 .modsDependencyChip.isBlocking,
 .modsDependencyChipMenu .modsDependencyChip.uiButton.isBlocking {
   border-color: color-mix(in srgb, var(--sentinel-warning) 40%, transparent);
@@ -938,7 +885,6 @@
   color: var(--status-warning-foreground);
   background: color-mix(in srgb, var(--sentinel-warning) 15%, var(--surface));
 }
-/* A disabled library dims with its row; its warning must not. */
 .modsWorkspaceRow.isDisabled:has(.modsDependencyChip.isBlocking) { opacity: 1; }
 .modsWorkspaceRow.isDisabled:has(.modsDependencyChip.isBlocking) > :not(.modsWorkspaceMetadata),
 .modsWorkspaceRow.isDisabled:has(.modsDependencyChip.isBlocking) .modsWorkspaceVersion { opacity: .62; }
@@ -951,8 +897,6 @@
 .modsDependencyMenuLabel > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modsDependencyMenuLabel small { flex: 0 0 auto; color: var(--text-soft); font-size: var(--type-meta-size); }
 
-/* The linked rows answer the hovered one with the accent; the hovered row keeps its own hover
-   surface. A two-pixel inset rule on the leading edge makes the set scannable at a glance. */
 .modsWorkspaceRow { transition: background var(--control-transition), opacity var(--control-transition), border-color var(--control-transition), box-shadow var(--control-transition); }
 .modsWorkspaceInstalled .modsWorkspaceRow.isDependencyLinked {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--surface-border));
@@ -961,7 +905,6 @@
 }
 .modsWorkspaceInstalled .modsWorkspaceRow.isDependencySource { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
 
-/* Drawer: both directions of a mod's dependencies, each installed entry a way into that mod. */
 .modsDetailsTitle h2:focus { outline: none; }
 .modsDependencySection { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
 .modsDependencySection h3 { margin: 0; font-size: .88rem; }

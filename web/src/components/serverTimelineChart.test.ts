@@ -138,7 +138,6 @@ describe("server timeline ECharts option", () => {
     }) as { yAxis: Array<{ min: number; max: number; interval?: number }>; series: Array<{ id: string; data: Array<[number, number]> }> };
     expect(option.yAxis[0].min).toBeGreaterThan(0);
     expect(option.yAxis[0].max).toBeGreaterThan(800);
-    // Ticks start at the snapped minimum, so its label cannot crowd the first tick above it.
     const { min, max, interval = 0 } = option.yAxis[0];
     expect(interval).toBeGreaterThan(0);
     expect(Number.isInteger(Math.round((max - min) / interval * 1e9) / 1e9)).toBe(true);

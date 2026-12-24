@@ -33,7 +33,6 @@ async function createRepository() {
   temporaryDirectories.push(root);
   const storage = openStorageDatabase(join(root, "state.sqlite"));
   openDatabases.push(storage);
-  // The table is scoped to a server by a foreign key, so a row needs one to hang from.
   storage.connection.prepare("INSERT INTO nodes (id, name, type, status, is_internal, created_at, updated_at) VALUES ('local', 'Internal', 'local', 'online', 1, '2026-01-01', '2026-01-01')").run();
   storage.connection.prepare(`
     INSERT INTO servers (id, node_id, display_name, server_dir, runtime_profile_json, created_at, updated_at)
@@ -51,7 +50,6 @@ describe("player geography storage", () => {
     expect(entry).toMatchObject({ serverId: "server-1", player: "SullyTheSnak", playerKey: "sullythesnak", observations: 1 });
     expect(entry.location).toEqual(copenhagen);
 
-    // The privacy promise, checked against the bytes actually on disk rather than the API shape.
     const row = storage.connection.prepare<[], { location_json: string }>("SELECT location_json FROM player_geo_locations").get();
     expect(row?.location_json).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
     const columns = storage.connection.prepare<[], { name: string }>("SELECT name FROM pragma_table_info('player_geo_locations')").all().map((column) => column.name);

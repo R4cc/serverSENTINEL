@@ -217,9 +217,6 @@ async function assertPlayerSessionStateColors(page) {
   await selectRange(page, "3h");
 }
 
-// The desktop Overview replaced the Active Players card with the timeline, so the
-// roster disclosure lives on the player-activity section here and on the standalone
-// card only in the chartless mobile layout.
 async function assertPlayerSectionDisclosure(page) {
   const section = page.locator(".serverTimelinePlayers");
   const chart = section.locator(".serverTimelinePlayerChart");
@@ -508,8 +505,6 @@ async function assertDesktop(page) {
 }
 
 async function assertMobile(page) {
-  // The phone layout is chartless, so the Active Players card and its disclosure are
-  // the roster surface here while the timeline owns the desktop layout.
   assert.equal(await page.locator(".serverTimelinePanel").count(), 0, "The phone layout should stay chartless");
   await assertRosterDisclosure(page);
 
@@ -624,7 +619,6 @@ async function assertTimelineResponsiveGeometry(context, viewport) {
   const { page, browserErrors } = await createOverviewPage(context, viewport);
   try {
     await waitForTimeline(page);
-    // Event markers share one row; neighbouring time buckets used to draw on top of each other.
     const markerOverlaps = await page.evaluate(() => {
       const rects = [...document.querySelectorAll(".timelineAnnotationCluster")]
         .map((marker) => marker.getBoundingClientRect())
@@ -660,8 +654,6 @@ async function assertServerStripActionsInline(context, viewport) {
       const buttonTops = [...strip.querySelectorAll(".serverStripRight button")]
         .map((button) => button.getBoundingClientRect().top);
       return {
-        // Centres, not tops: the actions are shorter than the server details and sit centred
-        // beside them, so only a wrap onto a second row moves one centre away from the other.
         leftCenter: left ? left.top + left.height / 2 : 0,
         rightCenter: right ? right.top + right.height / 2 : 0,
         buttonTops,
@@ -684,7 +676,6 @@ async function assertSurfaceMaterialAndEditorScrollbar(context) {
   const { page, browserErrors } = await createOverviewPage(context, { width: 1920, height: 1080 });
   try {
     await page.locator(".activeServerStrip").waitFor();
-    // Page surfaces are flat and opaque; only layers that float are glass.
     const readMaterial = (selector) => page.locator(selector).first().evaluate((element) => {
       const style = getComputedStyle(element);
       const alpha = (color) => {
@@ -712,12 +703,9 @@ async function assertSurfaceMaterialAndEditorScrollbar(context) {
     await page.getByRole("rowheader", { name: "config", exact: true }).dblclick();
     await page.getByRole("rowheader", { name: "serversentinel-demo.toml", exact: true }).dblclick();
     await page.getByRole("dialog").waitFor();
-    // The file editor is the one dialog that stays opaque: it is a workspace wide enough to sit
-    // over the sidebar, and any translucency lets the page show through its header and footer.
     const dialogMaterial = await readMaterial('[role="dialog"]');
     assert.equal(dialogMaterial.backgroundAlpha, 1, `The file editor dialog lets the page show through: ${JSON.stringify(dialogMaterial)}`);
     await page.getByRole("button", { name: "Edit file", exact: true }).click();
-    // Acquiring the edit lease is asynchronous; wait for the editable view before typing.
     const content = page.locator('.fileCodeEditor:not(.fileCodeEditor-disabled) .cm-content[contenteditable="true"]');
     await content.click();
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -725,7 +713,6 @@ async function assertSurfaceMaterialAndEditorScrollbar(context) {
       Array.from({ length: 180 }, (_, index) => `setting_${index}=true`).join("\n"));
     await content.press("ControlOrMeta+a");
     await content.press("ControlOrMeta+v");
-    // CodeMirror measures its updated document on the next animation frame.
     await page.waitForFunction(() => {
       const scroller = document.querySelector(".fileCodeEditor .cm-scroller");
       return scroller && scroller.scrollHeight > scroller.clientHeight;
@@ -948,7 +935,6 @@ async function assertTimelinePolish(context, viewport, captureDirectory) {
     await selectRange(page, "3h");
     if (viewport.width === 1440) {
       for (const label of rangeSpans.keys()) await selectRange(page, label);
-      // Wait for ECharts' lazy render after the range controls have committed.
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await panel.locator('.serverTimelineRangeControls button[aria-pressed="true"]').innerText(), "7d");
       const durations = await panel.locator(".serverTimelinePlayerChart svg text").evaluateAll((elements) => elements

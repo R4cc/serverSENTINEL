@@ -10,8 +10,6 @@ if (screenshots) await mkdir(screenshots, { recursive: true });
 
 async function navigate(page, name) {
   const target = page.locator(`[data-nav-page="${name}"]`);
-  // Optional module navigation mounts after the shell while settings load.
-  // Check its responsive visibility only after the item exists.
   await target.waitFor({ state: "attached" });
   if (!await target.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
   await checkSpacing(page, `${name} navigation`);
@@ -28,7 +26,6 @@ async function snapshot(page, name) {
   if (screenshots) await page.screenshot({ path: `${screenshots}/${name}.png`, fullPage: !/dialog|editor/.test(name) });
 }
 
-// Layers that float above the page (dialogs, drawers) are glass.
 async function checkGlassPanel(panel) {
   assert(await panel.evaluate(element => {
     const style = getComputedStyle(element);
@@ -38,7 +35,6 @@ async function checkGlassPanel(panel) {
   }), "Floating layer lost its shared glass material");
 }
 
-// Surfaces in the page body are flat: the shared panel primitive, with no backdrop treatment.
 async function checkPagePanel(panel) {
   assert(await panel.evaluate(element => {
     const style = getComputedStyle(element);
@@ -98,8 +94,6 @@ async function checkDialog(page, dialog, phone) {
 const browsers = createBrowserPool();
 try {
   for (const width of [1440, 768, 390, 320]) {
-    // Fresh server state per viewport avoids aggregating every case into the
-    // production rate limiter. Keep the more expensive browser processes warm.
     await harness?.stop();
     harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-ui-cohesion-" });
     for (const theme of ["light", "dark"]) {
@@ -212,8 +206,6 @@ try {
         await file.dblclick();
         const editor = page.getByRole("dialog", { name: "server.properties", exact: true });
         await editor.locator(".cm-editor").waitFor();
-        // The file editor shares the dialog shell but is deliberately opaque: it is a workspace
-        // wide enough to cover the sidebar, and translucency lets the page show through it.
         assert(await editor.evaluate(element => element.classList.contains("uiGlassSurface--modal")), "File editor lost the shared dialog shell");
         await checkDialog(page, editor, phone);
         assert(await editor.locator(".fileEditorRestrictionReason").isVisible(), "Editing restriction is not visible");

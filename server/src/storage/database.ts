@@ -73,7 +73,7 @@ const applicationIndexNames = [
   "mod_history_server_sequence_idx"
 ];
 
-/** The oldest baseline this release can still upgrade; anything before it has to pass through 1.6.2. */
+/** Older databases must be opened with 1.6.2 first. */
 export const oldestSupportedSchemaVersion = 20;
 
 function createCurrentSchema(database: Database.Database) {
@@ -427,16 +427,6 @@ function migrateSchema21(database: Database.Database) {
   }).immediate();
 }
 
-/**
- * Player geography becomes a history rather than a single latest place.
- *
- * The columns are unchanged; the primary key gains `first_seen_at` so a player who moves gains a
- * row instead of overwriting where they used to be. Existing rows carry over as the one run they
- * describe, which is exactly what was recorded: the place the player was seen at, from the first
- * time they were seen there. Nothing before that first observation is invented — history older
- * than the earliest row simply has no location, which is the honest reading of a table that never
- * stored one.
- */
 function migrateSchema22(database: Database.Database) {
   database.transaction(() => {
     database.exec(`
@@ -460,7 +450,6 @@ function migrateSchema22(database: Database.Database) {
   }).immediate();
 }
 
-/** Adds a bounded per-session RTT average without retaining any connection endpoint. */
 function migrateSchema23(database: Database.Database) {
   database.transaction(() => {
     database.exec(`
@@ -522,12 +511,9 @@ function initializeSchema(database: Database.Database) {
     return;
   }
 
-  // Each supported predecessor is upgraded step by step, so a data root that skipped a release
-  // still passes through every migration between it and the current baseline.
   const baseline = history.length === 1 && history[0].name === currentSchemaName ? history[0].version : undefined;
   if (baseline !== undefined && baseline >= oldestSupportedSchemaVersion && baseline < currentSchemaVersion) {
-    // Keep skipped-release upgrades atomic. The nested migration transactions use savepoints;
-    // their schema changes cannot commit before the entire layout passes and the final marker is set.
+    // One outer transaction, so an upgrade across several releases is atomic.
     database.transaction(() => {
       if (baseline <= 20) migrateSchema20(database);
       if (baseline <= 21) migrateSchema21(database);
@@ -567,9 +553,6 @@ export class StorageDatabase {
     try {
       this.connection.pragma("foreign_keys = ON");
       this.connection.pragma("busy_timeout = 5000");
-      // Keep temporary B-trees in memory for fast GROUP BY / ORDER BY queries while capping
-      // SQLite's page cache and mmap footprint (2 MiB cache / no mmap for node agents, 8 MiB
-      // cache / 32 MiB mmap for panel/all-in-one).
       this.connection.pragma("temp_store = MEMORY");
       if (config.runtimeMode === "node") {
         this.connection.pragma("mmap_size = 0");
@@ -580,7 +563,6 @@ export class StorageDatabase {
       }
       initializeSchema(this.connection);
       this.connection.pragma("journal_mode = WAL");
-      // NORMAL synchronous mode is corruption-safe under WAL and removes per-commit fsync stalls.
       this.connection.pragma("synchronous = NORMAL");
       this.connection.pragma("wal_autocheckpoint = 1000");
       this.connection.pragma("journal_size_limit = 8388608");

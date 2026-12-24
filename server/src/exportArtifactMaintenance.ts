@@ -103,9 +103,6 @@ export class ExportArtifactMaintenance {
     const retainedServerIds = new Set<string>();
     const supersededSuccessIds: string[] = [];
 
-    // One directory read for the whole pass. Every export operation used to trigger its own
-    // `readdir` of this directory to find leftover `.tmp` siblings, so a fleet with a few hundred
-    // retained exports scanned the same directory a few hundred times per maintenance run.
     let entries: Dirent[] = [];
     let directoryError: unknown;
     try {
@@ -131,9 +128,6 @@ export class ExportArtifactMaintenance {
         abandonedOperations.push(operation);
         continue;
       }
-      // The newest successful artifact is retained until newer successful exports replace it for
-      // every server it holds. Nothing expires the only available download merely because time
-      // passed, and a multi-server archive survives while any of its servers has nothing newer.
       const serverIds = exportOperationServerIds(operation);
       if (
         typeof exportOperationResult(operation).artifactPath === "string"
@@ -238,11 +232,7 @@ export class ExportArtifactMaintenance {
     this.operations.deleteFinished(deletable);
   }
 
-  /**
-   * Retires the successful exports the new one supersedes. An older archive goes only once every
-   * server it holds is covered by the new export or a newer retained one: exporting A alone must
-   * not delete an A+B archive that is still B's only download.
-   */
+  /** An archive may go only when every server in it is covered by a newer export. */
   async replacePreviousSuccessfulExports(operationId: string, serverIds: readonly string[]) {
     const scope = new Set(serverIds);
     const covered = new Set(serverIds);
@@ -291,10 +281,6 @@ export class ExportArtifactMaintenance {
     if (storedPath) referenced.add(storedPath);
   }
 
-  /**
-   * `directoryTmpIndex` maps each `<artifact>.zip.` prefix to its `.tmp` siblings from a single
-   * directory snapshot so maintenance and bulk retirements avoid repeated `readdir` and O(N*M) scans.
-   */
   private async removeOperationFiles(operation: OperationRecord, report?: ExportMaintenanceReport, directoryTmpIndex?: DirectoryTmpIndex) {
     const paths = new Set([this.canonicalPath(operation.id)]);
     const storedPath = this.storedPath(operation);

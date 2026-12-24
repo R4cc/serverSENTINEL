@@ -420,7 +420,6 @@ export class PlayerHeadService {
     this.startCooldown(now + failureCooldownsMs[index]);
   }
 
-  /** Queued fetches still run afterwards, but nobody's page load is held open for them. */
   private startCooldown(until: number) {
     this.cooldownUntil = Math.max(this.cooldownUntil, until);
     for (let index = this.foregroundHead; index < this.foregroundQueue.length; index += 1) {

@@ -57,7 +57,6 @@ describe("fileService", () => {
     });
 
     it("rejects anything that is not a bare name", () => {
-      // basename() strips the directory, so a path never equals its own name.
       expect(() => safeFileManagerName("a/b")).toThrow("A valid file or folder name is required");
       expect(() => safeFileManagerName("..")).toThrow("A valid file or folder name is required");
       expect(() => safeFileManagerName(" spaced ")).toThrow("A valid file or folder name is required");

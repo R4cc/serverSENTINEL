@@ -31,10 +31,8 @@ import { getServer } from "../servers/store.js";
 
 const importUploadChunkMaxBytes = 16 * 1024 * 1024;
 const activeImportUploads = new Set<string>();
-/** Uploads already handed to an import operation, which removes the archive once it settles. */
 const appliedImports = new Set<string>();
 
-/** Uploaded archives live here until an import operation consumes them. */
 function importStagingPath(importId: string) {
   return join(config.importsDir, `import-${importId}.zip`);
 }
@@ -108,8 +106,6 @@ app.post<{ Body: { serverIds?: unknown; selection?: unknown; inventoryId?: unkno
   const user = await requireRequestPermission(request, "servers.export");
   const selection = normalizeExportSelection(request.body?.selection);
   const serverIds = selectedExportServerIdsOrAll(selectedExportServerIds(request.body?.serverIds));
-  // Server-state, size, disk-space, and any fallback filesystem walk run inside the queued operation
-  // so this request always returns an operation id before a reverse proxy can time out.
   const operation = await startExportOperation({
     serverIds,
     selection,
@@ -157,8 +153,6 @@ app.get<{ Params: { id: string } }>("/api/servers/:id/exports", async (request) 
   };
 });
 
-// The artifact is a ZIP, so global compression would only re-encode it and drop the Content-Length
-// this route sets -- leaving the browser's download UI without a size for a multi-gigabyte file.
 app.get<{ Params: { operationId: string } }>("/api/exports/:operationId/download", { compress: false }, async (request, reply) => {
   const user = await requireRequestPermission(request, "servers.export");
   const operation = services.operationsRepository.find(validateOperationId(request.params.operationId));
@@ -166,7 +160,6 @@ app.get<{ Params: { operationId: string } }>("/api/exports/:operationId/download
     return reply.code(404).send(apiErrorResponse("EXPORT_NOT_FOUND", "Export operation not found"));
   }
   if (operation.status !== "succeeded") {
-    // Client-state, not a server fault: without an explicit status this became a 500.
     throwHttp(409, "Export is not ready for download", { code: "EXPORT_NOT_READY" });
   }
   const result = exportOperationResult(operation);
@@ -203,11 +196,6 @@ app.delete<{ Params: { operationId: string } }>("/api/exports/:operationId", des
   return { ok: true };
 });
 
-/**
- * Import is a two-step: the archive is uploaded once and validated and applied by reference. A world
- * makes the artifact far too large to resend for validation and again for apply, and far too large
- * to carry as base64 in a JSON body the way schema 3 did.
- */
 app.post<{ Body: { size?: unknown } }>("/api/imports/uploads", destructiveRateLimit, async (request, reply) => {
   await requireRequestPermission(request, "servers.create");
   positiveUploadSize(request.body?.size);
@@ -280,8 +268,6 @@ app.post<{ Body: { size?: unknown }; Params: { importId: string } }>("/api/impor
   }
 });
 
-// Kept for older browser builds. Current clients use bounded chunks so reverse proxies never need
-// to accept a multi-gigabyte request body in one HTTP request.
 app.post("/api/imports/upload", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "servers.create");
   const part = await request.file({ limits: { fileSize: config.importMaxExpandedBytes, files: 1 } });
@@ -313,8 +299,6 @@ app.post<{ Body: { importId?: unknown; targetNodeId?: unknown } }>("/api/imports
 app.post<{ Body: { importId?: unknown; targetNodeId?: unknown } }>("/api/imports/apply", destructiveRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "servers.create");
   const importId = validateImportId(request.body?.importId);
-  // One upload feeds one restore. A second apply (a double click, a retried request) used to queue a
-  // second job against the same staged ZIP, restoring every server twice under fresh ids.
   if (appliedImports.has(importId)) {
     throwHttp(409, "This import has already been applied", { code: "IMPORT_ALREADY_APPLIED" });
   }

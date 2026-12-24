@@ -11,12 +11,6 @@ const heartbeatTimeoutMs = 35_000;
 const heartbeatCheckMs = 5_000;
 
 type ConnectedNode = {
-  /**
-   * The node exactly as it handshook, which is the authority on negotiated transport features.
-   * Features are per session and are deliberately not persisted, so a record resolved through the
-   * repository has none: every `nodeAdvertisesFeature` check here must read this object rather than
-   * a caller-supplied record, or the feature silently reads as unsupported.
-   */
   node: ManagedNode;
   capabilities: Set<string>;
   features: Set<string>;
@@ -77,7 +71,6 @@ export class PanelNodeConnections {
     };
     this.connected.set(node.id, connected);
     socket.on("message", (raw, isBinary) => {
-      // A replaced socket can still deliver buffered frames while its close handshake finishes.
       if (this.connected.get(node.id) !== connected) return;
       const buffer = Array.isArray(raw) ? Buffer.concat(raw) : Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
       this.onMessage(node.id, buffer, isBinary);
@@ -288,14 +281,8 @@ export class PanelNodeConnections {
     const connected = this.transferConnection(node, command);
     const id = randomUUID();
     const stream = new PassThrough();
-    // `destroy(error)` on a stream nobody listens to is an unhandled 'error' event, which exits the
-    // process. This one can fail before any consumer has seen it -- a node dropping mid-transfer
-    // destroys it from `disconnect` -- so a node blip during a large export used to take the panel
-    // down and leave the operation reading "did not complete before serverSENTINEL restarted".
-    // The listener is additive: consumers that do handle errors still receive them.
     stream.on("error", () => {});
-    // A consumer that abandons the download never drains it, so a socket paused for backpressure
-    // would stay paused for the rest of the session.
+    // Release the pause here, or the socket stays paused for the whole session.
     stream.once("close", () => {
       connected.backpressure.resume(stream);
       if (connected.transfers.has(id)) this.cancelTransfer(connected, id, "Download consumer closed");
@@ -332,9 +319,6 @@ export class PanelNodeConnections {
         transfer.received = (transfer.received ?? 0) + payload.byteLength;
         if (transfer.received > (transfer.maxBytes ?? 0)) throw new Error("Remote transfer exceeded its limit");
         transfer.hash.update(payload);
-        // A node can push chunks faster than the HTTP client drains them. `write` returning false means
-        // the PassThrough is over its high-water mark, so stop reading the node socket until it drains
-        // instead of letting the difference accumulate in panel memory.
         if (!transfer.stream.write(payload) && connected.backpressure.pause(transfer.stream)) {
           transfer.stream.once("drain", () => connected.backpressure.resume(transfer.stream!));
         }
@@ -476,10 +460,6 @@ export class PanelNodeConnections {
     this.heartbeat = setInterval(() => {
       const now = Date.now();
       for (const [nodeId, connected] of this.connected) {
-        // A socket paused for backpressure delivers no frames at all, pongs included, and a large
-        // export can hold that pause open for longer than the timeout. The pong clock describes the
-        // panel's own consumer there, not the node, so only the readyState check applies. Pings keep
-        // going out either way, which is what the node's own watchdog measures.
         const stalePong = !connected.backpressure.paused && now - connected.lastPongAt >= heartbeatTimeoutMs;
         if (connected.socket.readyState !== connected.socket.OPEN || stalePong) {
           connected.socket.terminate();

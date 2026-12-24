@@ -35,25 +35,21 @@ describe("console pipeline", () => {
     expect(ring.at(2)?.seq).toBe(3);
     expect(ring.at(3)).toBeUndefined();
 
-    // Wrap around multiple times
     ring.pushMany([4, 5, 6].map((seq) => ({ seq, text: `${seq}\n` })));
     expect(ring.length).toBe(4);
     expect(ring.toArray().map((item) => item.seq)).toEqual([3, 4, 5, 6]);
     expect(consoleLineStart(ring, 4)).toBe(2);
     expect(consoleLineStart(ring, 6)).toBe(4);
 
-    // Burst larger than capacity keeps only the newest items
     ring.pushMany([7, 8, 9, 10, 11, 12].map((seq) => ({ seq, text: `${seq}\n` })));
     expect(ring.toArray().map((item) => item.seq)).toEqual([9, 10, 11, 12]);
 
-    // Resizing down trims oldest; resizing up keeps elements intact
     expect(ring.setCapacity(2)).toBe(true);
     expect(ring.toArray().map((item) => item.seq)).toEqual([11, 12]);
     expect(ring.setCapacity(5)).toBe(false);
     ring.push({ seq: 13, text: "13\n" });
     expect(ring.toArray().map((item) => item.seq)).toEqual([11, 12, 13]);
 
-    // Draining a wrapped source buffer preserves logical order
     const target = new ConsoleLineRingBuffer<{ seq: number; text: string }>(3);
     const wrapped = new ConsoleLineRingBuffer<{ seq: number; text: string }>(3);
     wrapped.pushMany([1, 2, 3, 4, 5].map((seq) => ({ seq, text: `${seq}\n` })));
@@ -82,11 +78,9 @@ describe("console pipeline", () => {
 
     store.enqueue([{ seq: 1, text: "one\n" }]);
     store.enqueue([{ seq: 2, text: "two\n" }, { seq: 3, text: "three\n" }, { seq: 4, text: "four\n" }]);
-    // Two enqueue calls scheduled only one animation frame and did not notify early.
     expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
     expect(listener).not.toHaveBeenCalled();
 
-    // Firing the frame commits only the retained newest 3 lines with one notification.
     const scheduled = [...frames.values()];
     frames.clear();
     for (const cb of scheduled) cb(16);
@@ -94,7 +88,6 @@ describe("console pipeline", () => {
     expect(store.getLineCount()).toBe(3);
     expect(store.toArray().map((line) => line.seq)).toEqual([2, 3, 4]);
 
-    // Synchronous flush cancels the pending frame and commits immediately.
     store.enqueue([{ seq: 5, text: "five\n" }]);
     expect(frames.size).toBe(1);
     store.flush();
@@ -102,19 +95,16 @@ describe("console pipeline", () => {
     expect(listener).toHaveBeenCalledTimes(2);
     expect(store.toArray().map((line) => line.seq)).toEqual([3, 4, 5]);
 
-    // Lines still waiting for a frame stay ahead of lines written straight through.
     store.enqueue([{ seq: 6, text: "six\n" }]);
     store.appendImmediate([{ seq: 7, text: "seven\n" }]);
     expect(frames.size).toBe(0);
     expect(store.toArray().map((line) => line.seq)).toEqual([5, 6, 7]);
 
-    // Replace bumps generation atomically.
     const previousGeneration = store.generation;
     store.replace([{ seq: 10, text: "fresh\n" }]);
     expect(store.generation).toBe(previousGeneration + 1);
     expect(store.toArray().map((line) => line.seq)).toEqual([10]);
 
-    // Reset clears lines and increments generation again.
     store.reset();
     expect(store.generation).toBe(previousGeneration + 2);
     expect(store.length).toBe(0);
@@ -138,9 +128,7 @@ describe("console pipeline", () => {
     const offlineOnUsableNode = { consoleConnectionState: "offline" as const, nodeRuntimeUsable: true, alreadyRechecked: false };
 
     expect(consoleOfflineContradictsNode(offlineOnUsableNode)).toBe(true);
-    // The node agrees the node is gone, so the panel is right and there is nothing to settle.
     expect(consoleOfflineContradictsNode({ ...offlineOnUsableNode, nodeRuntimeUsable: false })).toBe(false);
-    // One reconnect settles it. Repeating it every connectivity poll is a reconnect loop.
     expect(consoleOfflineContradictsNode({ ...offlineOnUsableNode, alreadyRechecked: true })).toBe(false);
     expect(consoleOfflineContradictsNode({ ...offlineOnUsableNode, consoleConnectionState: "reconnecting" })).toBe(false);
   });

@@ -68,7 +68,6 @@ try {
           errors.push(`HTTP ${response.status()}: ${new URL(response.url()).pathname}`);
         }
       });
-      // Exercise the real app form against browser-local fixtures; no server is mutated.
       await page.route("**/api/**", async route => {
         const path = new URL(route.request().url()).pathname;
         const json = body => route.fulfill({ json: body });

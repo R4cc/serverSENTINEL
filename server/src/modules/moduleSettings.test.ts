@@ -43,13 +43,11 @@ describe("module enablement storage", () => {
   });
 
   it("keeps an unrecognized module's setting instead of quietly switching it back on", async () => {
-    // What a newer release wrote, read by an older one that has no such module.
     const database = await storage();
     database.setMetadata(disabledModulesKey, JSON.stringify(["schedules", "somethingFromALaterRelease"]));
 
     expect([...readDisabledModules(database)]).toEqual(["schedules"]);
 
-    // An unrelated toggle must not drop the setting the older build cannot interpret.
     writeDisabledModules(database, readDisabledModules(database));
     expect(JSON.parse(database.metadata(disabledModulesKey)!)).toEqual(["schedules", "somethingFromALaterRelease"]);
 

@@ -56,9 +56,7 @@ function serverEventCategoryLabel(category: ServerEventCategory) {
   return "Server event";
 }
 
-/** Event kinds whose subject is a player name, so the row can show that player's head. */
 const playerHeadEventKinds = new Set<RecentEventKind>(["player_joined", "player_left", "player_reconnected"]);
-/** Kinds that always collapse into one row, so an occurrence count would be misleading. */
 const uncountedEventKinds = new Set<RecentEventKind>(["player_reconnected", "server_restarted"]);
 
 type RecentEventGroup = {

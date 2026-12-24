@@ -7,25 +7,13 @@ type ConsolePromptProps = {
   sending?: boolean;
   disabledReason: string;
   commandHistory: string[];
-  /** The console's own type size, so the command line is set like the output above it. */
   fontSize: ConsoleFontSize;
   onCommand(command: string): void;
 };
 
-/**
- * The console's command line.
- *
- * This is a real text input rather than characters echoed into the terminal. Nothing is gained by
- * echoing: there is no pseudo-terminal behind this console — output is log text and commands go out
- * over HTTP — so the terminal was only ever redrawing a line it had drawn itself. Doing that meant
- * hand-writing a caret, selection, undo, word deletion, wrapping and IME composition, and repainting
- * the line on every keystroke and every batch of arriving output. The browser does all of it, and a
- * caret it owns cannot be caught mid-redraw by a frame that lands at the wrong moment.
- */
 export const ConsolePrompt = memo(function ConsolePrompt({ canSendCommands, sending = false, disabledReason, commandHistory, fontSize, onCommand }: ConsolePromptProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [value, setValue] = useState("");
-  // Where arrow-key recall currently sits, and what was typed before it started.
   const [history, setHistory] = useState<{ index: number | null; draft: string }>({ index: null, draft: "" });
 
   useEffect(() => {
@@ -38,7 +26,6 @@ export const ConsolePrompt = memo(function ConsolePrompt({ canSendCommands, send
   function applyRecall(next: TerminalHistoryState) {
     setValue(next.value);
     setHistory({ index: next.historyIndex, draft: next.draft });
-    // The caret belongs after a recalled command, the way a shell leaves it.
     window.requestAnimationFrame(() => {
       const input = inputRef.current;
       if (input) input.setSelectionRange(input.value.length, input.value.length);
@@ -60,9 +47,6 @@ export const ConsolePrompt = memo(function ConsolePrompt({ canSendCommands, send
       applyRecall(recallNextCommand(commandHistory, recallState()));
       return;
     }
-    // Ctrl+C abandons the line, as it would in a shell — but only when it would not be a copy.
-    // Text selected inside an input is not exposed through window.getSelection(). A selection in
-    // the terminal above never reaches here: the console page answers that in the capture phase.
     const inputSelection = event.currentTarget.selectionStart !== event.currentTarget.selectionEnd;
     if (event.ctrlKey && event.key.toLowerCase() === "c" && !inputSelection && !window.getSelection()?.toString()) {
       event.preventDefault();
@@ -91,7 +75,6 @@ export const ConsolePrompt = memo(function ConsolePrompt({ canSendCommands, send
   return (
     <form
       className="consolePrompt"
-      // The terminal's type size is a preference, not a token, so the row reads it from here.
       style={{ "--console-prompt-font-size": `${fontSize}px` } as React.CSSProperties}
       onSubmit={handleSubmit}
     >

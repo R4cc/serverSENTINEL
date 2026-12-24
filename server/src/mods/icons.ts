@@ -35,10 +35,6 @@ export type ModIconDirIndex = {
   filenames: ReadonlySet<string>;
 };
 
-/**
- * Scans the server's `.serversentinel-icons` directory once for a mod-list pass so per-mod icon
- * lookups avoid repeating directory validation and probing five extensions on missing icons.
- */
 export async function createModIconDirIndex(server: ManagedServer): Promise<ModIconDirIndex> {
   const { directory } = managedContentRuntime(server);
   let iconsDir: string;
@@ -194,11 +190,6 @@ async function readCachedModrinthIconEntry(url: string) {
   return { bytes: await readFile(entry.path), contentType: iconContentType(entry.filename), stale };
 }
 
-/**
- * Each distinct proxied URL hashes to its own cache file and nothing ever removes them, so an
- * authenticated mods.view caller can grow the data directory indefinitely by varying the URL. Evict the
- * least recently modified entries once the cache is full; a re-fetch is cheap, unbounded disk is not.
- */
 async function evictExcessCachedIcons(cacheDir: string) {
   let filenames: string[];
   try {
@@ -221,7 +212,6 @@ async function evictExcessCachedIcons(cacheDir: string) {
       try {
         present.push({ path, mtimeMs: (await stat(path)).mtimeMs });
       } catch {
-        // Removed concurrently.
       }
     }
   }));
@@ -329,19 +319,6 @@ export async function fetchModrinthIcon(iconUrl: unknown) {
   return request;
 }
 
-/**
- * Returns the cached icon URL for a mod, fetching and storing one first if the cache has none.
- *
- * Resolving `modIconUrl` costs two realpath checks and up to five stats per mod, and the installed
- * list needs the value anyway, so the result is returned rather than looked up a second time by the
- * caller. That halves the per-mod filesystem work in the common case where the icon is already cached.
- */
-/**
- * Jars that Modrinth does not recognize, keyed by content hash. Without this the lookup below —
- * a full file read, a fresh sha1, and an API call — repeated on every mod-list load for every
- * manually uploaded jar, concurrently, because a miss caches nothing and there is no icon to find
- * on the next pass either.
- */
 const unknownModrinthJarHashes = new Set<string>();
 const unknownModrinthJarHashLimit = 2_000;
 
@@ -362,8 +339,6 @@ export async function ensureModrinthIconForFile(
       let hash = options.sha1;
       if (!hash) {
         const safeFilePath = await validateExistingResolvedInsideServer(server, filePath);
-        // Streamed: an uploaded jar can be up to the managed-content size limit, and this runs for
-        // every unidentified mod on a list load.
         const digest = createHash("sha1");
         for await (const chunk of createReadStream(safeFilePath)) digest.update(chunk as Buffer);
         hash = digest.digest("hex");
@@ -392,7 +367,6 @@ export async function ensureModrinthIconForFile(
       }
     }
   } catch {
-    // Non-Modrinth/manual mods simply keep the generic JAR icon.
   }
   return modIconUrl(server, filename);
 }

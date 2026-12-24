@@ -34,7 +34,6 @@ function recordingRepository() {
   };
 }
 
-/** Stands in for the timeline collector: hands out a subscription and can drive one pass. */
 function fakeLogSource() {
   const observers = new Set<(input: { server: ManagedServer; text: string }) => void | Promise<void>>();
   return {
@@ -77,7 +76,6 @@ describe("player geography collection", () => {
     expect(source.subscribers).toBe(0);
     collector.start();
     expect(source.subscribers).toBe(1);
-    // Starting twice must not double-subscribe, which would record every login twice.
     collector.start();
     expect(source.subscribers).toBe(1);
   });
@@ -91,7 +89,6 @@ describe("player geography collection", () => {
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ serverId: "server-1", player: "SullyTheSnak" });
     expect(records[0].location.city).toBe("Copenhagen");
-    // The whole privacy claim in one assertion: nothing handed to storage mentions the address.
     expect(JSON.stringify(records[0])).not.toContain("203.0.113.5");
   });
 

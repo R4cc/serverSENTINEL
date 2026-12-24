@@ -2,14 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeRunning } from "../runningState.js";
 import type { ManagedServer } from "../../types.js";
 
-/**
- * A managed container is only created on the first start, so an imported or freshly created server
- * has none. That is a known state -- the server is definitively not running -- and not the unknown
- * one the panel reports when it cannot reach a runtime at all. Mod changes gate on the difference,
- * so getting it wrong leaves a newly imported server unable to update a mod until someone starts
- * and stops it.
- */
-
 const dockerRequestMock = vi.fn();
 let socketMounted = true;
 
@@ -61,7 +53,6 @@ describe("runtime status for a server that has never started", () => {
 
     expect(status).toMatchObject({ configured: true, available: true, state: "unknown", running: false });
     expect(status.message).toBe("Managed container will be created on start");
-    // The gate a mod change uses: `undefined` means "cannot tell" and refuses the change.
     expect(runtimeRunning({ docker: status })).toBe(false);
   });
 

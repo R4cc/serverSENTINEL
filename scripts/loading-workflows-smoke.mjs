@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
 
-// Exercise the production UI with deterministic remote reads, using only the harness-owned demo
-// account. Interception leaves production data and server lifecycle operations untouched.
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-loading-smoke-" });
 let browser;
 try {
@@ -123,7 +121,6 @@ try {
   fileFailure = false;
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await page.getByText("Could not load this folder", { exact: true }).waitFor({ state: "hidden" });
-  // Leave an Alpha read pending, then move to Beta; Alpha's late result must not paint Beta.
   filesDelay = 1500;
   await page.getByRole("button", { name: "Refresh files", exact: true }).click();
   await page.getByRole("button", { name: /Switch server/ }).click();
@@ -150,7 +147,6 @@ try {
   storageMode = "ok";
   storageDelay = 1000;
   app.currentUser = { ...app.currentUser, id: "other-user", permissions: ["servers.view", "files.view", "console.view"] };
-  // A reload with another account must not reuse Alpha's persisted measurement.
   session.user = app.currentUser;
   await page.reload();
   await page.locator(".overviewPage").waitFor();

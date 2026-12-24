@@ -294,8 +294,6 @@
   color: var(--text);
 }
 
-/* "Recommended" is a qualifier on the option, not part of its name, so it reads
-   as a chip rather than two words in the same weight and size. */
 .installTabBadge {
   border: var(--border-subtle) solid color-mix(in srgb, currentColor 34%, transparent);
   border-radius: 999px;
@@ -320,8 +318,6 @@
   background: var(--terminal-bg);
 }
 
-/* The button floats on the terminal-coloured snippet, so its border and fill are
-   mixed from the terminal foreground rather than a hard-coded white. */
 .installCopyButton.uiButton {
   position: absolute;
   top: var(--space-2);
@@ -493,7 +489,6 @@
 .addNodeStatusIcon svg { width: 24px; height: 24px; }
 .addNodeStepCircle svg { width: 18px; height: 18px; }
 
-/* The waiting card is a centred column, so the spinner opts out of stretching. */
 .addNodeSpinner {
   justify-self: center;
 }
@@ -521,9 +516,6 @@
   }
 }
 
-/* Five steps across a phone-width dialog leave roughly 66px per column, so the
-   circle and its label shrink rather than letting every label wrap to
-   three lines and drag the connectors out of alignment. */
 @media (max-width: 600px) {
   .addNodeStepContent {
     gap: var(--space-1);
@@ -579,8 +571,6 @@
   gap: var(--space-2);
 }
 
-/* The wizard spans the workspace like every other page, so its edges line up with the page
-   title and the Cancel action above it. */
 .createServerPanel {
   width: 100%;
   max-width: none;
@@ -675,8 +665,6 @@
   color: var(--text-muted);
 }
 
-/* Without a connector line to absorb the spare width, an `auto` circle column grew instead and
-   pushed the last step's title to the far edge, away from its number. */
 .createWizardStep:last-child {
   grid-template-columns: auto minmax(0, 1fr);
 }
@@ -724,8 +712,6 @@
   color: var(--text);
 }
 
-/* The check takes the surface colour so it reads against the filled circle in both themes;
-   white on the dark theme's light text colour made it all but invisible. */
 .createWizardStep.completed > span {
   background: var(--text);
   border-color: var(--text);
@@ -1199,8 +1185,6 @@
   white-space: nowrap;
 }
 
-/* Centred on its thumb, but never past the track's ends, where a value near either limit hung
-   outside the card. */
 .memoryValueBubble.xms {
   left: clamp(26px, var(--xms-percent), calc(100% - 26px));
 }
@@ -1220,8 +1204,6 @@
   font-weight: var(--weight-strong);
 }
 
-/* Each label sits at its value's true position on the track; the end labels are
-   anchored inward so they never overhang the track. */
 .memoryTicks {
   position: relative;
   display: block;
@@ -1429,7 +1411,6 @@
   min-width: 0;
 }
 
-/* Named by the column header on wide screens; shown once the header is hidden. */
 .additionalPortFieldLabel {
   position: absolute;
   width: 1px;
@@ -1535,7 +1516,6 @@
   display: none;
 }
 
-/* Sized and coloured like the icon chevron on the additional ports disclosure above it. */
 .advancedResourceDisclosure summary::after {
   content: "";
   width: 7px;
@@ -1658,8 +1638,6 @@
   transform: none;
 }
 
-/* Spacing rather than divider rules separates the values: a divider cannot tell when its item
-   has wrapped to the start of a new row, which left wrapped items indented behind a stray line. */
 .reviewSummaryGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(124px, 100%), 1fr));
@@ -1790,7 +1768,6 @@
   gap: var(--space-2);
 }
 
-/* Why Next is unavailable, beside the button rather than only in its tooltip. */
 .createWizardFooterHint {
   color: var(--text-muted);
   font-size: 12px;
@@ -1800,9 +1777,6 @@
 }
 
 @media (max-width: 980px) {
-  /* A compact progress row: numbered circles joined by lines. The card heading directly below
-     names the current step, so the titles stay available to assistive technology only. Stacking
-     all four titles pushed the form most of a phone screen down. */
   .createWizardStepper,
   .applicationCreateStepper {
     grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
@@ -1972,8 +1946,6 @@
   }
 }
 
-/* The summary tiles head the Overview and Nodes pages; they are ordinary flat
-   panels, like the content below them. */
 .summaryTile {
   min-height: 72px;
   border: var(--border-subtle) solid var(--surface-border);
@@ -2059,10 +2031,6 @@
   line-height: 1.45;
 }
 
-/* Every use of this is a compact link inside a panel header's action slot. The
-   sheet used to add a 12px top margin here and cancel it under `.compact` --
-   a class the button primitive never emits -- so the links sat a step below the
-   heading they belong to. */
 .textLinkButton {
   align-self: center;
   border: 0;
@@ -2077,8 +2045,6 @@
 .userNameSkeleton { width: min(180px, 70%); height: 15px; }
 .userActionSkeleton { width: 116px; height: 32px; }
 .userActionSkeleton.short { width: 62px; }
-
-/* Node details drawer ---------------------------------------------------- */
 
 .nodeDrawerBackdrop {
   position: fixed;
@@ -2377,8 +2343,6 @@
   border-bottom: var(--border-subtle) solid var(--border-row);
 }
 
-/* The next section already opens with a rule, so the last fact must not close
-   with one -- otherwise the two stack into a doubled divider. */
 .nodeDrawerFacts > div:last-child {
   border-bottom: 0;
 }
@@ -2442,8 +2406,6 @@
   font-weight: var(--weight-body);
 }
 
-/* Hiding the native marker left the row with nothing to say it opens, so the
-   disclosure draws its own chevron and turns it with the state. */
 .nodeTechnicalDetails summary::after {
   content: "";
   width: 7px;
@@ -2604,8 +2566,6 @@
     animation: none;
   }
 }
-
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 .nodeModalHeader,
 .nodeModalBody {

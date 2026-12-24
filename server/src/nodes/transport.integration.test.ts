@@ -78,7 +78,6 @@ describe("protocol 3.1 transport over real WebSockets", () => {
         if (message.type === "transferResult") acknowledged(message);
         if (message.type !== "transferStart") return;
         send(peer, { type: "transferReady", id: message.id, filename: "world.zip", size: data.byteLength });
-        // Deliberately use the original encoder rather than the optimized implementation.
         const uuid = Buffer.from(message.id.replaceAll("-", ""), "hex");
         for (let offset = 0; offset < data.byteLength; offset += nodeProtocolTransferChunkBytes) {
           peer.send(Buffer.concat([Buffer.from([0x01]), uuid, data.subarray(offset, offset + nodeProtocolTransferChunkBytes)]));

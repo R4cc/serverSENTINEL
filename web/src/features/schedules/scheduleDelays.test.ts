@@ -14,8 +14,6 @@ describe("schedule delay units", () => {
     expect(scheduleDelayParts(75)).toEqual({ value: 75, unit: "seconds" });
   });
 
-  // The field asks for the delay before a step, but a restart-with-warnings schedule is built
-  // thinking in absolute offsets, and adding them up was left to the reader.
   it("accumulates per-step delays into offsets from the scheduled start", () => {
     expect(scheduleStepOffsets([0, 240, 60])).toEqual([0, 240, 300]);
     expect(scheduleStepOffsets([])).toEqual([]);

@@ -34,7 +34,6 @@ type Props = {
   onInstallDependencies?: (mod: InstalledMod) => void;
   onRemove: (mod: InstalledMod) => void;
   onAcknowledgeReview: (mod: InstalledMod) => Promise<void> | void;
-  /** Installed mods this one needs and the ones that need it, each opened in place by `onOpenMod`. */
   dependencyLinks?: ModDependencyLinks;
   onOpenMod?: (mod: InstalledMod) => void;
   updatePlanEntry?: ModUpdatePlanEntry | null;
@@ -79,9 +78,6 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
     setAcknowledgingInstalledReview(false);
   }, [mod.filename, mod.modrinth?.versionId]);
 
-  // Following a dependency link swaps the mod in place. The link that had focus is gone with the
-  // old content, so focus moves to the new title and the body starts from the top, as it would
-  // for a freshly opened drawer.
   useEffect(() => {
     if (shownFilenameRef.current === mod.filename) return;
     shownFilenameRef.current = mod.filename;

@@ -7,15 +7,8 @@ import { serverLogFields } from "./serverLogFields.js";
 import type { ManagedServer, ModPreference, ModrinthVersion } from "../types.js";
 
 type ContentPlan = {
-  /** Restorable from Modrinth on import; the jar bytes stay out of the archive. */
   lockfile: ExportLockfileEntry[];
-  /** Filenames Modrinth could not identify, which must travel as real files. */
   shippedFilenames: string[];
-  /**
-   * Ship every jar and ignore `shippedFilenames` entirely. Set when the installed content could not
-   * be enumerated, which is the one case where the panel does not know what a lockfile would contain
-   * and so cannot safely leave anything out.
-   */
   shipAll: boolean;
   warnings: string[];
 };
@@ -38,13 +31,6 @@ function lockfileEntry(filename: string, enabled: boolean, metadata: {
   };
 }
 
-/**
- * Decides, per installed jar, whether it can be restored from Modrinth or has to be carried.
- *
- * Panel-installed content already has its Modrinth version recorded, so it costs nothing. Manually
- * uploaded jars get one bulk SHA-1 lookup -- the same hash the mods list already computes -- and only
- * the genuinely unidentifiable ones fall through to being shipped whole.
- */
 export async function planServerContent(server: ManagedServer, strategy: "lockfile" | "jars"): Promise<ContentPlan> {
   if (strategy === "jars") {
     return { lockfile: [], shippedFilenames: [], shipAll: true, warnings: [] };
@@ -114,14 +100,6 @@ export async function planServerContent(server: ManagedServer, strategy: "lockfi
   return { lockfile, shippedFilenames, shipAll: false, warnings };
 }
 
-/**
- * The filenames a lockfile export would leave out, judged from stored preferences alone.
- *
- * Used by the size estimate, which runs on every checkbox toggle and so must not spend a Modrinth
- * hash lookup. Content the panel installed already has its version recorded, so this covers the
- * common case; a jar that only a hash lookup could identify is still counted as shipping, which
- * keeps the estimate on the pessimistic side of the real archive.
- */
 export function lockfileOmittedFilenames(preferences: Record<string, ModPreference>) {
   return new Set(Object.entries(preferences)
     .filter(([, preference]) => Boolean(preference.modrinth?.versionId))

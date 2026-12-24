@@ -7,7 +7,6 @@ const sha256OneShot = typeof (crypto as { hash?: unknown }).hash === "function"
   ? (crypto as unknown as { hash: (algorithm: string, data: string | Buffer, outputEncoding: "buffer") => Buffer }).hash
   : undefined;
 
-/** Computes a compact weak ETag for a serialized JSON body. */
 export function weakJsonEtag(payload: string | Buffer): string {
   const full = sha256OneShot
     ? sha256OneShot("sha256", payload, "buffer")
@@ -21,7 +20,6 @@ function normalizeWeakTag(tag: string): string {
   return trimmed.startsWith("W/") ? trimmed.slice(2) : trimmed;
 }
 
-/** RFC 9110 weak comparison for an `If-None-Match` header against a generated ETag. */
 export function ifNoneMatchMatches(headerValue: string | string[] | undefined, etag: string): boolean {
   if (!headerValue) return false;
   if (typeof headerValue === "string") {
@@ -62,14 +60,6 @@ function appendVaryHeader(existing: string | number | string[] | undefined, toke
   return parts.join(", ");
 }
 
-/**
- * Adds weak ETags and `304 Not Modified` handling to polled JSON API reads.
- *
- * Register before `@fastify/compress` so a `304` reply skips response compression as well as
- * body transfer. Every response is marked `private, no-cache` with `Vary: Cookie`, so browsers
- * always revalidate with the panel (preserving auth checks and fresh state) while avoiding
- * re-downloading unchanged status, player snapshot, node, event, and app payloads.
- */
 export function registerConditionalApiGet(app: FastifyInstance) {
   app.addHook("onSend", (request, reply, payload, done) => {
     if (request.method !== "GET" || reply.statusCode !== 200) {

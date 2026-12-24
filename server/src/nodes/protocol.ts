@@ -79,11 +79,6 @@ export type NodeHello = {
   dockerStatus: string;
   dataPathStatus: string;
   totalMemory: number;
-  /**
-   * Reported once, on the first handshake after a self-update that did not finish. The field is
-   * optional in both directions on purpose: a panel that predates it ignores the extra key, and a
-   * node that predates it simply never sends one.
-   */
   updateFailure?: NodeUpdateFailure;
 };
 
@@ -183,12 +178,6 @@ export type ServerObservationResultItem = {
 };
 export type ServerObservationResponse = { observedAt: string; items: ServerObservationResultItem[] };
 
-/**
- * Keeps a batched observation reply inside the control-frame limit. Log tails and overview files
- * are individually bounded, but a whole node's worth of them -- every server on a reconnect
- * refresh -- can exceed it, and an oversized frame closes the session, whose reconnect sends the
- * same refresh again. The largest of those sections are swapped for retryable errors instead.
- */
 export function utf8ExceedsBytes(text: string, maxBytes: number) {
   if (text.length * 3 <= maxBytes) return false;
   return Buffer.byteLength(text, "utf8") > maxBytes;
@@ -217,13 +206,7 @@ export function fitServerObservationResponse(response: ServerObservationResponse
   return response;
 }
 
-/**
- * The only server fields a node ever reads. Every panel-to-node payload that carries a server must
- * go through this projection: the stored `ManagedServer` also carries schedules (with their recent
- * and active runs), the restart-required mod baseline, and crash history, none of which the node
- * looks at. Sending the whole record put tens of kilobytes of panel bookkeeping on the wire for
- * requests as small as `files.list`.
- */
+/** Send nodes only this projection, never the stored server record. */
 export function compactNodeServerSpec(server: ManagedServer): NodeServerSpec {
   return {
     id: server.id, nodeId: server.nodeId, displayName: server.displayName, serverDir: server.serverDir, storageName: server.storageName,
@@ -351,8 +334,6 @@ export function normalizeNodeHello(value: unknown): NodeHello {
   const protocolVersion = requiredString(hello.protocolVersion, "protocolVersion");
   if (protocolVersion !== nodeProtocolVersion) throw new Error(`Unsupported node protocol ${protocolVersion}; protocol ${nodeProtocolVersion} is required`);
   const nodeId = hello.nodeId === null ? null : optionalString(hello.nodeId, "nodeId") ?? null;
-  // Capabilities are additive command names. A newer node can safely advertise commands this panel
-  // never sends, so intersect them instead of turning an otherwise compatible 3.1 session offline.
   const capabilities = requiredStringArray(hello.capabilities, "capabilities").filter(isNodeCapability);
   const rawFeatures = requiredStringArray(hello.features, "features");
   const unsupportedFeatures = rawFeatures.filter((feature) => !nodeFeatureSet.has(feature));
@@ -381,10 +362,7 @@ export function normalizeNodeHello(value: unknown): NodeHello {
   return normalized;
 }
 
-/**
- * A malformed report must never cost the node its session: the handshake it rides on is how the
- * node comes back after a failed update, so an unparseable field is dropped rather than thrown.
- */
+/** Ignore a malformed report; do not reject the handshake. */
 export function normalizeNodeUpdateFailure(value: unknown): NodeUpdateFailure | undefined {
   if (value === undefined || value === null) return undefined;
   try {
@@ -455,7 +433,6 @@ export function encodeTransferChunk(id: string, payload: Buffer) {
   return createTransferChunkEncoder(id)(payload);
 }
 
-/** Cache the UUID header once per transfer, rather than parsing it for every chunk. */
 export function createTransferChunkEncoder(id: string) {
   if (!uuidPattern.test(id)) throw new Error("Transfer id must be a UUID");
   const header = Buffer.allocUnsafe(17);

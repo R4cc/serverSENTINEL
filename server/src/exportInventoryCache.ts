@@ -37,10 +37,6 @@ function inventoryScope(serverIds: readonly string[], selection: ExportSelection
   });
 }
 
-/**
- * Keeps only the expensive filesystem inventory behind an opaque, one-use token. The cache is
- * process-local by design: a restart or an evicted token simply makes export fall back to a fresh walk.
- */
 export class ExportInventoryCache {
   private readonly entries = new Map<string, CachedExportInventory>();
   private readonly expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();

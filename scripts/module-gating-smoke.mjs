@@ -6,22 +6,8 @@ import Database from "better-sqlite3";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughForm, startDemoHarness } from "./lib/demo-harness.mjs";
 
-/**
- * Proves the part of the module system that unit tests cannot see: that a module switched off for
- * the installation leaves no trace in the browser — no navigation entry, no workspace, and above
- * all no request for its JavaScript. The chunk is what the module architecture promises to
- * withhold, and only a real page load can show whether it was fetched.
- *
- * The panel is started twice against one data directory because the demo account cannot write
- * settings by design: the module is switched off directly in the panel's own storage between runs,
- * exactly as an operator's toggle would have left it.
- */
 const dataDirectory = await mkdtemp(join(tmpdir(), "serversentinel-module-smoke-"));
 
-/**
- * Each module, by the navigation entry it owns, the chunk that must not be fetched without it, and
- * an endpoint that must refuse while it is off. Adding a module here is how a new one gets covered.
- */
 const modules = [
   {
     id: "schedules",
@@ -49,7 +35,6 @@ const modules = [
   }
 ];
 
-/** Every script URL this page asked the panel for, so an absent chunk can be asserted. */
 function trackScriptRequests(page) {
   const requested = [];
   page.on("request", (request) => {
@@ -65,7 +50,6 @@ async function openSession(browser) {
   return { context, page, scripts };
 }
 
-/** Observe the interval when the shell used to start importing unvisited workspaces. */
 async function observeIdleWindow(page) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(11_500);
@@ -117,12 +101,9 @@ try {
   await withPanel(async ({ baseUrl }, browser) => {
     const { page, scripts } = await openSession(browser);
     await signInThroughForm(page, baseUrl);
-    // The mods workspace only exists for a runtime that has content to manage, and the demo fleet
-    // supplies one, so opening a server first is what puts both entries in the navigation.
     await page.locator('.sideNav button[title="Open overview"]').click();
     await page.locator(".workspacePage-overview").waitFor();
     await observeIdleWindow(page);
-    // Overview itself uses managed content. Schedules and Players have no consumer on this page.
     for (const module of modules.filter(({ id }) => id !== "managedContent")) {
       assert(!scripts.some((url) => module.chunk.test(url)), `${module.label}: an idle Overview fetched its code`);
     }
@@ -145,9 +126,6 @@ try {
       }
     }
 
-    // A module that also feeds a core page has to outlive its own page. Managed content backs the
-    // overview's content-health card, so leaving for a non-server page and returning must not throw
-    // its loaded list away — the list is expected to be there before anything could re-fetch it.
     await page.locator('.sideNav button[title="Open mods"]').click();
     await page.locator(".modsWorkspaceIdentity").first().waitFor();
     await page.locator('.sideNav button[title="Open settings"]').click();
@@ -159,9 +137,6 @@ try {
     );
   });
 
-  // Player Insights added permissions to every preset after installations already had accounts.
-  // Reopen the seeded account outside demo mode with the old Admin grant and prove the stored
-  // preset is upgraded before module access reaches the rendered navigation.
   storeLegacyAdminPermissions();
   await withPanel(async ({ baseUrl }, browser) => {
     const { page } = await openSession(browser);
@@ -196,7 +171,6 @@ try {
       const fetched = scripts.filter((url) => module.chunk.test(url));
       assert(fetched.length === 0, `${module.label}: a disabled module's code was still downloaded: ${fetched.join(", ")}`);
 
-      // The panel is the authority, so its endpoints must refuse regardless of what the browser did.
       const refused = await page.request.get(`${baseUrl}${module.endpoint}`, { headers: { "X-Requested-With": "XMLHttpRequest" } });
       assert.equal(refused.status(), 403, `${module.label}: a disabled module's endpoint answered instead of refusing`);
     }

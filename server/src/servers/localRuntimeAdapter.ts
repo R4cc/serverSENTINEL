@@ -99,10 +99,7 @@ export async function localUpdateServer(serverId: string, input: unknown) {
     if (jarChanged) {
       await downloadServerJar(updated);
     }
-    // Persisted before the container work, because the jar on disk is already the new one. Leaving
-    // this to the end meant a failure below (an image that will not pull, a bound host port) kept
-    // the panel describing the old runtime, and the next start rebuilt a container for that old
-    // profile around the new jar.
+    // Persist first: the jar on disk is already the new one.
     services.serversRepository.replaceMetadata(updated);
     await writeVersionMetadataFile(updated);
     if (serverPort || queryPort !== currentQueryPort) {
@@ -190,10 +187,6 @@ export async function localSendConsoleCommand(server: ManagedServer, command: un
   }
 }
 
-/**
- * Attaches this server's output to its console buffer and hands back the detach. One follow serves
- * every viewer of the server, so this runs when the first of them arrives rather than per viewer.
- */
 export async function localStreamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
   if (dockerControlConfigured(server) && dockerAvailable()) {
     return streamDockerLogs(server, upstream) ?? (() => {});
@@ -217,8 +210,6 @@ export async function localPreviewFile(server: ManagedServer, target: string) {
 }
 
 export async function localDownloadFile(_server: ManagedServer, target: string) {
-  // Size and stream come from the same open handle, so the announced Content-Length matches the bytes
-  // sent and a symlink swapped in after validation cannot redirect the read outside the server root.
   const { stream, size } = await openContainedReadStream(target);
   return { filename: basename(target), size, stream };
 }

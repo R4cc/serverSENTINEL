@@ -20,7 +20,6 @@ import { runtimeForServer } from "../appServices.js";
 import { logInfo } from "../logging.js";
 import { completeOnboarding, onboardingCurrentVersion, publicOnboardingState } from "../onboarding.js";
 
-/** Whether a GeoLite2 download can be authorized at all, from Settings or from the environment. */
 function maxmindConfigured() {
   const settings = services.settingsRepository.get();
   return Boolean((settings.maxmindAccountId ?? config.maxmindAccountId) && (settings.maxmindLicenseKey ?? config.maxmindLicenseKey));
@@ -60,9 +59,6 @@ app.get("/api/app", async (request) => {
       modrinthApiConfigured: false,
       geoIpConfigured: false,
       playerHeads: publicPlayerHeadsState(true),
-      // The demo replaces this installation's data, not its configuration: a module the operator
-      // switched off is absent from the demo too, and the demo account reaches every module that
-      // is on. Reporting them all as present would make the Modules settings lie in demo mode.
       modules: moduleAccessStates({ isEnabled: (id) => services.moduleRegistry.isEnabled(id), hasPermission: () => true }),
       onboarding: { currentVersion: onboardingCurrentVersion, completedVersion: onboardingCurrentVersion },
       dockerSocketMounted: false,
@@ -125,12 +121,6 @@ app.put<{ Body: { modrinthApiKey?: string } }>("/api/settings/modrinth", async (
   return { ok: true, modrinthApiConfigured: true };
 });
 
-/**
- * MaxMind credentials, kept alongside the Modrinth key because they are the same kind of thing: a
- * third-party account this installation holds, entered once and never read back. They authorize the
- * GeoLite2 download and nothing else — no player data is ever sent to MaxMind — so the API reports
- * only whether a pair is configured, never the pair itself.
- */
 app.put<{ Body: { accountId?: string; licenseKey?: string } }>("/api/settings/maxmind", async (request) => {
   await requireRequestPermission(request, "integrations.manage");
   const accountId = optionalString(request.body.accountId, "accountId")?.trim() ?? "";

@@ -86,14 +86,12 @@ describe("static frontend and icon cache hot paths", () => {
     const first = await findCachedIconFile(dir, "fabric-api");
     expect(first).toMatchObject({ filename: "fabric-api.png", path: pngPath });
 
-    // Update mtime in place; warm hint lookup must observe fresh mtime immediately.
     const updatedTime = new Date(Date.now() + 10_000);
     await utimes(pngPath, updatedTime, updatedTime);
     const second = await findCachedIconFile(dir, "fabric-api");
     expect(second?.filename).toBe("fabric-api.png");
     expect(Math.abs((second?.mtimeMs ?? 0) - updatedTime.getTime())).toBeLessThan(2_000);
 
-    // Replace with a different extension; deleted hint falls back cleanly.
     await rm(pngPath);
     expect(await findCachedIconFile(dir, "fabric-api")).toBeNull();
     const webpPath = join(dir, "fabric-api.webp");

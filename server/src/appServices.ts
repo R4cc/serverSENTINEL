@@ -31,12 +31,6 @@ import type { PlayerGeoCollector } from "./players/playerGeoCollector.js";
 import type { PlayerPingCollector } from "./players/playerPingCollector.js";
 import type { ServerLocationStore } from "./players/serverLocations.js";
 
-/**
- * Singletons created while the Fastify instance boots (see buildApp in app.ts)
- * and consumed by the domain service modules. Repositories are assigned before
- * any route can run, so they are typed as always present; collectors and
- * coordinators stay optional because panel-only mode never constructs them.
- */
 interface AppServices {
   usersRepository: UsersRepository;
   nodesRepository: NodesRepository;
@@ -53,17 +47,11 @@ interface AppServices {
   exportCoordinator: ExportCoordinator;
   storageDatabase: StorageDatabase;
   moduleRegistry: ModuleRegistry;
-  /** Published by the managed-content module runtime; absent while that module is switched off. */
   modUpdatePlanCoordinator: ModUpdatePlanCoordinator | undefined;
   resourceStatsRepository: ResourceStatsRepository;
   timelineEventsRepository: TimelineEventsRepository;
   playerGeoRepository: PlayerGeoRepository;
   playerInsightsServerLocations: ServerLocationStore;
-  /**
-   * Published by the Player Insights module runtime, and absent while that module is switched off.
-   * Their absence is what makes "no GeoIP work runs" true rather than merely hidden: no MMDB is
-   * held in memory and nothing reads a player's address.
-   */
   playerGeoDatabase: GeoDatabase | undefined;
   playerGeoCollector: PlayerGeoCollector | undefined;
   playerPingCollector: PlayerPingCollector | undefined;
@@ -77,7 +65,6 @@ interface AppServices {
 
 export const services = {} as AppServices;
 
-/** Live panel-side websocket connections to remote nodes; survives app rebuilds. */
 export const panelNodeConnections = new PanelNodeConnections();
 
 export function runtimeForServer(server: ManagedServer): NodeRuntime {

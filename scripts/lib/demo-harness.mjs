@@ -9,7 +9,6 @@ export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "
 
 const playwrightInstallCommand = "npx playwright install chromium webkit";
 
-/** Reserves a free loopback port by letting the kernel pick one and releasing it again. */
 async function availablePort() {
   return new Promise((resolvePort, rejectPort) => {
     const listener = createServer();
@@ -22,18 +21,8 @@ async function availablePort() {
   });
 }
 
-/**
- * Starts an isolated demo server on a private data directory and resolves once its
- * HTTP listener answers. The returned handle owns both the process and the directory;
- * call `stop()` from a `finally` block to release them.
- */
 export async function startDemoHarness({
   dataDirectoryPrefix,
-  /**
-   * Reuses an existing data directory instead of creating one, for a script that has to restart
-   * the panel against state it wrote between runs. The caller then owns removing it: `stop()`
-   * only deletes a directory this harness created.
-   */
   dataDirectory: existingDataDirectory,
   port,
   mode = "all-in-one",
@@ -93,7 +82,6 @@ export async function startDemoHarness({
         const response = await fetch(`${baseUrl}/api/auth/session`, { headers: { "X-Requested-With": "XMLHttpRequest" } });
         if (response.ok) return { port: selectedPort, baseUrl, dataDirectory, stop };
       } catch {
-        // The listener is not ready yet.
       }
       await new Promise((resolveWait) => setTimeout(resolveWait, 250));
     }
@@ -104,7 +92,6 @@ export async function startDemoHarness({
   }
 }
 
-/** Launches a Playwright engine, reporting missing browser binaries as an actionable error. */
 export async function launchBrowser(engine, options = {}) {
   try {
     return await engine.launch({ headless: true, ...options });
@@ -116,7 +103,6 @@ export async function launchBrowser(engine, options = {}) {
   }
 }
 
-/** Reuse each engine's process while callers keep cookies/storage in fresh contexts. */
 export function createBrowserPool() {
   const browsers = new Map();
   return {
@@ -131,10 +117,6 @@ export function createBrowserPool() {
   };
 }
 
-/**
- * Waits for the authenticated shell to mount. A failure here means demo startup did not
- * provision `demo / demo`, so it is reported as a broken demo rather than a flaky wait.
- */
 export async function waitForAppShell(page, timeoutMs = 15_000) {
   try {
     await page.locator(".appShell").waitFor({ timeout: timeoutMs });
@@ -144,7 +126,6 @@ export async function waitForAppShell(page, timeoutMs = 15_000) {
   }
 }
 
-/** Signs in through the login form, exercising the same path a real visitor takes. */
 export async function signInThroughForm(page, baseUrl, beforeSubmit) {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await page.getByLabel("Username").fill("demo");
@@ -154,7 +135,6 @@ export async function signInThroughForm(page, baseUrl, beforeSubmit) {
   await waitForAppShell(page);
 }
 
-/** Signs in through the API so the context carries a session before any page loads. */
 export async function signInThroughApi(context, baseUrl) {
   const response = await context.request.post(`${baseUrl}/api/auth/login`, {
     headers: { "X-Requested-With": "XMLHttpRequest" },

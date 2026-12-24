@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { useModsWorkspace } from "../../web/src/features/mods/useModsWorkspace";
 import { useNodesWorkspace } from "../../web/src/features/nodes/useNodesWorkspace";
 
-// Real hooks and React lifecycle, with requests resolved explicitly by the browser smoke.
 const pending: Array<{ path: string; method: string; resolve: (response: Response) => void }> = [];
 window.fetch = (path, init) => new Promise((resolve) => {
   pending.push({ path: String(path), method: init?.method ?? "GET", resolve });

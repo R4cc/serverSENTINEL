@@ -180,7 +180,6 @@ describe("in-flight GET deduplication", () => {
     resolveFirst(Response.json({ value: 42 }));
     await expect(Promise.all([first, second])).resolves.toEqual([{ value: 42 }, { value: 42 }]);
 
-    // After settlement, a subsequent GET fetches fresh data.
     fetchMock.mockImplementationOnce(async () => Response.json({ value: 43 }));
     await expect(api<{ value: number }>("/api/dedupe")).resolves.toEqual({ value: 43 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -209,7 +208,6 @@ describe("in-flight GET deduplication", () => {
     resolveFetch(Response.json({ ok: true }));
     await expect(callB).resolves.toEqual({ ok: true });
 
-    // Single caller abort cancels the underlying fetch immediately.
     const controllerC = new AbortController();
     const callC = api<{ ok: boolean }>("/api/shared-abort", { signal: controllerC.signal });
     controllerC.abort();

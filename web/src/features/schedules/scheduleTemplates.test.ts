@@ -4,8 +4,6 @@ import { scheduleTemplateById, scheduleTemplates } from "./scheduleTemplates";
 import { scheduleValidationMessage } from "./scheduleWorkspaceHelpers";
 
 describe("schedule templates", () => {
-  // A template that cannot be saved is worse than no template: it fills the form and then fails on
-  // submit, so every one of them is held to the same validation the editor applies.
   it("produces a schedule the editor would accept", () => {
     for (const template of scheduleTemplates) {
       expect(cronExpressionError(template.cron), template.id).toBeNull();

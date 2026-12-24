@@ -46,8 +46,6 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
-      // Exercise editable settings with the harness-owned admin account. Demo presentation
-      // intentionally locks credentials and users; only this browser's session flag changes.
       const sessionRoute = async route => {
         const response = await route.fetch();
         await route.fulfill({ response, json: { ...await response.json(), demo: false } });
@@ -105,8 +103,6 @@ try {
       }
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
-      // Leave Settings to stop cache-status polling, then let in-flight requests
-      // finish before reloading. WebKit can report an aborted poll as a page error.
       await openPage(page, "nodes");
       await page.waitForLoadState("networkidle");
       await page.unroute("**/api/auth/session", sessionRoute);

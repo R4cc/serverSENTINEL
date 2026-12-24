@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
 
-// Synthetic transport, production UI: no real workload or private console data is used.
 let harness;
 const browser = await launchBrowser(chromium, { args: ["--disable-webgl", "--disable-webgl2"] });
 const results = [];
@@ -12,7 +11,6 @@ const payload = (count, start = 1) => Array.from({ length: count }, (_, index) =
   return { seq, text: `${detail} ROW_${seq}_END\n` };
 });
 try {
-  // Each group gets its own server so repeated cold asset downloads stay below rate limits.
   for (const width of [1440, 390]) for (const count of [0, 100, 5000, 25000]) {
     harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-console-loading-" });
     const signedIn = await browser.newContext();
@@ -41,7 +39,6 @@ try {
       let completeFirstCommand;
       const commandInFlight = new Promise(resolve => { completeFirstCommand = resolve; });
       page.on("pageerror", error => errors.push(error.message));
-      // Navigation deliberately aborts unrelated reads; retain them only as loading diagnostics.
       page.on("requestfailed", request => failedRequests.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`));
       await page.addInitScript(() => {
         localStorage.setItem("serversentinel-console-scrollback", "25000");
@@ -137,8 +134,6 @@ try {
       await page.waitForFunction(() => window.consoleTiming.visible > 0);
       if (count) await waitForTail(count);
       const initial = await page.evaluate(() => ({ visibleMs: window.consoleTiming.visible - window.consoleTiming.started, readyMs: performance.now() - window.consoleTiming.started, maxFrameGapMs: Math.max(0, ...window.consoleTiming.gaps) }));
-      // Observe the visible rows themselves: clearing/rebuilding the same text would otherwise
-      // pass a final-content comparison despite flashing or moving after the first visible frame.
       await page.evaluate(() => {
         window.consoleRowMutations = 0;
         window.consoleRowObserver = new MutationObserver(records => { window.consoleRowMutations += records.length; });
@@ -167,10 +162,6 @@ try {
       assert.equal(await page.evaluate(() => window.retainedTerminal === document.querySelector(".xterm")), true);
 
       if (!process.env.CONSOLE_LOADING_BASELINE) {
-        // Hold the app's next log flush; deliver output, then navigate before it can commit.
-        // Leave terminal/layout frames running: freezing those introduces unrelated scroll races.
-        // Keep distinct handles and honor cancellation, including after release. Replaying
-        // canceled layout/render callbacks can falsely move xterm away from its latest line.
         await page.evaluate(() => {
           const cancel = window.cancelAnimationFrame.bind(window);
           window.heldFrames = new Map();
@@ -218,11 +209,8 @@ try {
         await navigate("console");
         await waitForTail(count + 101);
         assert.equal(connections.at(-1), count + 101, "navigation did not retain the cursor for the queued line");
-        // Reconnect notices and the mobile viewport can change the terminal's row
-        // count. A reader following output must keep following after that resize.
         await page.setViewportSize({ width, height: 870 });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        // Replayed overlapping lines must not appear twice, even when their text is identical.
         const overlap = payload(2, count + 101);
         lines.push(overlap[1]);
         socket.send(JSON.stringify({ type: "log", epoch, lines: overlap }));
@@ -244,8 +232,6 @@ try {
         await jump.waitFor();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator(".xterm-rows").textContent(), reading, "arriving output moved the reader");
-        // A slow resume must display the retained viewport immediately, then leave those rows
-        // stationary when the empty catch-up arrives. This also preserves the unseen-output action.
         backlogDelay = 180;
         await navigate("files");
         await navigate("console");
@@ -256,7 +242,6 @@ try {
         backlogDelay = 0;
         await jump.click();
         await waitForTail(count + 103);
-        // A new epoch replaces, rather than appends to, the old history.
         epoch = "replacement-epoch";
         lines = [{ seq: 1, text: "REPLACEMENT_ONLY\n" }];
         socket.send(JSON.stringify({ type: "backlog", epoch, lines, nextSeq: 2, truncated: false }));
@@ -269,7 +254,6 @@ try {
           lines.push(event);
           socket.send(JSON.stringify({ type: "log", epoch, lines: [event] }));
           await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("BenchmarkPlayer joined the game"));
-          // The old console handler scheduled an Overview read 500 ms after this frame.
           await page.waitForTimeout(650);
           assert.equal(overviewRequests, before, "Console output triggered a hidden Overview request");
           const prompt = page.getByRole("textbox", { name: "Console command", exact: true });
@@ -301,7 +285,6 @@ try {
           await page.locator(".minecraftTerminal.initializing").waitFor();
           assert.equal(await page.evaluate(() => window.retainedTerminal === document.querySelector(".xterm")), false, "another server reused the previous terminal");
           assert(!await page.locator(".xterm-rows").textContent().then(text => text.includes("REPLACEMENT_ONLY")), "server switch exposed stale output");
-          // Navigate while the replacement server's snapshot is still in flight.
           await navigate("files");
           await navigate("console");
           await page.waitForFunction(() => document.querySelector(".minecraftTerminal:not(.initializing) .xterm-rows")?.textContent.includes("BETA_ONLY"));

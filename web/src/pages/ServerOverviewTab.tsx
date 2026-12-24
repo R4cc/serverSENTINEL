@@ -18,14 +18,6 @@ const { Component: ServerTimeline, preload: loadServerTimeline } = lazyPage(
 );
 export { loadServerTimeline };
 
-/**
- * The overview dashboard. It stays mounted while the rest of the server workspace is browsed and
- * hides itself when another page is showing: the timeline builds three chart instances, and doing
- * that again on every visit costs more than everything else the page does put together.
- *
- * It is memoized because it stays mounted under the console: App re-renders once per frame while
- * console output streams in, and none of that output reaches the overview.
- */
 export const ServerOverviewTab = memo(ServerOverviewTabContent);
 
 function ServerOverviewTabContent({

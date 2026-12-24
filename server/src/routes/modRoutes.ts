@@ -26,11 +26,6 @@ import { modFileSizeLimit, withModMutationLock } from "../mods/managedContent.js
 import { acknowledgeInstalledModReview, buildModUpdatePlan, classifyModrinthInstallVersion, enrichInstalledModDependencies, installModWithRemoteVersionFallback, listModsWithPanelMetadata, modrinthSearchFacets, switchModrinthModVersion, updateModrinthMod, withRecordedModMutation } from "../mods/modService.js";
 import type { ModrinthProject, ReleaseChannel } from "../types.js";
 
-/**
- * The cached update plan is published by the managed-content module's runtime. The module guard in
- * front of these routes already refuses while that runtime is not running, so this is the assertion
- * behind that guarantee rather than a case a caller is expected to hit.
- */
 function updatePlanCoordinator() {
   const coordinator = services.modUpdatePlanCoordinator;
   if (!coordinator) {
@@ -47,7 +42,6 @@ app.get<{ Params: { id: string }; Querystring: { offset?: string; limit?: string
   const limit = optionalBoundedInteger(request.query.limit, "Limit", 1, 100) ?? 50;
   const offset = optionalBoundedInteger(request.query.offset, "Offset", 0, Number.MAX_SAFE_INTEGER) ?? 0;
   const entries = modHistoryRepository().list(server.id);
-  // Retained history stays readable while a remote node is disconnected.
   const current = await readModHistorySnapshot(server).catch(() => null);
   return { total: entries.length, limit, offset, entries: entries.slice(offset, offset + limit).map((entry) => {
     const reason = !hasPermission(user, modRevertPermission(entry)) ? "You do not have permission to revert this action."
@@ -166,7 +160,6 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/mods/upload", modChangeRa
 
 app.post<{ Body: { serverId?: string; projectId?: string; versionId?: string; channel?: ReleaseChannel; forceIncompatible?: boolean; overrideMinecraftVersion?: boolean } }>("/api/modrinth/install", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.install");
-  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
   const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
@@ -256,7 +249,6 @@ app.get<{ Params: { projectId: string }; Querystring: { serverId?: string; chann
         dependencyProjects.set(dependencyProjectId, dependencyProject);
       }
     } catch {
-      // Dependency names are helpful for the modal, but should not block version selection.
     }
     const projectSides = {
       server_side: project.server_side,
@@ -423,7 +415,6 @@ app.get<{ Querystring: { query?: string; serverId?: string; channel?: ReleaseCha
 
 app.post<{ Body: { serverId?: string; filename?: string; channel?: ReleaseChannel } }>("/api/modrinth/update", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
   const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
@@ -439,7 +430,6 @@ app.post<{ Body: { serverId?: string; filename?: string; channel?: ReleaseChanne
 
 app.post<{ Body: { serverId?: string; filename?: string; versionId?: string; channel?: ReleaseChannel; forceIncompatible?: boolean; overrideMinecraftVersion?: boolean } }>("/api/modrinth/switch-version", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
   const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
@@ -455,7 +445,6 @@ app.post<{ Body: { serverId?: string; filename?: string; versionId?: string; cha
 
 app.post<{ Body: { serverId?: string; filename?: string } }>("/api/modrinth/acknowledge-review", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
   const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { singular: contentName, Singular } = managedContentRuntime(server);
@@ -471,7 +460,6 @@ app.post<{ Body: { serverId?: string; filename?: string } }>("/api/modrinth/ackn
 
 app.post<{ Body: { serverId?: string; filenames?: string[]; channel?: ReleaseChannel } }>("/api/modrinth/update-safe", modChangeRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "mods.update");
-  // Required, not defaulted: an omitted id made getServer fall back to the first registered server.
   const server = await getServer(validateServerId(request.body?.serverId));
   requireManagedModsRuntime(server);
   const { Singular, plural: contentPlural } = managedContentRuntime(server);

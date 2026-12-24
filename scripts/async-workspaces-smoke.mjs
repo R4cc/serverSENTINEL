@@ -4,7 +4,6 @@ import { build } from "vite";
 import { chromium } from "playwright";
 import { launchBrowser } from "./lib/demo-harness.mjs";
 
-// Bundle an isolated React harness so races exercise the real hooks without changing demo data.
 const bundle = await build({
   configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: {
@@ -46,7 +45,6 @@ try {
   assert.equal((await state()).mods[0].enabled, true, "A toggle changed B");
   assert.equal((await state()).mods[0].filename, "shared.jar");
 
-  // An older request for A must remain stale after A -> B -> A.
   await page.evaluate(() => { void window.mods.actions.retry(); });
   const oldB = await request("/api/servers/B/mods", "GET", b);
   await page.evaluate(() => window.selectServer("A"));
@@ -59,7 +57,6 @@ try {
   await reply(nextB, { mods: [mod] });
   assert.equal((await state()).mods[0].enabled, true);
 
-  // Same-server reads are latest-request-wins, including errors and finally blocks.
   await page.evaluate(() => { void window.mods.actions.retry(); void window.mods.actions.retry(); });
   const first = await request("/api/servers/B/mods", "GET", nextB);
   const second = await request("/api/servers/B/mods", "GET", first);
@@ -76,7 +73,6 @@ try {
   const currentToggle = await request("/api/servers/A/mods", "PATCH", toggleA);
   await reply(failedToggle, { error: { message: "Delayed failure" } }, 500);
   assert.equal((await state()).mods[0].enabled, false, "Old error rolled back a different server");
-  // The stale queue must not delete the new queue: the second intent must still be sent.
   await page.evaluate(() => window.mods.actions.setInstalledModEnabled(window.mods.data.installedMods[0], true));
   await reply(currentToggle, { filename: "shared.jar.disabled", enabled: false });
   const queuedToggle = await request("/api/servers/A/mods", "PATCH", currentToggle);

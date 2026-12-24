@@ -3,28 +3,10 @@ import { javaArgsToArgv, validateRuntimeJarFilename } from "../http/validation.j
 import { runtimeProfileForServer, runtimeTarget } from "./profile.js";
 import type { ManagedServer } from "../types.js";
 
-/**
- * Default memory allocation for newly provisioned servers and fallback launches.
- * Keeping `-Xms` equal to `-Xmx` avoids stop-the-world heap-expansion pauses and
- * mid-tick OS page-fault spikes during gameplay.
- */
 export const DEFAULT_MINECRAFT_JAVA_ARGS = "-Xms4G -Xmx4G";
 
-/**
- * Included in the container runtime config hash so existing stopped containers
- * pick up updated JVM launch flags and container host tuning on their next start
- * without disturbing already-running containers.
- */
 export const MINECRAFT_RUNTIME_OPTIMIZATION_VERSION = "3";
 
-/**
- * Linux per-network-namespace sysctls applied to managed Minecraft containers.
- * - `somaxconn`: prevents SYN backlog drops during login bursts or post-restart reconnects.
- * - `tcp_keepalive_*`: keeps NAT router tables alive and cleans up half-open dead player sockets quickly.
- * - `tcp_fin_timeout`: reclaims closing player sockets 4x faster than Linux's 60s default.
- * - `tcp_slow_start_after_idle=0`: prevents TCP cwnd collapse between Minecraft's 50ms tick bursts,
- *   reducing chunk-streaming and combat latency spikes.
- */
 export const minecraftContainerSysctls: Readonly<Record<string, string>> = {
   "net.core.somaxconn": "4096",
   "net.ipv4.tcp_keepalive_time": "60",
@@ -34,7 +16,6 @@ export const minecraftContainerSysctls: Readonly<Record<string, string>> = {
   "net.ipv4.tcp_slow_start_after_idle": "0"
 };
 
-/** Raised open-file descriptor ceiling for large worlds, region files, mods, and player sockets. */
 export const minecraftContainerUlimits = [
   { Name: "nofile", Soft: 65536, Hard: 65536 }
 ] as const;
@@ -46,11 +27,6 @@ export function minecraftContainerHostTuning() {
   };
 }
 
-/**
- * Detects Docker daemon rejections caused by host-restricted sysctls or ulimits
- * (for example host networking, rootless Docker, or older kernels) so container
- * creation and startup can gracefully fall back without masking real errors such as port conflicts.
- */
 export function isUnsupportedHostTuningError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return /\b(?:sysctls?|ulimits?|(?:set)?rlimits?|nofile)\b|RLIMIT_|\/proc\/sys\/|host network mode|not namespaced/i.test(message);
@@ -96,7 +72,6 @@ function extractFlagKeys(argv: readonly string[]) {
   return { xxKeys, systemProps, hasShareFlag };
 }
 
-/** Parses the effective `-Xmx` size in MiB (HotSpot uses the last `-Xmx` flag on the command line). */
 export function parseMaxHeapMb(argv: readonly string[]): number | null {
   return lastSizeMb(argv, /^-Xmx(\d+)([kKmMgG]?)$/);
 }
@@ -117,15 +92,8 @@ function lastSizeMb(argv: readonly string[], pattern: RegExp): number | null {
   return result;
 }
 
-/** Images whose leading tag number is the Java major version, such as `eclipse-temurin:21-jre`. */
 const javaDistributionTag = /(?:temurin|openjdk|jdk|jre|corretto|zulu|liberica|sapmachine)[^/:]*:(\d+)(?:[.\-_]|$)/i;
 
-/**
- * Determines the Java major version for a server container. Returns `undefined` for
- * unrecognized custom images so JDK-version-specific flags are never emitted blindly: a number in
- * any other image's tag (`ubuntu:22.04`, `itzg/minecraft-server:2024.1.0`) is that image's own
- * version, and an older JVM refuses to start when handed a flag it does not know.
- */
 export function detectJavaMajorVersion(dockerImage?: string, profileJavaMajorVersion?: number): number | undefined {
   const image = dockerImage?.trim();
   if (!image) return profileJavaMajorVersion;
@@ -136,12 +104,6 @@ export function detectJavaMajorVersion(dockerImage?: string, profileJavaMajorVer
   return undefined;
 }
 
-/**
- * Builds the effective JVM argument vector for a Minecraft server container.
- * Injects Aikar's heap-adaptive G1GC tuning, Docker safepoint I/O protection,
- * and JDK 19+ Dynamic AppCDS startup caching,
- * while strictly respecting any flag the operator explicitly provided.
- */
 export function buildOptimizedMinecraftJavaArgv(
   server: Pick<ManagedServer, "javaArgs" | "dockerImage" | "runtimeProfile">
 ): string[] {
@@ -173,7 +135,6 @@ export function buildOptimizedMinecraftJavaArgv(
   if (!hasNonG1Gc) {
     // Must precede the experimental flags below even when the operator's own copy follows them.
     injected.push("-XX:+UnlockExperimentalVMOptions");
-    // Heap-adaptive Aikar's G1GC tuning for stable 20 TPS and bounded young-gen pause times.
     addXX("UseG1GC", "-XX:+UseG1GC");
     addXX("ParallelRefProcEnabled", "-XX:+ParallelRefProcEnabled");
     addXX("MaxGCPauseMillis", "-XX:MaxGCPauseMillis=200");
@@ -199,16 +160,12 @@ export function buildOptimizedMinecraftJavaArgv(
     addProp("using.aikars.flags", "-Dusing.aikars.flags=https://mcflags.emc.gs");
     addProp("aikars.new.flags", "-Daikars.new.flags=true");
   } else {
-    // Universal protections even when an operator chooses ZGC, Shenandoah, or ParallelGC.
     addXX("DisableExplicitGC", "-XX:+DisableExplicitGC");
     addXX("PerfDisableSharedMem", "-XX:+PerfDisableSharedMem");
   }
 
-  // Multi-socket locality (auto-ignored on single-NUMA Linux hosts).
   addXX("UseNUMA", "-XX:+UseNUMA");
 
-  // Dynamic AppCDS (JDK 19+) caches parsed JDK/library classes in `cache/` (already excluded from
-  // exports) and auto-rebuilds when the jar or flags change, accelerating subsequent startups.
   if (
     !hasNonG1Gc
     && !hasShareFlag
@@ -223,15 +180,9 @@ export function buildOptimizedMinecraftJavaArgv(
     addXX("SharedArchiveFile", "-XX:SharedArchiveFile=cache/.serversentinel-cds.jsa");
   }
 
-  // Operator flags come last so HotSpot's last-flag-wins rule always honors explicit overrides.
   return [...injected, ...userArgv];
 }
 
-/**
- * Shared container entrypoint for local and remote Minecraft runtimes.
- * Uses non-login `sh -c` with argv forwarding to avoid profile-loading startup overhead
- * and prevent shell interpolation of JVM arguments.
- */
 export function minecraftContainerCommand(server: ManagedServer): string[] {
   const targetRuntime = runtimeTarget(server);
   const serverJar = validateRuntimeJarFilename(
@@ -247,12 +198,6 @@ export function minecraftContainerCommand(server: ManagedServer): string[] {
   ];
 }
 
-/**
- * Performance-oriented `server.properties` defaults written when provisioning a new server.
- * None of these alter Minecraft gameplay mechanics; they enable native Linux epoll transport,
- * disable synchronous chunk `fsync()` stalls, keep low-latency packet compression thresholds,
- * and select LZ4 region compression on Minecraft 1.20.5+ for faster world load and save times.
- */
 export function defaultMinecraftServerProperties(
   serverPort: string,
   queryPort: number,

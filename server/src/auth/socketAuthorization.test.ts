@@ -27,7 +27,7 @@ describe("live console authorization", () => {
     if (reason === "deleted user") state.user = undefined;
     if (reason === "permission removal") state.user!.permissions = [];
     if (reason === "expiry") state.session!.createdAt = new Date(Date.now() - (sessionMaxAgeSeconds + 1) * 1000).toISOString();
-    expect(guard.allow()).toBe(false); // Output is gated immediately, before the idle check.
+    expect(guard.allow()).toBe(false);
     vi.advanceTimersByTime(10_000);
     expect(revoke).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);

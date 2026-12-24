@@ -1,12 +1,5 @@
 import type { OperationType } from "../types.js";
 
-/**
- * The "server must be stopped" gate, shared by the panel and the node agent.
- *
- * This lives apart from `lifecycle.ts` because the node agent runs without `appServices`; keeping the
- * decision pure means both sides answer identically instead of drifting.
- */
-
 export const stoppedServerMutationMessage = "Stop the server before changing mods, plugins, or server properties.";
 export const blockingRuntimeOperationTypes = new Set<OperationType>(["server.start", "server.stop", "server.restart"]);
 const stoppedLikeDockerStates = new Set(["created", "dead", "exited"]);
@@ -19,10 +12,8 @@ type DockerStatusShape = {
   message?: unknown;
 };
 
-/** How the panel and node runtimes report a container that Docker says does not exist. */
 export const absentContainerMessage = /container (?:will be created|is missing|not found|does not exist)/i;
 
-/** Returns the reason mutable configuration is blocked, or `""` when the edit is allowed. */
 export function mutableServerConfigurationBlockedReason(status: unknown, operations: Array<{ type?: string }> = []) {
   if (operations.some((operation) => blockingRuntimeOperationTypes.has(operation.type as OperationType))) {
     return stoppedServerMutationMessage;

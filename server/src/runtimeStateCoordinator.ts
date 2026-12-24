@@ -96,7 +96,6 @@ export class RuntimeStateCoordinator {
 
   invalidate(serverId: string) {
     if (this.closed) return;
-    // A user action owns the next intent even if an earlier poll still awaits its status.
     this.revision += 1;
     this.observation(serverId).generation += 1;
   }
@@ -187,9 +186,6 @@ export class RuntimeStateCoordinator {
       return;
     }
 
-    // A pending restart only exists while a process runs with a stale set of loaded mods. Once the
-    // runtime is confirmed stopped — by console stop, by a crash, or from outside the panel — the
-    // next start reads the current files, so the requirement is already satisfied.
     if (actual.stopped && server.restartRequiredSince) {
       server.restartRequiredSince = undefined;
       server.restartRequiredChanges = undefined;

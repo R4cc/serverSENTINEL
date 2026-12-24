@@ -23,12 +23,6 @@ type ObservationCoordinatorOptions = {
 
 const recentLogCacheBytes = 128 * 1024;
 
-/**
- * How long a server keeps `overviewFiles` on the background tick after an overview consumer asked
- * for it. The overview endpoint is event-driven rather than polled, so collecting the section for
- * the whole fleet would be waste; collecting it for nobody meant every overview refresh paid for an
- * unbatched single-server RPC.
- */
 const overviewInterestMs = 2 * 60 * 1000;
 const observationSections: ServerObservationSection[] = ["status", "stats", "players", "logs", "overviewFiles"];
 const maxConcurrentNodeChunks = 4;
@@ -48,7 +42,6 @@ export class RemoteObservationCoordinator {
 
   constructor(private readonly options: ObservationCoordinatorOptions) {
     this.pollMs = options.pollMs ?? 5_000;
-    // This owned signal broadcasts to the whole fleet; each RPC removes its listener on completion.
     setMaxListeners(0, this.shutdown.signal);
   }
 
@@ -126,10 +119,6 @@ export class RemoteObservationCoordinator {
     }));
   }
 
-  /**
-   * Records that an overview consumer is watching this server, so the background tick starts
-   * carrying `overviewFiles` for it and later refreshes come from cache instead of their own RPC.
-   */
   private noteOverviewInterest(serverId: string, sections: ServerObservationSection[]) {
     if (sections.includes("overviewFiles")) this.overviewInterest.set(serverId, Date.now() + overviewInterestMs);
   }
@@ -145,7 +134,6 @@ export class RemoteObservationCoordinator {
     for (const [serverId, expiresAt] of this.overviewInterest) {
       if (!active.has(serverId) || expiresAt <= now) {
         this.overviewInterest.delete(serverId);
-        // Release cached server.properties/eula payloads once no overview viewer is active.
         const cached = this.cache.get(serverId);
         if (cached) delete cached.overviewFiles;
       }
@@ -155,8 +143,6 @@ export class RemoteObservationCoordinator {
     this.tick += 1;
     const sectionsFor = (server: ManagedServer): ServerObservationSection[] =>
       slowTick && this.overviewInterest.has(server.id) ? [...sections, "overviewFiles"] : sections;
-    // One lookup per distinct node in parallel instead of sequentially per server: `lookupNode`
-    // reads and normalizes the whole node table, and this loop runs every poll.
     const serversByNodeId = new Map<string, ManagedServer[]>();
     for (const server of servers) {
       let grouped = serversByNodeId.get(server.nodeId);
@@ -191,9 +177,6 @@ export class RemoteObservationCoordinator {
       return !cached || now - cached.observedAt > maxAgeMs;
     });
     if (!stillMissing.length) return;
-    // A visible server must not queue behind a fleet-wide background batch. The node protocol
-    // permits concurrent requests, and sequence-aware storage below prevents an older background
-    // response from replacing the newer foreground result when it eventually arrives.
     const key = `${server.id}:${[...stillMissing].sort().map((section) => `${section}:${this.generations.get(server.id)?.[section] ?? 0}`).join(",")}`;
     await this.observeForegroundOnce(key, () => this.observeNode([server], () => stillMissing, node));
   }
@@ -263,9 +246,6 @@ export class RemoteObservationCoordinator {
             this.cache.get(item.server.id)?.failures?.[section]?.sequence ?? 0) <= sequence));
         throw error;
       }
-      // `response.observedAt` comes off the node's wall clock while every reader ages the cache
-      // against the panel's. A node running even a second behind made every observation look stale
-      // on arrival, so each read forced its own round trip alongside the background tick.
       const observedAt = Date.now();
       for (const item of response.items) this.store(item, observedAt, sequence, requestGenerations.get(item.serverId) ?? {}, logBases.get(item.serverId));
     };
@@ -299,9 +279,7 @@ export class RemoteObservationCoordinator {
   private store(item: ServerObservationResultItem, observedAt: number, sequence: number, generations: Partial<Record<ServerObservationSection, number>>, logBase = "") {
     if (this.closed || this.options.isServerActive?.(item.serverId) === false) return;
     const cached = this.cache.get(item.serverId) ?? {};
-    // A background tick and an on-demand read can be in flight together, and the older request can
-    // answer last. Counter-backed sections such as `stats` read as a reset when that happens, so
-    // the later-issued observation wins regardless of arrival order.
+    // The later-issued observation wins, whatever order the replies arrive in.
     const superseded = (section: ServerObservationSection) => (this.generations.get(item.serverId)?.[section] ?? 0) !== generations[section] || Math.max(cached[section]?.sequence ?? 0, cached.failures?.[section]?.sequence ?? 0) > sequence;
     const entry = (value: unknown) => ({ value, observedAt, sequence });
     const success = (section: ServerObservationSection, value: unknown) => {
@@ -314,13 +292,10 @@ export class RemoteObservationCoordinator {
     success("players", item.players);
     success("overviewFiles", item.overviewFiles);
     if (item.logs !== undefined && !superseded("logs")) {
-      // The delta belongs to the cursor sent with this request. Another in-flight observation
-      // may already have appended overlapping bytes to the cache before this response arrives.
       if (!item.logs.reset && item.logs.text.length === 0) {
         cached.logText = logBase;
       } else {
         const combined = item.logs.reset ? item.logs.text : `${logBase}${item.logs.text}`;
-        // Flatten trimmed slices so V8 SlicedString does not retain the discarded parent log buffer.
         cached.logText = combined.length > recentLogCacheBytes
           ? Buffer.from(combined.slice(-recentLogCacheBytes), "utf8").toString("utf8")
           : combined;

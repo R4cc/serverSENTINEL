@@ -1,16 +1,7 @@
 import type { PlayerActivityHour, PlayerInsightsEntry, PlayerLocation, PlayerMaintenanceWindow } from "../../types";
 
-/**
- * The presentation decisions Player Insights makes, kept out of the components so they can be
- * tested as the small pure functions they are.
- *
- * An absent measurement stays absent. Nothing in this file invents a fallback number: where the
- * panel could not measure something, these return an em dash.
- */
-
 export const unknownValue = "—";
 
-/** Equirectangular projection, which is the frame the bundled coastline is stored in. */
 export function projectToMap(longitude: number, latitude: number, width: number, height: number) {
   return {
     x: ((longitude + 180) / 360) * width,
@@ -18,13 +9,6 @@ export function projectToMap(longitude: number, latitude: number, width: number,
   };
 }
 
-/**
- * The accuracy radius drawn to the same scale as the map.
- *
- * A degree of longitude is a fixed width in this projection, so the radius is converted through the
- * equator's circumference. That overstates the circle nearer the poles, which is the safe direction
- * for something whose whole purpose is to stop a dot from looking like an address.
- */
 export function accuracyRadiusToMapUnits(accuracyRadiusKm: number, width: number) {
   const kilometresPerDegree = 40_075 / 360;
   return Math.max(0, (accuracyRadiusKm / kilometresPerDegree) * (width / 360));
@@ -48,7 +32,6 @@ const westernAsiaCodes = new Set(["AM", "AZ", "BH", "CY", "GE", "IQ", "IR", "IL"
 const eastAsiaCodes = new Set(["CN", "HK", "JP", "MO", "MN", "KP", "KR", "TW"]);
 const playerMapCollator = new Intl.Collator();
 
-/** Broad region labels come from geolocation metadata. */
 export function playerMapRegion(location: PlayerLocation | undefined) {
   if (!location) return "Nearby locations";
   if (location.continentCode !== "AS" && location.continent !== "Asia") return location.continent ?? location.country ?? "Nearby locations";
@@ -62,13 +45,6 @@ export function playerMapRegion(location: PlayerLocation | undefined) {
   return "Asia";
 }
 
-/**
- * Players collapsed into markers that would not collide at the current rendered map width.
- *
- * GeoLite2 often returns the same city centroid, but nearby centroids can still overlap once the
- * viewBox is scaled down. Measuring projected screen distance keeps those cases compact and lets
- * clusters change naturally with the responsive map instead of requiring identical coordinates.
- */
 export function playerMapMarks(
   entries: readonly PlayerInsightsEntry[],
   width = 720,
@@ -93,9 +69,6 @@ export function playerMapMarks(
   const scale = renderedWidth > 0 ? renderedWidth * zoomScale / width : 1;
   const collisionDistance = Math.max(collisionDistancePx / scale, Number.EPSILON);
   const collisionDistanceSquared = collisionDistance ** 2;
-  // Only marks in the same or an adjacent collision-sized cell can overlap. Keeping those small
-  // neighbourhoods avoids comparing every historical player with every other player as the map
-  // grows, while the union step retains the exact transitive clustering behaviour.
   const cells = new Map<string, number[]>();
   placed.forEach((candidate, index) => {
     const cellX = Math.floor(candidate.point.x / collisionDistance);
@@ -123,8 +96,6 @@ export function playerMapMarks(
     else groups.set(root, [candidate]);
   });
 
-  // Stacked heads are wider than individual heads. Merge only overlapping footprints,
-  // instead of pushing their badges into a different geographic region.
   const visibleGroups = [...groups.values()].map((items) => {
     let sumX = 0;
     let sumY = 0;
@@ -195,7 +166,6 @@ export type PlayerMapArc = {
   distance: number;
 };
 
-/** Only badges move to make space. Geographic anchors and the server never participate in layout. */
 export function layoutPlayerMapBadges(
   marks: readonly PlayerMapMark[],
   server: { x: number; y: number } | undefined,
@@ -219,7 +189,6 @@ export function layoutPlayerMapBadges(
     const anchor = projectToMap(mark.longitude, mark.latitude, width, height);
     const halfWidth = mark.entries.length > 1 ? 43 : 16;
     const nearServer = server && mark === hub;
-    // The hub stays at the server longitude, with player heads immediately below it.
     const preferred = nearServer ? { x: server.x, y: server.y + 22 / pixelsPerUnit } : anchor;
     const point = clampPlayerMapPoint(preferred, pixelsPerUnit,
       { left: halfWidth + 4, right: halfWidth + 4, top: 22, bottom: 22 }, width, height);
@@ -227,14 +196,12 @@ export function layoutPlayerMapBadges(
   });
 }
 
-/** Nearby locations connect almost directly; longer routes retain a northward arc. */
 export function playerMapArc(
   start: { x: number; y: number },
   end: { x: number; y: number }
 ): PlayerMapArc {
   const delta = { x: end.x - start.x, y: end.y - start.y };
   const distance = Math.hypot(delta.x, delta.y);
-  // Ease out the bow over 80 map units (40 degrees), independently of the zoom level.
   const proximity = Math.min(1, distance / 80);
   const curvature = proximity * proximity * (3 - 2 * proximity);
   const lift = Math.min(72, distance * 0.18) * curvature;
@@ -307,7 +274,6 @@ export function playerMapPopupPlacement({
   return { placement, left, top, maxWidth, maxHeight };
 }
 
-/** Bands chosen so the colour says something a player would recognise, not merely "higher". */
 export function latencyTone(pingMs: number | undefined) {
   if (pingMs === undefined) return "neutral" as const;
   if (pingMs < 60) return "success" as const;
@@ -325,7 +291,6 @@ export function formatDistance(distanceKm: number | undefined, formatNumber: (va
   return `${formatNumber(Math.round(distanceKm))} km`;
 }
 
-/** The place on one line, at the precision the accuracy radius actually supports. */
 export function formatLocation(location: PlayerLocation | undefined) {
   if (!location) return unknownValue;
   const parts = location.precision === "city"
@@ -337,7 +302,6 @@ export function formatLocation(location: PlayerLocation | undefined) {
   return described.length ? described.join(", ") : location.label;
 }
 
-/** Turn an ISO 3166-1 alpha-2 code into its two regional-indicator characters. */
 export function countryFlag(countryCode: string | undefined) {
   const normalized = countryCode?.trim().toUpperCase() ?? "";
   if (!/^[A-Z]{2}$/.test(normalized)) return "";
@@ -352,7 +316,6 @@ export type LocationAccuracyPresentation = {
   description: string;
 };
 
-/** A compact, honest description of the IP-derived location's useful precision. */
 export function locationAccuracyPresentation(location: PlayerLocation | undefined): LocationAccuracyPresentation | undefined {
   if (!location) return undefined;
   const radius = location.accuracyRadiusKm;
@@ -390,10 +353,6 @@ export function formatMaintenanceWindow(window: PlayerMaintenanceWindow | undefi
   return `${padHour(window.startHour)} – ${padHour(window.endHour)} ${timeZone}`;
 }
 
-/**
- * The busiest hour that has actually been observed, used to scale the activity bars. Zero when
- * nothing has been observed, which the caller renders as an empty state rather than a flat chart.
- */
 export function peakActivity(hours: readonly PlayerActivityHour[]) {
   return hours.reduce((peak, hour) => Math.max(peak, hour.averagePlayers), 0);
 }

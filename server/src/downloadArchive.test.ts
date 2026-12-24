@@ -67,7 +67,6 @@ describe("exportCompression and streaming ZIP writer", () => {
       expect(exportArchiveCompressionLevel(entry(stored, 512 * 1024)), stored).toBe(0);
     }
 
-    // Minecraft region files use fast DEFLATE even below 1 MiB to collapse zero-padded sectors without wasting level-6 CPU.
     expect(exportArchiveCompressionLevel(entry("world/region/r.0.0.mca", 32 * 1024))).toBe(1);
     expect(exportArchiveCompressionLevel(entry("world/poi/r.1.-1.mcr", 16 * 1024))).toBe(1);
     expect(exportArchiveCompressionLevel(entry("logs/latest.log", 512 * 1024))).toBe(1);

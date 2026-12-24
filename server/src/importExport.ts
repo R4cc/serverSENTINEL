@@ -42,7 +42,6 @@ const importZipLimits = {
 };
 
 type ExportManifestFile = {
-  /** Relative to the server's archive folder; the bytes live at `servers/<key>/<path>`. */
   path: string;
   size: number;
 };
@@ -76,13 +75,7 @@ export type ExportManifest = {
 export type ExportPlan = {
   manifest: ExportManifest;
   entries: FileArchiveEntry[];
-  /** Archive members generated in memory rather than read from a server directory. */
   synthetic: Map<string, Buffer>;
-  /**
-   * How to open a member, keyed by its `servers/<key>` prefix. Reads go through the owning server's
-   * runtime rather than the panel's filesystem, so a server on a remote node streams over the node
-   * protocol instead of silently reading whatever happens to sit at that path on the panel.
-   */
   openers: Map<string, (sourcePath: string) => Promise<Readable>>;
   totalBytes: number;
 };
@@ -95,7 +88,6 @@ type ExportInput = {
   modPreferencesForServer: (serverId: string) => Record<string, ModPreference>;
   report?: (progress: number, task: string) => void;
   signal?: AbortSignal;
-  /** A recent size estimate may supply the same collected filesystem inventory. */
   inventoryByServer?: ReadonlyMap<string, CollectedCategory[]>;
 };
 
@@ -115,13 +107,7 @@ type ApplyImportContext = ImportContext & {
   storage: StorageDatabase;
   serversRepository: ServersRepository;
   modPreferencesRepository: ModPreferencesRepository;
-  /** Restores lockfile content after the files land; failures are reported, never fatal. */
   restoreContent?: (server: ManagedServer, lockfile: ExportLockfileEntry[]) => Promise<ContentRestoreReport>;
-  /**
-   * Fetches the runtime jar, which is never carried in the archive because the runtime profile
-   * already names an immutable, checksummed artifact. Without it an imported server has nothing to
-   * launch, so a failure here is reported prominently rather than discarded.
-   */
   restoreRuntimeJar?: (server: ManagedServer) => Promise<void>;
   report?: (progress: number, task: string) => void;
 };
@@ -135,12 +121,6 @@ export function exportArtifactFilename(operationId: string) {
   return `serversentinel-export-${operationId}.zip`;
 }
 
-/**
- * Large world members favor fast DEFLATE: it still collapses empty region-file sectors without
- * spending level-6 CPU on already-compressed chunk payloads. Containers and media that are already
- * compressed are stored directly, while small metadata keeps normal compression because its cost is
- * negligible and it benefits most from the denser setting.
- */
 export { exportArchiveCompressionLevel } from "./exportCompression.js";
 
 function archiveSlug(value: string) {
@@ -159,10 +139,6 @@ function isContentFile(relativePath: string, contentDirectory: string) {
   return !name.includes("/") && contentFileSuffixes.some((suffix) => name.endsWith(suffix));
 }
 
-/**
- * Panel bookkeeping that describes a running instance rather than its configuration. None of it is
- * meaningful on a freshly imported server, and carrying it would resurrect stale crash counters.
- */
 function exportableServerRecord(server: ManagedServer, includePanelSettings: boolean): ManagedServer {
   const {
     restartPhase: _restartPhase,
@@ -179,8 +155,6 @@ function exportableServerRecord(server: ManagedServer, includePanelSettings: boo
     ...retained
   } = server;
   if (includePanelSettings) return retained;
-  // Ports, image, and runtime profile always travel: without them the record cannot be created or
-  // conflict-checked. Panel settings are the discretionary extras.
   const { schedules: _schedules, javaArgs: _javaArgs, startOnNodeStart: _startOnNodeStart, ...core } = retained;
   return core;
 }
@@ -196,8 +170,6 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
   let totalBytes = 0;
   let collectedCount = 0;
 
-  // Collect per-server filesystem inventories and lockfile content plans with bounded concurrency,
-  // then assemble entries and manifest records in deterministic server order.
   const serverPlans = await mapWithConcurrency(input.servers, 4, async (server, index) => {
     throwIfExportAborted(input.signal);
     const key = serverArchiveKey(index, server);
@@ -217,18 +189,12 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
     input.report?.(progress, `Collecting ${server.displayName}`);
 
     const lockfile = contentPlan?.lockfile ?? [];
-    // `undefined` keeps every jar. Only a plan that actually enumerated the content may narrow the
-    // set, so a failed enumeration ships everything instead of quietly excluding all of it.
     const shipped = contentPlan
       ? (contentPlan.shipAll ? undefined : new Set(contentPlan.shippedFilenames))
       : undefined;
     const serverWarnings = (contentPlan?.warnings ?? []).map((warning) => `${server.displayName}: ${warning}`);
 
     const collectedFiles = filesForServer(server, collected, includeContent, shipped);
-    // A backslash is a legal character in a Linux filename but a path separator inside a ZIP member,
-    // so the archive stored such a file under a different path than the manifest recorded — and the
-    // import-side path check rejects the mismatch, making the whole artifact unrestorable. Skipping
-    // the file keeps the rest of the export usable and says so.
     const files: CollectedCategory["files"] = [];
     let serverBytes = 0;
     for (const file of collectedFiles) {
@@ -309,8 +275,6 @@ function filesForServer(
   for (const category of collected) {
     for (const file of category.files) {
       if (seen.has(file.relativePath)) continue;
-      // In lockfile mode only the jars Modrinth could not identify are carried; sibling files such as
-      // a content folder's icon cache still travel so the folder arrives intact.
       if (
         includeContent
         && shipped
@@ -423,7 +387,6 @@ function exportCompressionCounts(plan: ExportPlan) {
   return compression;
 }
 
-/** Persist an already-complete ZIP streamed from the node that owns the selected server. */
 export async function writeDownloadedExportArchive(
   path: string,
   plan: ExportPlan,
@@ -612,7 +575,6 @@ function assertImportServer(server: Record<string, unknown>, label: string) {
     "schedules",
     "createdAt",
     "updatedAt",
-    // Dropped on import; older releases exported it.
     "configurationRevision"
   ], label);
   stringValue(server.id, `${label}.id`);
@@ -810,8 +772,7 @@ export function validateImportArchive(manifest: ExportManifest, context: ImportC
   if (!targetNodeId) {
     issues.push({ code: "missing_node_target", message: "A valid target node is required before importing servers" });
   } else if (targetNodeId !== context.localNodeId) {
-    // Imported files are written to the panel's own servers directory. Registering them against a
-    // remote node would produce a record pointing at a directory that node cannot see.
+    // Imports are written to the panel's own disk, so only the local node works.
     issues.push({
       code: "missing_node_target",
       message: "Imports can only be restored onto the local node. Import here, then move the server to another node."
@@ -841,7 +802,6 @@ export function validateImportArchive(manifest: ExportManifest, context: ImportC
         message: `Server "${source.displayName}" will be imported as "${displayName}"`
       });
     }
-    // The container is always renamed for the new id, so a collision is a warning rather than a stop.
     const lowerContainer = source.dockerContainer?.toLowerCase();
     if (lowerContainer && existingContainerNames.has(lowerContainer)) {
       warnings.push({
@@ -919,12 +879,7 @@ export function validateImportArchive(manifest: ExportManifest, context: ImportC
   };
 }
 
-/**
- * Moves a staged server folder into place. The staging directory lives under the data root while the
- * servers directory is frequently its own mount -- a large disk for worlds -- and `rename` cannot
- * cross a device boundary. Copying needs the space twice and takes as long as the world is big, so
- * it stays a fallback for the one error that means the rename could never have worked.
- */
+/** The servers directory may be another mount, where rename fails with EXDEV. */
 export async function moveStagedServer(source: string, destination: string) {
   try {
     await rename(source, destination);
@@ -932,13 +887,9 @@ export async function moveStagedServer(source: string, destination: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
   }
-  // Creating the destination without `recursive` fails if it already exists, so the cleanup below
-  // can only ever remove a folder this copy made. A copy that fails partway -- a full disk is the
-  // usual cause -- would otherwise leave a half-written server folder that no row refers to, since
-  // the caller only records the destination once the move has returned.
+  // No `recursive`: cleanup may only remove a folder this copy created.
   await mkdir(destination);
   try {
-    // Symlinks are copied as links rather than followed, matching what the rename would have moved.
     await cp(source, destination, { recursive: true, force: true, preserveTimestamps: true });
   } catch (error) {
     await rm(destination, { recursive: true, force: true }).catch(() => undefined);
@@ -976,7 +927,6 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
       const staged = join(stagingDir, "servers", entry.key);
       assertPathInside(stagingDir, staged, "Import staging path escapes the staging directory");
       await mkdir(dirname(plan.serverDir), { recursive: true });
-      // A server folder can legitimately be absent when only panel settings were exported.
       await mkdir(staged, { recursive: true });
       await moveStagedServer(staged, plan.serverDir);
       writtenDirs.push(plan.serverDir);
@@ -1097,8 +1047,6 @@ function remapImportedServer(server: ManagedServer, input: {
     displayName: input.displayName,
     serverDir: input.serverDir,
     storageName: input.storageName,
-    // Always fresh: reusing the exported container name would collide with the source instance when
-    // both live on the same host, which is the common case for a restore-onto-the-same-panel.
     dockerContainer: defaultServerContainerName(input.id),
     dockerMountSource: config.serversDockerVolume || input.serverDir,
     dockerWorkingDir: config.serversDockerVolume ? `/data/servers/${input.storageName}` : undefined,

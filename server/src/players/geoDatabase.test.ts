@@ -31,7 +31,6 @@ function tarHeader(name: string, size: number) {
   return header;
 }
 
-/** A stand-in for MaxMind's archive: a licence file, then the database, then trailing padding. */
 function geoArchive(databaseBytes: Buffer) {
   const licence = Buffer.from("GeoLite2 licence", "utf8");
   const pad = (length: number) => Buffer.alloc(length % blockSize === 0 ? 0 : blockSize - (length % blockSize));
@@ -48,7 +47,6 @@ function geoArchive(databaseBytes: Buffer) {
 
 const cityDatabase = { city: () => ({}) };
 
-/** Stands in for a readable GeoLite2 City database, so the verify-then-install path can be driven. */
 function opensAs(kind: "city" | "country" | "unreadable") {
   return async () => kind === "unreadable"
     ? undefined
@@ -152,9 +150,6 @@ describe("the local GeoLite2 database", () => {
 
   it("downloads when nothing is loaded, however recent the file on disk is", async () => {
     const directory = await temporaryDirectory();
-    // Present, but not a database anything can read — which is exactly the state a half-finished
-    // first run leaves behind, and the one case where waiting for the file to age would strand the
-    // installation without geography for three days.
     await writeFile(join(directory, geoDatabaseFilename), "recent but unreadable");
     const fetchImpl = vi.fn(async () => archiveResponse(geoArchive(Buffer.from("replacement"))));
     const database = new GeoDatabase({
@@ -186,7 +181,6 @@ describe("the local GeoLite2 database", () => {
 });
 
 describe("a download that outlives the switch that started it", () => {
-  /** A fetch that hands back its response only when the test says so. */
   function heldFetch(body: Buffer) {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -219,7 +213,6 @@ describe("a download that outlives the switch that started it", () => {
     held.release();
     expect(await refresh).toBe(false);
 
-    // Nothing installed, nothing loaded, and no temporary file left lying about.
     expect(existsSync(join(directory, geoDatabaseFilename))).toBe(false);
     expect(database.cityReader).toBeUndefined();
     expect(await readdir(directory)).toEqual([]);
@@ -238,7 +231,6 @@ describe("a download that outlives the switch that started it", () => {
     await vi.waitFor(() => expect(held.started.value).toBe(true));
     database.stop();
 
-    // The module comes back while the previous download is still unwinding.
     await writeFile(join(directory, geoDatabaseFilename), "installed by the new lifecycle");
     await database.start();
 
@@ -285,8 +277,6 @@ describe("a download that outlives the switch that started it", () => {
 
     expect(database.cityReader).toBeUndefined();
     expect(database.state()).toMatchObject({ available: false });
-    // Every attempt cleans up after itself, however many were cut short — including the one still
-    // unwinding from the last stop.
     await vi.waitFor(async () => expect((await readdir(directory)).filter((name) => name.endsWith(".download"))).toEqual([]));
   });
 });
@@ -300,13 +290,11 @@ describe("replacing a database that is already working", () => {
       credentials: () => ({ accountId: "1", licenseKey: "k" }),
       fetch: (async () => archiveResponse(geoArchive(Buffer.from("truncated rubbish")))) as unknown as typeof fetch
     });
-    // Stand in for a loaded database, which a real MMDB would have given us.
     const loaded = { city: () => ({}) };
     Object.assign(database as unknown as { reader: unknown }, { reader: loaded });
 
     expect(await database.refresh({ force: true })).toBe(false);
 
-    // The file on disk and the reader in memory are both the ones that were working.
     expect(await readFile(join(directory, geoDatabaseFilename), "utf8")).toBe("the good database");
     expect(database.cityReader).toBe(loaded);
     expect(database.state()).toMatchObject({ available: true });

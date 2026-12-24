@@ -7,11 +7,6 @@ export type LocalNodeRuntimeHandlers = Omit<NodeRuntime, "nodeId" | "updateServe
 
 export interface LocalNodeRuntime extends Omit<LocalNodeRuntimeHandlers, "updateServer"> {}
 
-/**
- * Adapts the panel's local handlers to the same interface used by remote nodes.
- * Every handler already has the NodeRuntime signature except updateServer,
- * whose local implementation accepts a server ID.
- */
 export class LocalNodeRuntime implements NodeRuntime {
   readonly nodeId = "local";
   private readonly updateServerById: LocalNodeRuntimeHandlers["updateServer"];

@@ -39,7 +39,6 @@ function assertPermission(value: unknown): Permission {
   throwPermissionError(`Unknown permission: ${String(value)}`, 400);
 }
 
-/** The API rejects a permission it does not recognize rather than dropping it silently. */
 export function normalizePermissions(permissions: readonly unknown[]) {
   return expandPermissions(permissions.map(assertPermission));
 }
@@ -74,7 +73,6 @@ export function isFullAccessUser(user: Pick<StoredUser, "permissions">) {
   return ALL_PERMISSIONS.every((permission) => hasPermission(user, permission));
 }
 
-/** Both sides must come from normalizePermissions, which sorts into a stable order. */
 export function samePermissions(a: readonly Permission[], b: readonly Permission[]) {
   return a.length === b.length && a.every((permission, index) => permission === b[index]);
 }

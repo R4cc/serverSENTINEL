@@ -35,11 +35,6 @@ export async function writeVersionMetadataFile(server: ManagedServer) {
   await writeServerConfiguration(server, versionMetadataFilename, `${JSON.stringify(metadata, null, 2)}\n`);
 }
 
-/**
- * A managed workload can rewrite its own launcher JAR, and `/api/app` reads it synchronously on a
- * servers.view request. The 16 MiB file cap does not bound the *expanded* size, so a DEFLATE bomb would
- * allocate gigabytes on the event loop. install.properties is a few hundred bytes of text in practice.
- */
 export const launcherJarEntryMaxBytes = 1024 * 1024;
 
 export function readZipEntry(buffer: Buffer, entryName: string) {

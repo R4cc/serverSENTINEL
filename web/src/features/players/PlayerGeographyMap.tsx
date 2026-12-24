@@ -20,14 +20,6 @@ import {
 } from "./playerInsightsView";
 import { worldLandRings } from "./worldOutline";
 
-/**
- * Where this server's players connect from.
- *
- * GeoLite2 locations stay approximate: accuracy rings remain centred on the inferred area, while
- * fixed-size head badges use leader lines to those locations. Badge collision layout never moves
- * geographic anchors or the independent server marker.
- */
-
 const mapWidth = 720;
 const mapHeight = 360;
 const desktopMarkerCollisionPx = 34;
@@ -46,7 +38,6 @@ function buildLandPath() {
   }).join(" ");
 }
 
-/** The coastline never moves, so it is projected once for the module rather than once per map. */
 const landPath = buildLandPath();
 
 function markTitle(mark: PlayerMapMark) {
@@ -100,8 +91,6 @@ function MapKeepScale(props: HTMLAttributes<HTMLDivElement>) {
       if (!elementRef.current) return;
       elementRef.current.style.transform = transform.handleTransformStyles(0, 0, 1 / scale);
     };
-    // Unlike the library's KeepScale helper, initialize before paint as well as on later map
-    // transforms. Scope changes can mount a new marker while the map is already zoomed.
     syncScale(transform.state.scale);
     return transform.onChange((context) => syncScale(context.instance.state.scale));
   }, [transform]);
@@ -167,8 +156,6 @@ function ContainedMapPopup({
     const queuePosition = () => {
       if (disposed || positionQueued) return;
       positionQueued = true;
-      // MapKeepScale also reacts to the transform stream. Waiting for the current task's
-      // microtask checkpoint guarantees its inverse scale is current before measuring.
       queueMicrotask(positionPanel);
     };
 
@@ -213,7 +200,6 @@ export function PlayerGeographyMap({
   const [expandedMarkId, setExpandedMarkId] = useState<string>();
   const [clusterZoom, setClusterZoom] = useState(1);
   useEffect(() => {
-    // Recluster after the gesture settles, keeping the animated scene stable.
     const timer = window.setTimeout(() => setClusterZoom(zoomScale), 140);
     return () => window.clearTimeout(timer);
   }, [zoomScale]);
@@ -272,7 +258,6 @@ export function PlayerGeographyMap({
     return () => observer.disconnect();
   }, []);
 
-  // Measure screen spacing at the settled zoom level.
   const marks = useMemo(
     () => playerMapMarks(
       players,
@@ -315,7 +300,6 @@ export function PlayerGeographyMap({
   );
   const plottedMarks = useMemo(() => layoutPlayerMapBadges(marks, server, layoutScale * clusterZoom, mapWidth, mapHeight).map((badge) => ({
     ...badge,
-    // Retain distinct reported locations even when they share a head badge.
     locations: [...new Map(badge.mark.entries.map((entry) => {
       const location = entry.location!;
       return [`${location.longitude}:${location.latitude}`, {
@@ -334,8 +318,6 @@ export function PlayerGeographyMap({
         centerOnInit
         centerZoomedOut
         limitToBounds
-        // A plain wheel scrolls the page past the full-width map; Ctrl + wheel and trackpad pinch
-        // (which browsers report as a ctrl wheel) still zoom, as do the zoom buttons.
         wheel={{ step: 0.12, wheelDisabled: true, excluded: ["playerMapControlButton", "playerMapMarker", "playerMapClusterPopup"] }}
         panning={{ velocityDisabled: true, excluded: ["playerMapControlButton", "playerMapMarker", "playerMapClusterPopup"] }}
         pinch={{ step: 4, excluded: ["playerMapControlButton", "playerMapClusterPopup"] }}
@@ -543,7 +525,6 @@ export function PlayerGeographyMap({
                     <span className="playerMapClusterPopupHeader">
                       <strong>{mark.label}</strong>
                       <Button variant="ghost" compact className="playerMapPanelClose" aria-label="Close region summary" onClick={() => {
-                        // Same return target as Escape: the marker, not <body> once this button unmounts.
                         frameRef.current?.querySelector<HTMLButtonElement>(".playerMapMarkerWrap--active .playerMapMarker")?.focus();
                         closeMark();
                       }}><X aria-hidden="true" /></Button>

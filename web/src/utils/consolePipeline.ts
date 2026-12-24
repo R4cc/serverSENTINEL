@@ -7,7 +7,6 @@ export type ConsoleLineSequence<T extends { seq: number } = { seq: number }> =
       at(index: number): T | undefined;
     };
 
-/** Lines are ordered by sequence within a buffer generation; find only the unwritten suffix. */
 export function consoleLineStart(lines: ConsoleLineSequence<{ seq: number }>, since: number) {
   let low = 0;
   let high = lines.length;
@@ -27,10 +26,6 @@ export function consoleLineStart(lines: ConsoleLineSequence<{ seq: number }>, si
   return low;
 }
 
-/**
- * Bounded circular buffer with O(1) append, O(1) eviction, and O(1) indexed access.
- * Grows linearly up to `capacity` so small consoles avoid preallocating full scrollback arrays.
- */
 export class ConsoleLineRingBuffer<T> {
   private items: T[] = [];
   private head = 0;
@@ -148,14 +143,6 @@ export class ConsoleLineRingBuffer<T> {
   }
 }
 
-/**
- * Imperative console output store backed by O(1) circular buffers.
- *
- * Keeps high-frequency WebSocket log bursts out of App React state: incoming chunks coalesce into
- * a bounded pending ring buffer and flush once per animation frame directly to subscribers
- * (the xterm writer and the tiny line-count header), avoiding full-shell re-renders and
- * per-frame scrollback array copies.
- */
 export class ConsoleLogStore {
   private buffer: ConsoleLineRingBuffer<ConsoleLine>;
   private pending: ConsoleLineRingBuffer<ConsoleLine>;
@@ -279,15 +266,6 @@ export function consoleUnavailableIsRetryable(message: ConsoleUnavailableMessage
   return isNodeOfflineConsoleMessage(message) || /timed out|temporarily|connection|disconnected/i.test(message.message ?? "");
 }
 
-/**
- * Whether a console that reports the node offline is contradicted by the node record itself.
- *
- * A console stream can end while the node stays reachable, and the browser has no other reason to
- * revisit that verdict: the offline state it holds is what every page reads to decide the node is
- * down, so it outlives the failure and only a reload clears it. The contradiction is worth exactly
- * one reconnect — `alreadyRechecked` is what keeps a console that genuinely cannot attach from
- * being retried on every connectivity poll.
- */
 export function consoleOfflineContradictsNode(input: {
   consoleConnectionState: ConsoleConnectionState;
   nodeRuntimeUsable: boolean;

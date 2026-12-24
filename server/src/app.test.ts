@@ -73,9 +73,6 @@ describe("local runtime metadata", () => {
     const nodes: ManagedNode[] = [];
     expect(ensureDefaultInternalNode(nodes)).toBe(true);
 
-    // What readNodes sees on the next call: the stored rows, which never carry the
-    // per-session `features` list. Reporting a change here rewrites the whole nodes
-    // table on every poll and drops the repository read cache with it.
     const persisted = nodes.map(normalizeNode);
     expect(ensureDefaultInternalNode(persisted)).toBe(false);
     expect(persisted[0].features).toEqual([...nodeFeatures]);
@@ -380,9 +377,6 @@ describe("file download archives", () => {
     expect(archive.includes(Buffer.from("hello"))).toBe(true);
   });
 
-  // yazl reports both failures on the ZipFile, which nothing listened to. Unhandled, they exited the
-  // panel process, so a node dropping partway through a world export restarted the container instead
-  // of failing the export.
   it("fails the archive when a member cannot be opened", async () => {
     const stream = createZipArchiveStream([
       { sourcePath: "level.dat", archivePath: "world/level.dat", type: "file", size: 5 }
@@ -412,8 +406,6 @@ describe("file download archives", () => {
     await expect(streamToBuffer(createZipArchiveStream(entries, open))).rejects.toThrow("unexpected number of bytes");
   });
 
-  // A client disconnect destroys only the archive stream; the member being piped stayed open,
-  // holding its file handle or remote transfer until the process exited.
   it.each([0, 6])("destroys the member being streamed when the archive stream is destroyed (level %i)", async (compressionLevel) => {
     const member = new PassThrough();
     const stream = createZipArchiveStream([

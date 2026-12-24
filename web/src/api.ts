@@ -173,12 +173,9 @@ function attachToInFlightGet<T>(
 
 export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const isGet = !init?.method || init.method.toUpperCase() === "GET";
-  // Any mutation invalidates sharing of pre-mutation in-flight GETs so post-mutation reads
-  // always observe the updated server state rather than attaching to an older poll.
   if (!isGet && inFlightGets.size > 0) {
     inFlightGets.clear();
   }
-  // Bound reads by default; long-running mutations retain their explicit deadline policy.
   const { timeoutMs = isGet ? 30_000 : undefined, dedupe: _dedupe, ...requestInit } = init ?? {};
   const multipartBody = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const headers = {
@@ -198,7 +195,6 @@ export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
       const promise = executeApiFetch<T>(path, sharedInit, headers, controller.signal).finally(() => {
         if (inFlightGets.get(path) === entry) inFlightGets.delete(path);
       });
-      // Prevent unhandled rejection warnings when every caller aborts before fetch settles.
       promise.catch(() => undefined);
       entry = { controller, promise, activeCallers: 0 };
       inFlightGets.set(path, entry);

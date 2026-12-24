@@ -16,9 +16,6 @@ function render() {
   );
 }
 
-// A stored demo session makes App read fixtures during its first render, so the
-// lazily loaded chunk has to be in place before mounting. Ordinary sessions never
-// reach this branch and never download the chunk.
 if (readStoredDemoMode()) {
   // Without the fixtures a demo first render throws, so fall back to the ordinary sign-in check.
   void loadDemoFixtures().catch(() => writeStoredDemoMode(false)).then(render);

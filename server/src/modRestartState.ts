@@ -37,11 +37,6 @@ export function snapshotMods(result: unknown): RestartRequiredModSnapshot[] {
   }).filter((mod) => mod.identity !== "file:");
 }
 
-/**
- * Only mods the running server actually loaded can make a restart necessary. A mod that is
- * disabled before and after the change never reached the classpath, so adding, updating, or
- * removing it leaves the running process exactly as it was.
- */
 function affectsLoadedMods(before: RestartRequiredModSnapshot | undefined, after: RestartRequiredModSnapshot | undefined) {
   return before?.enabled === true || after?.enabled === true;
 }

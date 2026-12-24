@@ -43,10 +43,6 @@ function boundedEntries(entries: string[]) {
   return boundedReversed;
 }
 
-/**
- * Longest suffix of `beforeLines` equal to a prefix of `afterLines`, computed in O(N + M)
- * via KMP prefix-function matching without per-candidate slice allocations.
- */
 function longestLineOverlap(beforeLines: readonly string[], afterLines: readonly string[]) {
   const m = afterLines.length;
   const n = beforeLines.length;

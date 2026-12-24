@@ -159,7 +159,6 @@ describe("applyMinecraftVersionSwitch", () => {
 
     expect(applyServerSettingsUpdate).toHaveBeenCalledWith(server, { runtime: { runtimeType: "fabric", minecraftVersion: "1.21.4", runtimeVersion: "0.16.14" } });
     expect(switched.runtimeProfile.minecraftVersion).toBe("1.21.4");
-    // Mods are changed against the switched server, keeping each mod's own release channel.
     expect(updateModrinthMod).toHaveBeenCalledWith(switched, { filename: "sodium.jar", channel: "beta" });
     expect(toggleMod).toHaveBeenCalledWith(switched, "lithium.jar", false);
     expect(toggleMod).toHaveBeenCalledWith(switched, "broken.jar", false);

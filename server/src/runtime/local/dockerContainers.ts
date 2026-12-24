@@ -140,12 +140,6 @@ function dockerContainerMountValid(server: ManagedServer, details: DockerContain
   }));
 }
 
-/**
- * Managed containers carry the id of the server that owns them, and `dockerContainer` is an editable
- * per-server setting. Checking only the managed marker would let a server configured with a sibling's
- * container name drive that sibling's runtime, so every local Docker path checks ownership instead.
- * Returns the refusal message, or undefined when the container really belongs to this server.
- */
 function containerOwnershipRefusal(server: ManagedServer, labels: ContainerLabels, verb: "control" | "delete" | "access") {
   if (isManagedContainerFor(labels, server.id)) return undefined;
   const cause = isManagedContainer(labels)
@@ -212,8 +206,7 @@ function dockerRuntimeConfigHashInput(server: ManagedServer, options: { includeT
     javaArgs: server.javaArgs || DEFAULT_MINECRAFT_JAVA_ARGS,
     ...(options.includeTerminal ? { terminal: minecraftTerminalConfigFingerprint() } : {}),
     restartPolicy: options.restartPolicy,
-    // Docker only accepts a stop timeout at create time, so it belongs in the hash: a container
-    // built with the old grace period has to be replaced before the new one takes effect.
+    // Docker takes the stop timeout only at create time, so it is part of the hash.
     stopTimeoutSeconds: config.minecraftStopTimeoutSeconds,
     optimizationVersion: MINECRAFT_RUNTIME_OPTIMIZATION_VERSION
   };
@@ -236,7 +229,6 @@ export async function detectedTotalMemory() {
         return info.MemTotal;
       }
     } catch {
-      // Fall through to Node's view of memory when Docker host info is unavailable.
     }
   }
   return totalmem();
@@ -273,7 +265,6 @@ export function dockerNetworkingConfigFromInspect(inspect?: Pick<DockerContainer
 
 export function minecraftContainerNetworkingConfig(existing?: Pick<DockerContainerInspect, "NetworkSettings"> | null, fallback?: Pick<DockerContainerInspect, "NetworkSettings"> | null) {
   const networks = Object.keys(fallback?.NetworkSettings?.Networks ?? {});
-  // Join the panel's or node's networks without claiming its static address or DNS names.
   return dockerNetworkingConfigFromInspect(existing)
     ?? (networks.length ? { EndpointsConfig: Object.fromEntries(networks.map((name) => [name, {}])) } : undefined);
 }
@@ -300,13 +291,7 @@ export async function ensureDockerContainer(
   prefetchedExisting?: DockerContainerInspect | null,
   options: { hostTuning?: boolean } = {}
 ) {
-  // Old daemons can ignore unknown mount options. Refuse before changing any
-  // existing container rather than exposing the volume root as a fallback.
   await requireVolumeSubpathSupport(server);
-  // The terminal settings are applied at create time, so they belong in the fingerprint: without
-  // them a change to the terminal profile could never invalidate an existing container, which is
-  // the one input this hash exists to notice. Every hash a running container may already carry is
-  // accepted below, so adding it does not recreate anything that is currently live.
   const expectedConfigHash = dockerRuntimeConfigHash(server, { includeTerminal: true, restartPolicy: "no" });
   const legacyConfigHashes = new Set([
     dockerRuntimeConfigHash(server, { includeTerminal: false, restartPolicy: "no" }),
@@ -328,9 +313,6 @@ export async function ensureDockerContainer(
       return;
     }
     networkingConfig = minecraftContainerNetworkingConfig(existing) ?? networkingConfig;
-    // Removal is forced, which kills a live Minecraft process without its world save. A container
-    // still running when its configuration went stale (a restart after a settings change) is
-    // stopped the ordinary way first, with the same grace period a stop request gets.
     if (existing.State?.Running) {
       logInfo(serverLogFields(server), "Stopping running Docker container before replacing its stale runtime configuration");
       await dockerRequest("POST", `/containers/${encodeURIComponent(dockerContainerName(server))}/stop${dockerStopQuery()}`, [204, 304], undefined, dockerStopRequestTimeoutMs());
@@ -429,10 +411,6 @@ export async function dockerStatusWithInspect(server: ManagedServer) {
 
   const details = await inspectDockerContainer(server);
   if (!details) {
-    // Docker answered, and it has no such container: the server is definitively not running. The two
-    // branches above genuinely cannot tell and leave `running` absent, which callers read as unknown.
-    // A managed container is only created on the first start, so a server that was just imported or
-    // created lands here, and reporting it as unknown blocked mod changes until someone started it.
     return {
       details: null as DockerContainerInspect | null,
       status: {
@@ -485,9 +463,6 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
   }
   try {
     if (action === "start") {
-      // Starting a server that is already running is a no-op for Docker (304). Reconciling a stale
-      // configuration here would turn it into a restart nobody asked for, so a live container is
-      // left alone and picks up its new configuration on the next stop and start.
       const existing = await inspectDockerContainer(server);
       if (existing?.State?.Running) {
         const refusal = containerOwnershipRefusal(server, existing.Config?.Labels, "control");
@@ -499,8 +474,6 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
       await ensureDockerContainer(server);
     } else {
       const existing = await inspectDockerContainer(server);
-      // No container means nothing is running: a server that was never started, or whose container
-      // was removed. The ownership check below read the missing labels as an unmanaged container.
       if (!existing) {
         const status = await dockerStatus(server);
         logInfo({ ...serverLogFields(server), action, durationMs: durationSince(startedAt), status: status.state }, "Runtime container is absent; nothing to stop");
@@ -511,9 +484,6 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
         throw new Error(refusal);
       }
     }
-    // `t` is sent explicitly so a container created before the stop timeout became part of the
-    // runtime configuration still gets the full grace period, and the socket read is widened to
-    // match because Docker holds the response until the container is actually down.
     const query = action === "start" ? "" : dockerStopQuery();
     const timeoutMs = action === "start" ? undefined : dockerStopRequestTimeoutMs();
     const requestAction = () => dockerRequest("POST", `/containers/${encodeURIComponent(dockerContainerName(server))}/${action}${query}`, [200, 204, 304], undefined, timeoutMs);
@@ -523,8 +493,6 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
       const failure = await requestAction().then(() => undefined, (error: unknown) => ({ error }));
       if (!failure) break;
       const { error } = failure;
-      // Docker accepts sysctls and ulimits at create time and only applies them when the container
-      // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
       const unsupportedHostTuning = hostTuning && isUnsupportedHostTuningError(error);
       if (action === "stop" || recoveries >= 2 || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
       if (unsupportedHostTuning) hostTuning = false;
@@ -540,8 +508,6 @@ export async function dockerAction(server: ManagedServer, action: "start" | "sto
       await ensureDockerContainer(server, networkingConfig, null, { hostTuning });
     }
     if (action === "start" || action === "restart") {
-      // Two short checks catch rapid startup exits (bad JVM flags, missing jar) in ~250ms while
-      // cutting healthy start response latency from 1.5s to 0.5s.
       let status = await dockerStatus(server);
       for (const delayMs of [250, 250]) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));

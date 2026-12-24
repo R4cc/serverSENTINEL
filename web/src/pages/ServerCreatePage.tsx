@@ -50,7 +50,6 @@ export function ManagedServerForm({
   totalMemory?: number;
   provisioning?: boolean;
   disabledReason?: string;
-  /** Blocks only the final Create server action, so every step can still be reviewed. */
   createDisabledReason?: string;
   onRefreshNodes?: () => Promise<void> | void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -60,8 +59,6 @@ export function ManagedServerForm({
   const [selectedNodeId, setSelectedNodeId] = useState("");
   const nodePickedByUserRef = useRef(false);
   const [displayName, setDisplayName] = useState("");
-  // A field nobody has typed in yet is not wrong; it is only reported once it has been left or
-  // the visitor tries to continue past it.
   const [displayNameTouched, setDisplayNameTouched] = useState(false);
   const displayNameInputRef = useRef<HTMLInputElement>(null);
   const wizardCardRef = useRef<HTMLElement>(null);
@@ -108,8 +105,6 @@ export function ManagedServerForm({
   const javaArgsError = validateJavaArgs(javaArgs);
   const identityReady = !displayNameError;
   const displayNameErrorVisible = Boolean(displayNameError) && (displayNameTouched || displayName !== "");
-  // An empty name does not disable Next: pressing it says what is missing instead of leaving a
-  // greyed-out button whose reason only shows in a tooltip.
   const nextDisabled = provisioning || placementBlocked;
   const minecraftOptions = useMemo(
     () => runtimeMinecraftOptions(runtimeMinecraftVersions, showSnapshots),
@@ -124,7 +119,6 @@ export function ManagedServerForm({
     return showSnapshots ? source : source.filter((version) => version.stable !== false);
   }, [compatibleRuntimeVersions, runtimeType, showSnapshots]);
   const recommendedRuntime = runtimeOptions.find((version) => version.recommended) || runtimeOptions.find((version) => version.stable !== false) || runtimeOptions[0];
-  // 21 stands in until a version is picked; it is what every current release resolves to.
   const summaryJavaVersion = Number(dockerImage.match(/:(\d+)/)?.[1]) || (javaMajorVersionForMinecraft(minecraftVersion) ?? 21);
   const runtimeCompatible = runtimeDefinition.managedProvisioning
     && !minecraftVersionsLoading
@@ -168,8 +162,6 @@ export function ManagedServerForm({
                 : dockerContainerError || serverJarError || javaArgsError || "";
   const dockerPorts = wizardDockerPorts(serverPort, additionalPortBindings);
 
-  // The preferred node seeds the choice (also when it becomes usable after another node was
-  // pre-selected), but never overrides a node the user picked.
   useEffect(() => {
     const selectionUsable = Boolean(selectedNodeId) && usableNodes.some((node) => node.id === selectedNodeId);
     if (selectionUsable && nodePickedByUserRef.current) return;
@@ -311,8 +303,6 @@ export function ManagedServerForm({
   }
 
   function submitWizard(event: FormEvent<HTMLFormElement>) {
-    // Enter in a field submits the form from any step. Before the review it moves forward one
-    // step, the same as the Next button, so a server is never created without being reviewed.
     if (activeWizardStep !== 4) {
       event.preventDefault();
       if (activeWizardStep === 1) continueFromPlacement();
@@ -504,9 +494,6 @@ export function ManagedServerForm({
             onEditStep={setActiveWizardStep}
           />
         )}
-        {/* Each step's actions are keyed apart. Reusing one element for step 3's Next and step 4's
-            Create server turned it into a submit button during its own click, so the browser
-            submitted the form and the review step was skipped. */}
         <div className="modInstallFooter createWizardFooter" key={`footer-${activeWizardStep}`}>
           {activeWizardStep === 1 ? (
             <>
@@ -1175,8 +1162,6 @@ function AdditionalPortBindingsPanel({
             </div>
             {bindings.map((binding) => (
               <div className="additionalPortRow" key={binding.id}>
-                {/* Each control carries its own label: the column header names them on wide screens and
-                    disappears once the row stacks, where the label becomes visible instead. */}
                 <label className="additionalPortField">
                   <span className="additionalPortFieldLabel">Container port</span>
                   <input

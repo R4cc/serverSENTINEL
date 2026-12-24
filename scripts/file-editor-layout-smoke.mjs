@@ -18,7 +18,6 @@ try {
     const file = page.getByRole('rowheader', { name: 'server.properties', exact: true });
     await file.waitFor();
     for (let opening = 0; opening < 2; opening++) {
-      // Observe before opening: waiting for the editor to settle hides this regression.
       await page.evaluate(() => {
         window.editorLayoutSamples = [];
         const start = performance.now();

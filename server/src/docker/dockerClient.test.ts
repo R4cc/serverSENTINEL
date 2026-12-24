@@ -121,7 +121,6 @@ describe("Docker client helpers", () => {
     expect(requestMock).not.toHaveBeenCalled();
   });
 
-  // `tail=` bounds the number of log lines, not their length, so the response itself needs a ceiling.
   it("stops buffering a Docker response that exceeds its byte limit", async () => {
     const destroyed: string[] = [];
     const fakeRequest = { on: vi.fn(), end: vi.fn(), write: vi.fn(), destroy: vi.fn(() => destroyed.push("request")) } as any;

@@ -364,7 +364,6 @@ describe("auth demo login", () => {
 
 describe("user management privilege boundaries", () => {
   function managementContext() {
-    // The real permission builder, so a requested role or permission list is what gets stored.
     const context = { ...authContext(false), buildUserPermissions };
     const stored = (id: string, permissions: readonly string[]): StoredUser => ({
       id, username: id, passwordHash: `${id}-hash`, salt: "salt",

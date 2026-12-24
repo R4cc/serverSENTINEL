@@ -60,10 +60,6 @@ export function sameOriginFailure(request: OriginRequest, trustProxy: boolean, r
   }
 
   if (actualOrigin === originOf(protocol, host)) return undefined;
-  // A host-preserving TLS terminator (including a default Cloudflare Tunnel
-  // route) receives HTTPS from the browser and connects to this listener over
-  // HTTP. The raw Host header still provides a trustworthy same-origin match,
-  // so forwarded headers are not needed for CSRF validation in this topology.
   if (!trustProxy && protocol === "http" && actualOrigin === originOf("https", host)) {
     return undefined;
   }

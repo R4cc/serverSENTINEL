@@ -59,12 +59,10 @@ describe("planVersionSwitchContent", () => {
     expect(byProject.sodium).toMatchObject({ action: "update", targetVersion: "2.0.0", targetFilename: "sodium-2.0.0.jar", displayName: "Sodium" });
     expect(byProject.lithium).toMatchObject({ action: "disable", displayName: "Lithium" });
     expect(byProject.lithium.reason).toContain("No Fabric version for Minecraft 1.21.4");
-    // Disabled mods lead, so the overview opens on what needs attention.
     expect(plan[0].projectId).toBe("lithium");
   });
 
   it("searches the installed version's channel when it is wider than the stored preference", async () => {
-    // A project that publishes only betas, installed as a beta while the preference defaulted to release.
     const beta = { ...version("voicechat", "2.6.27"), version_type: "beta" };
     const channels: string[] = [];
     const installed = mod("voicechat", { metadata: { ...mod("voicechat").metadata!, versionType: "beta" } });

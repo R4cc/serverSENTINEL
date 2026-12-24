@@ -108,7 +108,6 @@ export function FilesPage({
   const draggedFilePathRef = useRef("");
   const dialogTriggerRef = useRef<HTMLElement | null>(null);
   const previousDialogOpenRef = useRef(false);
-  // Opening a folder from the keyboard unmounts the focused row; land on the new listing instead of <body>.
   const focusListingAfterNavigationRef = useRef(false);
   const [fileContextMenu, setFileContextMenu] = useState<FileContextMenuState | null>(null);
   const [draggedFilePath, setDraggedFilePath] = useState("");
@@ -125,7 +124,6 @@ export function FilesPage({
   const emptyFolderVisible = filesLoaded && !filesError && sortedFileEntries.length === 0;
   const renderedFileRowCount = (initialFilesLoading ? 8 : sortedFileEntries.length + (emptyFolderVisible ? 1 : 0)) + 1;
 
-  // The phone layout's select-all box, like the column heading's one, shows a partial selection.
   useEffect(() => {
     if (phoneSelectAllRef.current) phoneSelectAllRef.current.indeterminate = selectedEntries.length > 0 && !allFilesSelected;
   });
@@ -273,8 +271,6 @@ export function FilesPage({
   }
 
   const secondarySelectionActions: ActionMenuItem[] = [];
-  // Three greyed-out extract items said one thing three times; when extraction is unavailable it is
-  // one item, and the menu's note says why.
   if (selectedZipEntry && !canExtractSelectedZip) {
     secondarySelectionActions.push({ id: "extract-unavailable", label: "Extract…", icon: <AppIcon name="extract" />, onSelect: () => undefined, disabled: true, title: "ZIP extraction is unavailable" });
   } else if (selectedZipEntry) {
@@ -340,7 +336,6 @@ export function FilesPage({
     separatorBefore: index === 0 && selectionContextActions.length > 0
   }));
 
-  // A menu of greyed-out items otherwise gives no reason; the tooltips that carry it never show on touch.
   function unavailableNote(items: ActionMenuItem[]) {
     if (!items.some((item) => item.disabled)) return undefined;
     if (fileActionBlockedReason) return fileActionBlockedReason;
@@ -472,10 +467,6 @@ export function FilesPage({
               <SearchField label="File filter" placeholder="Filter this folder…" value={fileSearch} onChange={actions.changeFileSearch} />
             </div>
             <div className="selectionActionBar" role="group" aria-label="File selection actions">
-              {/* One place reports what the list holds: the selection while there is one, otherwise the
-                  folder's item count. It shares the filter's row, so it costs the list no height of its
-                  own. On a phone, where that row is too narrow, it takes the place of the column
-                  headings instead, bringing the select-all box and the one sortable column with it. */}
               <label className="filePhoneSelectAll" aria-label={allFilesSelected ? "Clear visible selection" : "Select all visible files"}>
                 <input
                   ref={phoneSelectAllRef}
@@ -592,8 +583,6 @@ export function FilesPage({
               </div>
             )}
             {sortedFileEntries.map((entry) => {
-              // Set membership, not a scan of the selection: selecting everything in a large folder
-              // otherwise made drawing the table quadratic in the number of rows.
               const selected = selectedFilePathSet.has(entry.path);
               const focusable = focusedFilePath === entry.path || (!focusedFilePath && firstEntryPath === entry.path);
               return (
@@ -656,7 +645,6 @@ export function FilesPage({
               <div><dt>Modified</dt><dd>{dateTimeFormatter.format(new Date(selectedEntry.modifiedAt))}</dd></div>
               {selectedEntry.permissions && <div><dt>Permissions</dt><dd>{selectedEntry.permissions}</dd></div>}
               {selectedEntry.owner && <div><dt>Owner</dt><dd>{selectedEntry.owner}</dd></div>}
-              {/* "OK" is every ordinary file; the row is only worth a line when something is off. */}
               {fileStatusLabel(selectedEntry) !== "OK" && <div><dt>Status</dt><dd>{fileStatusLabel(selectedEntry)}</dd></div>}
             </dl>
             {selectedEntry.type === "file" && <section className="filePreviewPanel">
@@ -765,7 +753,6 @@ export function FilesPage({
   );
 }
 
-/** A folder for a sentence: "the server root" rather than a bare "/" before a full stop. */
 function folderName(path: string) {
   return path === "/" ? "the server root" : <code>{path}</code>;
 }
@@ -785,10 +772,6 @@ type FileTableRowCallbacks = {
   setButtonRef: (path: string, node: HTMLButtonElement | null) => void;
 };
 
-/**
- * Memoized row so selecting a file, loading its preview, or updating drag targets in a large
- * folder only re-renders the rows whose own state actually changed.
- */
 const FileTableRow = memo(function FileTableRow({
   entry,
   selected,
@@ -870,7 +853,6 @@ function itemCount(count: number) {
   return `${count} ${count === 1 ? "item" : "items"}`;
 }
 
-/** The services answer an unsupported or binary file with the heading's own words, so those get a reason instead. */
 function previewUnavailableMessage(message?: string) {
   return message && message !== "Preview unavailable" ? message : "Only text files can be previewed here.";
 }
@@ -907,7 +889,6 @@ export function FileActionModal({
   onSubmit
 }: {
   dialog: FileActionDialog;
-  /** The folder a new folder is created in. */
   location?: string;
   busy: boolean;
   onValueChange: (value: string) => void;
@@ -935,9 +916,6 @@ export function FileActionModal({
   const nameInputRef = useRef<HTMLInputElement>(null);
   const namedEntryType = dialog.kind === "rename" || dialog.kind === "duplicate" ? dialog.entry.type : null;
 
-  // Runs when the dialog opens, after it has focused the field. Selecting the name up to its
-  // extension is what a desktop file manager does, since a rename most often keeps the extension.
-  // Later keystrokes change only the value, so they never reselect it.
   useEffect(() => {
     const input = nameInputRef.current;
     if (!input || !namedEntryType) return;
@@ -948,8 +926,6 @@ export function FileActionModal({
   const error = dialog.error;
   const namedEntryFolder = dialog.kind === "rename" || dialog.kind === "duplicate" ? parentPath(dialog.entry.path) || "/" : "";
 
-  // A name is checked when the dialog is submitted, as every form dialog here does, and the field
-  // takes focus back so the message and the fix are in the same place.
   useEffect(() => {
     if (error && dialog.kind !== "delete") nameInputRef.current?.focus();
   }, [error, dialog.kind]);

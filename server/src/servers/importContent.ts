@@ -10,13 +10,6 @@ import type { ContentRestoreReport } from "../importExport.js";
 import type { InstalledModMetadata, ManagedServer, ModPreference, ModrinthProject, ModrinthVersion } from "../types.js";
 import type { NodeRuntime } from "../nodes/types.js";
 
-/**
- * Re-downloads the content a lockfile describes.
- *
- * Modrinth versions can be deleted long after an export was taken, so every jar is reported
- * individually and a missing one never aborts the import: the operator gets a named list of what did
- * not come back rather than a server that silently starts without half its mods.
- */
 export async function restoreLockfileContent(
   runtime: NodeRuntime,
   server: ManagedServer,
@@ -45,12 +38,9 @@ export async function restoreLockfileContent(
     try {
       projects = await fetchProjects([...projectIds]);
     } catch {
-      // Side metadata only; a missing project entry never blocks the jar itself.
     }
   }
 
-  // Group entries by base target filename so distinct mods download and upload in bounded parallel
-  // while any entries targeting the same filename stay serialized against each other.
   type IndexedLockfileEntry = { index: number; entry: ExportLockfileEntry };
   const groups = new Map<string, IndexedLockfileEntry[]>();
   for (let index = 0; index < lockfile.length; index += 1) {
@@ -75,8 +65,6 @@ export async function restoreLockfileContent(
     }
     try {
       const content = await downloadModrinthJar(file);
-      // The lockfile records the exported filename, including a .disabled suffix, so a mod that was
-      // switched off before the export comes back switched off.
       const targetFilename = entry.enabled ? entry.filename : entry.filename.replace(/\.disabled$/, "");
       await uploadManagedContentBuffer(runtime, server, targetFilename, content);
       if (!entry.enabled) await runtime.toggleMod(server, targetFilename, false);

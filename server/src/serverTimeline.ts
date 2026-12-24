@@ -12,10 +12,6 @@ import type {
   ServerTimelineScheduleMarker
 } from "./types.js";
 
-// The collector targets five-second samples, but remote node calls can occasionally
-// arrive late without the underlying stats becoming unavailable. Only break the
-// chart after six missed collection intervals so normal transport jitter does not
-// turn otherwise continuous resource series into a dotted-looking line.
 const gapThresholdMs = 30_000;
 
 function playerKey(value: string) {
@@ -71,9 +67,6 @@ export function timelinePlayerActivity(input: {
     open.delete(key);
   };
 
-  // Nobody can have been online before the server last came up, so a session with an
-  // unknown start is bounded by the newest start event rather than by the raw history
-  // window.
   let historyBoundary = input.contextFrom;
 
   const events: ServerTimelineEvent[] = [];
@@ -197,15 +190,6 @@ type NetworkRates = { rx: number | null; tx: number | null };
 
 const unknownNetworkRates: NetworkRates = { rx: null, tx: null };
 
-/**
- * Milliseconds between two network counter readings, measured on the clock that took them.
- *
- * `readAt` is stamped when the container stats were actually read; `sampledAt` is stamped when the
- * panel filed the sample. For a local container those coincide, but a remote node serves stats from
- * a cached observation, so several collections can share one stats read and a counter delta does
- * not cover the interval between collections. Dividing by the collection interval reported a rate
- * of zero for the repeated read and roughly double the true rate for the one that followed it.
- */
 function readingIntervalMs(sample: ResourceStatsSample, baseline: ResourceStatsSample, current: number, previous: number) {
   if (!Number.isFinite(current) || !Number.isFinite(previous)) return sample.sampledAt - baseline.sampledAt;
   return current - previous;
@@ -213,8 +197,6 @@ function readingIntervalMs(sample: ResourceStatsSample, baseline: ResourceStatsS
 
 function networkRates(sample: ResourceStatsSample, baseline: ResourceStatsSample | undefined, held: NetworkRates, elapsedMs: number): NetworkRates {
   if (!baseline || sample.sampledAt - baseline.sampledAt > gapThresholdMs) return unknownNetworkRates;
-  // The counters were never re-read, so they cannot have advanced. Holding the last measured rate
-  // keeps the series continuous instead of claiming the server went quiet.
   if (elapsedMs === 0) return held;
   if (elapsedMs < 0) return unknownNetworkRates;
   return {
@@ -285,8 +267,6 @@ function aggregate(points: ServerTimelineResourcePoint[], maxPoints: number) {
     let incTx = false;
     let containsGap = false;
     let lastPlayersOnline: number | null = null;
-    // Direct scalar accumulation avoids per-bucket arrays and dynamic property lookups while
-    // keeping missing readings blank for the whole bucket.
     const end = Math.min(points.length, index + bucketSize);
     for (let cursor = index; cursor < end; cursor += 1) {
       const item = points[cursor];
@@ -345,9 +325,6 @@ export function timelineResourcePoints(samples: ResourceStatsSample[], from: num
     }
   }
   let cachedPlayersOnline: number | null = null;
-  // The last sample whose counters came from a distinct stats read, plus the rate it produced.
-  // Rates are measured against that reading rather than the previous sample so a repeated remote
-  // observation neither reports a false zero nor doubles the rate of the collection after it.
   let networkBaseline: ResourceStatsSample | undefined;
   let baselineReadAt = NaN;
   let heldNetworkRates = unknownNetworkRates;
@@ -422,13 +399,6 @@ function runStatus(status: string): ServerTimelineScheduleMarker["status"] {
   return "unknown";
 }
 
-/**
- * Schedule annotations for a timeline window.
- *
- * Only runs that already started are projected. The viewport is clamped to the present, so a
- * window that contains a future cron occurrence cannot be requested; the Schedules panel is where
- * upcoming runs are listed.
- */
 export function timelineScheduleMarkers(input: {
   runs: ScheduledRun[];
   activeRuns: ScheduledActiveRun[];
@@ -457,8 +427,6 @@ export function timelineScheduleMarkers(input: {
   }
   for (const run of input.activeRuns) {
     const occurredAt = Date.parse(run.startedAt);
-    // Active runs are open intervals. Keep them in every window they overlap,
-    // including when they began before the current viewport.
     if (!Number.isFinite(occurredAt) || occurredAt > input.to || now < input.from) continue;
     if (!add({ id: `active:${run.id}`, scheduleId: run.scheduleId, scheduleName: run.scheduleName, occurredAt, kind: "active", status: "running", runId: run.id, message: run.message })) break;
   }

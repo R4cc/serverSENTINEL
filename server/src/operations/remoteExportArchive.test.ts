@@ -57,9 +57,6 @@ describe("remote export archive", () => {
     expect(progress).toEqual(["Checking remote export support"]);
   });
 
-  // A node running an older agent rejects the manifest schema outright, and a node configured with a
-  // lower size or file limit than the panel rejects a selection the panel considers legal. Both used
-  // to end the whole export instead of letting the panel build the archive itself.
   it("falls back to the panel archive when the node refuses the transfer", async () => {
     const streamRemoteExportArchive = await loadStreamRemoteExportArchive();
     const refusal = new Error("Unsupported export manifest");

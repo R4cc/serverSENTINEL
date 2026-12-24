@@ -32,11 +32,6 @@ export function errorStatusCode(error: unknown, reply?: FastifyReply, expectedUs
   return expectedUserError ? 400 : 500;
 }
 
-/**
- * Marks an error built deliberately by `httpError`, whose message and code are written for clients.
- * Generic 5xx masking exists for unexpected failures; it also hid the recovery guidance a module
- * returns with its intentional 503s ("switch it off and on again"), down to a bare INTERNAL_ERROR.
- */
 const intentionalHttpError = Symbol("intentionalHttpError");
 
 export function publicApiError(error: unknown, statusCode: number): PublicApiError {
@@ -120,13 +115,6 @@ function redactPublicDetails(details: Record<string, unknown>): Record<string, u
   }));
 }
 
-/**
- * Builds an error carrying the HTTP status and the public error code.
- *
- * Prefer this over hand-rolling `new Error(...)` with a `statusCode` cast: when a throw site omits
- * `code`, `stableErrorCode` has to fall back to matching the error message, so rewording a message
- * silently changes the public API contract.
- */
 export function httpError(statusCode: number, message: string, options: { code?: string; details?: unknown } = {}): HttpError {
   const error = new Error(message) as HttpError & { [intentionalHttpError]?: boolean };
   error[intentionalHttpError] = true;
@@ -136,7 +124,6 @@ export function httpError(statusCode: number, message: string, options: { code?:
   return error;
 }
 
-/** `httpError` for the common case where the result is thrown immediately. */
 export function throwHttp(statusCode: number, message: string, options: { code?: string; details?: unknown } = {}): never {
   throw httpError(statusCode, message, options);
 }
@@ -161,7 +148,6 @@ export function conflict(message: string, options: { code?: string; details?: un
   throwHttp(409, message, { code: "CONFLICT", ...options });
 }
 
-/** Throws a 409 conflict for a long-running operation that is already active. */
 export function operationInProgress(message: string, code: string): never {
   throwHttp(409, message, { code });
 }

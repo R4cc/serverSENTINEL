@@ -65,10 +65,6 @@ export class SettingsRepository {
     }
   }
 
-  /**
-   * Both halves move together: MaxMind's download endpoint authenticates with the pair, so half of
-   * one and half of another would only produce a rejected download with no obvious cause.
-   */
   setMaxmindCredentials(accountId: string, licenseKey: string) {
     const account = accountId.trim();
     const license = licenseKey.trim();

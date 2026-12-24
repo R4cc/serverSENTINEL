@@ -31,11 +31,6 @@ function assertPathInside(root: string, target: string, message: string) {
   }
 }
 
-/**
- * A node flattens filesystem errors onto the wire as `command_failed` and keeps only the message, so
- * the panel cannot read `ENOENT` off an error a node raised. Callers that tolerate a missing path
- * match these instead of the prose, which keeps the two ends from drifting apart.
- */
 export const missingPathMessage = "Path does not exist inside the managed server directory";
 export const missingParentMessage = "Parent directory does not exist inside the managed server directory";
 export const inaccessibleServerRootMessage = "Managed server root directory is not accessible";
@@ -63,7 +58,6 @@ export function compareNames(left: string, right: string) {
   return nameCollator.compare(left, right);
 }
 
-/** Runs `work` over every item, at most `limit` at a time. A failing item never stops the others. */
 export async function forEachSettled<T>(items: readonly T[], limit: number, work: (item: T) => Promise<unknown>) {
   await mapWithConcurrency(items, limit, async (item) => {
     try {
@@ -74,12 +68,6 @@ export async function forEachSettled<T>(items: readonly T[], limit: number, work
   });
 }
 
-/**
- * Runs `worker` over `items` with at most `concurrency` in-flight promises.
- * On the first rejection, no further items are started; all already in-flight
- * calls settle before the first error is rethrown, so no background work outlives
- * the returned promise.
- */
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,
@@ -181,10 +169,6 @@ export async function validateExistingResolvedInsideServer(server: ServerPathSco
   return target;
 }
 
-/**
- * Toggling `example.jar` to `example.jar.disabled` used a plain rename, which silently replaces a
- * different JAR already sitting at the destination. Refuse instead of destroying it.
- */
 export async function renameContentFileWithoutOverwrite(source: string, target: string) {
   const existing = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
@@ -206,7 +190,6 @@ export async function ensureWritableResolvedInsideServer(server: ServerPathScope
   return ensureWritableTargetInsideServer(server, target);
 }
 
-/** Publishes runtime bytes by replacement, without following symlinks or overwriting a linked inode. */
 export async function writeContainedFile(server: ServerPathScope, userPath: string, content: string | Buffer) {
   const target = await ensureWritableInsideServer(server, userPath);
   const current = await lstat(target).catch((error: NodeJS.ErrnoException) => {
@@ -231,25 +214,11 @@ export async function writeContainedFile(server: ServerPathScope, userPath: stri
   }
 }
 
-/**
- * Containment validation and the filesystem call that follows are two separate resolutions of the same
- * pathname, and a managed workload has write access inside its own server root. Between the two it can
- * replace the final component with a symlink, so the panel validates one inode and reads another.
- *
- * These helpers close that window by resolving the path exactly once: open the file, then answer every
- * later question (size, type, contents) from the resulting handle. `O_NOFOLLOW` additionally refuses a
- * final-component symlink outright; it is POSIX-only, and the panel image is Linux, so on Windows the
- * single-resolution property still holds while the explicit refusal does not.
- *
- * An ancestor *directory* swapped between validation and open is not covered — that needs per-component
- * `openat`, which Node does not expose. `validateExistingInsideServer` still realpath-checks ancestors,
- * so this narrows the window to a directory rename racing a single open.
- */
+/** The workload can swap a path for a symlink between check and use, so open without following links. */
 const openNoFollowSupported = typeof fsConstants.O_NOFOLLOW === "number";
 
 function noFollowReadFlags() {
-  // A workload can replace a log or configuration file with a FIFO. Opening it must not
-  // occupy a worker indefinitely before the caller gets a chance to reject its type.
+  // The path may be a FIFO; opening it must not block.
   return fsConstants.O_RDONLY | (openNoFollowSupported ? fsConstants.O_NOFOLLOW : 0) | (fsConstants.O_NONBLOCK ?? 0);
 }
 
@@ -257,27 +226,20 @@ function symlinkRefusal(): never {
   throw pathSafetyError("Refusing to read through a symbolic link inside the managed server directory", "ELOOP");
 }
 
-/**
- * The opened inode is not a regular file. Either the path was swapped for a directory or device node
- * after validation, or the caller was handed something it should not read in the first place.
- */
 function notRegularFileRefusal(): never {
   throw pathSafetyError("Path inside the managed server directory is not a regular file", "EINVAL");
 }
 
-/** Opens a validated path without following a final-component symlink. Caller must close the handle. */
 export async function openContainedFile(target: string): Promise<FileHandle> {
   try {
     return await open(target, noFollowReadFlags());
   } catch (error) {
-    // Linux reports ELOOP for O_NOFOLLOW on a symlink; some filesystems report EMLINK.
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "EMLINK") symlinkRefusal();
     throw error;
   }
 }
 
-/** Reads a validated path in one resolution, enforcing `maxBytes` against the opened inode's own size. */
 export async function readContainedFile(target: string, maxBytes?: number): Promise<Buffer> {
   const handle = await openContainedFile(target);
   try {
@@ -309,10 +271,6 @@ export async function readContainedFile(target: string, maxBytes?: number): Prom
   }
 }
 
-/**
- * Opens a validated path for streaming and reports the size of the inode actually opened, so callers
- * enforce download limits against the bytes they are about to send rather than a prior `stat`.
- */
 export async function openContainedReadStream(target: string): Promise<{ stream: Readable; size: number; mtime: Date }> {
   const handle = await openContainedFile(target);
   let stats: Stats;
@@ -323,8 +281,6 @@ export async function openContainedReadStream(target: string): Promise<{ stream:
     await handle.close();
     throw error;
   }
-  // The stream owns the handle and closes it when it ends or is destroyed, so the descriptor is never
-  // reopened by name and never double-closed. A growing log must not exceed the announced size.
   const stream = handle.createReadStream({
     highWaterMark: bulkStreamHighWaterMark,
     ...(stats.size > 0 ? { start: 0, end: stats.size - 1 } : {})

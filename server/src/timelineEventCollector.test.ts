@@ -170,7 +170,6 @@ describe("TimelineEventCollector", () => {
     expect(appendMany).toHaveBeenCalledTimes(1);
     expect(firstObserver).toHaveBeenCalledTimes(1);
 
-    // Identical poll skips reparsing and SQLite writes.
     await collector.collectAll();
     expect(parseLine).toHaveBeenCalledTimes(initialParses);
     expect(appendMany).toHaveBeenCalledTimes(1);
@@ -180,7 +179,6 @@ describe("TimelineEventCollector", () => {
     await collector.collectAll();
     expect(secondObserver).toHaveBeenCalledTimes(1);
 
-    // New log output triggers a fresh parse.
     currentText = "Alex joined\nSteve joined\n";
     await collector.collectAll();
     expect(parseLine.mock.calls.length).toBeGreaterThan(initialParses);

@@ -2,10 +2,6 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness, waitForAppShell } from "./lib/demo-harness.mjs";
 
-// The create-server wizard: it must never submit before its review step, must not report a field
-// as wrong before anyone has typed in it, and must line up with the page around it. Demo mode
-// lets every step be walked while the final Create server stays withheld.
-
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-create-wizard-" });
 const browser = await launchBrowser(chromium);
 
@@ -16,8 +12,6 @@ async function openWizard(viewport, colorScheme) {
   await page.addInitScript((theme) => {
     localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "create", savedAt: Date.now() }));
     localStorage.setItem("serversentinel-theme", theme);
-    // Enter in a field still fires the form's submit event, which the wizard turns into "next step".
-    // What must never happen before the review is a submission made by the Create server button.
     window.__createSubmits = 0;
     document.addEventListener("submit", (event) => {
       if (/Create server/.test(event.submitter?.textContent ?? "")) window.__createSubmits += 1;
@@ -36,7 +30,6 @@ async function walkToResources(page) {
   await page.locator("#create-display-name").fill("Smoke World");
   await page.locator("#create-display-name").press("Enter");
   await page.locator(".createWizardCard h3", { hasText: "Runtime" }).waitFor();
-  // The runtime step enables Next once its version lists have loaded.
   await page.getByRole("button", { name: "Next: Resources & network" }).click({ timeout: 15_000 });
   await page.locator(".createWizardCard h3", { hasText: "Resources & network" }).waitFor();
 }
@@ -45,7 +38,6 @@ try {
   {
     const { context, page } = await openWizard({ width: 1440, height: 900 }, "dark");
 
-    // An untouched form reports nothing; asking to continue does, and focuses the field.
     assert.equal(await page.locator("#create-display-name").getAttribute("aria-invalid"), "false");
     assert.equal(await page.locator("#create-display-name-error").count(), 0, "a blank form must not open with an error");
     await page.getByRole("button", { name: "Next: Runtime" }).click();
@@ -53,7 +45,6 @@ try {
     assert.equal(await stepHeading(page), "Placement & identity");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "create-display-name");
 
-    // The wizard sits flush with the page header instead of floating in a narrower column.
     const edges = await page.evaluate(() => {
       const card = document.querySelector(".createWizardCard").getBoundingClientRect();
       const title = document.querySelector(".workspaceHeader h2").getBoundingClientRect();
@@ -63,7 +54,6 @@ try {
     assert(Math.abs(edges.cardLeft - edges.titleLeft) <= 1, `wizard card should align with the title: ${JSON.stringify(edges)}`);
     assert(Math.abs(edges.cardRight - edges.cancelRight) <= 1, `wizard card should align with Cancel: ${JSON.stringify(edges)}`);
 
-    // Enter advances a step before the review; it never submits.
     await walkToResources(page);
     assert.equal(await submits(page), 0, "Enter before the review step must not create the server");
 
@@ -72,8 +62,6 @@ try {
     await page.locator("#create-server-port").press("Enter");
     assert.equal(await stepHeading(page), "Resources & network", "Enter must not skip incomplete resources");
 
-    // Step 3's Next and step 4's Create server are separate elements, so the click that opens the
-    // review cannot also submit the form.
     await page.getByRole("checkbox", { name: /accept the Minecraft EULA/i }).check();
     const nextToReview = await page.getByRole("button", { name: "Next: Review & create" }).elementHandle();
     await nextToReview.click();
@@ -86,7 +74,6 @@ try {
     assert.equal(await create.isDisabled(), true, "demo mode withholds the final create action");
     assert.match(await page.locator(".createServerBlocked").textContent(), /demo mode/i);
 
-    // Completed steps carry a visible check, and the last title stays beside its number.
     const stepper = await page.evaluate(() => {
       const steps = [...document.querySelectorAll(".createWizardStep")];
       const completed = steps.find((step) => step.classList.contains("completed")).querySelector(":scope > span");
@@ -101,7 +88,6 @@ try {
     assert.notEqual(stepper.checkColor, stepper.circleColor, `completed check must contrast with its circle: ${JSON.stringify(stepper)}`);
     assert(stepper.titleGap >= 0 && stepper.titleGap <= 16, `last step title should sit beside its number: ${JSON.stringify(stepper)}`);
 
-    // Review values wrap without stray divider lines or indents.
     const reviewIndents = await page.evaluate(() => [...document.querySelectorAll(".reviewSummaryItem")]
       .filter((item) => parseFloat(getComputedStyle(item).borderLeftWidth) > 0 || parseFloat(getComputedStyle(item).paddingLeft) > 0).length);
     assert.equal(reviewIndents, 0, "review items should not carry divider indents");

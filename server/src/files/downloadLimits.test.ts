@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The byte limit does not bound a download plan on its own: empty files cost no bytes but retain an
- * entry each, the finished plan sits in a global token map for five minutes, and a compromised node can
- * list a directory as its own child so the walk never terminates.
- */
-
 const permissionChecks = vi.hoisted(() => vi.fn(async () => ({ id: "user-1", username: "tester" })));
 
 vi.mock("../auth/sessionService.js", () => ({
@@ -45,7 +39,6 @@ function preparedDownload(entryCount: number) {
   };
 }
 
-/** A node that answers every directory listing with a single child directory, forever. */
 function cyclicRuntime() {
   return {
     isModsPath: () => false,
@@ -57,7 +50,6 @@ function cyclicRuntime() {
   } as never;
 }
 
-/** A node that answers with `width` empty files, then nothing below them. */
 function wideRuntime(width: number) {
   return {
     isModsPath: () => false,

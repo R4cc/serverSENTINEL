@@ -951,8 +951,6 @@ export function demoOverviewData(running: boolean, serverId = demoServerId): Ser
     .slice()
     .sort((left, right) => right.occurredAt - left.occurredAt)
     .map(({ occurredAt: _occurredAt, ...event }) => event);
-  // Uptime counts from the most recent start the demo's own timeline shows. Stamping the
-  // moment the demo loaded read "Uptime 0m" beside a "Server started" marker 30 minutes back.
   const latestStart = sessionEvents
     .filter((event) => event.eventType === "server_started" || event.eventType === "server_restarted")
     .reduce<number | undefined>((latest, event) => latest === undefined || event.occurredAt > latest ? event.occurredAt : latest, undefined);
@@ -1175,11 +1173,6 @@ export function modsForDemoFixture(fixture: ModsDemoFixtureName): InstalledMod[]
   return initialDemoMods.map(cloneMod);
 }
 
-/**
- * The browser-only demo server cannot reach Modrinth, so a version switch is simulated: every
- * fourth identified mod has no build for the target and unidentified jars cannot be checked, which
- * shows the disabled path next to ordinary updates.
- */
 export function demoVersionSwitchPlan(server: ManagedServer, mods: InstalledMod[], request: { minecraftVersion: string; runtimeVersion?: string }): VersionSwitchPlan {
   const profile = server.runtimeProfile;
   const target = request.minecraftVersion;
@@ -1231,7 +1224,6 @@ export function demoVersionSwitchResult(plan: VersionSwitchPlan): VersionSwitchR
   return { plan, outcomes, counts: versionSwitchOutcomeCounts(outcomes) };
 }
 
-/** The demo server's disk usage: a 7.4 GiB world on a 100 GiB disk with 8 GiB free. */
 export function demoStorageSummary(): ServerStorageSummary {
   return {
     worldSizeBytes: 7_566 * 1024 ** 2,

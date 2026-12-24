@@ -35,7 +35,6 @@ describe("map projection", () => {
   });
 
   it("scales an accuracy radius into the same frame", () => {
-    // A degree is 2 units wide at this size, and roughly 111 km at the equator.
     expect(Math.round(accuracyRadiusToMapUnits(111, 720))).toBe(2);
     expect(accuracyRadiusToMapUnits(0, 720)).toBe(0);
   });

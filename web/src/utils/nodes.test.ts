@@ -110,8 +110,6 @@ describe("node protocol requirement", () => {
     expect(nodeWarnings(outdated)).toContain("Update this node before managing its servers.");
   });
 
-  // Reads the shared constant rather than a literal: the panel accepts exactly this version, so a
-  // web copy that drifts would mark every healthy node as needing an update.
   it("accepts a node on the shared protocol version", () => {
     expect(isNodeRuntimeUsable(node({ protocolVersion: NODE_PROTOCOL_VERSION, dockerStatus: "available" }))).toBe(true);
   });

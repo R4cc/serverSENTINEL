@@ -50,11 +50,6 @@ export type Permission =
   | "users.view"
   | "users.manage";
 
-/**
- * The authorization contract. Panel and web both derive their permission logic
- * from these tables, so a permission added here reaches every consumer at once.
- * `ALL_PERMISSIONS` also fixes the canonical sort order used when normalizing.
- */
 export const ALL_PERMISSIONS = [
   "servers.view",
   "servers.control",
@@ -132,7 +127,6 @@ export const ROLE_PRESETS: Readonly<Record<Exclude<RolePreset, "custom">, readon
   admin: ALL_PERMISSIONS
 };
 
-/** Permissions that are implied by, and must be granted alongside, each key. */
 export const PERMISSION_DEPENDENCIES: Readonly<Record<Permission, readonly Permission[]>> = {
   "servers.view": [],
   "servers.control": ["servers.view"],
@@ -169,10 +163,7 @@ export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && permissionOrder.has(value as Permission);
 }
 
-/**
- * The dependency closure of a grant, in `ALL_PERMISSIONS` order. Panel and browser both compare
- * normalized lists element by element, so the ordering is part of the contract, not a nicety.
- */
+/** The order matters: both sides compare these lists element by element. */
 export function expandPermissions(permissions: readonly Permission[]): Permission[] {
   const expanded = new Set<Permission>();
   const visit = (permission: Permission) => {
@@ -184,11 +175,9 @@ export function expandPermissions(permissions: readonly Permission[]): Permissio
   return [...expanded].sort((left, right) => permissionOrder.get(left)! - permissionOrder.get(right)!);
 }
 
-/** `ROLE_PRESETS` is constant, so expand each preset once instead of on every comparison. */
 const expandedRolePresets = (["admin", "manager", "maintainer", "operator", "viewer"] as const)
   .map((preset) => [preset, expandPermissions(ROLE_PRESETS[preset])] as const);
 
-/** The preset a grant is exactly equivalent to, or "custom" when it matches none of them. */
 export function inferRolePreset(permissions: readonly Permission[]): RolePreset {
   const expanded = expandPermissions(permissions);
   for (const [preset, presetPermissions] of expandedRolePresets) {
@@ -342,16 +331,9 @@ export type SafeBatchUpdateResult = {
   counts: { requested: number; updated: number; skipped: number; failed: number };
 };
 
-/**
- * What switching a server to another Minecraft version does to one installed mod or plugin.
- * `keep`: the installed version already supports the target. `update`: a version for the target
- * replaces it. `install`: a newly required dependency is added. `disable`: nothing installable
- * exists for the target, so it is switched off. `unchanged`: already disabled and left alone.
- */
 export type VersionSwitchContentAction = "keep" | "update" | "install" | "disable" | "unchanged";
 
 export type VersionSwitchContentEntry = {
-  /** Installed filename; for `install` entries, the filename the dependency will get. */
   filename: string;
   displayName: string;
   iconUrl?: string;
@@ -363,7 +345,6 @@ export type VersionSwitchContentEntry = {
   targetVersionId?: string;
   targetFilename?: string;
   reason: string;
-  /** For `install` entries: the installed content that needs it. */
   requiredBy?: string[];
 };
 
@@ -376,7 +357,6 @@ export type VersionSwitchPlan = {
   direction: "upgrade" | "downgrade" | "same";
   contentKind: RuntimeContentKind;
   content: VersionSwitchContentEntry[];
-  /** Set when installed content is left untouched, for example with the module switched off. */
   contentSkippedReason?: string;
   counts: Record<VersionSwitchContentAction, number>;
   warnings: string[];
@@ -389,7 +369,6 @@ export type VersionSwitchOutcome = {
   displayName: string;
   plannedAction: VersionSwitchContentAction;
   status: VersionSwitchOutcomeStatus;
-  /** Filename after the switch, when it changed. */
   finalFilename?: string;
   version?: string;
   reason?: string;
@@ -403,7 +382,6 @@ export type VersionSwitchResult = {
 
 const versionSwitchActionOrder: Record<VersionSwitchContentAction, number> = { disable: 0, install: 1, update: 2, keep: 3, unchanged: 4 };
 
-/** Orders a plan for review: what needs attention first, then by name. */
 export function sortVersionSwitchContent<T extends Pick<VersionSwitchContentEntry, "action" | "displayName">>(entries: T[]) {
   return entries.sort((left, right) => versionSwitchActionOrder[left.action] - versionSwitchActionOrder[right.action]
     || left.displayName.localeCompare(right.displayName));
@@ -414,7 +392,6 @@ export function versionSwitchDirection(from: string, to: string): VersionSwitchP
   return comparison > 0 ? "upgrade" : comparison < 0 ? "downgrade" : "same";
 }
 
-/** Worlds only move forward between Minecraft versions; both directions call for a backup. */
 export function versionSwitchWorldWarning(direction: VersionSwitchPlan["direction"], from: string, to: string) {
   if (direction === "downgrade") return `Minecraft does not support opening a world in an older version. Back up the world first: loading it in ${to} can corrupt or lose data.`;
   if (direction === "upgrade") return `Once the world is opened in ${to} it cannot be opened in ${from} again. Back up the world first.`;
@@ -427,7 +404,6 @@ export function versionSwitchContentCounts(entries: readonly Pick<VersionSwitchC
   return counts;
 }
 
-/** The outcome each planned action reports when it goes as planned. */
 export const versionSwitchPlannedStatus: Readonly<Record<VersionSwitchContentAction, VersionSwitchOutcomeStatus>> = {
   keep: "kept", update: "updated", install: "installed", disable: "disabled", unchanged: "unchanged"
 };
@@ -438,10 +414,6 @@ export function versionSwitchOutcomeCounts(outcomes: readonly Pick<VersionSwitch
   return counts;
 }
 
-/**
- * Orders two Minecraft release identifiers numerically (`1.21.10` after `1.21.9`). Pre-release
- * suffixes sort before their release. Unparsable values compare as equal.
- */
 export function compareMinecraftVersions(left: string, right: string) {
   const parse = (value: string) => {
     const match = value.trim().match(/^(\d+)\.(\d+)(?:\.(\d+))?(.*)$/);
@@ -538,12 +510,6 @@ export type ServerJarProviderId = "mcjars" | "papermc";
 export type JavaMajorVersion = 17 | 21 | 25;
 export type RuntimeCompatibilityStatus = "compatible" | "unsupported" | "unknown";
 
-/**
- * The Java runtime a Minecraft release needs, or null when the string is not a release this panel
- * manages — unparsable, or older than 1.18. Both sides read this: the panel to resolve and reject
- * versions, the browser to preview the image a new server will get. Two copies used to disagree on
- * pre-release identifiers such as `1.21-pre1`.
- */
 export function javaMajorVersionForMinecraft(minecraftVersion: string): JavaMajorVersion | null {
   const trimmed = minecraftVersion.trim();
   const modern = trimmed.match(/^(\d+)\.(\d+)(?:\.(\d+))?(?:[-\w.]*)?$/);
@@ -557,7 +523,6 @@ export function javaMajorVersionForMinecraft(minecraftVersion: string): JavaMajo
   return minor >= 18 ? 17 : null;
 }
 
-/** The image a server runs on when nobody has pinned one. */
 export function defaultDockerImageForMinecraftVersion(minecraftVersion?: string) {
   return `eclipse-temurin:${javaMajorVersionForMinecraft(minecraftVersion ?? "") ?? 21}-jre`;
 }
@@ -580,11 +545,6 @@ export type ServerRuntimeProfile = {
   resolvedAt: string;
 };
 
-/**
- * The lifecycle actions a schedule step can perform. Additive by design: a panel that does not know
- * a procedure refuses the schedule rather than misreading it, and stored steps are JSON, so adding
- * one needs no migration.
- */
 export type ScheduleProcedure = "restart" | "stop" | "start";
 
 export type ScheduleStep =
@@ -671,12 +631,6 @@ export type NodeType = "local" | "remote";
 
 export type NodeStatus = "online" | "offline" | "unknown";
 
-/**
- * The panel-to-node wire protocol version. The panel refuses commands from a node
- * reporting anything else, and the web treats a mismatch as "node update required",
- * so both sides have to read the same constant or a version bump silently marks
- * every healthy node as unusable in the UI.
- */
 export const NODE_PROTOCOL_VERSION = "3.1";
 
 export type RestartPhase = "stopping" | "starting";
@@ -701,11 +655,6 @@ export type ManagedServerPort = {
   advanced: boolean;
 };
 
-/**
- * Node fields common to the panel's stored record and the API projection. The
- * panel adds its credential hashes on top (see ManagedNode in the server
- * package); PublicNode below is what clients actually receive.
- */
 export type ManagedNodeCore = {
   id: string;
   name: string;
@@ -727,37 +676,23 @@ export type ManagedNodeCore = {
   joinTokenExpiresAt?: string;
 };
 
-/** Where a node self-update stopped. `reconnect` is recorded by the panel, the rest by the node. */
 export type NodeUpdateFailureStage = "pull" | "create" | "start" | "verify" | "session" | "cleanup" | "reconnect";
 
-/**
- * The outcome of the last node update that did not finish. The node reports its own failures on the
- * next handshake; the panel records one itself when a node never reconnects with the updated agent.
- */
 export type NodeUpdateFailure = {
   at: string;
   stage: NodeUpdateFailureStage;
   message: string;
   image?: string;
-  /** Whether the node container that was running before the attempt is running again under its own name. */
   recovered?: boolean;
   containerName?: string;
 };
 
-/** A managed node exactly as the panel API serializes it. */
 export type PublicNode = ManagedNodeCore & {
   hasPendingJoinToken?: boolean;
-  /** Whether page-visit notifications should include available updates for this node. */
   updateNotificationsEnabled?: boolean;
-  /** Set while the last update attempt is unresolved; cleared on a successful update or by dismissal. */
   lastUpdateFailure?: NodeUpdateFailure;
 };
 
-/**
- * Server fields common to the panel's stored record and the API projection. The
- * panel adds node-local filesystem details on top (see ManagedServer in the
- * server package) which are deliberately withheld from clients.
- */
 export type ManagedServerCore = {
   id: string;
   nodeId: string;
@@ -793,13 +728,11 @@ export type ServerRuntimeIssue = {
   conflictingServerName: string;
 };
 
-/** A managed server exactly as the panel API serializes it. */
 export type PublicServer = ManagedServerCore & {
   directoryLabel: string;
   hasDockerContainer: boolean;
   nodeName?: string;
   resolvedVersions?: ResolvedServerVersions;
-  /** Configuration problems that must be fixed before this server can start. */
   runtimeIssues?: ServerRuntimeIssue[];
 };
 
@@ -850,30 +783,17 @@ export type ResolvedServerVersions = {
 
 export type ConsoleSource = "logs/latest.log" | "docker" | "operations" | "schedules";
 
-/**
- * A console line as the panel numbered it. Sequence numbers are assigned once, where the workload's
- * output enters the panel, so every viewer of a server sees the same line under the same number.
- * That is what lets a viewer resume with "everything after 4210" instead of comparing text against
- * the buffer it already holds.
- */
 export type ConsoleLine = {
   seq: number;
   text: string;
 };
 
-/**
- * Identifies one continuous run of a server's console buffer. Sequence numbers only mean anything
- * within an epoch: when the panel restarts, or a buffer is evicted and rebuilt, the new epoch tells
- * viewers their sequence numbers no longer refer to anything and the console has to be redrawn.
- */
 export type ConsoleEpoch = string;
 
 export type ConsoleBacklog = {
   epoch: ConsoleEpoch;
   lines: ConsoleLine[];
-  /** The sequence a viewer should ask for next. Holds even when `lines` is empty. */
   nextSeq: number;
-  /** Set when the requested sequence had already left the retained window, so lines were skipped. */
   truncated: boolean;
 };
 
@@ -939,8 +859,6 @@ export type ServerTimelineScheduleMarker = {
   scheduleId: string;
   scheduleName: string;
   occurredAt: number;
-  // The timeline viewport is clamped to the present, so every marker describes a run that already
-  // started. Runs that have not happened yet are listed on the Schedules panel instead.
   kind: "run" | "active";
   status: "success" | "failed" | "skipped" | "cancelled" | "running" | "unknown";
   runId?: string;
@@ -1030,21 +948,10 @@ export type PlayerSnapshot =
       message: string;
     };
 
-/**
- * Export/import contract.
- *
- * Schema 4 replaced the base64-in-JSON artifact with a ZIP that carries `manifest.json` beside the
- * real files. Schema 3 could only ever describe a handful of small configuration files, so there is
- * no upgrade path worth writing: a schema-3 artifact is rejected and has to be recreated.
- */
 export const EXPORT_SCHEMA_VERSION = 4;
 export const EXPORT_MANIFEST_ENTRY = "manifest.json";
 export const EXPORT_ARTIFACT_TYPE = "serversentinel.export";
 
-/**
- * What an operator can choose to take with them. `content` and `panelSettings` are not directories:
- * content resolves to the runtime's own mods/plugins folder, and panel settings are database rows.
- */
 export const EXPORT_CATEGORIES = [
   "serverConfig",
   "accessControl",
@@ -1057,11 +964,6 @@ export const EXPORT_CATEGORIES = [
 
 export type ExportCategory = typeof EXPORT_CATEGORIES[number];
 
-/**
- * Mods are the one category with a real size/robustness tradeoff, so it gets a strategy rather than
- * a plain checkbox. `lockfile` records the Modrinth version and re-downloads on import; `jars` ships
- * the bytes. Lockfile exports still fall back to shipping any jar that Modrinth cannot identify.
- */
 export type ExportContentStrategy = "lockfile" | "jars";
 
 export type ExportSelection = {
@@ -1081,7 +983,6 @@ export type ExportCategoryDescriptor = {
   key: ExportCategory;
   label: string;
   description: string;
-  /** Content and world are the two that can dominate an artifact's size. */
   sizable: boolean;
 };
 
@@ -1147,9 +1048,7 @@ export type ExportSizeServerEstimate = {
 export type ExportSizeEstimate = {
   servers: ExportSizeServerEstimate[];
   totalBytes: number;
-  /** Free space on the panel volume that holds export artifacts, when the platform reports it. */
   availableBytes?: number;
-  /** Opaque, short-lived handle that lets the matching export reuse this filesystem inventory. */
   inventoryId?: string;
 };
 
@@ -1160,7 +1059,6 @@ export type ExportLockfileEntry = {
   versionId: string;
   versionNumber: string;
   channel: string;
-  /** Present when known; import verifies the re-downloaded jar against it. */
   sha1?: string;
 };
 

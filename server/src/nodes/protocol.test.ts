@@ -151,8 +151,6 @@ describe("node protocol v3.1", () => {
   });
 });
 
-// A reconnect refresh asks for every server's log tail at once; the sum exceeded the control-frame
-// limit, the panel closed the session, and the reconnect asked for the same refresh again.
 describe("observation reply budget", () => {
   it("swaps the largest log and overview sections for retryable errors until the reply fits", () => {
     const tail = (bytes: number) => ({ text: "x".repeat(bytes), source: "logs/latest.log" as const, reset: true });

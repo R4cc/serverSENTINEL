@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
 
-// Guard first-load layout and lazy payloads with real production assets. Lighthouse
-// provides the score; these assertions catch the specific regressions behind it.
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-performance-" });
 function observeStartup({ theme, page }) {
   localStorage.setItem("serversentinel-theme", theme);
@@ -30,7 +28,6 @@ try {
     await page.locator(".modUpdatesListItem").first().waitFor();
     if (width > 980) await page.locator(".serverTimelinePlayerChart:not(.serverTimelinePlayerEmpty)").waitFor();
     await page.evaluate(() => document.fonts.ready);
-    // Allow async module bridges and chart sizing to commit, before idle prefetch.
     await page.waitForTimeout(1000);
     const cls = await page.evaluate(() => window.performanceShifts.reduce((total, value) => total + value, 0));
     assert(cls < 0.03, `${width}/${theme}: Overview shifted during startup (${cls})`);
@@ -42,8 +39,6 @@ try {
     console.log(`Performance smoke passed: ${width}px ${theme}, CLS ${cls.toFixed(4)}`);
     await context.close();
   }
-  // A cold Nodes restore must not mount below the application skeleton or load
-  // the event table. Delay the snapshot to expose that race.
   const context = await browser.newContext({ viewport: { width: 412, height: 940 }, reducedMotion: "reduce" });
   await signInThroughApi(context, harness.baseUrl);
   await context.addInitScript(observeStartup, { theme: "dark", page: "nodes" });

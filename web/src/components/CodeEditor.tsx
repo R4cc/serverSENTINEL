@@ -17,7 +17,6 @@ type CodeEditorProps = {
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
-  /** Where the caret is, for the editor's status line. */
   onCursorChange?: (cursor: EditorCursor) => void;
 };
 
@@ -62,7 +61,6 @@ const readOnlyBasicSetup = {
 
 const serverSentinelEditorTheme = EditorView.theme({
   "&": {
-    // The initial gutter uses estimated row heights until CodeMirror measures it.
     visibility: "hidden",
     height: "100%",
     minHeight: "0",
@@ -74,7 +72,6 @@ const serverSentinelEditorTheme = EditorView.theme({
   "&[data-file-code-editor-measured='true']": {
     visibility: "visible"
   },
-  // The frame around the editor shows focus (see `.fileCodeEditor` in files-console.css).
   "&.cm-focused": {
     outline: "none"
   },
@@ -102,8 +99,6 @@ const serverSentinelEditorTheme = EditorView.theme({
   ".cm-gutterElement": {
     lineHeight: "20px"
   },
-  // CodeMirror widens the column to fit the longest line number; this is only its floor, so a short
-  // file's gutter is as narrow as its digits.
   ".cm-lineNumbers .cm-gutterElement": {
     minWidth: "20px",
     padding: "0 var(--space-2) 0 var(--space-3)",
@@ -126,7 +121,6 @@ const serverSentinelEditorTheme = EditorView.theme({
   ".cm-foldGutter .cm-gutterElement": {
     cursor: "pointer"
   },
-  // aria-readonly lives on .cm-content, not on the editor root this theme is scoped to.
   "&:has(.cm-content[aria-readonly='true'])": {
     backgroundColor: "var(--surface-muted)",
     cursor: "text"
@@ -147,20 +141,12 @@ function revealMeasuredEditor(view: EditorView) {
   view.requestMeasure({
     read: () => null,
     write: () => {
-      // CodeMirror owns and replaces the class attribute when edit mode or the grammar changes.
-      // An independent marker keeps the already-measured editor visible across reconfiguration.
       view.dom.setAttribute("data-file-code-editor-measured", "true");
       view.focus();
     }
   });
 }
 
-/**
- * Grammars are the bulk of the editor bundle, and one file needs exactly one of them. Loading them
- * on demand keeps the JavaScript and Markdown parsers — by far the largest — out of the download
- * for the `.properties`, `.yml`, and `.json` files this panel actually opens most of the time.
- * The editor mounts immediately with plain text and gains highlighting when the grammar lands.
- */
 const languageLoaders: Record<Exclude<EditorLanguageKind, "plain">, () => Promise<Extension>> = {
   json: () => import("@codemirror/lang-json").then((module) => module.json()),
   yaml: () => import("@codemirror/lang-yaml").then((module) => module.yaml()),
@@ -173,7 +159,6 @@ const languageLoaders: Record<Exclude<EditorLanguageKind, "plain">, () => Promis
 
 const loadedLanguages = new Map<EditorLanguageKind, Extension>();
 
-/** Resolves synchronously once a grammar has been loaded, so reopening a file never flashes plain text. */
 export function loadEditorLanguage(kind: EditorLanguageKind) {
   if (kind === "plain") return undefined;
   const cached = loadedLanguages.get(kind);
@@ -184,11 +169,6 @@ export function loadEditorLanguage(kind: EditorLanguageKind) {
   });
 }
 
-/**
- * Holds the grammar for `path`, resolving to the cached one on the first render when it is already
- * in memory. A grammar that arrives after the file has changed again is discarded rather than
- * applied to the wrong document.
- */
 function useEditorLanguage(path: string): Extension {
   const kind = editorLanguageKind(path);
   const [language, setLanguage] = useState<Extension>(() => {

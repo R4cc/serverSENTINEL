@@ -9,7 +9,6 @@ import { Banner, Button, Spinner, StatusBadge } from "./UiPrimitives";
 export type ServerStripHealth = { tone: string; message: string } | null;
 export type ServerStripAlert = { title: string; message: string } | null;
 
-/** Null when the count is unknown, so the strip can drop the item entirely. */
 function playerCountLabel(snapshot: PlayerSnapshot | undefined) {
   if (!snapshot || snapshot.online === null) return null;
   return snapshot.maxPlayers ? `${snapshot.online} / ${snapshot.maxPlayers}` : String(snapshot.online);
@@ -70,8 +69,6 @@ export const ActiveServerStrip = memo(function ActiveServerStrip({
   const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
   const controlsId = useId();
   const userExpanded = expandedServerId === server.id;
-  // A running action or lifecycle transition holds the controls open; the toggle then has nothing to
-  // do, and the user's own choice is kept for when the action ends.
   const forcedOpen = Boolean(runtimeAction) || Boolean(status && ["starting", "stopping", "restarting"].includes(status.lifecycle.state));
   const controlsOpen = userExpanded || forcedOpen;
   return (

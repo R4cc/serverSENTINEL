@@ -47,7 +47,6 @@ type TimedCacheEntry<T> = {
 
 const projectCacheTtlMs = 60 * 60 * 1000;
 const projectVersionsCacheTtlMs = 5 * 60 * 1000;
-// A refresh after each mutation must not refetch the same catalog for every installed mod.
 const projectVersionsRefreshReuseMs = 60_000;
 const modrinthMetadataCacheMaxEntries = 500;
 const modrinthProjectVersionsCacheMaxEntries = 150;
@@ -60,10 +59,6 @@ const projectVersionsCache = new Map<string, TimedCacheEntry<ModrinthVersion[]>>
 const projectVersionsRequestCache = new Map<string, Promise<ModrinthVersion[]>>();
 const cacheNextSweepAt = new WeakMap<Map<string, TimedCacheEntry<unknown>>, number>();
 
-/**
- * Strips Modrinth's large unused markdown `body`, screenshot `gallery`, and extra metadata before
- * caching so project entries stay ~1 KiB instead of tens of kilobytes each.
- */
 function compactModrinthProject(project: ModrinthProject): ModrinthProject {
   const compacted: ModrinthProject = {};
   if (project.project_id !== undefined) compacted.project_id = project.project_id;
@@ -83,7 +78,6 @@ function compactModrinthProject(project: ModrinthProject): ModrinthProject {
   return compacted;
 }
 
-/** Strips large markdown changelogs from cached Modrinth version objects. */
 function compactModrinthVersion(version: ModrinthVersion): ModrinthVersion {
   if (!("changelog" in version) || (version as { changelog?: unknown }).changelog === undefined) return version;
   const { changelog: _changelog, ...rest } = version as ModrinthVersion & { changelog?: unknown };
@@ -124,7 +118,6 @@ function setBoundedCache<T>(
     const nextSweep = cacheNextSweepAt.get(typedCache) ?? 0;
     if (now >= nextSweep) {
       let earliestExpiry = Number.POSITIVE_INFINITY;
-      // Drop expired entries first so stale bursts do not keep heap inflated.
       for (const [entryKey, entry] of cache) {
         if (entry.expiresAt <= now) cache.delete(entryKey);
         else if (entry.expiresAt < earliestExpiry) earliestExpiry = entry.expiresAt;
@@ -149,10 +142,6 @@ export function cacheModrinthVersions(versions: Iterable<ModrinthVersion>) {
   }
 }
 
-/**
- * Loads the ids that are neither cached nor already being fetched, in batches of 100. Falls back to
- * expired cache entries when Modrinth fails, and rejects only when there are none.
- */
 async function fetchBulk<T>(ids: readonly string[], source: {
   endpoint: "projects" | "versions";
   cache: Map<string, TimedCacheEntry<T>>;
@@ -328,7 +317,6 @@ export function versionChannel(versionType?: string): ReleaseChannel {
   return normalizeReleaseChannel(versionType);
 }
 
-/** The more permissive of two release channels: alpha admits beta and release, beta admits release. */
 export function widerReleaseChannel(left: ReleaseChannel, right: ReleaseChannel): ReleaseChannel {
   return channelRank[left] >= channelRank[right] ? left : right;
 }
@@ -534,8 +522,6 @@ export async function fetchProjectVersions(projectId: string, filters?: { loader
       const versions = (await response.json() as ModrinthVersion[]).map(compactModrinthVersion);
       const writeNow = Date.now();
       const expiresAt = writeNow + projectVersionsCacheTtlMs;
-      // Modrinth returns versions newest-first; cap per-project seeding and insert oldest-first so
-      // large projects do not thrash the cache and newest versions stay hottest in LRU order.
       const limit = Math.min(versions.length, modrinthMetadataCacheMaxEntries);
       for (let index = limit - 1; index >= 0; index -= 1) {
         const version = versions[index];
@@ -575,9 +561,6 @@ export async function resolveModrinthProjectCompatibility(options: Compatibility
 
     return resolveCompatibilityFromVersions(await fetchProjectVersions(options.projectId), options, projectSides);
   } catch (error) {
-    // The caller only ever sees "compatibility could not be verified", so the reason — a rejected
-    // API key, a rate limit, a request deadline — has to reach the operator through the structured
-    // log rather than a bare console.error nothing else in this tree writes to.
     logWarn({
       projectId: options.projectId,
       minecraftVersion: options.minecraftVersion,
@@ -589,10 +572,6 @@ export async function resolveModrinthProjectCompatibility(options: Compatibility
   }
 }
 
-/**
- * The newest installable version of a project for a target, from the filtered listing or, when
- * that has no match, from the full listing filtered locally — the rule updates have always used.
- */
 export async function latestCompatibleVersionFor(
   projectId: string,
   options: VersionCompatibilityOptions,

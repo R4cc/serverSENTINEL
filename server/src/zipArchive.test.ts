@@ -50,12 +50,6 @@ afterEach(async () => {
 });
 
 describe("ZIP archive indexing", () => {
-  /**
-   * Indexing synthesizes a record for every ancestor of every entry, so cost grows with the square
-   * of the path depth. A 627 KB archive of 20 empty files nested 8,000 deep measured at 1.28 GB of
-   * heap and 3.5 s of blocked event loop before this was bounded — and neither the entry count nor
-   * the expanded-size limit sees it, because the entries are real and their content is empty.
-   */
   it("refuses an archive whose entries are nested deeply enough to amplify indexing", async () => {
     const root = await temporaryRoot();
     const archive = join(root, "deep.zip");
@@ -148,8 +142,6 @@ describe("ZIP extraction", () => {
     expect(await readFile(join(destination, "level.dat"), "utf8")).toBe("new");
   });
 
-  // The count is enforced while walking the central directory, so an over-limit archive is rejected
-  // without every entry being retained first.
   it.each([
     ["the file first", [{ name: "a", content: "file" }, { name: "a/b.txt", content: "child" }]],
     ["the child first", [{ name: "a/b.txt", content: "child" }, { name: "a", content: "file" }]]
@@ -184,7 +176,6 @@ describe("ZIP extraction", () => {
     const index = await indexZipArchive(archive, { maxEntries: 10, maxExpandedBytes: 1024 * 1024 });
     expect(index.entries.filter((entry) => entry.type === "file")).toHaveLength(10);
   });
-  // yauzl never checks the CRC-32, so a byte flipped without changing length extracted cleanly.
   it("rejects a member whose bytes do not match its CRC-32", async () => {
     const root = await temporaryRoot();
     const archivePath = join(root, "corrupt.zip");

@@ -7,21 +7,12 @@ export function IntegrationControlField({ label, children, ariaHidden = false }:
   );
 }
 
-/**
- * The MaxMind account that lets the panel download the GeoLite2 City database.
- *
- * Shaped like the Modrinth key form because it is the same kind of setting, with one difference
- * worth spelling out on screen: this credential is used to fetch a database, never to look anything
- * up. Every player lookup runs against the local file, so no player address is sent to MaxMind
- * or to any other geolocation service.
- */
 export function MaxmindCredentialsForm({
   onSubmit,
   configured,
   disabled = false,
   loading = false
 }: {
-  /** Resolves true once saved; the replacement editor stays open on failure so the fields can be corrected. */
   onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   configured: boolean;
   disabled?: boolean;
@@ -115,7 +106,6 @@ export function ModrinthKeyForm({
   disabled = false,
   loading = false
 }: {
-  /** Resolves true once saved; the replacement editor stays open on failure so the fields can be corrected. */
   onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   configured: boolean;
   disabled?: boolean;
@@ -179,8 +169,6 @@ export function ModrinthKeyForm({
             spellCheck={false}
             placeholder="Paste API key"
             required
-            // Only ever true after "Replace key" mounted this form, so the page
-            // itself never opens with the caret in a credential field.
             autoFocus={editing}
           />
         </FormField>

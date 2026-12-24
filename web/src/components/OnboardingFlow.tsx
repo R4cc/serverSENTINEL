@@ -100,12 +100,6 @@ export function OnboardingFlow({
   const selectedNode = readyNodes.find((node) => node.id === selectedNodeId);
   const firstServer = servers.find((server) => server.id === activeServerId) ?? servers[0];
 
-  /**
-   * The recommended step and the player-heads choice are seeded once per opening.
-   * Recomputing them on every render would discard a manual "Back to host" step or
-   * a pending toggle each time an app refresh hands down a new `nodes` array. Node
-   * selection stays reactive because it only fills in when the current pick is gone.
-   */
   useEffect(() => {
     if (!open) {
       resumedRef.current = false;

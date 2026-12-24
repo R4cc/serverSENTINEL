@@ -1,6 +1,5 @@
 import type { GeneralJob, ManagedServer, OperationRecord } from "../types";
 
-/** The server a completed provision operation created, when it reported one. */
 export function serverFromOperation(operation: OperationRecord) {
   const result = operation.result;
   if (result && typeof result === "object" && "server" in result) {
@@ -9,10 +8,6 @@ export function serverFromOperation(operation: OperationRecord) {
   return undefined;
 }
 
-/**
- * Projects a provision operation onto the job card fields. A job stays
- * non-dismissible while it is still queued or running.
- */
 export function operationToProvisionActiveJob(operation: OperationRecord): Partial<GeneralJob> {
   return {
     id: operation.id,

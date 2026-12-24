@@ -11,8 +11,6 @@ export function nextFileSort(current: FileSort, id: FileSortColumn): FileSort {
   return nextTableSort(current, id);
 }
 
-// `localeCompare` without options resolves the default locale on every call; a shared collator
-// gives the same order without that per-comparison cost, which dominates sorting a large folder.
 const nameCollator = new Intl.Collator();
 
 function validTime(value: string) {
@@ -20,17 +18,10 @@ function validTime(value: string) {
   return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
 
-/**
- * Sorts a folder listing. Each entry's sort key is derived once rather than inside the
- * comparator, where a date parse or the type lookup's regex chain would otherwise run
- * O(n log n) times.
- */
 export function sortFileEntries(entries: FileEntry[], sort: FileSort): FileEntry[] {
   const keyed = entries.map((entry) => ({
     entry,
     directory: entry.type === "directory",
-    // An unparseable date sorts as the oldest. Left as NaN it compared as a tie with everything,
-    // which placed the entry by name and made the order depend on the input order.
     key: sort.id === "modifiedAt" ? validTime(entry.modifiedAt)
       : sort.id === "type" ? fileDisplayType(entry)
         : sort.id === "size" ? entry.size

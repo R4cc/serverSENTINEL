@@ -38,8 +38,6 @@ export function ConnectionQualityChart({
   const [palette, setPalette] = useState<ConnectionQualityPalette>(defaultConnectionQualityPalette);
   const chartMounted = measured.length >= 2;
 
-  // Re-run once the chart root mounts: the empty state renders first, and an observer attached then
-  // would never see the root and leave the plot on its fallback colors in both themes.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;

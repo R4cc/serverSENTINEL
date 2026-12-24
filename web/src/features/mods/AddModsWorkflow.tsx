@@ -122,8 +122,6 @@ export function AddModsWorkflow(props: Props) {
                   compact
                   onClick={() => props.onChoose(mod)}
                   disabled={installed || props.locked}
-                  // Every card in the list carries the same word, so the label has to name the
-                  // result it belongs to for anyone who reaches it out of its visual context.
                   aria-label={installed ? `${mod.title} is already installed` : `${health.primaryActionLabel}: ${mod.title}`}
                   title={installed ? `${mod.title} is already installed` : `${health.primaryActionLabel}: ${mod.title}`}
                 >

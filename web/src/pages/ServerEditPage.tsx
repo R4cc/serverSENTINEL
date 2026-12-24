@@ -138,8 +138,6 @@ function MinecraftPortsSection({
   queryPortValid: boolean;
   portConflict: boolean;
 }) {
-  // Each range error sits under the field it belongs to; the conflict is about the
-  // pair, so it stays one message that both inputs point at.
   const conflictId = portConflict ? "properties-port-conflict" : undefined;
   const describedBy = (hintId: string, errorId?: string) => [hintId, errorId, conflictId].filter(Boolean).join(" ");
   const serverPortError = serverPortValid ? undefined : `Use a server port from ${minServerPort} to ${maxServerPort}.`;
@@ -216,7 +214,6 @@ export function ServerEditForm({
   disabledReason?: string;
   disabled?: boolean;
   saving?: boolean;
-  /** Called after a Minecraft version switch finished, so the page can reload the server and its content. */
   onVersionSwitched?: (result: VersionSwitchResult & { server?: ManagedServer }) => void | Promise<void>;
   versionSwitchSimulation?: VersionSwitchSimulation;
 }) {
@@ -228,7 +225,6 @@ export function ServerEditForm({
   const formId = `server-settings-form-${server.id}`;
   const [displayName, setDisplayName] = useState(server.displayName);
   const runtime = serverRuntimeDefinition(server.runtimeProfile.runtimeType);
-  // Versions change only through the switch dialog, which moves installed mods along with them.
   const minecraftVersion = server.runtimeProfile.minecraftVersion;
   const runtimeVersion = server.runtimeProfile.runtimeVersion ?? "";
   const [versionSwitchOpen, setVersionSwitchOpen] = useState(false);
@@ -255,8 +251,6 @@ export function ServerEditForm({
   const memoryWarning = maximumHeapGb > memoryBounds.max * 0.8;
 
   useEffect(() => {
-    // Background refreshes deliver fresh records, including during an edit. Only a clean form
-    // follows those records automatically. Discard still resets to the latest persisted values.
     if (!dirty) resetFormState();
   }, [server.id, server.updatedAt, persistedServerPort, persistedQueryPort, dirty]);
 
@@ -415,8 +409,6 @@ export function ServerEditForm({
                 <ChevronDown className="propertiesDisclosureChevron" aria-hidden="true" />
               </summary>
               <div className="advancedResourceBody propertiesAdvancedBody">
-                {/* The same field primitive the General section uses, so a label,
-                    its help text and its control line up the same way everywhere. */}
                 <div className="propertiesFieldGrid two">
                   <FormField
                     label="Docker image"
@@ -499,14 +491,12 @@ export function ServerEditForm({
         )}
       </form>
 
-      {/* Both live outside the settings form so their own buttons cannot submit it. */}
       {(exportPanel || dangerZone) && (
         <div className="propertiesMaintenance">
           {exportPanel && <div className="propertiesExportZone">{exportPanel}</div>}
           {dangerZone && <div className="propertiesDangerZone">{dangerZone}</div>}
         </div>
       )}
-      {/* Outside the form: React events bubble through the portal, and its fields are not settings. */}
       {versionSwitchOpen && onVersionSwitched && (
         <VersionSwitchModal
           server={server}
@@ -542,7 +532,6 @@ export function ExportServerPanel({
   formatDate?: (value: string | number | Date) => string;
   disabled?: boolean;
   deletingExportId?: string;
-  /** A cancel request for this operation is in flight. */
   cancellingExportId?: string;
 }) {
   const latest = state?.latest ?? null;

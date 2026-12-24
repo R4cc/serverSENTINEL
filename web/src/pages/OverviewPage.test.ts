@@ -214,7 +214,6 @@ describe("mod health", () => {
     expect(failedHtml).toContain("Could not build the mod update plan.");
     expect(failedHtml).toContain("tone-warning");
     expect(failedHtml).not.toContain("No updates found");
-    // A plan that is still on screen stays the answer; a later failed refresh does not hide it.
     expect(render(updatePlan({}), "Could not build the mod update plan.")).toContain("No updates found");
   });
 });

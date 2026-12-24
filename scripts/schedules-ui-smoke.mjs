@@ -29,8 +29,6 @@ async function action(page, name, command) {
   await trigger.scrollIntoViewIfNeeded();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await trigger.click();
-  // Trigger focus can scroll the workspace before the menu mounts. Allow that
-  // scroll event to arrive and verify it doesn't dismiss the newly placed menu.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert(await page.getByRole("menu", { name: `Actions for ${name}`, exact: true }).isVisible(), "Action menu closed during trigger focus scrolling");
   await page.getByRole("menuitem", { name: command, exact: true }).click();
@@ -96,7 +94,6 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
-      // Every mutation below is handled by the app's browser-only demo schedules.
       await page.route("**/api/servers/**/schedules**", route => {
         assert.equal(route.request().method(), "GET", "Demo made a schedule mutation request");
         return route.continue();
@@ -223,8 +220,6 @@ try {
         await page.locator(".scheduleHistoryPanel").waitFor();
         await page.keyboard.press("Escape");
         await action(page, "Hourly world save", "Edit");
-        // The editor seeds its controlled fields in an effect, just as duplication
-        // above does. Wait for that seed before typing, especially in mobile WebKit.
         await page.waitForFunction(() => document.querySelector('.scheduleModalPanel input[name="name"]')?.value === "Hourly world save");
         await modal.getByLabel("Name", { exact: true }).fill("Paused hourly save");
         await modal.getByRole("combobox", { name: "How often this schedule repeats" }).selectOption("advanced");

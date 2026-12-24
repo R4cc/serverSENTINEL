@@ -21,11 +21,6 @@ const requestLogContext = new AsyncLocalStorage<RequestLogContext>();
 
 type LogSink = Pick<FastifyBaseLogger, "debug" | "info" | "warn" | "error">;
 
-/**
- * Where log records go. The panel installs its Fastify logger at startup; until then, and in the
- * node agent, records are dropped. Owned here rather than on the app's service container so that
- * the logger -- imported by nearly every module -- does not depend on the composition root.
- */
 let logSink: LogSink | undefined;
 
 export function setLogSink(sink: LogSink | undefined) {

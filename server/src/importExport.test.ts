@@ -25,12 +25,6 @@ import { NodesRepository } from "./storage/nodesRepository.js";
 import { ServersRepository } from "./storage/serversRepository.js";
 import { SettingsRepository } from "./storage/settingsRepository.js";
 
-/**
- * Models a deployment where the servers directory is its own mount -- a big disk for worlds, which
- * is how anyone with a large world sets this up. `rename` cannot cross a device boundary there, so
- * only a move from one root to the other fails; renames within a directory still work, which is
- * what archive extraction does while it stages the files.
- */
 const deviceBoundary = vi.hoisted(() => ({ from: "", to: "" }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -137,10 +131,6 @@ function managedServer(overrides: Partial<ManagedServer> = {}): ManagedServer {
   };
 }
 
-/**
- * Export reads exclusively through the runtime abstraction, so a directory-backed fake exercises the
- * same path a remote node would take without needing a node agent.
- */
 function directoryRuntime(): NodeRuntime {
   const publicToAbsolute = (server: ManagedServer, path: string) => {
     const trimmed = path.replace(/^\/+/, "");
@@ -243,8 +233,6 @@ async function createRepositories(root: string) {
   return {
     storage,
     nodesRepository,
-    // The stored-record normalizer pins serverDir inside the configured data root, which a temporary
-    // fixture directory is not; the repository contract under test here is persistence, not shape.
     serversRepository: new ServersRepository(storage, (value) => value as ManagedServer),
     modPreferencesRepository: new ModPreferencesRepository(storage),
     settingsRepository: new SettingsRepository(storage)
@@ -432,7 +420,6 @@ describe("export archives", () => {
     const paths = plan.manifest.servers[0].files.map((file) => file.path);
 
     expect(paths).toContain("survival/region/r.1.1.mca");
-    // The conventional folder still travels when it exists, so a mixed layout is not truncated.
     expect(paths).toContain("world/level.dat");
   });
 
@@ -440,8 +427,6 @@ describe("export archives", () => {
     const root = await tempRoot("serversentinel-export-fallback-");
     const source = await tempRoot("serversentinel-export-source-");
     await seedServerDirectory(source);
-    // planServerContent falls back when the mods list is unavailable. Excluding jars on that path
-    // would produce an archive with neither a lockfile nor the files.
     const { plan } = await buildArchive(root, [managedServer({ serverDir: source })], {
       categories: ["content"],
       contentStrategy: "lockfile"
@@ -465,7 +450,6 @@ describe("export archives", () => {
       }
     } as unknown as NodeRuntime;
 
-    // A permissions or node-connectivity failure must not read as "that folder was simply empty".
     await expect(buildArchive(root, [managedServer({ serverDir: source })], {
       categories: ["world"],
       contentStrategy: "lockfile"
@@ -486,7 +470,6 @@ describe("export archives", () => {
     expect(exported).not.toHaveProperty("schedules");
     expect(exported).not.toHaveProperty("javaArgs");
     expect(plan.manifest.servers[0].modPreferences).toEqual({});
-    // Ports and image always travel: the record cannot be created or conflict-checked without them.
     expect(exported.dockerPorts).toBe("25565:25565/tcp");
   });
 });
@@ -688,7 +671,6 @@ describe("import application", () => {
     const imported = repositories.serversRepository.list().find((server) => server.id === result.imported[0].serverId)!;
     await expect(stat(join(imported.serverDir, "world", "region", "r.0.0.mca"))).resolves.toMatchObject({ size: 6 });
     await expect(stat(join(imported.serverDir, "server.properties"))).resolves.toBeTruthy();
-    // The copy stands in for a move, so it must not leave a second copy of the world behind.
     await expect(readdir(join(root, "tmp"))).resolves.toEqual([]);
   });
 
@@ -699,7 +681,6 @@ describe("import application", () => {
     const repositories = await createRepositories(root);
     const { written } = await buildArchive(root, [managedServer({ serverDir: source })]);
     const manifest = await readExportManifest(written.path);
-    // The jar is never an archive member, so without this call an imported server has nothing to run.
     expect(manifest.servers[0].files.map((file) => file.path)).not.toContain("fabric-server-launch.jar");
     const downloaded: string[] = [];
 
@@ -739,7 +720,6 @@ describe("import application", () => {
       restoreRuntimeJar: async () => { throw new Error("MCJars is unreachable"); }
     });
 
-    // Rolling back a restored world over a failed download would be the worse outcome.
     expect(result.imported).toHaveLength(1);
     expect(result.runtimeJarFailures).toEqual([{ serverName: "Survival", reason: "MCJars is unreachable" }]);
     const imported = repositories.serversRepository.list()[0];

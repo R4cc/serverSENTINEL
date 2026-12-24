@@ -17,7 +17,6 @@ import type {
 import { errorMessage } from "../../utils/appHelpers";
 import { advanceNodeOperation, isNodeRuntimeUsable, nodeRestartImpactMessage } from "../../utils/nodes";
 
-/** How long a node may stay disconnected after an update before it is treated as failed. */
 export const nodeUpdateGraceMs = 5 * 60 * 1000;
 
 type NodesWorkspaceInputs = {
@@ -29,7 +28,6 @@ type NodesWorkspaceInputs = {
   currentPanelUrl(): string;
   notify: Notify;
   requestConfirmation: RequestConfirmation;
-  /** Resolves false when the refresh failed (the shell has already reported why). */
   refreshApp(options?: { silent?: boolean }): Promise<boolean | void>;
 };
 
@@ -72,11 +70,6 @@ export function useNodesWorkspace({
   const [addNodeOpen, setAddNodeOpen] = useState(false);
   const [addNodeResult, setAddNodeResult] = useState<CreateNodeResponse | null>(null);
   const [installMethod, setInstallMethod] = useState<"compose" | "run">("run");
-  /**
-   * The failure timestamp already announced per node. Nodes are seeded on first sight so a failure
-   * that was already on the record does not re-announce itself on every page load; only one that
-   * arrives while this page is open is worth a notification.
-   */
   const announcedUpdateFailures = useRef<Record<string, string>>({});
 
   const hasWaitingNodeOperation = Object.values(nodeOperations).some((operation) => operation.phase === "waiting");
@@ -135,8 +128,6 @@ export function useNodesWorkspace({
     }
   }, [contextNodes, nodeOperationNow, nodeOperations]);
 
-  // A node that reports why its update failed ends the wait immediately: the panel already knows the
-  // outcome, so counting down to a timeout that says nothing would only delay the real reason.
   useEffect(() => {
     for (const node of contextNodes) {
       const reportedAt = node.lastUpdateFailure?.at ?? "";
@@ -201,7 +192,6 @@ export function useNodesWorkspace({
     refreshingRef.current = true;
     setRefreshing(true);
     try {
-      // A failed refresh is already reported by the shell; a success toast beside it would contradict it.
       if ((await refreshApp()) !== false) notify("success", "Node status refreshed");
     } finally {
       refreshingRef.current = false;
@@ -502,7 +492,6 @@ export function useNodesWorkspace({
     }
   }
 
-  /** Clears any stale install output without opening the dialog. */
   function resetAddNode() {
     addRequests.invalidate();
     setAddNodeResult(null);

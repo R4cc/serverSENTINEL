@@ -83,7 +83,6 @@ describe("console socket session revocation", () => {
     pending.resolve({ backlog: { epoch: "epoch", lines: [] }, start: state.start, detach: state.detach });
     expect(await closed).toBe(1008);
     expect(state.start).not.toHaveBeenCalled();
-    // The close listener and the attachment completion can both detach; it is idempotent in the hub.
     expect(state.detach).toHaveBeenCalled();
   });
 });

@@ -74,7 +74,6 @@ function decodeCookieValue(raw: string): string | undefined {
   try {
     return decodeURIComponent(raw);
   } catch {
-    // Ignore malformed cookie values; callers will treat missing sessions as unauthenticated.
     return undefined;
   }
 }
@@ -170,18 +169,10 @@ export async function isDemoModeRequest(request: AuthenticatedRequest) {
   return isDemoUser(await currentUserForRequest(request, currentUserFromCookie));
 }
 
-/**
- * The bootstrap payloads embed each server's schedules -- definitions, console command text, and run
- * summaries -- which the schedule endpoints only serve to `schedules.view` while the module is on.
- * Without this, any `servers.view` user read them here instead.
- */
 export function schedulesVisibleTo(user: Pick<StoredUser, "permissions"> | null) {
   return services.moduleRegistry.isServing("schedules") && Boolean(user && hasPermission(user, "schedules.view"));
 }
 
-// Upstream runtime/version catalogs back both the create and the edit-properties
-// flows, so they gate on the permission both of those imply rather than on
-// servers.create alone. Demo sessions read the catalogs without a server list.
 export async function requireVersionCatalogAccess(request: AuthenticatedRequest) {
   if (await isDemoModeRequest(request)) return;
   await requireRequestPermission(request, "servers.view");

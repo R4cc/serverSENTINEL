@@ -68,7 +68,6 @@ describe("scheduled run projections", () => {
       logCaptureStatus: "captured"
     });
     expect(steps[0]).not.toHaveProperty("logs");
-    // The status has to survive so the list can tell "nothing was captured" from "logs exist".
     expect(steps[1]).toEqual(run("run-1").details?.steps?.[1]);
   });
 

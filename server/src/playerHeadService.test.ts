@@ -73,7 +73,6 @@ describe("PlayerHeadService", () => {
     const cacheGet = vi.spyOn(test.cache, "get");
     await expect(test.service.head("Alex")).resolves.toEqual(png);
     expect(test.fetch).toHaveBeenCalledTimes(1);
-    // Hot in-memory cache serves repeated reads without hitting SQLite.
     expect(cacheGet).not.toHaveBeenCalled();
   });
 

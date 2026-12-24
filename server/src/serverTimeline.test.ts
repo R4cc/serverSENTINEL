@@ -108,8 +108,6 @@ describe("server timeline resource points", () => {
   });
 
   it("holds the network rate across a repeated stats read and measures the next one from that read", () => {
-    // A remote node serves stats from a cached observation, so the collector can file the same
-    // read twice. Both counter deltas belong to the interval between the two distinct reads.
     const points = timelineResourcePoints([
       sample(0, 0, 0, { readAt: new Date(0).toISOString() }),
       sample(5_000, 5_000, 10_000, { readAt: new Date(5_000).toISOString() }),

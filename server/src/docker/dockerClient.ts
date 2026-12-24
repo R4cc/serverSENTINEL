@@ -10,11 +10,6 @@ const emptyBuffer = Buffer.alloc(0);
 const missingDockerNetworkPattern = /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i;
 const newlinePattern = /[\r\n]/;
 
-/**
- * Dedicated keep-alive pool for Docker Engine Unix socket API requests. Reusing connections avoids
- * Unix socket handshake/teardown overhead across frequent inspect, stats, and log polls while
- * keeping Docker sockets bounded and isolated from outbound HTTP traffic.
- */
 const dockerHttpAgent = new http.Agent({
   keepAlive: true,
   keepAliveMsecs: 15_000,
@@ -68,12 +63,6 @@ function okStatuses(expectedStatus: number | number[]) {
   return Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
 }
 
-/**
- * Docker responses are fully buffered before they are parsed, and a managed workload controls how much
- * a log or stats read returns: `tail=` bounds the line count, not the length of a line. Without a byte
- * ceiling one container emitting a single enormous log record allocates it all in the panel, and the
- * automatic observation collector repeats the allocation on a timer.
- */
 async function dockerSocketRequest(
   method: DockerMethod,
   path: string,
@@ -87,7 +76,7 @@ async function dockerSocketRequest(
   const payload = options.payload;
   const statuses = okStatuses(expectedStatus);
   const maxBytes = options.maxBytes ?? config.dockerResponseMaxBytes;
-  // Only reads share the pool: a reused socket can die as it is written to, and repeating a mutation is unsafe.
+  // Only reads share the pool: repeating a mutation after a dead socket is unsafe.
   const send = (agent: http.Agent | false) => new Promise<Buffer>((resolveRequest, rejectRequest) => {
     const request = http.request(
       {
@@ -144,11 +133,6 @@ async function dockerSocketRequest(
   return send(method === "GET" ? dockerHttpAgent : false);
 }
 
-/**
- * `timeoutMs` bounds the socket read, not the Docker operation. Endpoints that hold the response
- * open until the container settles - `/stop` and `/restart` wait out the container's stop timeout -
- * need it raised past the default, or the request fails while the operation is still succeeding.
- */
 export async function dockerRequest<T>(
   method: "GET" | "POST" | "DELETE",
   path: string,
@@ -163,7 +147,6 @@ export async function dockerBufferRequest(method: "GET" | "POST", path: string, 
   return dockerSocketRequest(method, path, expectedStatus, { timeoutMs, signal, maxBytes });
 }
 
-/** Sends a bounded raw request body and returns a bounded raw Docker response. */
 export async function dockerBufferBodyRequest(
   method: "POST" | "PUT",
   path: string,
@@ -174,10 +157,6 @@ export async function dockerBufferBodyRequest(
   return dockerSocketRequest(method, path, expectedStatus, { payload, ...options });
 }
 
-/**
- * Log tails are read on behalf of a console viewer and on the observation timer, so they get a tighter
- * ceiling than the general Docker response limit: `tail=` caps lines, and a workload chooses line length.
- */
 export const dockerLogTailMaxBytes = 16 * 1024 * 1024;
 
 export async function dockerJsonRequest<T>(

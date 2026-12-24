@@ -18,7 +18,6 @@ type Journal = AppliedServerUpdate & {
   previousJournal?: string;
 };
 
-/** File commit and RPC delivery are separate: retain applied configuration for reconciliation. */
 export class NodeServerUpdateRecovery {
   constructor(private readonly storage: StorageDatabase) {}
   private key(serverId: string) { return `node-server-update:${serverId}`; }
@@ -75,7 +74,6 @@ export class NodeServerUpdateRecovery {
         if (file.backup) {
           let backup: string;
           try { backup = await validateExistingInsideServer(scope, file.backup); } catch (error) {
-            // A previous recovery may have renamed this backup before the process exited.
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
             continue;
           }

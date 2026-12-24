@@ -242,7 +242,6 @@ describe("server timeline markers", () => {
 
   it("combines markers from neighbouring buckets that would overlap on the rail", () => {
     const marker = timelineMarkers(response())[0];
-    // A two-event marker one bucket before a single one: about 80px wide, 42px apart on a 1,000px rail.
     const clusters = clusterTimelineMarkers([
       { ...marker, id: "a", occurredAt: 30_000 },
       { ...marker, id: "b", occurredAt: 30_500 },

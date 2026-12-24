@@ -2,7 +2,6 @@
   width: min(640px, calc(100vw - 32px));
 }
 
-/* The title carries a server display name, which the user chose and can be long. */
 .exportModalPanel .modalHeader h2 {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -46,8 +45,6 @@
   cursor: pointer;
 }
 
-/* Hover, keyboard focus, and the checked state are the same affordance seen
-   three ways, so they read as one row treatment rather than three. */
 .exportCategoryOption:hover,
 .exportCategoryOption:focus-within {
   border-color: var(--border);
@@ -155,7 +152,6 @@
   padding: var(--space-2) var(--space-3);
 }
 
-/* Server names arrive from an archive, so they can be arbitrarily long. */
 .importPlan li strong {
   min-width: 0;
   overflow-wrap: anywhere;

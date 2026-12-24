@@ -1,7 +1,6 @@
 import type { ReleaseChannel } from "../types.js";
 import { badRequest, forbidden } from "./errors.js";
 
-/** Re-exported so existing `http/validation.js` importers keep working; defined in `http/errors.ts`. */
 export { badRequest, forbidden };
 
 export function requireStrictBoolean(value: unknown, fieldName: string) {
@@ -168,8 +167,6 @@ export function validateJavaArgs(args: unknown) {
   if (/[\r\n;&|`$<>\\]/.test(value)) {
     badRequest("Java arguments contain unsafe shell characters");
   }
-  // Quotes are legitimate inside an argument, and argv tokenization below parses them directly.
-  // An unbalanced quote is rejected early so the container never fails on a malformed argument.
   if (unbalancedQuote(value)) {
     badRequest("Java arguments contain an unterminated quote");
   }

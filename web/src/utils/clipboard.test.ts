@@ -12,7 +12,6 @@ type TestCarrier = {
   remove(): void;
 };
 
-/** The suite runs without a DOM, so the carrier the copy falls back to is stood up by hand. */
 function testHost(overrides: {
   isSecureContext?: boolean;
   writeText?: (text: string) => Promise<void>;
@@ -57,15 +56,12 @@ describe("copyToClipboard", () => {
   });
 
   it("copies through a carrier when the clipboard API is not exposed", async () => {
-    // A panel reached over plain HTTP on a LAN has no navigator.clipboard at all, which is the
-    // deployment this path exists for rather than an exotic browser.
     const { host, carriers, attached, focused } = testHost({ isSecureContext: false });
 
     expect(await copyToClipboard("Done (5.1s)!", host)).toBe(true);
     expect(attached).toHaveLength(1);
     expect(carriers[0].value).toBe("Done (5.1s)!");
     expect(carriers[0].selectedRange).toEqual([0, "Done (5.1s)!".length]);
-    // The carrier must not outlive the copy, and the command line must get its caret back.
     expect(carriers[0].removed).toBe(true);
     expect(focused.focus).toHaveBeenCalled();
   });

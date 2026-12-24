@@ -180,9 +180,6 @@ describe("demo-mode startup and authentication", { concurrent: false }, () => {
     }
   }, 30_000);
 
-  // The `server_access_json` value is still written here on purpose. Per-user server scoping was
-  // removed and the column is now inert, so a leftover row value from an older release must not break
-  // startup or sign-in.
   it("repairs stale credentials, role, and permissions, ignoring a retired server-scope column", async () => {
     const first = await startDemo();
     const originalUser = await login(first);

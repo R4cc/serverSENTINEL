@@ -261,7 +261,6 @@ export function modVersion(mod: InstalledMod) {
   return mod.versionInfo?.currentVersion || mod.modrinth?.versionNumber || "Unknown";
 }
 
-/** Ends a sentence that may arrive without punctuation (Modrinth reasons often do) so it can be followed by another. */
 function withTerminalPunctuation(sentence: string) {
   const trimmed = sentence.trim();
   return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;

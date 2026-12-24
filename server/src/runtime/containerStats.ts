@@ -1,12 +1,3 @@
-/**
- * Turns a Docker `/stats` sample into the resource numbers the panel reports.
- *
- * Shared by the panel's local Docker adapter and the node agent so a server reports the same figures
- * wherever it runs. The node agent previously skipped the page-cache subtraction and the CPU clamp,
- * so the same container read as several hundred MB heavier on a remote node, and could report a
- * negative CPU percentage after a restart reset the counters.
- */
-
 export type DockerStatsSample = {
   read?: string;
   cpu_stats?: { cpu_usage?: { total_usage?: number }; system_cpu_usage?: number; online_cpus?: number };
@@ -50,12 +41,10 @@ export function computeContainerResourceSample(stats: DockerStatsSample, previou
   const cpuDelta = previousSystem > 0 ? (stats.cpu_stats?.cpu_usage?.total_usage ?? 0) - previousTotal : 0;
   const systemDelta = previousSystem > 0 ? (stats.cpu_stats?.system_cpu_usage ?? 0) - previousSystem : 0;
   const cpuCapacityCores = stats.cpu_stats?.online_cpus || 1;
-  // Both deltas must be positive: a container restart resets the counters and would otherwise yield
-  // a negative percentage.
+  // A restart resets the counters.
   const rawCpuPercent = systemDelta > 0 && cpuDelta > 0 ? (cpuDelta / systemDelta) * cpuCapacityCores * 100 : 0;
 
   const memoryUsage = stats.memory_stats?.usage ?? 0;
-  // Docker counts reclaimable page cache in `usage`; excluding it reports what the process actually holds.
   const reclaimableCache = stats.memory_stats?.stats?.cache ?? stats.memory_stats?.stats?.inactive_file ?? 0;
 
   const networkTotals = Object.values(stats.networks ?? {}).reduce(
@@ -77,11 +66,6 @@ export function computeContainerResourceSample(stats: DockerStatsSample, previou
   };
 }
 
-/**
- * Retains the previous cgroup CPU reading per running container so callers can query Docker's
- * `/stats?stream=false&one-shot=true` without paying Docker's 1-second blocking double-sample on
- * every poll. Falls back transparently when Docker already populates `precpu_stats`.
- */
 export class ContainerStatsTracker {
   private readonly previousByContainer = new Map<string, ContainerCpuSnapshot>();
 

@@ -210,7 +210,6 @@ describe("SQLite repositories", () => {
     users.createFirst(admin, { id: "hot-session", userId: admin.id, createdAt: "2026-01-01T00:00:00.000Z" });
     storage.setMetadata("hot-key", "v1");
 
-    // Warm each prepared statement once.
     expect(sessions.find("hot-session")).toEqual({ id: "hot-session", userId: admin.id, createdAt: "2026-01-01T00:00:00.000Z" });
     expect(users.findById(admin.id)).toEqual(admin);
     expect(storage.metadata("hot-key")).toBe("v1");
@@ -225,11 +224,9 @@ describe("SQLite repositories", () => {
     }
     expect(prepareSpy).not.toHaveBeenCalled();
 
-    // Direct SQL mutation on users is observed immediately despite row memoization.
     storage.connection.prepare("UPDATE users SET username = 'renamed-admin', updated_at = '2026-02-01T00:00:00.000Z' WHERE id = ?").run(admin.id);
     expect(users.findById(admin.id)?.username).toBe("renamed-admin");
 
-    // Settings read-through cache refreshes on mutation and isolates caller mutations.
     const snapshot = settings.get();
     snapshot.playerHeadsEnabled = true;
     expect(settings.get().playerHeadsEnabled).toBe(false);

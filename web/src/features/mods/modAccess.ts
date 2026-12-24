@@ -1,15 +1,6 @@
 import type { GeneralJob, ServerStatus } from "../../types";
 import type { ManagedContentTerminology } from "./contentTerminology";
 
-/**
- * Which mod and plugin actions are available, and why not.
- *
- * This lives with the module rather than in the app shell: every string it produces is written in
- * the module's own vocabulary — mods or plugins, Modrinth, the runtime's name — and the shell has
- * no reason to know any of it. The shell supplies only conditions it already owns for its own sake:
- * whether the server is provisioning, whether the runtime is reachable, and whether an export has
- * the server locked.
- */
 export type ModAccessConditions = {
   isProvisioning: boolean;
   dockerOperationalLock: boolean;
@@ -24,7 +15,6 @@ export type ModAccessConditions = {
   exportMutationBlockedReason?: string;
 };
 
-/** The panel-wide job list is generic; which of its entries belong to this module is not. */
 export function isAnyModJobRunning(jobs: readonly GeneralJob[]) {
   return jobs.some((job) => (job.type === "mod-install" || job.type === "mod-upload") && job.status === "running");
 }

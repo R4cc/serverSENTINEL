@@ -143,32 +143,19 @@ export function memoryAxisBounds(samples: ServerTimelineResourcePoint[], viewpor
   const observedMax = range.max;
   const center = (observedMin + observedMax) / 2;
   const desiredSpan = Math.max((observedMax - observedMin) * 1.2, observedMax * 0.08, 1);
-  // Labels print in 1024-based units with little precision (one decimal for GB, whole units
-  // below), so the step is chosen in that unit from 1/2/5 multiples no finer than a label can
-  // show. A decimal byte step printed as uneven labels such as 1.9, 2.3, 2.8 GB.
   const unitIndex = observedMax < 1024 ? 0 : Math.min(3, Math.floor(Math.log(observedMax) / Math.log(1024)));
   const unit = 1024 ** unitIndex;
   const labelPrecision = unitIndex === 3 ? unit / 10 : unit;
   const step = Math.max(niceAxisStep(desiredSpan / 5 / unit, unitIndex === 0) * unit, labelPrecision);
   const min = Math.max(0, Math.floor((center - desiredSpan / 2) / step) * step);
   const max = Math.ceil((center + desiredSpan / 2) / step) * step;
-  // The interval is the same step the bounds snap to. Left to ECharts, the ticks follow its own
-  // interval and the minimum label lands just under the first tick, so the two overlap.
   return { min, max: Math.max(max, min + step), interval: step };
 }
 
-/** How many buckets a visible window is summarised into before CPU and memory are drawn. */
 export const timelineMetricBucketTarget = 80;
 
 export type TimelineMetricBucket = { at: number; average: number; min: number; max: number };
 
-/**
- * Summarises a dense metric into fixed-width time buckets: the mean for the line, and the
- * extremes for an envelope behind it. Every raw sample drawn at once made the three-hour CPU
- * view a solid sawtooth with no readable trend. A bucket with no running, available sample is
- * returned as a gap so stopped periods still break the line. Below the target the samples are
- * already sparse enough to draw directly, and `undefined` says so.
- */
 export function bucketTimelineMetric(
   samples: ServerTimelineResourcePoint[],
   key: "cpuUtilizationPercent" | "memoryUsageBytes",
@@ -213,10 +200,6 @@ export function bucketTimelineMetric(
     });
 }
 
-/**
- * The latest reading and the mean across the visible window for one metric, shown beside the
- * band's name so the chart's left gutter states the number a reader came to look up.
- */
 export function timelineMetricSummary(samples: ServerTimelineResourcePoint[], key: SeriesKey, viewport: TimelineWindow) {
   let latest: number | undefined;
   let latestAt = Number.NEGATIVE_INFINITY;
@@ -269,9 +252,6 @@ export const defaultTimelinePalette: TimelinePalette = {
   textMuted: "#697386",
   border: "#d9dee8",
   surface: "#ffffff",
-  // ECharts renders into SVG/canvas and cannot resolve a CSS custom property, so
-  // the chart is handed the resolved stack read off the panel. This literal is
-  // only the pre-mount default and mirrors --font-sans.
   fontFamily: "\"Switzer\", Inter, \"Helvetica Neue\", Helvetica, Arial, sans-serif"
 };
 
@@ -561,8 +541,6 @@ export function buildTimelineChartOption({
     label: { show: boolean; formatter?: string; color?: string; position?: string };
   }> = [];
   if (now >= viewport.from && now <= viewport.to) {
-    // The dashed rule marks the present on its own. Its label was drawn along the line, so
-    // it read sideways on every band; the axis already ends at the current time.
     markerLines.push({
       xAxis: now,
       lineStyle: { color: palette.accent, type: "dashed", width: 1.5, opacity: 0.8 },
@@ -636,10 +614,6 @@ export function buildTimelineChartOption({
   };
 }
 
-/**
- * The min–max envelope behind a bucketed metric: an invisible floor series and the range
- * stacked on it as a faint area, so short spikes stay visible without hiding the trend line.
- */
 function metricEnvelopeSeries(
   key: SeriesKey,
   yAxisId: string,

@@ -1,18 +1,3 @@
-// Stylesheet architecture tests.
-//
-// These assert *ownership and cascade* rules: which stylesheet is allowed to
-// define what, that the entry point loads layers in the order the design system
-// depends on, and that retired class families stay retired.
-//
-// They deliberately do NOT assert declaration values (pixel sizes, color-mix
-// percentages, grid-template-areas strings, property order). Value assertions
-// written as regexes over raw CSS text cannot verify rendering, break on
-// reformatting or reordering, and fail with unreadable regex diffs. Visual
-// behaviour is verified by the browser smoke scripts under `scripts/` instead.
-//
-// When adding a test here, ask: "would this still pass if the rule were
-// correct but written differently?" If not, it belongs in a smoke script.
-
 // @ts-expect-error Vitest runs this assertion in Node, while the browser build intentionally omits Node types.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -23,7 +8,6 @@ const tokenStyles = readFileSync(new URL("./styles/tokens.css", import.meta.url)
 const modsStyles = readFileSync(new URL("./styles/mods.css", import.meta.url), "utf8");
 const authStyles = readFileSync(new URL("./styles/auth.css", import.meta.url), "utf8");
 const responsiveStyles = readFileSync(new URL("./styles/responsive.css", import.meta.url), "utf8");
-// Include lazy feature sheets in ownership checks as well as the initial shell.
 const featureStyles: Record<string, string> = Object.fromEntries(
   readdirSync(new URL("./styles/", import.meta.url)).filter((name: string) => name.endsWith(".css")).map((name: string) => [
     name,
@@ -100,7 +84,6 @@ describe("stylesheet ownership", () => {
   it("does not let feature stylesheets redefine primitives or raw colors", () => {
     expect(modsStyles).not.toContain("Shared UI foundation");
     expect(modsStyles).not.toMatch(/(^|\n)\.uiButton--primary\s*\{/);
-    // Feature sheets consume theme tokens; raw hex or rgb() bypasses theming.
     expect(modsStyles).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
     expect(authStyles).not.toMatch(/:root\.themeDark[\s\S]*?--surface:/);
   });
@@ -112,10 +95,6 @@ describe("stylesheet ownership", () => {
     expect(serverTimeline).toContain('read("--border-muted"');
   });
 
-  // The same width-vs-color mix-up the timeline test guards in TSX is silent in
-  // CSS: `1px solid var(--border-subtle)` resolves to `1px solid 1px`, which the
-  // parser drops, so the border simply never paints. Nothing in the browser
-  // reports it, so it is asserted here instead.
   it("never passes a border-width token where a color belongs", () => {
     const widthTokens = [...tokenStyles.matchAll(/(--[\w-]+):\s*\d+(?:\.\d+)?px;/g)].map((match) => match[1]);
     const asColor = new RegExp(
@@ -130,12 +109,6 @@ describe("stylesheet ownership", () => {
     }
   });
 
-  // The CSS minifier collapses a `backdrop-filter` / `-webkit-backdrop-filter`
-  // pair down to whichever comes last, so writing the standard property first
-  // leaves a production bundle carrying only the `-webkit-` spelling -- which
-  // Chrome and Firefox reject outright. Every frosted surface in the app then
-  // renders flat, while `vite dev` (which does not minify) still looks correct,
-  // so nothing short of inspecting a built bundle catches it.
   it("writes the prefixed backdrop filter before the standard one", () => {
     for (const [name, sheet] of Object.entries(featureStyles)) {
       const misordered = sheet.match(/(?<!-webkit-)backdrop-filter:[^;]+;\s*-webkit-backdrop-filter:/g);
@@ -149,9 +122,6 @@ describe("stylesheet ownership", () => {
     }
   });
 
-  // A `var()` that resolves to nothing takes its whole declaration with it, so a
-  // token that was never defined reads as "this rule silently does less than it
-  // says". Custom properties set from TSX are the only legitimate exception.
   it("defines every token the stylesheets consume", () => {
     const runtimeTokens = ["--visual-viewport-height", "--visual-viewport-offset-top", "--xms-percent", "--xmx-percent", "--timeline-annotation-extra", "--console-prompt-font-size", "--player-activity-height", "--player-region-share", "--tick-percent", "--timeline-label-gutter"];
     const allStyles = Object.values(featureStyles).join("\n");

@@ -40,12 +40,6 @@ function normalizeStringRecord(value: unknown, label: string) {
 
 const epochIso = "1970-01-01T00:00:00.000Z";
 
-/**
- * The lenient counterpart of `normalizeInstalledModMetadata`, for metadata that arrives with a
- * runtime's mod listing rather than from storage: a record missing its identifying fields reads as
- * "no Modrinth metadata" instead of failing the whole listing. It deliberately omits the review
- * acknowledgement, which only the panel's own preferences carry.
- */
 export function remoteModMetadata(value: unknown): InstalledModMetadata | null {
   if (!value || typeof value !== "object") return null;
   const metadata = value as Partial<InstalledModMetadata>;
@@ -71,7 +65,6 @@ export function remoteModMetadata(value: unknown): InstalledModMetadata | null {
   };
 }
 
-/** The `mods` array of a runtime's list-mods result, or an empty list for any other shape. */
 export function modsFromListResult(result: unknown) {
   if (!result || typeof result !== "object" || !Array.isArray((result as { mods?: unknown }).mods)) return [];
   return (result as { mods: Array<Record<string, unknown>> }).mods;

@@ -33,19 +33,8 @@ const modsListCommandTimeoutMs = 30_000;
 const modrinthCommandTimeoutMs = 5 * 60 * 1000;
 const archiveCommandTimeoutMs = 30 * 60 * 1000;
 const exportTransferTimeoutMs = 6 * 60 * 60 * 1000;
-/**
- * File downloads have no size cap, and the transfer deadline covers the whole body rather than idle
- * time, so it has to allow a multi-gigabyte file over a slow link just as an export does.
- */
 const fileDownloadTransferTimeoutMs = exportTransferTimeoutMs;
-/** Sent as the transfer ceiling; the node's own default when the field is absent is far smaller. */
 const unlimitedTransferBytes = Number.MAX_SAFE_INTEGER;
-/**
- * A node does not answer `server.stop` or `server.restart` until Docker has taken the container
- * down, and Docker waits out the Minecraft stop timeout before it kills the JVM. The panel has to
- * outlast that whole window plus the node's own round trip, or it reports a timeout for a stop that
- * is still saving the world.
- */
 const lifecycleCommandTimeoutMs = Math.max(defaultRemoteCommandTimeoutMs, (config.minecraftStopTimeoutSeconds + 30) * 1_000);
 /** Starting may first replace the container, which can pull a new Java image. */
 const lifecycleTimeoutMs = {
@@ -130,19 +119,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
     }
   }
 
-  /**
-   * A node answers server.create and server.update with a whole server record, and the panel persists
-   * it. Ownership therefore cannot come from the response: a compromised node that returns another
-   * node's server id would have the panel rewrite that record -- including its nodeId -- and hand the
-   * sibling's server to the attacker, because replaceMetadata only checks that the id exists.
-   *
-   * Identity is rebound to what the panel already knows: the node the command was sent to, and for an
-   * update the server that was addressed. A mismatched id is rejected rather than rebound, because a
-   * node returning a different server than the one asked about is not a case worth papering over.
-   *
-   * Node-local fields (serverDir, storageName, docker mount and working directories) stay as returned.
-   * Those describe the node's own filesystem, which the threat model leaves under node authority.
-   */
+  /** Never take ownership fields from a node's reply: it may be compromised. */
   private bindServerIdentity(result: ManagedServer, expectedId?: string): ManagedServer {
     if (!result || typeof result !== "object") {
       throw new Error(`Node ${this.nodeId} returned a malformed server record`);
@@ -157,7 +134,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
   async createServer(input: unknown): Promise<ManagedServer> {
     const result = await this.command({ id: "pending", nodeId: this.nodeId } as ManagedServer, "server.create", { input }, provisioningCommandTimeoutMs) as ManagedServer;
     const bound = this.bindServerIdentity(result);
-    // Schedules and retained history belong to the panel, including on create.
     const server: ManagedServer = {
       ...compactNodeServerSpec(bound),
       createdAt: bound.createdAt || new Date().toISOString(),
@@ -168,19 +144,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return server;
   }
 
-  /**
-   * A node answers `server.update` by spreading the compact spec it was sent, so its reply can only
-   * describe the fields in that projection. Everything the panel keeps to itself -- when the server
-   * was created, its schedules, crash history, restart-required tracking, the unresolved port
-   * conflict flag -- never reached the node and cannot come back. Persisting the reply as the whole
-   * record dropped all of it, and since `createdAt` is required the store rejected the write outright:
-   * renaming a server on a node failed with "server.createdAt must be a non-empty string".
-   *
-   * So the stored record is the base and only what a node owns is taken from its reply. Running the
-   * reply back through `compactNodeServerSpec` ties that set to the same projection the request was
-   * built from, so a field added to one side cannot be forgotten on the other. The node's answer
-   * also resolves the startup policy from the update input.
-   */
   private applyNodeServerUpdate(stored: ManagedServer, result: ManagedServer): ManagedServer {
     const bound = this.bindServerIdentity(result, stored.id);
     return {
@@ -215,7 +178,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
       try {
         const node = await this.lookupNode(server.nodeId);
         if (node && nodeAdvertisesCapability(node, "server.configuration.read")) await this.reconcileConfiguration(server, await this.command(server, "server.configuration.read"));
-      } catch { /* Offline nodes reconcile through their next status observation. */ }
+      } catch { }
       throw error;
     } finally { this.invalidateObservations(server); }
   }
@@ -260,9 +223,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
     try {
       status = await this.serverStatus(server) as { docker?: { running?: boolean } };
     } catch (error) {
-      // The node already confirmed the action and returned a running status. Losing only the
-      // delayed stability probe must not turn that success into a failed operation: callers can
-      // safely converge through the next observation/reconnect instead of retrying the action.
       if (commandConfirmedRunning) return result;
       throw error;
     }
@@ -276,10 +236,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return this.command(server, "server.console.send", { command });
   }
 
-  /**
-   * Forwards a node's console output into the server's buffer. Sequencing stays on the panel, so
-   * nothing here depends on the node agent's protocol version and an older node keeps working.
-   */
   async streamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
     const reportUnavailable = (error: unknown) => {
       const failure = error as Error & { code?: string };
@@ -289,8 +245,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
       });
     };
 
-    // Nothing was attached, so the caller must not hold this as a live stream: the next viewer has
-    // to ask again rather than watch a console no node is feeding.
     const nothingAttached = () => {
       upstream.ended?.();
       return () => {};
@@ -330,8 +284,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
       },
       (error) => {
         if (error) reportUnavailable(error);
-        // The node stopped sending, whether it ended the stream or dropped off the panel. This is
-        // the only place that is known, so it is where the console has to be released.
         upstream.ended?.();
       }
     );
@@ -469,9 +421,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   fileRenamePermission(server: ManagedServer, source: string, target: string): Permission {
-    // Must stay in step with the local implementation in files/fileService.ts. Without the settings
-    // branch, renaming server.properties aside and moving an uploaded file into its place edits the
-    // server's settings with only files.edit.
+    // Keep in step with files/fileService.ts: server.properties needs the settings permission.
     if (this.isServerSettingsFile(server, source) || this.isServerSettingsFile(server, target)) return "servers.editSettings";
     if (this.isModsPath(server, source) || this.isModsPath(server, target)) return "mods.enableDisable";
     return "files.edit";
@@ -496,7 +446,6 @@ export class RemoteNodeRuntime implements NodeRuntime {
     const node = this.connections.connectedNode(server.nodeId);
     if (!node || !nodeAdvertisesFeature(node, "binary-transfer") || !nodeAdvertisesCapability(node, "exports.download")) return undefined;
     const payload = { server: compactNodeServerSpec(server), filename, manifest };
-    // Leave room for transfer metadata added by PanelNodeConnections around this payload.
     if (Buffer.byteLength(JSON.stringify(payload)) > nodeProtocolControlMessageMaxBytes - 1024) return undefined;
     return this.connections.download(node, "exports.download", payload, maxBytes, exportTransferTimeoutMs, false);
   }

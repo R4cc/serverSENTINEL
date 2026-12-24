@@ -2,15 +2,9 @@ import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 
 const fragmentLimit = 16 * 1024;
-/**
- * Complete single-fragment timestamped lines up to this length are keyed directly by their exact
- * string instead of invoking OpenSSL SHA-256 on every line. Timestamped prefixes contain `-`/`T`/`:`
- * so direct keys are strictly disjoint from 64-character hexadecimal digests.
- */
 const directKeyMaxLength = 256;
 const dockerTimestampPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}Z) /;
 
-/** Keep one second of overlap, including Docker's whole-second `since` boundary. */
 export class DockerLogResume {
   private latest = 0;
   private seen = new Map<string, { second: number; count: number }>();
@@ -18,7 +12,6 @@ export class DockerLogResume {
   get since() { return Math.max(0, this.latest - 1); }
 
   attachment(write: (text: string) => void) {
-    // Counts, rather than a set, preserve identical records sharing a nanosecond timestamp.
     const replay = new Map<string, number>();
     for (const [key, value] of this.seen) replay.set(key, value.count);
     const decoder = new StringDecoder("utf8");
@@ -79,7 +72,6 @@ export class DockerLogResume {
         existing.count += 1;
       } else {
         this.seen.set(key, { second, count: 1 });
-        // Bound memory even for a noisy workload. Eviction favors replay over losing output.
         if (this.seen.size > 8192) this.seen.delete(this.seen.keys().next().value!);
       }
       pushEmitted(prefixLength ? line.slice(prefixLength) : line);
@@ -111,9 +103,6 @@ export class DockerLogResume {
       }
       if (!record) { pushEmitted(line); return; }
       const { second, hash } = record;
-      // Hash deterministic fragments cumulatively without retaining the full record.
-      // Only clone the hash context when an incomplete fragment continues into the next read;
-      // complete lines discard `record` immediately, so digesting directly avoids an OpenSSL copy.
       hash.update(line);
       const key = (complete ? hash : hash.copy()).digest("hex");
       recordAndEmit(second, key, line, 0);
@@ -128,7 +117,6 @@ export class DockerLogResume {
         const complete = newline >= 0 && newline - offset < fragmentLimit;
         if (!complete && total - offset < fragmentLimit) break;
         let length = complete ? newline - offset + 1 : fragmentLimit;
-        // Never divide a surrogate pair, even when it straddles the fragment boundary.
         const last = pending.charCodeAt(offset + length - 1);
         if (!complete && last >= 0xd800 && last <= 0xdbff) length--;
         emit(pending.slice(offset, offset + length), complete);
@@ -139,13 +127,11 @@ export class DockerLogResume {
     };
     return {
       write: (chunk: Buffer) => {
-        // Bound decoding and concatenation too, including a single oversized input chunk.
         for (let offset = 0; offset < chunk.length; offset += fragmentLimit) {
           consume(decoder.write(chunk.subarray(offset, offset + fragmentLimit)));
         }
         flushEmitted();
       },
-      // Only clean EOF completes the buffered suffix. On failure it is replayed instead.
       end: () => {
         consume(decoder.end());
         if (pending) emit(pending, true);

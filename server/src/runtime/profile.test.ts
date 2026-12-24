@@ -19,7 +19,6 @@ describe("runtime profile helpers", () => {
     expect(defaultDockerImageForMinecraftVersion("1.20.4")).toBe("eclipse-temurin:17-jre");
     expect(defaultDockerImageForMinecraftVersion("1.20.5")).toBe("eclipse-temurin:21-jre");
     expect(defaultDockerImageForMinecraftVersion("26.1.2")).toBe("eclipse-temurin:25-jre");
-    // The panel's old split(".") parser read this as unparsable and fell back to Java 17.
     expect(defaultDockerImageForMinecraftVersion("1.21-pre1")).toBe("eclipse-temurin:21-jre");
   });
 

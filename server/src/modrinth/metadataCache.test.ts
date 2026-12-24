@@ -120,7 +120,6 @@ describe("Modrinth metadata caches", () => {
     expect(second.get("dep-b")?.title).toBe("Title dep-b");
     expect(second.get("dep-c")?.title).toBe("Title dep-c");
     expect(singleProject.title).toBe("Title dep-a");
-    // dep-a and dep-b were fetched once in batch1; batch2 only fetched dep-c; single reused batch1.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const requestedIds = fetchMock.mock.calls.map(([url]) => JSON.parse(new URL(url).searchParams.get("ids")!));
     expect(requestedIds).toEqual([["dep-a", "dep-b"], ["dep-c"]]);
@@ -164,15 +163,12 @@ describe("Modrinth metadata caches", () => {
       return new Response(JSON.stringify(ids.map((id) => ({ id, title: id }))), { status: 200 }) as never;
     });
 
-    // Populate 500 entries (the cache limit)
     await fetchProjects(Array.from({ length: 500 }, (_, i) => `p-${i}`));
     fetchMock.mockClear();
 
-    // Touch p-0 so it moves to the MRU end, leaving p-1 as the oldest (LRU) entry.
     await fetchProject("p-0");
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // Insert p-500, which should evict p-1 while retaining hot p-0.
     await fetchProjects(["p-500"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockClear();

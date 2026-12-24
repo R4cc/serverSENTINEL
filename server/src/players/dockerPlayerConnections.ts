@@ -34,7 +34,6 @@ function writeTarOctal(target: Buffer, offset: number, length: number, value: nu
   writeTarText(target, offset, length, `${Math.max(0, value).toString(8).padStart(length - 1, "0")}\0`);
 }
 
-/** A one-member ustar archive accepted by Docker's copy-to-container endpoint. */
 export function executableTarArchive(name: string, content: Buffer) {
   if (!name || name.includes("/") || Buffer.byteLength(name) > 100) throw new Error("Probe archive name is invalid");
   const paddedSize = Math.ceil(content.length / 512) * 512;
@@ -55,7 +54,6 @@ export function executableTarArchive(name: string, content: Buffer) {
   return archive;
 }
 
-/** Decode Docker's non-TTY stdout/stderr frame format without ever merging stderr into JSON. */
 export function dockerExecStdout(payload: Buffer) {
   const chunks: Buffer[] = [];
   let totalLength = 0;

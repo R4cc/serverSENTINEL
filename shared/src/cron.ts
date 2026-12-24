@@ -1,10 +1,3 @@
-/**
- * One cron implementation for both sides of the application. The panel evaluates schedules against
- * its own timezone, and the browser has to predict the same instants without sharing that timezone,
- * so parsing, validation, description, and next-run search all live here rather than being written
- * twice and drifting — which is exactly what happened to the two field validators this replaces.
- */
-
 type ParsedCron = {
   minutes: Set<number>;
   hours: Set<number>;
@@ -33,8 +26,7 @@ function parseCronField(field: string, min: number, max: number) {
   for (const rawPart of field.split(",")) {
     const part = rawPart.trim();
     if (!part) return null;
-    // Matched whole, so a typo such as `-5`, `1-5-9`, or `*/5/7` is refused rather than read as
-    // whichever leading piece happened to parse.
+    // Matched whole, so `-5` or `1-5-9` is refused rather than partly read.
     const match = cronFieldPartPattern.exec(part);
     if (!match) return null;
     const [, rawStart, rawEnd, rawStep] = match;
@@ -45,7 +37,6 @@ function parseCronField(field: string, min: number, max: number) {
     let end = max;
     if (rawStart !== undefined) {
       start = Number(rawStart);
-      // `5/15` means "from 5, every 15" -- 5,20,35,50 -- not just 5, as in every common cron.
       end = rawEnd !== undefined ? Number(rawEnd) : rawStep === undefined ? start : max;
     }
 
@@ -74,16 +65,11 @@ function parseCron(cron: string) {
   return parsed;
 }
 
-/** The five fields, or null when the expression is not five fields long. */
 function cronFields(cron: string) {
   const fields = cron.trim().split(/\s+/);
   return fields.length === 5 ? fields : null;
 }
 
-/**
- * The reason an expression is unusable, worded for a person reading it under a form field. Returns
- * null when the expression is valid, so it reads as "the error, if any".
- */
 export function cronExpressionError(cron: string): string | null {
   const fields = cronFields(cron);
   if (!fields) return "Cron schedule must use five fields: minute hour day month weekday.";
@@ -99,7 +85,6 @@ export function cronExpressionError(cron: string): string | null {
 export function validateCron(cron: string) {
   const message = cronExpressionError(cron);
   if (message) {
-    // The API has always reported these two cases separately; keep both wordings.
     throw new Error(cronFields(cron)
       ? "Cron schedule contains an invalid field"
       : "Cron schedule must use five fields: minute hour day month weekday");
@@ -111,7 +96,6 @@ function cronWallClockMatches(parsed: ParsedCron, wallClock: CronWallClock) {
 }
 
 function wallClockDayMatches(parsed: ParsedCron, wallClock: CronWallClock) {
-  // Sunday is both 0 and 7 in cron, and only the day-of-week field carries that duplication.
   return parsed.months.has(wallClock.month) && parsed.daysOfMonth.has(wallClock.day)
     && (parsed.daysOfWeek.has(wallClock.weekday) || (wallClock.weekday === 0 && parsed.daysOfWeek.has(7)));
 }
@@ -127,35 +111,23 @@ function localWallClock(date: Date): CronWallClock {
   };
 }
 
-/** Matches against the host's local time, which on the panel is the configured schedule timezone. */
 export function cronMatches(cron: string, date: Date) {
   validateCron(cron);
   return cronWallClockMatches(parseCron(cron)!, localWallClock(date));
 }
 
-/**
- * The search window covers eight years because a leap-day schedule can wait that long: Feb 29 2096
- * is followed by Feb 29 2104. Days and hours that cannot match are skipped whole, so the window
- * costs a few thousand steps rather than one per minute.
- */
 const defaultCronSearchDays = 8 * 366;
 
 const minuteMs = 60_000;
 /** Longer than any DST shift, so a skipped day never jumps over the midnight that follows it. */
 const dstMarginMinutes = 180;
 
-/**
- * Walks real instants, reading each one's wall clock, so it predicts what the scheduler does across
- * a DST change: a wall time the clocks skip never fires, and one they repeat fires once unless the
- * expression matched something else in between. Stepping the wall clock instead moved the search
- * back an hour during the repeated hour and predicted runs in the past.
- */
+/** Walks real instants, not wall-clock steps, so skipped and repeated DST hours match the scheduler. */
 function searchCronRuns(parsed: ParsedCron, wallClockAt: (date: Date) => CronWallClock, from: Date, count: number, maxDays: number) {
   const matches: Date[] = [];
   const firstMinute = Math.floor(from.getTime() / minuteMs) * minuteMs + minuteMs;
   const limit = firstMinute + Math.max(1, maxDays) * 24 * 60 * minuteMs;
   let previousMatch: string | undefined;
-  // Starting early finds the first pass through a repeated hour that `from` already lies beyond.
   let cursor = firstMinute - dstMarginMinutes * minuteMs;
   while (cursor < limit && matches.length < count) {
     const wallClock = wallClockAt(new Date(cursor));
@@ -215,10 +187,6 @@ function wallClockMinuteKey(wallClock: CronWallClock) {
   return `${pad(wallClock.year, 4)}-${pad(wallClock.month)}-${pad(wallClock.day)}T${pad(wallClock.hour)}:${pad(wallClock.minute)}`;
 }
 
-/**
- * The next instants at which the expression fires for a panel running in `timeZone`, predicted from
- * a browser in any other timezone.
- */
 export function nextCronRunsInTimeZone(
   cron: string,
   timeZone: string,
@@ -231,11 +199,6 @@ export function nextCronRunsInTimeZone(
   return searchCronRuns(parsed, (date) => timeZoneWallClock(date, timeZone), from, count, maxDays);
 }
 
-/**
- * The shapes the schedule builder can express directly. Cron stays the stored format and the only
- * thing the API sees; these are a lossless reading of the handful of expressions people actually
- * write, with `advanced` carrying everything else unchanged.
- */
 export type CronSchedulePlan =
   | { mode: "minutes"; every: number }
   | { mode: "hours"; every: number }
@@ -256,11 +219,6 @@ export function cronFromSchedulePlan(plan: CronSchedulePlan): string {
   return plan.cron;
 }
 
-/**
- * Reads an expression back into the builder. Anything outside the four simple shapes comes back as
- * `advanced` rather than being approximated, so opening a schedule for editing can never quietly
- * rewrite an expression its author tuned by hand.
- */
 export function schedulePlanFromCron(cron: string): CronSchedulePlan {
   const fields = cronFields(cron);
   const advanced: CronSchedulePlan = { mode: "advanced", cron };
@@ -280,12 +238,10 @@ export function schedulePlanFromCron(cron: string): CronSchedulePlan {
 
   const weekdays = expandSimpleValues(weekday);
   if (!weekdays?.length) return advanced;
-  // Cron accepts 7 for Sunday; the builder offers one Sunday checkbox.
   const normalized = [...new Set(weekdays.map((value) => value === 7 ? 0 : value))].sort((first, second) => first - second);
   return { mode: "weekly", weekdays: normalized, hour: exactHour, minute: exactMinute };
 }
 
-/** The step of a plain interval. One past the field's range only ever matches 0, so it is no interval. */
 function stepValue(field: string, max: number) {
   if (!field.startsWith("*/")) return null;
   const step = Number(field.slice(2));

@@ -112,8 +112,6 @@ describe("overview schedule navigation", () => {
 });
 
 describe("schedule workspace rendering", () => {
-  // Skipping is the expected outcome of two of the three player policies, so the last-run mark has
-  // to separate it from a failure. It shipped once as the same red cross a thrown run gets.
   it("gives a skipped last run its own mark instead of the failure one", () => {
     const lastRun = { lastRunAt: "2026-07-14T04:00:00.000Z" };
     const skipped = renderSchedulePage([{ ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]), ...lastRun, lastStatus: "skipped" }]);
@@ -126,9 +124,6 @@ describe("schedule workspace rendering", () => {
     expect(failed).toContain('aria-label="Failed"');
   });
 
-  // The feed resets its scroll position when this key changes, and the page is handed a brand new
-  // schedules array every time it polls. Keying on anything the poll rebuilds pulled the run the
-  // reader was looking at out from under them every 15 seconds.
   it("identifies the runs feed by its contents, not by the array holding them", () => {
     const run = { id: "run-1", scheduleId: "schedule-1", scheduleName: "Nightly maintenance", status: "success", ranAt: "2026-07-14T04:00:00.000Z" };
     const polled = () => [{ ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]), recentRuns: [{ ...run }] }];
@@ -145,8 +140,6 @@ describe("schedule workspace rendering", () => {
 });
 
 describe("schedule run history", () => {
-  // The panel retains 25 runs per schedule; the feed beside the table mixes every schedule together
-  // and stops at eight, so most of that history had nowhere to be read.
   it("lists every retained run for one schedule, newest first", () => {
     const runs = [
       { id: "run-old", scheduleId: "schedule-1", scheduleName: "Nightly maintenance", status: "failed", message: "Command failed", ranAt: "2026-07-10T04:00:00.000Z" },

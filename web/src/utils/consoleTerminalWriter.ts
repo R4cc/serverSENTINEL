@@ -4,11 +4,6 @@ import { minecraftLogToTerminalText } from "./minecraftTerminal";
 
 type Output = { write(text: string, complete: () => void): void };
 
-/**
- * Owns parser delivery, independently of React renders. Retain the latest history rather than
- * accumulating another queue, and send only its unwritten suffix. xterm yields between writes,
- * but cannot interrupt parsing one huge string, so keep each write to a small group of whole lines.
- */
 export class ConsoleTerminalWriter {
   private entries: ConsoleLineSequence<ConsoleLine> = [];
   private generation: number | undefined;
@@ -51,8 +46,6 @@ export class ConsoleTerminalWriter {
     this.resetPending = false;
     let end = start;
     let length = 0;
-    // Prepare a snapshot in larger batches behind its loading state. Once visible, smaller
-    // writes prioritize input responsiveness. Using tiny snapshot writes delays the first paint.
     const budget = this.replacing ? 4 * 1024 * 1024 : 256 * 1024;
     const isArray = Array.isArray(entries);
     while (end < total && length < budget) {
@@ -74,9 +67,6 @@ export class ConsoleTerminalWriter {
     const lastEntry = end > start ? (isArray ? entries[end - 1] : entries.at(end - 1)) : undefined;
     this.sequence = lastEntry?.seq ?? this.sequence;
     this.writing = true;
-    // Serialize RIS with pending writes; a synchronous reset can let old output land afterwards.
-    // Synchronized output suppresses intermediate paints while a replacement is being parsed.
-    // The buffer can yield to input/layout between chunks and still appear in one finished frame.
     const begin = reset ? "\x1bc\x1b[?2026h" : "";
     const endReplacement = this.replacing && end === total ? "\x1b[?2026l" : "";
     const formatted = rawChunk ? minecraftLogToTerminalText(rawChunk) : "";

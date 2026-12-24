@@ -80,11 +80,6 @@ export function validateJavaArgs(value: string): string | null {
   return null;
 }
 
-/**
- * Delegates to the implementation the panel validates with, so the browser cannot accept an
- * expression the API then rejects. This was a second copy of the field parser, kept in step with
- * the server's by hand.
- */
 export function validateCronExpression(value: string): string | null {
   return cronExpressionError(value);
 }

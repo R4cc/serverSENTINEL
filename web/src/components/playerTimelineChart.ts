@@ -132,8 +132,6 @@ export function playerTimelineLanes(rows: PlayerTimelineRow[]): PlayerTimelineLa
   ];
 }
 
-// Collapsed keeps the section roughly as tall as a metric band; expanded grows to
-// the full roster so the common case never needs a scroll gesture inside the card.
 export function playerTimelineLaneWindowSize(laneCount: number, expanded = false) {
   const cap = expanded ? playerTimelineExpandedLaneCount : playerTimelineCollapsedLaneCount;
   return Math.max(1, Math.min(cap, laneCount || 1));
@@ -433,8 +431,6 @@ function rowChromeRenderItem(
     const color = lane.online ? palette.join : palette.leave;
 
     if (lane.kind === "group") {
-      // A section rule rather than a filled band: the tinted full-width blocks read
-      // as alerts and made the roster look busier than the metric bands beside it.
       const groupFont = `600 10px ${palette.fontFamily}`;
       const groupLabel = `${lane.label.toUpperCase()} · ${lane.count}`;
       const labelX = 22;
@@ -473,7 +469,6 @@ function rowChromeRenderItem(
     }
 
     const badgeRadius = Math.max(8, Math.min(11, bandHeight * 0.275));
-    // The overview roster rounds a 24px head by 4px; keep that ratio at this size.
     const badgeCornerRadius = Math.max(3, badgeRadius / 3);
     const badgeX = 22;
     const iconSize = badgeRadius * 1.28;
@@ -482,11 +477,7 @@ function rowChromeRenderItem(
     const iconY = y - iconSize / 2;
     const iconKind: PlayerEventIconKind = lane.online ? "player_joined" : "player_left";
     const headSource = playerHeadSource?.(lane.player);
-    // ECharts parses `pathData` once per element and keeps the parsed geometry when the
-    // string is unchanged, so sizing a glyph through the path shape leaves recycled rows
-    // drawing at the position they were first created at. Keep every glyph in the icon's
-    // own 24-unit space and move it with the group transform, which is applied on every
-    // render, so scrolling or expanding the roster cannot smear the icons.
+    // ECharts caches `pathData`; move glyphs with the transform instead.
     const iconScale = iconSize / 24;
     const iconChildren: CustomElementOption[] = headSource ? [] : [{
       type: "group",
@@ -527,8 +518,6 @@ function rowChromeRenderItem(
           silent: true
         },
         {
-          // Rounded square rather than a disc, so the frame matches the shape of the
-          // player head it holds and the roster tiles on the overview.
           type: "rect",
           shape: {
             x: badgeX - badgeRadius,
@@ -601,9 +590,6 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     const endClipped = item.endBoundary === "history-boundary" || rawEndX > plotRight;
     const open = item.endBoundary === "online" && rawEndX >= plotLeft && rawEndX <= plotRight;
     const durationFont = `600 11px ${palette.fontFamily}`;
-    // Start and end times are not drawn under the bar (they crowd neighbouring lanes); read them from the axis or the accessible label.
-    // Give neighboring sessions separate label space at long time ranges, so the
-    // duration label stays clear of them.
     const neighbors = adjacent.get(item);
     const labelLeft = neighbors?.previous
       ? Math.max(plotLeft, (api.coord([neighbors.previous.visibleEnd, item.laneKey])[0] + startX) / 2 + 4)
@@ -801,8 +787,6 @@ export function buildPlayerTimelineChartOption({
         right: 8,
         top: playerTimelineAxisHeight + 4,
         bottom: 4,
-        // A thin, quiet track: at 12px in the muted text colour the thumb read as a stray
-        // grey block at the edge of the chart rather than as a scroll position.
         width: 5,
         showDataShadow: false,
         showDetail: false,

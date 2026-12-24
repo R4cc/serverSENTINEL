@@ -151,7 +151,6 @@ describe("schedule routes", () => {
     const response = await harness.app.inject({ method: "POST", url: `/api/servers/${serverId}/schedules`, payload: body });
 
     expect(response.statusCode).toBe(200);
-    // Projected, not echoed: the parsed schedule can carry retained run history with captured logs.
     expect(response.json()).toEqual({ ...created, activeRuns: [] });
     expect(harness.publicSchedule).toHaveBeenCalledWith(serverId, created);
     expect(harness.destructiveRateLimitCalls()).toBe(1);
@@ -205,8 +204,6 @@ describe("schedule routes", () => {
     expect(harness.cancelActiveScheduleRunsForSchedule).toHaveBeenCalledWith(serverId, scheduleId);
   });
 
-  // Deleting the row takes away the active run's only cancel control, so the run has to be stopped
-  // with it. A run already past its point of no return blocks the delete instead of being stranded.
   it("cancels the active runs of a schedule before deleting it", async () => {
     const harness = testApp();
 
@@ -226,8 +223,6 @@ describe("schedule routes", () => {
     expect(harness.deleteSchedule).not.toHaveBeenCalled();
   });
 
-  // An export in progress refuses the mutation; the active run must survive that refusal rather
-  // than be cancelled for a delete that never happened.
   it("leaves active runs alone when the delete mutation is refused", async () => {
     const harness = testApp({
       withServerMutation: async () => { throw Object.assign(new Error("Export in progress"), { statusCode: 409 }); }

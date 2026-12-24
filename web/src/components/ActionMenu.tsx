@@ -36,10 +36,8 @@ export function ActionMenu({
   className?: string;
   triggerClassName?: string;
   menuClassName?: string;
-  /** Escape clipped table and panel containers while keeping the menu anchored to its trigger. */
   portal?: boolean;
   align?: "start" | "end";
-  /** Shown under the items, typically why some of them are unavailable. */
   note?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -76,9 +74,6 @@ export function ActionMenu({
     const dismissOnScroll = (event: Event) => {
       if (menuRef.current?.contains(event.target as Node)) return;
       const bounds = triggerRef.current?.getBoundingClientRect();
-      // Focusing the trigger can scroll its container before this menu opens,
-      // with the scroll event arriving afterward. Its anchor is already placed
-      // at that position; dismiss only when a later scroll actually moves it.
       if (!bounds || !anchorBounds || bounds.top !== anchorBounds.top || bounds.left !== anchorBounds.left) setOpen(false);
     };
     place();

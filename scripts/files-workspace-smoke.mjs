@@ -3,8 +3,6 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import { launchBrowser, repositoryRoot } from "./lib/demo-harness.mjs";
 
-// Real workspace and page with deferred responses: reproduce stale previews even
-// when the transport ignores cancellation, without touching any server files.
 const bundle = await build({
   stdin: { contents: `
     import React from 'react';
@@ -108,7 +106,6 @@ try {
   await finish(oldPreview, { path: "/alpha.txt", preview: "text", content: "stale preview" });
   assert.equal(await page.evaluate(() => window.workspace.data.filePreview.data.content), "current preview");
 
-  // Refresh selected metadata and preview, even when size and modifiedAt are unchanged.
   await action("refreshCurrentFiles");
   await finish(await request("/files?path=%2F"), listing);
   await finish(await request("/file/preview?path=%2Falpha.txt"), { path: "/alpha.txt", preview: "text", content: "refreshed preview" });

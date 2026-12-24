@@ -46,7 +46,6 @@ export function UserManagement({
   editingUser: "create" | PublicUser | null;
   busy?: boolean;
   loading?: boolean;
-  /** The list request failed: an empty list is unknown, not "no users", so the empty row is withheld. */
   loadFailed?: boolean;
   canManageUsers?: boolean;
   onOpenEdit: (user: PublicUser) => void;
@@ -114,7 +113,6 @@ export function UserManagement({
             <tr className="uiTableRow" key={user.id}>
               <td data-label="User">
                 <div className="userNameCell">
-                  {/* The cell truncates a long username, so the full value stays reachable. */}
                   <strong title={user.username}>{user.username}</strong>
                   {user.id === currentUserId && <span className="currentUserMark">Current user</span>}
                 </div>
@@ -247,7 +245,6 @@ function UserPermissionModal({
     setSelectedPreset(inferRolePreset(normalized));
   }
 
-  // Escape closes this form, but a stray backdrop click must not discard in-progress edits.
   return (
     <DialogSurface backdrop dismissible={!busy} backdropDismiss={false} className="modalPanel userModalPanel" labelledBy="user-modal-title" onClose={onClose}>
       <form onSubmit={onSubmit} className="userModalForm">
@@ -379,7 +376,6 @@ function ResetPasswordModal({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const fieldId = useId();
-  // Escape closes this form, but a stray backdrop click must not discard in-progress edits.
   return (
     <DialogSurface backdrop dismissible={!busy} backdropDismiss={false} className="modalPanel userModalPanel" labelledBy="reset-password-title" onClose={onClose}>
       <form onSubmit={onSubmit} className="userModalForm">

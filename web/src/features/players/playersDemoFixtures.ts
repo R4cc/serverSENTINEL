@@ -14,15 +14,6 @@ import type {
 } from "../../types";
 import { rangeWindowMs, type PlayerInsightsRange } from "./playerInsightsView";
 
-/**
- * Demo fixtures for the Players workspace.
- *
- * Demo mode replaces this installation's data with a fixed fleet so the panel can be shown and
- * smoke-tested without a real server, and this is the Players half of that fixture. It is invented
- * on purpose and only ever reached on a demo path — the real workspace shows only what the panel
- * derived, and says so when it derived nothing.
- */
-
 const demoServerCoordinates = { latitude: 47.3769, longitude: 8.5417 } as const;
 
 const demoServerLocation: PlayerLocation = {
@@ -48,8 +39,6 @@ function demoPlace(location: DemoLocation) {
   };
 }
 
-// Interleave continents so even the smallest randomized demo roster looks geographically varied.
-// The full roster covers 36 cities and 33 countries, while nearby cities still exercise clustering.
 const demoPlaces = [
   demoPlace({ label: "Copenhagen", city: "Copenhagen", subdivision: "Capital Region", country: "Denmark", countryCode: "DK", continent: "Europe", continentCode: "EU", latitude: 55.68, longitude: 12.57, accuracyRadiusKm: 20, precision: "city" }),
   demoPlace({ label: "New York", city: "New York", subdivision: "New York", country: "United States", countryCode: "US", continent: "North America", continentCode: "NA", latitude: 40.71, longitude: -74.01, accuracyRadiusKm: 20, precision: "city" }),
@@ -90,7 +79,6 @@ const demoPlaces = [
 ];
 
 function demoActivityHours(): PlayerActivityHour[] {
-  // A plausible European evening curve, quietest in the small hours.
   const shape = [2, 1, 1, 0, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 14, 16, 19, 21, 20, 16, 11, 7, 4];
   return shape.map((averagePlayers, hour) => ({
     hour,
@@ -148,8 +136,6 @@ export function demoPlayerInsights(serverId: string, running: boolean, range: Pl
   const now = Date.now();
   const snapshot = demoFixtures().demoPlayerSnapshot(running, serverId);
   const onlineNames = snapshot.state === "live" ? snapshot.names : [];
-  // Everyone the demo fleet has ever seen: the online roster plus a few names that have played
-  // before, so the history and the roster are not the same list.
   const knownNames = [...new Set([...onlineNames, "EnderBobo", "NoobMiner", "Pixel_Panda", "AlexIsHodde"])];
   const onlineNow = new Set(onlineNames);
 

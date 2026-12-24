@@ -40,16 +40,9 @@ function canonicalModFilename(filename: string) {
 
 export const InstalledModsList = memo(function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = [], query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan }: Props) {
   const deferredQuery = useDeferredValue(query);
-  // Built from every installed mod, not the filtered rows, so a search that hides a library's
-  // parent still names it on the library's row.
   const dependencyGraph = useMemo(() => buildModDependencyGraph(mods), [mods]);
   const modsByFilename = useMemo(() => new Map(mods.map((mod) => [mod.filename, mod])), [mods]);
-  // The row under the pointer or keyboard focus. Its libraries and dependents are tinted so the
-  // relationship reads across the list without opening anything.
   const [linkSource, setLinkSource] = useState<string | null>(null);
-  // Filtering, health resolution, and sorting cost more than the rows they feed, and the parent
-  // re-renders for reasons that have nothing to do with this list. Deferring the query keeps the
-  // search control responsive even when a large installation has hundreds of rows to rank.
   const visible = useMemo(() => {
     const plannedUpdateFor = updatePlanEntryLookup(updatePlan ?? null);
     const restartIdentities = new Set<string>();
@@ -84,9 +77,6 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
     const links = dependencyGraph.linksFor(source);
     return new Set([...links.requires, ...links.requiredBy].map((mod) => mod.filename));
   }, [dependencyGraph, linkSource, modsByFilename]);
-  // The workspace rebuilds its action functions on every render, and it re-renders several times
-  // a second while an update check reports progress. Rows reach the latest action through a ref,
-  // so a memoized row only redraws when its own mod, lock state, or dependency tint changes.
   const actionsRef = useRef({ onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails });
   actionsRef.current = { onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails };
   const rowActions = useMemo<InstalledModRowActions>(() => ({

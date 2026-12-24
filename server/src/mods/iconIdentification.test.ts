@@ -4,11 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * A manually uploaded jar is identified by its sha1. The hash used to be taken over a full
- * `readFile` of the jar -- up to the managed-content size limit, per unidentified mod, on every
- * list load. It is now streamed; the digest Modrinth is asked about must be the same.
- */
 const fetchMock = vi.hoisted(() => vi.fn());
 let dataDir: string;
 
@@ -37,7 +32,6 @@ describe("identifying an uploaded jar for its icon", () => {
     const serverDir = await realpath(await mkdtemp(join(tmpdir(), "serversentinel-icon-server-")));
     roots.push(serverDir);
     await mkdir(join(serverDir, "mods"));
-    // Larger than one stream chunk, so the digest is built from several updates.
     const content = Buffer.alloc(200 * 1024, 7);
     content.write(`manual-upload-${marker}`);
     const jar = join(serverDir, "mods", "manual.jar");

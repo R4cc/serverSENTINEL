@@ -194,7 +194,6 @@ describe("operations routes", () => {
     expect(harness.operations.cancel).not.toHaveBeenCalled();
   });
 
-  // Cancelling aborts work another user started, so the permission alone is not enough.
   it("refuses to cancel an operation the caller does not own", async () => {
     const harness = testApp({ found: operation({ createdBy: "someone-else" }), mayCancel: false });
 

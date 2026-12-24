@@ -136,7 +136,6 @@ describe("Docker console following", () => {
       return response;
     };
     serve(0).emit("aborted");
-    // The workload writes while no follower exists, not after the replacement stream opens.
     history.push(history[0]);
     for (let i = 0; i < 350; i++) history.push(`2026-09-05T12:00:01.000000001Z startup ${i}\n`);
     await vi.advanceTimersByTimeAsync(dockerFollowRetryMs);
@@ -179,7 +178,6 @@ describe("Docker console following", () => {
     response.emit("close");
     await vi.advanceTimersByTimeAsync(dockerFollowRetryMs);
     const resumed = requests[1].respond(200);
-    // Raw TTY output can split inside a UTF-8 code point as well as a timestamp.
     const split = record.indexOf(Buffer.from("é")) + 1;
     resumed.emit("data", record.subarray(0, split));
     resumed.emit("data", record.subarray(split));

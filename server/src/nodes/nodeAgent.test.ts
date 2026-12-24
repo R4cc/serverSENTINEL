@@ -537,7 +537,6 @@ describe("remote node Docker container recreation", () => {
     expect(status.docker.controllable).toBe(true);
     expect(status.controlAvailable).toBe(true);
     expect(status.docker.message).toContain("will be recreated");
-    // The panel projects status from its own record, so the response must not echo the spec back.
     expect(status).not.toHaveProperty("server");
   });
 
@@ -596,16 +595,10 @@ describe("remote node Docker container recreation", () => {
       }),
       201
     );
-    // A start carries no abort signal here and no stop grace period, so both trailing arguments of
-    // the Docker request are absent.
     expect(mockDockerRequest).toHaveBeenCalledWith("POST", "/containers/serversentinel-survival/start", [204, 304], undefined, undefined);
     expect(mockDockerJsonRequest.mock.calls[0][2]).toMatchObject({ StopTimeout: config.minecraftStopTimeoutSeconds });
   });
 
-  /**
-   * Node-managed containers face the same daemon restart as panel-local ones, so the stop grace
-   * period has to reach them too rather than staying at Docker's ten second default.
-   */
   it("stops a node-managed container with the configured Minecraft grace period", async () => {
     mockDockerAvailable = true;
     const server = { ...testServer(), dockerContainer: "serversentinel-survival" };

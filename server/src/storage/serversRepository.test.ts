@@ -191,7 +191,6 @@ describe("ServersRepository", () => {
     expect(servers.exists(server.id)).toBe(true);
     expect(servers.exists("missing")).toBe(false);
 
-    // A broken historical payload must not prevent health/lifecycle pollers reading this server.
     storage.connection.prepare("UPDATE scheduled_runs SET details_json = ?").run("invalid history JSON");
     expect(servers.listForRuntime()).toEqual([expected]);
     expect(servers.findForRuntime(server.id)).toEqual(expected);
@@ -319,7 +318,7 @@ describe("ServersRepository", () => {
     servers.create(first);
 
     const imported = { ...managedServer("second-id"), portConflictUnresolved: true };
-    imported.schedules![0].recentRuns = []; // Actual imports clear retained run history.
+    imported.schedules![0].recentRuns = [];
     expect(() => servers.create(imported)).not.toThrow();
     expect(servers.listWithScheduleSummaries()).toHaveLength(2);
     expect(servers.listWithScheduleSummaries().find((server) => server.id === first.id)).toEqual(first);
@@ -538,7 +537,6 @@ describe("ServersRepository", () => {
     expect(nodes.deleteWithServers("node-id", true).deletedServers).toBe(1);
     expect(nodes.list()).toEqual([]);
     expect(servers.listWithScheduleSummaries()).toEqual([]);
-    // Bulk deletion used to skip the per-server metadata cleanup that single deletion runs.
     expect(storage.connection.prepare("SELECT COUNT(*) AS count FROM storage_metadata WHERE key LIKE '%:server-id'").get()).toEqual({ count: 0 });
   });
 });

@@ -80,8 +80,6 @@ describe("web module registry", () => {
   it("sends an unreachable module page to the overview, however it was reached", () => {
     expect(resolveAvailablePage("mods", switchedOff)).toBe("overview");
     expect(resolveAvailablePage("schedule", enabledWithoutPermission)).toBe("overview");
-    // Not yet known is treated the same, so a restored page cannot flash a module in before the
-    // panel has said whether this account may have it.
     expect(resolveAvailablePage("mods", undefined)).toBe("overview");
 
     expect(resolveAvailablePage("mods", enabledForEveryone)).toBe("mods");
@@ -91,12 +89,6 @@ describe("web module registry", () => {
   });
 });
 
-/**
- * A module has to be wired into a handful of core lists that cannot be derived from the registry —
- * the page union, the stored-navigation allowlist, the prefetch queue, the workspace title. These
- * fail loudly when a module is added without one of them, which is cheaper than machinery that
- * makes each list module-aware and easier to trust than a checklist in a document.
- */
 describe("core wiring every module page depends on", () => {
   it("declares each module id in the shared catalog", () => {
     for (const module of webModules) expect(MODULE_IDS).toContain(module.id);

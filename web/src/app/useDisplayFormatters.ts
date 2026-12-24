@@ -2,10 +2,6 @@ import { useCallback, useMemo } from "react";
 import type { DisplayTimeZonePreference, RegionalFormatPreference } from "../types";
 import { detectedBrowserTimeZone, resolveDisplayTimeZone, resolveRegionalFormatLocale } from "../utils/format";
 
-/**
- * Resolves the locale and time zone the panel formats values in, and derives the
- * `Intl` formatters plus the `format*` helpers passed down to feature pages.
- */
 export function useDisplayFormatters(inputs: {
   regionalFormatPreference: RegionalFormatPreference;
   displayTimeZonePreference: DisplayTimeZonePreference;

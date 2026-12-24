@@ -1,9 +1,7 @@
 import type { InstalledMod } from "../../types";
 
 export type ModDependencyLinks = {
-  /** Installed mods this mod needs to load. */
   requires: InstalledMod[];
-  /** Installed mods that need this one to load. */
   requiredBy: InstalledMod[];
 };
 
@@ -13,12 +11,6 @@ export type ModDependencyGraph = {
 
 const noLinks: ModDependencyLinks = Object.freeze({ requires: [], requiredBy: [] }) as ModDependencyLinks;
 
-/**
- * Links installed mods through the required dependencies the server reported for each one. A
- * dependency resolves to an installed mod by Modrinth project first and by exact version second,
- * the same order the server uses when it decides whether the dependency is satisfied, so a link
- * appears exactly when the server counts that file as the one meeting the requirement.
- */
 export function buildModDependencyGraph(mods: readonly InstalledMod[]): ModDependencyGraph {
   const byProject = new Map<string, InstalledMod>();
   const byVersion = new Map<string, InstalledMod>();
@@ -59,27 +51,17 @@ function byName(a: InstalledMod, b: InstalledMod) {
   return modNameBaseCollator.compare(a.displayName, b.displayName);
 }
 
-/** Mods that would stop loading if this one were disabled or removed. */
 export function enabledDependents(links: ModDependencyLinks) {
   return links.requiredBy.filter((mod) => mod.enabled);
 }
 
-/** "Lithium", "Lithium and Krypton", "Lithium, Krypton and Sodium", "Lithium, Krypton and 2 more". */
 export function formatModNames(mods: readonly InstalledMod[], visible = 2) {
   const names = mods.map((mod) => mod.displayName);
   if (names.length <= 1) return names[0] ?? "";
-  // "and 1 more" hides a single name behind a count that takes as much room as the name itself.
   if (names.length <= visible + 1) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `${names.slice(0, visible).join(", ")} and ${names.length - visible} more`;
 }
 
-/**
- * Brings each mod's reported dependency health up to date with the installed list in hand. The
- * server assesses dependencies on a scan, but a library can be switched off or back on between
- * scans; without this the mods that need it would keep reading "Healthy" until the next check.
- * The result matches what the server's next scan reports: a disabled library counts as missing
- * (and repairable by enabling it), an enabled one does not. Unchanged mods keep their identity.
- */
 export function reconcileDependencyHealth(mods: InstalledMod[]): InstalledMod[] {
   const byProject = new Map<string, InstalledMod>();
   const byVersion = new Map<string, InstalledMod>();

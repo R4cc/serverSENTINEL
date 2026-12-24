@@ -53,10 +53,6 @@ export function exportStatePollInterval(state: ServerExportState) {
   return state.latest?.status === "queued" || state.latest?.status === "running" ? pollIntervalMs : 5_000;
 }
 
-/**
- * The payload is small and comes back in a stable shape from the same endpoint every time, so a
- * serialized comparison is enough to tell an unchanged poll result from a real one.
- */
 export function sameServerExportState(left: ServerExportState, right: ServerExportState) {
   return sameJsonValue(left, right);
 }
@@ -85,13 +81,11 @@ export function useExportWorkspace(
 
   const [categories, setCategories] = useState<ExportCategory[]>([...EXPORT_DEFAULT_CATEGORIES]);
   const [contentStrategy, setContentStrategy] = useState<ExportContentStrategy>("lockfile");
-  // Export is scoped to one server, opened from that server's properties page.
   const [exportServerId, setExportServerId] = useState("");
   const [estimate, setEstimate] = useState<ExportSizeEstimate | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState("");
-  // Each visit has its own identity, including A -> B -> A and disable -> enable.
   const scope = useMemo(() => ({ serverId: activeServerId, enabled }), [activeServerId, enabled]);
   const scopeRef = useRef<typeof scope | null>(scope);
   scopeRef.current = scope;
@@ -103,8 +97,6 @@ export function useExportWorkspace(
   const serverExportStateLoading = enabled && Boolean(activeServerId) && (currentStatus?.loading ?? true);
   const serverExportStateError = currentStatus?.error ?? "";
   const [deletingExportId, setDeletingExportId] = useState("");
-  // The polled task only reads "Cancelling export" after the next refresh; until then this keeps
-  // Abort from sending a second cancel request.
   const [cancellingExportId, setCancellingExportId] = useState("");
 
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -119,11 +111,7 @@ export function useExportWorkspace(
   const estimateRequestRef = useRef(0);
   const exportStateRequestRef = useRef(0);
 
-  // `background` marks the recurring poll rather than a load someone is waiting on. A background
-  // refresh leaves the loading flag alone, because raising it announces a spinner every few
-  // seconds for a card that is already showing the answer.
   const refreshServerExportState = useCallback(async (serverId = activeServerId, options?: { background?: boolean }) => {
-    // Old mutation callbacks cannot refresh an inactive server or invalidate its replacement's read.
     if (!enabled || !serverId || scopeRef.current !== scope || serverId !== scope.serverId) return;
     const requestId = ++exportStateRequestRef.current;
     const isCurrent = () => scopeRef.current === scope && exportStateRequestRef.current === requestId;
@@ -158,10 +146,6 @@ export function useExportWorkspace(
     return () => { scopeRef.current = null; };
   }, [scope, refreshServerExportState]);
 
-  // The poll reads its own cadence, so it cannot depend on the state it sets: doing that made each
-  // result reschedule the effect, and it also meant the loop only survived because every response
-  // arrived as a new object. Now that an unchanged payload keeps its identity, the timer has to
-  // chain itself instead.
   const serverExportStateRef = useRef(serverExportState);
   serverExportStateRef.current = serverExportState;
 
@@ -174,8 +158,6 @@ export function useExportWorkspace(
       timer = window.setTimeout(() => void tick(), exportStatePollInterval(serverExportStateRef.current));
     };
     const tick = async () => {
-      // Nobody is watching the export card in a hidden tab, and every other poll in the app already
-      // skips its work while hidden. Returning to the tab refreshes through the listeners below.
       if (!document.hidden) await refreshServerExportState(activeServerId, { background: true });
       scheduleNext();
     };
@@ -189,7 +171,6 @@ export function useExportWorkspace(
   useEffect(() => {
     if (!enabled || !activeServerId) return;
     const refresh = () => void refreshServerExportState();
-    // Coming back to a hidden tab has to catch up on whatever the paused poll missed.
     const refreshWhenVisible = () => {
       if (!document.hidden) refresh();
     };
@@ -203,9 +184,6 @@ export function useExportWorkspace(
     };
   }, [activeServerId, enabled, refreshServerExportState]);
 
-  // Every input is passed in rather than read from state: the callers below refresh in the same tick
-  // as the setState that changed the selection, so a value read here would still be the previous one
-  // and the estimate would trail one click behind.
   const refreshEstimate = useCallback(async (
     nextCategories: ExportCategory[],
     serverId: string,
@@ -228,7 +206,6 @@ export function useExportWorkspace(
           selection: { categories: nextCategories, contentStrategy: nextContentStrategy }
         })
       });
-      // A slower earlier request must not overwrite a newer answer.
       if (estimateRequestRef.current === requestId) setEstimate(result);
     } catch (error) {
       if (estimateRequestRef.current === requestId) {
@@ -262,7 +239,6 @@ export function useExportWorkspace(
         body: JSON.stringify(exportRequestPayload(exportServerId, categories, contentStrategy, estimate?.inventoryId))
       });
       if (scopeRef.current !== scope) return;
-      // A read started before this acknowledgement must not replace the new operation.
       ++exportStateRequestRef.current;
       setExportStatus((current) => ({
         scope, loading: false, error: "",
@@ -345,8 +321,6 @@ export function useExportWorkspace(
   const closeImport = useCallback(() => {
     if (importBusy) return;
     setImportOpen(false);
-    // Releases the upload promptly. Maintenance also reclaims abandoned archives on its own tick, so
-    // a failed delete only costs disk until then and is not worth interrupting the operator over.
     if (importId) void api(`/api/imports/${importId}`, { method: "DELETE" }).catch(() => undefined);
     setImportId("");
   }, [importBusy, importId]);
@@ -371,7 +345,7 @@ export function useExportWorkspace(
       while (offset < file.size) {
         const end = Math.min(offset + chunkSize, file.size);
         const body = new FormData();
-        // Multipart fields must precede the file because the server consumes the request as a stream.
+        // Fields must come before the file: the server reads a stream.
         body.append("offset", String(offset));
         body.append("file", file.slice(offset, end), file.name);
         try {
@@ -434,8 +408,6 @@ export function useExportWorkspace(
       const jarFailures = result.runtimeJarFailures ?? [];
       const importedCount = result.imported?.length ?? 0;
       const portConflicts = (result.warnings ?? []).filter((warning) => warning.code === "conflicting_port");
-      // A missing runtime jar leaves a server that cannot start at all, so it outranks content that
-      // merely failed to come back.
       if (jarFailures.length) {
         notify("error", `Imported, but the runtime could not be downloaded for ${jarFailures.map((failure) => failure.serverName).join(", ")}. Re-save the server's runtime settings to retry.`);
       } else if (contentFailures.length) {
@@ -446,13 +418,10 @@ export function useExportWorkspace(
         notify("success", `Imported ${importedCount} ${importedCount === 1 ? "server" : "servers"}.`);
       }
       setImportOpen(false);
-      // The panel releases the archive when the operation settles, so there is nothing left to delete.
       setImportId("");
       await onImported();
     } catch (error) {
       if (operationStarted) {
-        // The panel releases the uploaded archive once the operation settles, failed or not, so the
-        // old validation cannot be applied again: the archive has to be chosen and checked anew.
         setImportId("");
         setImportValidation(null);
         setImportError(`${errorMessage(error, "The import failed.")} Upload the archive again to retry.`);

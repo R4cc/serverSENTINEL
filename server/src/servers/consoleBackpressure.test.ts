@@ -72,14 +72,12 @@ describe("console backpressure", () => {
     sender.sendLog("epoch-1", [{ seq: 2, text: "second\n" }]);
     expect(sent).toEqual([]);
 
-    // Sending a control frame flushes queued logs first so order is preserved.
     sender.send({ type: "status" });
     expect(sent).toEqual([
       { type: "log", epoch: "epoch-1", lines: [{ seq: 1, text: "first\n" }, { seq: 2, text: "second\n" }] },
       { type: "status" }
     ]);
 
-    // Reaching the byte budget flushes immediately without waiting for the batch timer.
     sender.sendLog("epoch-1", [{ seq: 3, text: "a".repeat(1024) }]);
     expect(sent).toHaveLength(3);
     expect(sent[2]).toEqual({ type: "log", epoch: "epoch-1", lines: [{ seq: 3, text: "a".repeat(1024) }] });

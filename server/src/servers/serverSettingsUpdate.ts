@@ -16,11 +16,6 @@ export type ServerSettingsUpdateInput = {
   startOnNodeStart?: boolean;
 };
 
-/**
- * Applies a settings change to a stopped server: validates the name and ports against the whole
- * fleet, then hands the runtime change to the server's node. Callers hold the server's mutation
- * lock and have already checked that it is stopped.
- */
 export async function applyServerSettingsUpdate(server: ManagedServer, input: ServerSettingsUpdateInput) {
   const nextDisplayName = input.displayName?.trim() || server.displayName;
   const servers = await listManagedServers();

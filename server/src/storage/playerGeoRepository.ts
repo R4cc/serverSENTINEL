@@ -2,17 +2,6 @@ import type Database from "better-sqlite3";
 import type { PlayerLocation } from "@serversentinel/contracts";
 import type { StorageDatabase } from "./database.js";
 
-/**
- * Where Player Insights keeps what it derived, and — as importantly — what it does not keep.
- *
- * The address a Minecraft server logs at login is resolved in memory and dropped. This table holds
- * only the derived place and a bounded RTT aggregate, so it cannot answer "which IP was this player
- * on"; it can answer roughly where players connect from and what their latest session felt like.
- *
- * One current derived place is retained per player. Existing installations may still have several
- * legacy rows; reads collapse those rows while new observations update only the latest one.
- */
-
 export type StoredPlayerGeo = {
   serverId: string;
   player: string;
@@ -21,7 +10,6 @@ export type StoredPlayerGeo = {
   firstSeenAt: number;
   lastSeenAt: number;
   observations: number;
-  /** Rolling average from the player's most recently measured online session. */
   lastPingAverageMs?: number;
   lastPingSamples?: number;
   lastPingAt?: number;
@@ -53,7 +41,6 @@ function parseLocation(json: string) {
   try {
     return JSON.parse(json) as PlayerLocation;
   } catch {
-    // A row this build cannot read is treated as absent rather than failing the whole page.
     return undefined;
   }
 }
@@ -80,8 +67,6 @@ function group(rows: PlayerGeoRow[]): StoredPlayerGeo[] {
       });
       continue;
     }
-    // Rows arrive oldest first per player, so the last one seen is the current place and carries
-    // the name the player most recently used.
     existing.location = location;
     existing.player = row.player_name;
     existing.firstSeenAt = Math.min(existing.firstSeenAt, row.first_seen_at);
@@ -140,17 +125,6 @@ export class PlayerGeoRepository {
     return group(this.findStmt.all(serverId, playerGeoKey(player)))[0];
   }
 
-  /**
-   * Records the location one join resolved to.
-   *
-   * The same login line is read again on every poll of the log window, so this is idempotent: a
-   * join already recorded refreshes nothing and counts nothing. A newer join updates the player's
-   * latest derived place without retaining the connection address or an unused location history.
-   *
-   * An observation older than the newest run is ignored rather than backdated. It can only be a
-   * line the panel has already read, and inserting it would interleave a stale place into a
-   * history that has already moved on.
-   */
   record(entry: { serverId: string; player: string; location: PlayerLocation; at: number }) {
     const key = playerGeoKey(entry.player);
     if (!key) return;
@@ -159,7 +133,6 @@ export class PlayerGeoRepository {
       WHERE server_id = ? AND player_key = ?
       ORDER BY first_seen_at DESC LIMIT 1
     `);
-    // Fast read-only guard: skip opening a write transaction for replayed log lines.
     const existing = this.findNewestStmt.get(entry.serverId, key);
     if (existing && entry.at <= existing.last_seen_at) return;
 
@@ -186,12 +159,6 @@ export class PlayerGeoRepository {
     });
   }
 
-  /**
-   * Persists one bounded rolling average per measured player in a single transaction.
-   *
-   * Only the aggregate and its age survive. The endpoint used to match the TCP connection remains
-   * in the collector's memory and never reaches storage.
-   */
   recordPingAverages(serverId: string, entries: readonly { playerKey: string; averagePingMs: number; samples: number; at: number }[]) {
     const valid = entries.filter((entry) => entry.playerKey
       && Number.isFinite(entry.averagePingMs) && entry.averagePingMs > 0
@@ -222,11 +189,6 @@ export class PlayerGeoRepository {
     });
   }
 
-  /**
-   * Retention: geography that stopped describing anyone who plays here is dropped.
-   *
-   * A record is judged by its latest observation, so an active player keeps their derived place.
-   */
   prune(cutoff: number) {
     this.pruneStmt ??= this.storage.connection.prepare<[number]>("DELETE FROM player_geo_locations WHERE last_seen_at < ?");
     return this.pruneStmt.run(cutoff).changes;

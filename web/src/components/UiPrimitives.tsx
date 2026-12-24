@@ -45,8 +45,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   ...props
 }, ref) {
   const reserveContent = Boolean(reserveLabel) && !iconOnly;
-  // An icon-only button has no visible text, so it shows its accessible name on hover like the
-  // ones that set a title by hand. An explicit title (including "") always wins.
   const ariaLabel = props["aria-label"];
   const title = props.title ?? (iconOnly && typeof ariaLabel === "string" ? ariaLabel : undefined);
 
@@ -257,11 +255,6 @@ export function EmptyState({
   );
 }
 
-/**
- * The one busy indicator. Always decorative — the surrounding `role="status"`
- * region or button label is what announces progress, so this stays hidden from
- * assistive technology. Loading feedback always stays animated.
- */
 export function Spinner({
   size = "md",
   tone = "accent",
@@ -376,7 +369,6 @@ export function FormField({
       {description && descriptionPlacement === "before" && <span className="uiFormFieldDescription">{description}</span>}
       <div className="uiFormFieldControl">{children}</div>
       {description && descriptionPlacement === "after" && <span className="uiFormFieldDescription">{description}</span>}
-      {/* Stable id so a control can point at its error with aria-describedby={formFieldErrorId(htmlFor)}. */}
       {error && <span className="uiFormFieldError" id={htmlFor ? formFieldErrorId(htmlFor) : undefined} role="alert">{error}</span>}
     </div>
   );
@@ -433,17 +425,7 @@ export function MetricTile({
   label: ReactNode;
   value: ReactNode;
   detail?: ReactNode;
-  /**
-   * Rides with the label rather than taking a column of its own, so naming the metric costs the
-   * value no width. The label already says what the tile measures, which makes this decoration —
-   * it stays out of the accessibility tree.
-   */
   icon?: ReactNode;
-  /**
-   * `leading` moves the icon into the marker column instead, so the marker reads as a container
-   * holding the icon. It costs the value the width the marker already took, which is why a tile
-   * that has room for a wide value keeps the default.
-   */
   iconPlacement?: "label" | "leading";
   tone?: MetricTone;
   variant?: MetricVariant;

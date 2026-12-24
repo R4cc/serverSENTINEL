@@ -18,15 +18,6 @@ import type { ResourceStatsSample } from "../resourceStatsCollector.js";
 import { playerGeoKey, type StoredPlayerGeo } from "../storage/playerGeoRepository.js";
 import type { ManagedServer, PlayerSnapshot } from "../types.js";
 
-/**
- * Everything the Players workspace shows, assembled from what the panel already collects.
- *
- * Who is online comes from Minecraft Query, geography from the locally held GeoLite2 database,
- * activity from retained resource samples, and ping from the module-owned Linux TCP collector.
- * Connection endpoints never reach this assembler; it receives only player keys, current RTTs,
- * and bounded last-session averages.
- */
-
 export type PlayerInsightsInput = {
   servers: ManagedServer[];
   snapshots: Record<string, PlayerSnapshot | undefined>;
@@ -34,17 +25,11 @@ export type PlayerInsightsInput = {
   serverLocations: PlayerInsightsServerLocation[];
   pings: Record<string, ReadonlyMap<string, number>>;
   pingMeasurements: PlayerPingMeasurement[];
-  /** Retained resource samples per server; player counts and anonymous RTT arrays are read. */
   resourceSamples: Record<string, ResourceStatsSample[]>;
   activityHours?: PlayerActivityHour[];
   geoDatabase: PlayerGeoDatabaseState;
   timeZone: string;
-  /** How far back the measured ping series reaches; the browser chooses this with its range control. */
   historyWindowMs: number;
-  /**
-   * How far back the hour-of-day activity reaches, which is deliberately not the range control's
-   * business: a maintenance window drawn from the last hour would recommend whatever hour it is.
-   */
   activityWindowMs?: number;
   latencyPoints?: number;
   now?: number;
@@ -103,10 +88,6 @@ export function playerInsightsEntries(input: Pick<PlayerInsightsInput, "servers"
     });
   }
 
-  // Someone can be online without ever having produced a locatable login — a LAN player, a join
-  // that predates the module, a database that was not loaded yet. They belong in the list with the
-  // location left empty, because a player the panel can see and cannot place is exactly the case
-  // the empty states are for.
   for (const server of input.servers) {
     const snapshot = input.snapshots[server.id];
     if (!snapshot || (snapshot.state !== "live" && snapshot.state !== "stale")) continue;
@@ -157,10 +138,8 @@ export function playerRegionSummaries(entries: readonly PlayerInsightsEntry[]): 
     .sort((left, right) => right.players - left.players || left.continent.localeCompare(right.continent));
 }
 
-/** Points in the measured ping series; the server reads only the newest sample in each. */
 export const playerLatencyPoints = 96;
 
-/** Measured TCP RTT history, downsampled from the existing retained resource samples. */
 export function playerLatencyHistory(input: {
   resourceSamples: Record<string, ResourceStatsSample[]>;
   from: number;
@@ -221,14 +200,6 @@ function activityHourFormatter(timeZone: string) {
   return formatter;
 }
 
-/**
- * Average and peak players per hour of the day, in the panel's own time zone.
- *
- * Uses the latest count in each ten-second slot; callers can supply count-only history and cache
- * the result. An hour with no retained samples reports zero samples
- * rather than zero players, which is what stops a fresh installation from recommending a
- * maintenance window it has no evidence for.
- */
 export function playerActivityHours(input: {
   resourceSamples: Record<string, Pick<ResourceStatsSample, "sampledAt" | "playersOnline">[]>;
   timeZone: string;
@@ -240,7 +211,6 @@ export function playerActivityHours(input: {
   const quarterHours = isUtc ? undefined : new Map<number, number>();
   const resolveHour = (slot: number) => {
     if (isUtc) return ((Math.floor(slot / 3_600_000) % 24) + 24) % 24;
-    // Modern IANA time-zone offsets (including +05:45 and half-hour DST jumps) are multiples of 15 minutes.
     const bucketKey = slot >= 0 ? Math.floor(slot / 900_000) : Math.floor(slot / 60_000);
     let hour = quarterHours!.get(bucketKey);
     if (hour === undefined) {
@@ -261,8 +231,6 @@ export function playerActivityHours(input: {
 
   const serverLists = Object.values(input.resourceSamples).filter((samples) => samples.length > 0);
   if (serverLists.length === 1) {
-    // Fast path for a single server: aggregate directly into 24 hour buckets without intermediate Maps
-    // when samples arrive in non-decreasing timestamp order (the normal SQLite ORDER BY case).
     const samples = serverLists[0];
     let lastSampledAt = Number.NEGATIVE_INFINITY;
     let hasCurrent = false;
@@ -299,7 +267,6 @@ export function playerActivityHours(input: {
         samples: bucket.samples
       }));
     }
-    // Reset partial buckets and fall back to flat slot deduplication for unsorted input.
     for (const bucket of buckets) {
       bucket.total = 0;
       bucket.peak = 0;
@@ -307,8 +274,6 @@ export function playerActivityHours(input: {
     }
   }
 
-  // Multi-server (or unsorted single-server) path: keep one flat slot->totalPlayers map instead of
-  // allocating an inner Map and wrapper object per 10-second slot.
   const slotTotals = new Map<number, number>();
   const addServerSlot = (slot: number, players: number) => {
     slotTotals.set(slot, (slotTotals.get(slot) ?? 0) + players);

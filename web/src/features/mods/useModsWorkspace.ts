@@ -203,8 +203,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   const [searching, setSearching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState("");
-  // A failed next page pauses infinite scroll until the user retries; otherwise the still-visible
-  // sentinel would request the same page again as soon as loading clears.
+  // Stop after a failure, or the visible sentinel retries forever.
   const [loadMoreError, setLoadMoreError] = useState("");
   const [installState, setInstallState] = useState<ModInstallModalState | null>(null);
   const searchRequests = useRequestScope(JSON.stringify([activeServer?.id, query, showIncompatibleResults, addOpen, Boolean(installState)]));
@@ -235,7 +234,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   searchQueryRef.current = query.trim();
   showIncompatibleResultsRef.current = showIncompatibleResults;
 
-  // Dependency health follows enable/disable immediately instead of waiting for the next scan.
   const currentInstalledMods = useMemo(
     () => installedModsServerId === activeServer?.id ? reconcileDependencyHealth(installedMods) : [],
     [activeServer?.id, installedMods, installedModsServerId]
@@ -321,7 +319,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
           const progress = await api<ModUpdateCheckProgress>(`/api/servers/${serverId}/mods/update-plan/progress`);
           if (!progressFinished && isCurrent() && progress.active) setUpdatePlanProgress(progress);
         } catch {
-          // Progress is supplemental; the update-plan request reports the actionable error.
         }
       };
       void pollProgress();
@@ -382,7 +379,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     inFlight.add(serverId);
     try {
       if (forceRefresh) {
-        // A manual check refreshes the backend snapshot once. Read its installed list afterwards.
         const plan = await loadUpdatePlan(serverId, { forceRefresh: true, notifyOnError });
         if (activeServerIdRef.current === serverId) {
           await Promise.all([loadInstalledMods(serverId, { notifyOnError }), refreshServerState()]);
@@ -468,7 +464,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       setModsLoading(false);
       return;
     }
-    // Preload both saved snapshots as soon as a server is selected. Page visits reuse this state.
     void refreshUpdates(false);
   }, [activeServer?.id, isProvisioning]);
 
@@ -489,7 +484,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     if (activeServerIsDemo) {
       setInstalledMods(demoInstalledMods);
       setInstalledModsServerId(activeServer?.id ?? "");
-      // The failing fixture must leave no plan behind, or it could never show a failed first check.
       if (activeServer && !demoFixtureFailureMessage(demoFixture, "update-plan")) setUpdatePlan(createDemoUpdatePlan(activeServer.id, demoInstalledMods));
     }
   }, [activeServerIsDemo, demoInstalledMods]);
@@ -884,7 +878,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     setNotice("");
     setActiveJobs((current) => [...current, { id: jobId, type: "mod-install", status: "running", title: "Installing dependencies", subject: mod.displayName, progress: 10, task: "Resolving required dependencies", dismissible: false }]);
     if (activeServerIsDemo) {
-      // Like the server, a dependency that is installed but switched off is repaired by enabling it.
       const disabledDependencies = mod.dependencyHealth.missing.filter((dependency) => dependency.disabled);
       const isDisabledDependency = (candidate: InstalledMod) => !candidate.enabled && disabledDependencies.some((dependency) => (
         (dependency.projectId && candidate.modrinth?.projectId === dependency.projectId)
@@ -1111,7 +1104,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     if (modsLocked || !canManage || !activeServer) return;
     const isCurrent = requests.capture();
     setNotice("");
-    // Removing a library is the one removal that breaks other mods, so the confirmation names them.
     const dependents = enabledDependents(buildModDependencyGraph(currentInstalledMods).linksFor(mod));
     const confirmed = await requestConfirmation({
       title: `Remove ${mod.displayName}?`,

@@ -4,18 +4,12 @@ type ScheduleTemplate = {
   id: string;
   name: string;
   summary: string;
-  /** The schedule this template creates, in the same shape the editor holds. */
   cron: string;
   steps: ScheduleStep[];
   onlyWhenNoPlayers: boolean;
   waitForPlayersToLeave: boolean;
 };
 
-/**
- * Starting points for the schedules almost every server ends up wanting. They fill the editor
- * rather than saving anything, so a template is a faster first draft and not a hidden contract --
- * every field it sets is visible and editable before the schedule is created.
- */
 export const scheduleTemplates: ScheduleTemplate[] = [
   {
     id: "nightly-restart",

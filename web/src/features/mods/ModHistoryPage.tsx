@@ -60,8 +60,6 @@ export function ModHistoryPage({ serverId, terminology, installedMods = [], lock
     setLoading(true);
     setLoadError("");
     const currentSource = sourceRef.current;
-    // History is capped at 500 entries. Load every API page so search and sorting apply
-    // to the whole retained history before the shared client-side pagination.
     const request = (async () => {
       const entries: ModHistoryEntry[] = [];
       let offset = 0;

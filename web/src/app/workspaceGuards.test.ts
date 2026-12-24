@@ -63,13 +63,10 @@ describe("resolveServerStripStatus", () => {
       activeNodeBlockReason: "Node unreachable",
       activeNodeBlockMessage: "Node unreachable. Check the agent connection."
     };
-    // Each of these inputs produces a health line on its own; the alert must win
-    // so the strip never reports two conflicting states at once.
     expect(resolveServerStripStatus({ ...blocked, activeStatus: null }).health).toBeNull();
     expect(resolveServerStripStatus({ ...blocked, statusError: "boom" }).health).toBeNull();
     expect(resolveServerStripStatus({ ...blocked, activePage: "console", consoleConnectionState: "reconnecting" }).health).toBeNull();
 
-    // Same inputs without the alert do produce a health line.
     expect(resolveServerStripStatus({ ...stripDefaults, activeStatus: null }).health).not.toBeNull();
     expect(resolveServerStripStatus({ ...stripDefaults, statusError: "boom" }).health).not.toBeNull();
   });

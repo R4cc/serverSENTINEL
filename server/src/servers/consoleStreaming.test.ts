@@ -1,9 +1,3 @@
-/**
- * Runs the real file-tail producer through the hub, so the path a viewer actually depends on —
- * workload output, framed into numbered lines, delivered to a subscriber and resumable from a
- * cursor — is covered end to end rather than only at its two ends.
- */
-
 import { mkdtemp, mkdir, rm, appendFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +9,6 @@ import { localStreamConsole } from "./localRuntimeAdapter.js";
 let serverDir = "";
 let server: ManagedServer;
 
-/** The file tail polls once a second, so waits are expressed as "until", never as a fixed sleep. */
 async function until(condition: () => boolean, timeoutMs = 8_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -41,7 +34,6 @@ beforeEach(async () => {
   serverDir = await mkdtemp(join(tmpdir(), "sentinel-console-stream-"));
   await mkdir(join(serverDir, "logs"), { recursive: true });
   await writeFile(join(serverDir, "logs", "latest.log"), "");
-  // No docker container and no mount source, so the console falls back to tailing the file.
   server = { id: "server-under-test", serverDir } as ManagedServer;
 });
 
@@ -79,8 +71,6 @@ describe("console streaming", () => {
 
     await appendFile(join(serverDir, "logs", "latest.log"), "while disconnected\n");
 
-    // The tail keeps running through the grace window, so the line is buffered whether it lands
-    // before the viewer returns (arriving in its backlog) or after (arriving live).
     const returning = collector();
     const resumed = await hub.attach(server, returning.subscriber, cursor);
     resumed.start();

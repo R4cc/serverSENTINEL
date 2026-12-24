@@ -75,7 +75,6 @@ describe("minecraftRuntime optimizations", () => {
     expect(argv).toContain("-XX:+UseNUMA");
     expect(argv).toContain("-XX:+AutoCreateSharedArchive");
     expect(argv).toContain("-XX:SharedArchiveFile=cache/.serversentinel-cds.jsa");
-    // Operator args always land last so HotSpot honors explicit overrides.
     expect(argv.slice(-2)).toEqual(["-Xms4G", "-Xmx4G"]);
   });
 
@@ -117,7 +116,6 @@ describe("minecraftRuntime optimizations", () => {
     expect(customG1).not.toContain("-XX:+AutoCreateSharedArchive");
   });
 
-  // Each combination was checked against Temurin 8, 21 and 25: the JVM exits before starting Minecraft.
   describe("never combines injected flags with operator flags into a JVM that refuses to start", () => {
     const argvFor = (javaArgs: string) => buildOptimizedMinecraftJavaArgv(testServer({ javaArgs }));
 

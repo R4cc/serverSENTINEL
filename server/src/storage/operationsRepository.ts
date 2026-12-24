@@ -247,10 +247,6 @@ export class OperationsRepository {
     return this.find(id);
   }
 
-  /**
-   * Progress reporting calls this on every step of long extractions and
-   * provisioning runs, so it deliberately does not read the row back.
-   */
   update(id: string, patch: OperationPatch) {
     this.updateStmt ??= this.storage.connection.prepare<[string | null, string | null, number | null, string | null, string | null, string | null, string]>(`
       UPDATE operations

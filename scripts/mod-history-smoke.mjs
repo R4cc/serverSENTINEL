@@ -92,7 +92,6 @@ try {
     await requestRevert();
     await confirmRevert();
     await page.getByText(/action reverted\./).waitFor();
-    // More than one API page catches tables that only sort/filter the first batch.
     await back();
     for (let index = 0; index < 56; index++) {
       const control = page.locator('.modsWorkspaceInstalled input[type="checkbox"]').nth(index % 3);

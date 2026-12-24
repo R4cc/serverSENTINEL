@@ -21,12 +21,11 @@ type PlayerPingCollectorOptions = {
   readConnections(server: ManagedServer): Promise<PlayerConnectionObservation>;
   pollMs?: number;
   now?(): number;
-  /** Persists aggregate RTT only; player endpoints never leave this collector. */
+  /** Player addresses never leave this collector. */
   recordAverages?(serverId: string, entries: readonly PlayerPingAverage[]): void;
   onError?(error: unknown, server?: ManagedServer): void;
 };
 
-/** Canonical comparison form only; this value never leaves the module-owned in-memory tracker. */
 export function normalizeConnectionAddress(value: string) {
   let raw = value.trim();
   if (raw.startsWith("[")) raw = raw.slice(1);
@@ -95,9 +94,6 @@ export class PlayerPingCollector {
     }
     const parsedLoginAt = login.at ? Date.parse(login.at) : Number.NaN;
     const loginAt = Number.isFinite(parsedLoginAt) ? parsedLoginAt : undefined;
-    // The log tail is re-read every poll, so an older login line for the same player comes back
-    // after the newer one. Letting it through swapped the endpoint back and cleared the current
-    // session's samples twice per poll.
     if (previous?.loginAt !== undefined && loginAt !== undefined && loginAt < previous.loginAt) return;
     if (previous && (previous.address !== address || previous.port !== login.port
       || (loginAt !== undefined && (previous.loginAt === undefined || loginAt > previous.loginAt)))) {
@@ -210,7 +206,6 @@ export class PlayerPingCollector {
           if (rttUs !== undefined) values.set(player, Math.max(1, Math.round(rttUs / 1000)));
         }
       }
-      // Freshness follows the panel's receipt time, not a remote node clock that may be skewed.
       const sampledAt = this.now();
       this.pings.set(server.id, { sampledAt, values });
       const averages = this.updateSessionAverages(server.id, values, sampledAt);

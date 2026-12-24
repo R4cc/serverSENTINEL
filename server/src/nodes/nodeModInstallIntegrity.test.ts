@@ -5,12 +5,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ManagedServer } from "../types.js";
 
-/**
- * The node agent's direct Modrinth installer downloaded bytes and wrote them as managed executable
- * content without ever comparing the hashes Modrinth published, while the panel-side installer did.
- * These cover the wiring: a helper that exists but is not called is the original defect.
- */
-
 const jar = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("fabric-api", "utf8")]);
 const substituted = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("malicious", "utf8")]);
 const publishedSha1 = createHash("sha1").update(jar).digest("hex");

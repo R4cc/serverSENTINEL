@@ -34,7 +34,6 @@ function badUserRequest(message: string): never {
   badRequest(message);
 }
 
-/** Permissions added to existing role presets after accounts could already have been stored. */
 const legacyPresetAdditions = ["servers.export", "players.view", "players.manage"] as const satisfies readonly Permission[];
 
 export function validateUsername(username?: unknown) {
@@ -161,11 +160,6 @@ export class UsersRepository {
     });
   }
 
-  /**
-   * Repairs an application-owned account without first parsing its stored row.
-   * This deliberately tolerates stale hashes and malformed role/permission JSON
-   * so demo-mode startup can recover an interrupted or manually modified seed.
-   */
   repairSystemUser(value: StoredUser): StoredUser {
     const desired = normalizeStoredUser(value);
     return this.storage.transaction(() => {
@@ -233,9 +227,6 @@ export class UsersRepository {
     );
     const duplicate = this.findDuplicateUsernameStmt.get(user.username, user.id);
     if (duplicate) badUserRequest("A user with that username already exists");
-    // `server_access_json` stays in the schema but is no longer read or written. Dropping the column
-    // would move `users` out of the unchanged-table set in database.ts and require a migration, for a
-    // nullable column that is now inert. An UPDATE leaves any pre-existing value untouched.
     const permissionsJson = JSON.stringify(user.permissions);
     if (update) {
       this.updateUserStmt ??= this.storage.connection.prepare<[string, string, string, string, string, string, string, string]>(`

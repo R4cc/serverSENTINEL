@@ -136,15 +136,6 @@ export const config = {
   tmpDir: paths.tmpDir,
   serversDockerVolume: defaultServersDockerVolume(paths.dataDir),
   dockerSocket: process.env.DOCKER_SOCKET ?? "/var/run/docker.sock",
-  /**
-   * Seconds Docker waits after SIGTERM before killing a Minecraft container. Docker's ten second
-   * default is shorter than a world save, so any stop serverSENTINEL did not drive through the
-   * Minecraft `stop` command - including the one the daemon issues to every container when the
-   * Docker package is upgraded - killed the JVM before it finished shutting down. The daemon also
-   * stretches its own shutdown grace period to the longest container stop timeout plus five seconds,
-   * so this value is what buys the save time during a daemon restart. Keep it under the service
-   * manager's stop timeout for Docker, which is 90 seconds under the packaged systemd unit.
-   */
   minecraftStopTimeoutSeconds: parseSecondsRangeEnv("SERVERSENTINEL_MINECRAFT_STOP_TIMEOUT_SECONDS", 60, 10, 3600),
   logLevel: process.env.LOG_LEVEL?.trim() || "info",
   port: parseHttpPort(process.env.PORT),
@@ -157,7 +148,6 @@ export const config = {
   enableDemo: parseBooleanEnv("SERVERSENTINEL_ENABLE_DEMO"),
   trustProxy: parseBooleanEnv("SERVERSENTINEL_TRUST_PROXY"),
   setupToken: optionalSecretEnv("SERVERSENTINEL_SETUP_TOKEN"),
-  /** How long an uploaded import archive may sit unconsumed before maintenance reclaims its space. */
   importRetentionMs: parseHourDurationEnv("SERVERSENTINEL_IMPORT_RETENTION_HOURS", 6),
   fileDownloadZipThresholdBytes: parseByteLimitEnv("SERVERSENTINEL_FILE_DOWNLOAD_ZIP_THRESHOLD_BYTES", 128 * 1024 * 1024),
   fileDownloadZipThresholdCount: parseCountLimitEnv("SERVERSENTINEL_FILE_DOWNLOAD_ZIP_THRESHOLD_COUNT", 10),
@@ -166,22 +156,13 @@ export const config = {
   fileDownloadMaxEntries: parseCountLimitEnv("SERVERSENTINEL_FILE_DOWNLOAD_MAX_ENTRIES", 50_000),
   dockerResponseMaxBytes: parseByteLimitEnv("SERVERSENTINEL_DOCKER_RESPONSE_MAX_BYTES", 64 * 1024 * 1024),
   importMaxServers: parseCountLimitEnv("SERVERSENTINEL_IMPORT_MAX_SERVERS", 200),
-  // A single Minecraft world is tens of thousands of region and entity files on its own, so the
-  // schema-3 ceilings (20k files, 2 MiB each) had to move once worlds became exportable.
   importMaxFiles: parseCountLimitEnv("SERVERSENTINEL_IMPORT_MAX_FILES", 200_000),
   importMaxExpandedBytes: parseByteLimitEnv("SERVERSENTINEL_IMPORT_MAX_EXPANDED_BYTES", 64 * 1024 * 1024 * 1024),
   exportMaxBytes: parseByteLimitEnv("SERVERSENTINEL_EXPORT_MAX_BYTES", 64 * 1024 * 1024 * 1024),
-  /** Refuse to start an export that would leave the artifact volume under this much headroom. */
   exportMinFreeBytes: parseByteLimitEnv("SERVERSENTINEL_EXPORT_MIN_FREE_BYTES", 1024 * 1024 * 1024),
   modrinthIconCacheMaxEntries: parseCountLimitEnv("SERVERSENTINEL_MODRINTH_ICON_CACHE_MAX_ENTRIES", 2_000),
   mcjarsBaseUrl: process.env.MCJARS_BASE_URL?.trim() || "https://mcjars.app",
   mcjarsApiKey: process.env.MCJARS_API_KEY?.trim(),
-  /**
-   * MaxMind credentials for the GeoLite2 City download, for deployments that configure the panel
-   * through the environment rather than through Settings. They authorize the database download and
-   * nothing else: no player address is ever sent to MaxMind. Settings takes precedence, so an
-   * operator can override a compose file without editing it.
-   */
   maxmindAccountId: process.env.MAXMIND_ACCOUNT_ID?.trim(),
   maxmindLicenseKey: process.env.MAXMIND_LICENSE_KEY?.trim()
 };

@@ -74,17 +74,10 @@ const exportServerPanel = lazyPage(importServerEditPage, (module) => module.Expo
 const { Component: ServerEditForm } = serverEditForm;
 const { Component: DeleteServerPanel } = deleteServerPanel;
 const { Component: ExportServerPanel } = exportServerPanel;
-// The properties page renders all three inside one boundary, so it only avoids a fallback when
-// every one of them is ready. They share a chunk, so this is one download either way.
 const loadServerEditPage = () => Promise.all([serverEditForm.preload(), deleteServerPanel.preload(), exportServerPanel.preload()]);
 const { Component: FilesPage, preload: loadFilesPage } = lazyPage(() => import("./features/files/FilesPage"), (module) => module.FilesPage);
 const { Component: SettingsPage, preload: loadSettingsPage } = lazyPage(() => import("./pages/SettingsPage"), (module) => module.SettingsPage);
 
-/**
- * Module-owned pages resolve through the module registry, and only once the panel has confirmed
- * that this account can reach them — an unavailable module is never downloaded, whether the request
- * came from pointer or keyboard intent, or a restored navigation.
- */
 function preloadActivePage(page: ActivePage, modules: ModuleAccessState[] | undefined) {
   const moduleOwner = moduleForPage(page);
   if (moduleOwner) return isPageAvailable(modules, page) ? moduleOwner.preload() : Promise.resolve();
@@ -98,10 +91,6 @@ function preloadActivePage(page: ActivePage, modules: ModuleAccessState[] | unde
   return Promise.resolve();
 }
 
-/**
- * Marks a console whose lines this browser wrote itself — the demo server. There is no panel buffer
- * behind it, so there is nothing to resume against and no cursor to send.
- */
 const localConsoleEpoch = "local";
 
 const provisionJobPollMs = 1_500;
@@ -110,8 +99,6 @@ const nodeOfflineNoticeDelayMs = 3_000;
 export default function App() {
   const { options: confirmationOptions, requestConfirmation, requestTextConfirmation, settle: settleConfirmation } = useConfirmationController();
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
-  // Read once, at mount: the hint only decides which surface the first paint reserves,
-  // and it must not change under the pending session or the guess itself shifts layout.
   const [bootsIntoShell] = useState(() => readStoredSignedIn());
   const [authNotice, setAuthNotice] = useState<AuthNotice | null>(null);
   const [authFieldErrors, setAuthFieldErrors] = useState<Partial<Record<AuthField, string>>>({});
@@ -145,16 +132,8 @@ export default function App() {
   const [runtimeFeedbackAction, setRuntimeFeedbackAction] = useState<"start" | "restart" | null>(null);
   const [activePage, setActivePage] = useState<ActivePage>(() => readStoredActivePage());
   const [scheduleNavigationTarget, setScheduleNavigationTarget] = useState<ScheduleNavigationTarget | null>(null);
-  // Reported up by the schedules module rather than read from its workspace, which now lives inside
-  // the module's own chunk. The UI cache control is the only thing outside the module that needs it.
   const [scheduleMutationBusy, setScheduleMutationBusy] = useState(false);
-  // The managed-content module's view of itself: what the overview card renders, whether a mod
-  // mutation is in flight, and the two actions the shell triggers on the module's behalf. Null
-  // whenever the module is not mounted, which is also how the shell knows not to offer them.
   const [modsBridge, setModsBridge] = useState<ModsModuleBridge | null>(null);
-  // Players, Console, and Properties do not consume managed-content state. Remember the current
-  // server only after a page that does consume it opens, then keep the module mounted so Overview,
-  // Mods, and Files continue sharing one list instead of loading it on every server page up front.
   const modsModuleServerIdRef = useRef("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia("(max-width: 1100px)").matches);
   const phoneLayout = useMobileViewport();
@@ -163,8 +142,6 @@ export default function App() {
   const workspaceHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [preferredCreateNodeId, setPreferredCreateNodeId] = useState("");
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  // Which Settings category an in-app link asked for; cleared when Settings is left so the sidebar
-  // entry keeps opening the default category.
   const [settingsEntryCategory, setSettingsEntryCategory] = useState<"appearance" | "integrations" | undefined>(undefined);
   useEffect(() => {
     if (activePage !== "settings") setSettingsEntryCategory(undefined);
@@ -204,13 +181,11 @@ export default function App() {
   const consoleLogServerIdRef = useRef("");
   const consoleTabServerIdRef = useRef("");
   const overviewTabServerIdRef = useRef("");
-  // Imperative ring-buffer store: keeps rapid console bursts completely out of App React state.
   const consoleLogStoreRef = useRef<ConsoleLogStore | null>(null);
   if (consoleLogStoreRef.current === null) {
     consoleLogStoreRef.current = new ConsoleLogStore(consoleScrollback);
   }
   const consoleLogStore = consoleLogStoreRef.current;
-  /** Where this viewer is in the panel's buffer: the epoch it is reading and the last seq it holds. */
   const consoleCursorRef = useRef<{ epoch: string; since: number }>({ epoch: "", since: 0 });
   const displaySeqRef = useRef(0);
   const consoleScrollbackRef = useRef(consoleScrollback);
@@ -229,10 +204,7 @@ export default function App() {
   const consoleReconnectNoticeTimeoutRef = useRef<number | null>(null);
   const consoleReconnectAttemptRef = useRef(0);
   const consoleCommandRefreshTimeoutRef = useRef<number | null>(null);
-  // Read from the node connectivity poller, whose closure is rebuilt only when the active server
-  // changes and would otherwise keep testing whatever the console state was at that moment.
   const consoleConnectionStateRef = useRef<ConsoleConnectionState>("connecting");
-  /** Guards the console retry below to one attempt per offline report, so a console that really cannot attach is not reconnected every poll. */
   const consoleOfflineRecheckedRef = useRef(false);
   const latestContextNodesRef = useRef<ContextNode[]>([]);
   const latestServersRef = useRef<ManagedServer[]>([]);
@@ -243,9 +215,7 @@ export default function App() {
   const staleSessionLogoutRef = useRef(false);
   const authSubmittingRef = useRef(false);
   const staleSessionSuppressUntilRef = useRef(0);
-  // handleStaleSession is reached through memoized callbacks that do not list it as a
-  // dependency, so reading authSession directly would pin whichever value was current
-  // when those callbacks last rebuilt. Only demoEnabled survives the logout reset.
+  // Memoized callbacks call this, so read the session through a ref.
   const demoEnabledRef = useRef<boolean | undefined>(undefined);
 
   useEffect(() => {
@@ -314,16 +284,11 @@ export default function App() {
 
   useEffect(() => {
     consoleConnectionStateRef.current = consoleConnectionState;
-    // Only a console that actually came back earns another recheck. Clearing this on "connecting"
-    // would clear it on the recheck's own reconnect, which is how one retry becomes a retry loop.
     if (consoleConnectionState === "live" || consoleConnectionState === "polling") {
       consoleOfflineRecheckedRef.current = false;
     }
   }, [consoleConnectionState]);
 
-  // The glass material and the contrast-adjusted colours derive from custom properties on the
-  // root element, so one write restyles every surface without a re-render. It runs before paint
-  // so a saved preference never shows a frame of the defaults.
   useLayoutEffect(() => {
     applyAppearance(document.documentElement, translucency, contrast);
   }, [translucency, contrast]);
@@ -333,10 +298,6 @@ export default function App() {
     const root = document.documentElement;
     const classes = themeClassName.split(" ");
     root.classList.add(...classes);
-    // Mobile browsers paint their toolbars in the page theme colour, so tracking the active
-    // theme keeps the chrome above and below the app from staying light while the panel is
-    // dark. The document ships one tag per system appearance and only the matching one is
-    // read, so both are written with the colour the app actually resolved to.
     const themeColors = Array.from(document.querySelectorAll('meta[name="theme-color"]'));
     const previousThemeColors = themeColors.map((meta) => meta.getAttribute("content"));
     const surface = getComputedStyle(root).getPropertyValue("--app-background").trim();
@@ -376,8 +337,6 @@ export default function App() {
   latestServersRef.current = effectiveAppState.servers;
   const supportsManagedMods = activeRuntimeDefinition?.managedContent === true;
   const managedContent = managedContentTerminology(activeServer?.runtimeProfile.runtimeType ?? "fabric");
-  // Demo fixtures can precede the module catalog. Start the dashboard from one
-  // complete snapshot so gated cards do not appear after its first paint.
   const applicationReady = appStateLoaded;
   const permissionUser = appState.currentUser ?? authSession?.user ?? null;
   const permissionScope = useMemo(() => JSON.stringify([demoMode, permissionUser]), [demoMode, permissionUser]);
@@ -385,12 +344,6 @@ export default function App() {
   const canExpanded = activeServerIsDemo || hasPermission(permissionUser, "console.command");
   const canEditServerSettings = activeServerIsDemo || hasPermission(permissionUser, "servers.editSettings");
   const canDeleteServers = activeServerIsDemo || hasPermission(permissionUser, "servers.delete");
-  // The installation gate. The permission flags stay exactly as they were: a module surfaces only
-  // where both agree, which is what keeps "switched off for everyone" and "not granted to you" from
-  // having to be modelled twice. `supportsManagedMods` is a third, unrelated condition — a runtime
-  // with no content directory has nothing to manage — and is applied where the pages are rendered.
-  // Held stable across app refreshes that did not actually change anything about the catalog, so
-  // effects keyed on it — the prefetch walk above all — do not restart on every poll.
   const moduleSignature = moduleAccessSignature(effectiveAppState.modules);
   const modulesRef = useRef(effectiveAppState.modules);
   modulesRef.current = effectiveAppState.modules;
@@ -402,7 +355,6 @@ export default function App() {
   const canViewMods = managedContentAvailable && (activeServerIsDemo || hasPermission(permissionUser, "mods.view"));
   const canManageMods = managedContentAvailable && (activeServerIsDemo || hasPermission(permissionUser, "mods.install") || hasPermission(permissionUser, "mods.upload") || hasPermission(permissionUser, "mods.enableDisable") || hasPermission(permissionUser, "mods.remove") || hasPermission(permissionUser, "mods.update"));
   const playerInsightsAvailable = isPageAvailable(activeModules, "players");
-  // The demo fleet ships its own heads, so it shows them whether or not the installation opted in.
   const playerHeadsEnabled = activeServerIsDemo || effectiveAppState.playerHeads.enabled;
   const canManagePlayerInsights = playerInsightsAvailable && !demoMode && hasPermission(permissionUser, "players.manage");
   const canViewSchedules = schedulesAvailable && (activeServerIsDemo || hasPermission(permissionUser, "schedules.view"));
@@ -443,9 +395,6 @@ export default function App() {
   useEffect(() => {
     if (activePage === "mods" && activeServer && !supportsManagedMods) setActivePage("overview");
   }, [activePage, activeServer, supportsManagedMods]);
-  // A page restored from the last visit, one left open while an administrator switched its module
-  // off, and one whose permission this account has just lost all have to give way rather than
-  // render an empty workspace.
   useEffect(() => {
     if (!appStateLoaded) return;
     setActivePage((current) => resolveAvailablePage(current, activeModules));
@@ -459,9 +408,6 @@ export default function App() {
     if (demoMode && isDemoServerId(serverId)) return demoFixtures().demoStorageSummary();
     return api<ServerStorageSummary>(`/api/servers/${serverId}/storage`, { timeoutMs: 15_000, signal });
   }, [demoMode]);
-  // The overview stays mounted, hidden, while the rest of the workspace is browsed, and it is
-  // memoized so console output flushing into App state does not re-render it once per frame. Its
-  // handlers therefore have to keep their identity across those renders.
   const activeServerIdForOverview = activeServer?.id;
   const retryOverview = useCallback(() => {
     if (activeServerIdForOverview) void refreshOverviewData(activeServerIdForOverview, { showLoading: true });
@@ -665,7 +611,6 @@ export default function App() {
   useEffect(() => {
     refreshModsAfterFileMutationRef.current = () => modsBridge?.refreshAfterFileChange();
   }, [modsBridge]);
-  // Stable so the schedules module can depend on it without re-running its effect every render.
   const handleScheduleNavigationTargetHandled = useCallback(() => setScheduleNavigationTarget(null), []);
   const uiCacheLocalReason = uiCacheLocalBlockedReason({
     runningTasks: activeJobs.some((job) => job.status === "queued" || job.status === "running")
@@ -709,15 +654,10 @@ export default function App() {
     && canExpanded
     && Boolean(activeStatus?.commandInputAvailable);
 
-  // Unmounting the console tab throws the terminal away, so coming back has to build a new xterm
-  // instance and re-parse the entire scrollback before it may paint — an empty black console for
-  // as long as that takes. Keep the tab mounted for the rest of the server's workspace visit and
-  // let it hide itself instead; the terminal then still holds the buffer it already drew.
+  // Keep mounted: rebuilding the terminal re-parses the whole scrollback.
   if (activePage === "console" && activeServer) consoleTabServerIdRef.current = activeServer.id;
   const consoleTabMounted = Boolean(activeServer) && consoleTabServerIdRef.current === activeServer?.id;
 
-  // Same bargain for the overview: its timeline builds three chart instances, so rebuilding it on
-  // every visit blocks the main thread for longer than the rest of the page costs in total.
   if (activePage === "overview" && activeServer) overviewTabServerIdRef.current = activeServer.id;
   const overviewTabMounted = Boolean(activeServer) && overviewTabServerIdRef.current === activeServer?.id;
   if ((activePage === "overview" || activePage === "mods" || activePage === "files") && activeServer) {
@@ -793,8 +733,6 @@ export default function App() {
       setPlayerSnapshots(demoFixtures().demoPlayerSnapshots(demoRunning));
       return;
     }
-    // The default page is the overview, so without this the sign-in screen polls a
-    // protected endpoint every ten seconds and logs a 401 for each attempt.
     if (!authSession?.authenticated) return;
 
     let cancelled = false;
@@ -874,8 +812,6 @@ export default function App() {
     const serverChanged = consoleLogServerIdRef.current !== activeServer.id;
     consoleLogServerIdRef.current = activeServer.id;
     if (serverChanged) {
-      // Another server's buffer has its own numbering, so this viewer's cursor goes with the
-      // console it described.
       resetConsoleBuffer("");
       setConsoleSnapshotReadyServerId("");
       setStatusError("");
@@ -892,8 +828,6 @@ export default function App() {
     }
     if (demoMode && isDemoServerId(activeServer.id)) {
       setStatus(demoFixtures().demoStatus(activeServer, demoRunning));
-      // This effect also runs on every page change, and re-seeding there would throw away whatever
-      // the demo console has produced since — command output the visitor just asked for.
       if (serverChanged || !consoleLogStore.length) {
         consoleCursorRef.current = { epoch: localConsoleEpoch, since: 0 };
         consoleLogStore.replace(toDisplayLines(demoFixtures().demoConsoleMessages(activeServer.id)));
@@ -938,8 +872,6 @@ export default function App() {
     let pollingInFlight = false;
     let pollingInterval: number | null = null;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    // Resuming from the cursor is what makes a reconnect invisible: the panel replays only the
-    // lines this viewer is missing, so the terminal appends instead of redrawing.
     const socket = new WebSocket(
       `${protocol}//${window.location.host}/ws/console?serverId=${encodeURIComponent(serverId)}${consoleCursorQuery()}`
     );
@@ -1027,9 +959,6 @@ export default function App() {
           ingestConsoleLines(message.lines);
         }
       }
-      // The panel drops frames for a viewer that falls behind and reports the gap. Render it
-      // inline: a silent hole in the console reads as a bug in the Minecraft server rather than as
-      // output this browser was too slow to receive.
       if (message.type === "truncated") {
         queueConsoleLines(toDisplayLines([
           `[serverSENTINEL] ${message.message ?? "Console output was dropped because this viewer fell behind."}`
@@ -1062,8 +991,6 @@ export default function App() {
     socket.onclose = scheduleReconnect;
     return () => {
       closedByCleanup = true;
-      // The resume cursor already includes queued lines. Keep their scheduled flush on navigation;
-      // resetting the server/epoch owns discarding them, along with that cursor.
       if (consoleReconnectTimeoutRef.current !== null) {
         window.clearTimeout(consoleReconnectTimeoutRef.current);
         consoleReconnectTimeoutRef.current = null;
@@ -1106,8 +1033,6 @@ export default function App() {
     writeStoredActiveServerId(activeServerId);
   }, [activeServerId]);
 
-  // Mirrors every resolved session into the boot hint, so the six places that settle
-  // the session do not each have to remember to keep the next first paint honest.
   useEffect(() => {
     if (!authSession) return;
     writeStoredSignedIn(authSession.authenticated || demoMode);
@@ -1260,7 +1185,6 @@ export default function App() {
     });
   }, [activeNodeRuntimeBlocked, activePage, activeServer?.id, overviewError]);
 
-  /** `id` replaces an earlier toast with the same id in place, for steps of one operation. */
   function notify(type: NotificationTone, text: string, id?: string) {
     const options = { id, duration: type === "error" ? 7000 : 5000, closeButton: true, dismissible: true };
     if (type === "success") {
@@ -1328,8 +1252,7 @@ export default function App() {
     try {
       const session = await api<AuthSession>("/api/auth/session");
       const nextDemoMode = Boolean(session.authenticated && session.demo);
-      // The fixture chunk must be resolved before demoMode goes true, so that
-      // every synchronous demoFixtures() reader below is safe.
+      // Load the fixtures before demoMode turns true.
       if (nextDemoMode) await loadDemoFixtures();
       writeStoredDemoMode(nextDemoMode);
       setDemoMode(nextDemoMode);
@@ -1339,7 +1262,6 @@ export default function App() {
       setAuthNotice(null);
       setAuthSession(session);
     } catch (error) {
-      // Re-reading a session that is already open can fail without the session being over.
       if (authSession?.authenticated) {
         if (!handleStaleSession(error)) notify("error", errorMessage(error, "Could not refresh your session."));
         return;
@@ -1453,7 +1375,6 @@ export default function App() {
     if (appRefreshInFlightRef.current) {
       const joined = await appRefreshInFlightRef.current;
       if ((options.silent && !options.requireFresh) || epoch !== sessionRequestEpochRef.current) return joined;
-      // Mutation callers need a read begun after the mutation, not an older poll's snapshot.
       return refreshApp(options);
     }
     const request = performAppRefresh(options, epoch);
@@ -1507,10 +1428,6 @@ export default function App() {
       const nextNode = currentServer ? result.nodes.find((node) => node.id === currentServer.nodeId) : undefined;
       setAppState((current) => sameJsonValue(current.nodes, result.nodes) ? current : { ...current, nodes: result.nodes });
 
-      // The console reporting the node offline is what the panel shows a node-offline badge for,
-      // and nothing else revisits it: a console stream that ended while the node stayed reachable
-      // leaves every page claiming the node is down until the browser is reloaded. Treat the node
-      // record saying otherwise as the contradiction it is and reconnect once to settle it.
       const consoleContradictsNode = nextNode !== undefined && consoleOfflineContradictsNode({
         consoleConnectionState: consoleConnectionStateRef.current,
         nodeRuntimeUsable: isNodeRuntimeUsable(nextNode),
@@ -1574,13 +1491,6 @@ export default function App() {
     }
   }
 
-  /**
-   * Display numbering, which is deliberately not the panel's numbering. Panel sequences identify
-   * lines in one server's buffer and are what a resume asks against; these identify rows on screen,
-   * including the ones the panel never sent — demo output, and notices this browser wrote itself.
-   * Keeping them apart is what lets a local notice sit between two streamed lines without taking a
-   * sequence number the panel is about to use.
-   */
   function toDisplayLines(texts: string[]): ConsoleLine[] {
     return texts.map((text) => {
       displaySeqRef.current += 1;
@@ -1588,11 +1498,6 @@ export default function App() {
     });
   }
 
-  /**
-   * Takes panel lines the viewer has not seen. Anything at or below the cursor already arrived —
-   * a resume that overlaps, or the backlog and the live stream covering the same line — so it is
-   * dropped here rather than drawn twice.
-   */
   function ingestConsoleLines(lines: ConsoleLine[]) {
     const start = consoleLineStart(lines, consoleCursorRef.current.since);
     if (start === lines.length) return;
@@ -1605,11 +1510,6 @@ export default function App() {
     queueConsoleLines(displayed);
   }
 
-  /**
-   * A chatty server emits lines far faster than the screen refreshes. Collecting them in the
-   * store's bounded ring buffer and flushing once per animation frame keeps a burst to a single
-   * terminal write and zero App re-renders.
-   */
   function queueConsoleLines(lines: ConsoleLine[]) {
     consoleLogStore.enqueue(lines);
   }
@@ -1618,11 +1518,6 @@ export default function App() {
     consoleLogStore.flush();
   }
 
-  /**
-   * Drops everything on screen and starts a new generation, which is the terminal's signal to clear
-   * rather than append. Only for when the console genuinely changed underneath: another server, or
-   * a panel buffer that was rebuilt while this viewer was away.
-   */
   function resetConsoleBuffer(epoch: string) {
     consoleCursorRef.current = { epoch, since: 0 };
     consoleLogStore.reset();
@@ -1635,24 +1530,17 @@ export default function App() {
   }
 
   function applyConsoleBacklog(serverId: string, backlog: ConsoleBacklog) {
-    // A new epoch means the panel's buffer was rebuilt, so the held lines are replaced, not extended.
     if (backlog.epoch !== consoleCursorRef.current.epoch) resetConsoleBuffer(backlog.epoch);
     if (backlog.truncated) {
       queueConsoleLines(toDisplayLines(["[serverSENTINEL] Older console output was dropped while this viewer was away."]));
     }
     setConsoleSnapshotReadyServerId(serverId);
     ingestConsoleLines(backlog.lines);
-    // Commit a snapshot before the terminal's ready state can reveal an empty buffer.
     flushQueuedConsoleLines();
   }
 
-  /**
-   * The polling fallback for viewers whose network blocks websockets. It reads the same buffer the
-   * stream serves, so moving between the two transports is just another resume.
-   */
   async function pollConsoleBacklog(serverId = activeServer?.id): Promise<boolean> {
     if (!serverId) return false;
-    // Demo output is written locally, so there is no panel buffer to resume against.
     if (demoMode && isDemoServerId(serverId)) return true;
     try {
       const backlog = await api<ConsoleBacklog>(`/api/servers/${serverId}/console?${consoleCursorQuery().slice(1)}`);
@@ -1846,7 +1734,6 @@ export default function App() {
     }
   }
 
-  // The dialog itself reports every outcome, so no toast repeats it over the dialog.
   async function handleVersionSwitched(result: VersionSwitchResult & { server?: ManagedServer }) {
     if (activeServerIsDemo) {
       const disabled = new Set(result.outcomes.filter((outcome) => outcome.status === "disabled").map((outcome) => outcome.filename));
@@ -1903,7 +1790,6 @@ export default function App() {
     setRuntimeAction(action);
     const actionLabel = action === "start" ? "Start" : action === "stop" ? "Stop" : "Restart";
     const completedLabel = action === "start" ? "started" : action === "stop" ? "stopped" : "restarted";
-    // One toast for the whole action: the result replaces "request sent" instead of stacking on it.
     const runtimeToastId = `runtime-${action}-${activeServer.id}`;
     if (options.announceRequest !== false) notify("info", `${actionLabel} request sent`, runtimeToastId);
     try {
@@ -1918,8 +1804,6 @@ export default function App() {
         if (reason && action !== "start") demoFixtures().recordDemoRuntimeEvent(activeServer.id, action, reason);
         setOverviewData(demoFixtures().demoOverviewData(nextRunning, activeServer.id));
         setPlayerSnapshots(demoFixtures().demoPlayerSnapshots(nextRunning));
-        // A demo restart replaces the console rather than adding to it, so the terminal is told to
-        // clear the same way a rebuilt panel buffer would.
         const demoRestartLines = toDisplayLines([
           ...(nextRunning ? demoFixtures().demoConsoleMessages(activeServer.id) : []),
           `[demo] ${action === "restart" ? "Restarting" : action === "start" ? "Starting" : "Stopping"} simulated server`,
@@ -1951,7 +1835,6 @@ export default function App() {
       setNotice((error as Error).message);
       notify("error", (error as Error).message, runtimeToastId);
       setConsoleStreamVersion((version) => version + 1);
-      // The action may have run even though its response was lost.
       await Promise.allSettled([
         refreshStatus(activeServer.id, { replace: true }),
         pollConsoleBacklog(activeServer.id)
@@ -1966,9 +1849,6 @@ export default function App() {
     if (!activeServer) return;
     const command = commandText.trim().replace(/^\//, "");
     if (!command) return;
-    // The command line is a real input now, so what was typed is gone from the screen the moment it
-    // is submitted. Echoing it into the output keeps the console readable as a transcript: a reply
-    // with no visible question is hard to make sense of later.
     queueConsoleLines(toDisplayLines([`> ${command}`]));
     setCommandSending(true);
     setNotice("");
@@ -1997,8 +1877,6 @@ export default function App() {
         window.clearTimeout(consoleCommandRefreshTimeoutRef.current);
         consoleCommandRefreshTimeoutRef.current = null;
       }
-      // When the WebSocket stream is live, command output arrives directly on the socket without
-      // an extra HTTP backlog round trip; keep the delayed poll only as a fallback when not live.
       if (consoleConnectionStateRef.current !== "live") {
         consoleCommandRefreshTimeoutRef.current = window.setTimeout(() => {
           consoleCommandRefreshTimeoutRef.current = null;
@@ -2050,8 +1928,6 @@ export default function App() {
     }
   }
 
-  // Compact navigation hides the sidebar on every choice. When the choice came from the keyboard
-  // the focused item disappears with it, so focus moves to the destination's heading instead of <body>.
   function closeCompactNavigation() {
     if (!window.matchMedia("(max-width: 1100px)").matches) return;
     const focusWasInSidebar = Boolean(document.activeElement?.closest("#application-sidebar"));
@@ -2059,8 +1935,6 @@ export default function App() {
     if (focusWasInSidebar) window.requestAnimationFrame(() => workspaceHeadingRef.current?.focus({ preventScroll: true }));
   }
 
-  // Keep shell and console action callbacks stable across high-frequency console log flushes so
-  // memoized chrome (AppSidebar, ActiveServerStrip, WorkspaceNotices, ConsolePrompt) skips renders.
   const latestShellActionsRef = useRef({
     logout,
     refreshApp,
@@ -2111,9 +1985,6 @@ export default function App() {
   const stableRefreshFiles = useCallback((serverId: string, path: string) => latestShellActionsRef.current.refreshFolder(serverId, path), []);
   const stableRefreshServerState = useCallback(() => latestShellActionsRef.current.refreshApp({ silent: true, requireFresh: true }), []);
 
-  // A visitor who was signed in last time gets the workspace shell straight away, so the
-  // resolved session fills skeletons that are already the right shape instead of replacing
-  // a sign-in panel with a different layout.
   const sessionPending = !authSession;
   const shellVisible = sessionPending || Boolean(authSession?.authenticated) || demoMode;
 
@@ -2174,8 +2045,6 @@ export default function App() {
 
   async function finishOnboarding(playerHeadsEnabled: boolean) {
     if (canManageIntegrations && (effectiveAppState.playerHeads.onboardingRequired || effectiveAppState.playerHeads.enabled !== playerHeadsEnabled)) {
-      // The wizard has no slot for the standalone prompt's inline error, so a failure is reported as a
-      // toast and the wizard stays open on Finish setup for a retry.
       const saved = await updatePlayerHeads(playerHeadsEnabled);
       if (!saved) return;
     }
@@ -2280,7 +2149,6 @@ export default function App() {
             nodes={contextNodes}
             preferredNodeId={preferredCreateNodeId}
             totalMemory={effectiveAppState.totalMemory}
-            // Demo visitors can walk every step; only the final Create Server action is withheld.
             provisioning={isProvisioning || (!canCreateServers && !demoMode)}
             disabledReason={isProvisioning ? provisioningNavigationReason : !canCreateServers && !demoMode ? createServerDisabledReason : ""}
             createDisabledReason={demoMode ? "You can explore every step, but demo mode cannot create real servers. Exit demo mode to create one." : ""}
@@ -2396,10 +2264,6 @@ export default function App() {
           />
         )}
 
-        {/* An optional page can restore before `/api/app` has answered which modules are available.
-            Its loading surface already includes a server-strip skeleton; mounting the real strip
-            underneath that full-height skeleton puts it at the viewport bottom, then makes it jump
-            to the top when module access resolves. Keep exactly one strip in the layout. */}
         {applicationReady && isServerWorkspacePage(activePage) && activeServer && !activePageModuleAccessPending && (
           <Fragment key={`server-workspace-${permissionScope}-${activeServer.id}`}>
             <ActiveServerStrip
@@ -2599,16 +2463,6 @@ export default function App() {
           </Fragment>
         )}
 
-        {/*
-          Outside the workspace fragment on purpose, and outside its per-server key. Once loaded,
-          the overview's
-          content-health card reads the same installed list and update plan as the page, so the
-          module has to outlive its own page: mounting it inside would throw the loaded list away
-          every time Settings or Nodes was visited, and re-fetch it on the way back. It renders
-          nothing until its page is open. A cold Players/Console/Properties restore does not mount
-          it at all because those pages consume none of its state; Overview, Mods, or Files mounts
-          it on demand, and the page still lands after the server strip in the document.
-        */}
         {managedContentAvailable && supportsManagedMods && modsModuleMounted && (
           <Suspense fallback={activePage === "mods" ? <FeaturePageLoadingSkeleton label={`Loading ${managedContent.plural}`} page="mods" /> : null}>
             <ModsModule
@@ -2692,7 +2546,6 @@ export default function App() {
           onImportServer={(nodeId) => {
             setOnboardingOpen(false);
             setActivePage("nodes");
-            // Imports are only restored onto the panel's own node, whichever node the user started from.
             exportWorkspace.openImport(contextNodes.find((node) => node.isInternal)?.id ?? nodeId);
           }}
           onOpenServer={(serverId) => {

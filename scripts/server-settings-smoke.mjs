@@ -4,7 +4,6 @@ import { build } from "vite";
 import { chromium } from "playwright";
 import { launchBrowser } from "./lib/demo-harness.mjs";
 
-// Real React lifecycle, with delayed version responses to exercise runtime-switch races.
 const bundle = await build({
   configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: { write: false, minify: false, lib: { entry: resolve("scripts/fixtures/server-settings.ts"), name: "ServerSettings", formats: ["iife"] } }
@@ -53,7 +52,6 @@ try {
   const paperBuilds = await requests("/api/runtime/paper/versions?minecraftVersion=1.21.4");
   await reply(paperMinecraft, { versions: [{ id: "1.21.4", type: "release", supported: true }] });
   for (const index of paperBuilds) await reply(index, { runtimeVersions: [{ runtimeVersion: "132", stable: true }] });
-  // A late response for the former runtime must not replace the selected runtime's catalogue.
   await reply(fabricMinecraft, { versions: [{ id: "obsolete", type: "release" }] });
   for (const index of fabricBuilds) await reply(index, { runtimeVersions: [{ runtimeVersion: "obsolete" }] });
   assert.equal((await state()).versions.versions[0].version, "1.21.4");

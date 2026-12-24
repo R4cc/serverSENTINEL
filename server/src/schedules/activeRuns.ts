@@ -41,7 +41,6 @@ export function activeScheduledRunsFor(serverId: string, scheduleId: string) {
   return result;
 }
 
-/** The run behind a `schedule.run` operation, so cancelling that operation reaches the real run. */
 export function activeScheduleExecutionForOperation(operationId: string) {
   for (const run of activeScheduleExecutions.values()) {
     if (run.operationId === operationId) return run;
@@ -49,12 +48,6 @@ export function activeScheduleExecutionForOperation(operationId: string) {
   return undefined;
 }
 
-/**
- * Cancels every active run of one schedule, so removing the schedule cannot strand an execution
- * that keeps sending commands with no row left in the UI to cancel it from. Reports false without
- * cancelling anything when a run is past its point of no return, leaving the caller to refuse
- * rather than delete the schedule out from under a restart that still has to finish.
- */
 export function cancelActiveScheduleRunsForSchedule(serverId: string, scheduleId: string) {
   const runs: ActiveScheduleExecution[] = [];
   for (const run of activeScheduleExecutions.values()) {

@@ -27,7 +27,6 @@ import { nodeAdvertisesCapability, nodeFeatures, nodeProtocolVersion, normalizeN
 import type { NodeHello, PanelWelcome } from "../nodes/protocol.js";
 import type { ManagedNode } from "../types.js";
 
-/** How long a node may stay away after an update before the panel calls the attempt failed. Matches the Nodes page grace. */
 const nodeUpdateReconnectGraceMs = 5 * 60 * 1000;
 
 type CreateNodeRoute = {
@@ -147,9 +146,6 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
   }
   const alreadyCurrent = nodeUpdateAlreadyCurrent(node, body.image);
   if (alreadyCurrent) {
-    // The node is demonstrably on the target build, so any recorded failure is resolved — including
-    // one the operator fixed by recreating the container on the node host, which never reaches the
-    // reconnect path below because no update was in flight.
     clearNodeUpdateFailure(services.storageDatabase, node.id);
     return { ok: true, mode: "current", message: `Node ${node.name} is already running the current panel build.` };
   }
@@ -159,8 +155,6 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
     return {
       ok: false,
       mode: "manual",
-      // Deliberately no copyable command: the only correct one repeats this host's own volumes and
-      // environment, and a plain `docker pull` reads like the whole fix while changing nothing.
       message: `Node agent ${node.agentVersion} cannot update itself to ${appVersion}: it builds its replacement container from the image it is running, whose entrypoint the current image no longer has. Pulling ${image} is not enough on its own — the running container keeps the old agent until it is replaced. Recreate the node container once on its host with the same volumes and environment (\`docker compose pull && docker compose up -d\`, or \`docker rm -f\` followed by the command under Install instructions). It rejoins with the identity in its data volume, and panel updates work again from then on.`,
       image
     };
@@ -198,12 +192,7 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
   const updateResult = result as { ok?: boolean; mode?: string };
   if (updateResult.ok && updateResult.mode === "self") {
     await markNodeOfflineIfConnectionUnchanged(node);
-    // A node that reports its own failure clears this entry on its next handshake. One that never
-    // comes back cannot report anything, so the panel records the outcome itself rather than
-    // leaving the Nodes page showing an update that is still "in progress" hours later.
     setTimeout(() => {
-      // Bound to this attempt: once it settled, a later update for the same node may own the entry,
-      // and this timer must neither clear it nor record a failure naming this attempt's image.
       if (activeNodeUpdates.get(node.id) !== attempt) return;
       activeNodeUpdates.delete(node.id);
       setNodeUpdateFailure(services.storageDatabase, node.id, {
@@ -259,9 +248,6 @@ app.post<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/restart", destructi
     throwHttp(409, "Node is not connected to the panel right now.", { code: "NODE_OFFLINE" });
   }
 
-  // The node schedules the container restart after responding. The socket close is the authoritative
-  // offline transition; predicting it here leaves a live node stuck offline if Docker rejects the
-  // delayed restart.
   return panelNodeConnections.request(node, "node.restart", {}, 30_000);
 });
 
@@ -341,8 +327,6 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
     if (helloTimer) clearTimeout(helloTimer);
   });
 
-  // Nothing awaits an event listener, so a rejection inside the handshake (SQLite failing to persist
-  // the enrollment) became an unhandled rejection instead of a refused handshake the node retries.
   ws.once("message", (raw: Buffer) => {
     void acceptHello(raw).catch((error) => {
       logWarn({ action: "node_join", status: "failed", ...errorLogFields(error) }, "Node handshake failed");
@@ -495,8 +479,6 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
       clearNodeUpdateFailure(services.storageDatabase, acceptedNode.id);
     }
     if (hello.updateFailure) {
-      // The node came back on its old release to tell the panel why the update did not take. Recording
-      // it here is what lets the Nodes page name the cause instead of reporting a silent timeout.
       activeNodeUpdates.delete(acceptedNode.id);
       setNodeUpdateFailure(services.storageDatabase, acceptedNode.id, hello.updateFailure);
       logWarn({

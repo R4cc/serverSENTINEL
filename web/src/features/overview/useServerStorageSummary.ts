@@ -29,8 +29,6 @@ export function useServerStorageSummary(
     error: "",
     loading: false
   });
-  // Reading storage is deferred to a memo so a re-render does not re-parse the entry, and so the
-  // first render of a server already carries its last known figures instead of waiting an effect.
   const cacheKey = JSON.stringify([cacheScope, serverId]);
   const cachedSummary = useMemo(
     () => (serverId ? readCachedStorageSummary(cacheKey) : null) ?? unavailableStorageSummary,
@@ -45,14 +43,9 @@ export function useServerStorageSummary(
     let requestInFlight = false;
 
     const load = () => {
-      // Focus and visibilitychange commonly arrive together when a tab is restored. Measuring a
-      // large world twice only makes both requests slower, so let the active read satisfy every
-      // reactivation signal until it settles.
       if (requestInFlight) return;
       requestInFlight = true;
       const currentRequestId = ++requestId;
-      // A reload drops the figures held in memory. Seeding from the cache lets the tiles show the
-      // last known sizes while the measurement runs, rather than sitting on a skeleton.
       setState((current) => current.serverId === cacheKey
         ? { ...current, loading: true }
         : { serverId: cacheKey, summary: cachedSummary, loading: true, error: "" });

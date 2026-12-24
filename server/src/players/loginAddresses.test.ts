@@ -10,7 +10,6 @@ describe("Minecraft login address parsing", () => {
       referenceDate
     );
     expect(login).toMatchObject({ player: "SullyTheSnak", address: "203.0.113.5", port: 51234 });
-    // The instant is whatever the shared line parser resolves the runtime-zone wall time to.
     expect(Number.isFinite(Date.parse(login!.at!))).toBe(true);
   });
 

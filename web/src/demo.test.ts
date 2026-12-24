@@ -11,7 +11,6 @@ describe("demo version switch", () => {
     expect(plan.content).toHaveLength(mods.length);
     expect(plan.content.find((entry) => entry.filename === "manual-unknown-fixture.jar")?.action).toBe("disable");
     expect(plan.content.some((entry) => entry.action === "update" && entry.targetVersion?.endsWith("+26.2"))).toBe(true);
-    // Disabled entries lead the overview.
     expect(plan.content[0].action).toBe("disable");
 
     const result = demoVersionSwitchResult(plan);

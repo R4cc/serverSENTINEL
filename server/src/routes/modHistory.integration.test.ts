@@ -22,7 +22,6 @@ it("records real jar uploads and removals, restores bytes through the API, and e
   const { services, runtimeForServer } = await import("../appServices.js");
   const app = await buildApp();
   try {
-    // Seed an isolated repository fixture; this API test does not use demo mode or account setup.
     const { hashPassword } = await import("../auth/passwords.js");
     const { ALL_PERMISSIONS } = await import("../permissions.js");
     services.usersRepository.create({ id: "history-operator", username: "operator", ...hashPassword("test-password"), rolePreset: "admin",

@@ -26,7 +26,6 @@ export async function removeModHistoryArchives(server: ManagedServer) {
 }
 
 function archiveDirectory(server: ManagedServer) {
-  // Server identifiers never become filesystem paths supplied by a request.
   return join(dirname(services.storageDatabase.path), "mod-history", createHash("sha256").update(server.id).digest("hex"));
 }
 
@@ -49,7 +48,6 @@ export async function readModHistorySnapshot(server: ManagedServer): Promise<Mod
       filename,
       version: metadata?.versionNumber || null,
       enabled: mod.enabled === true,
-      // Only the runtime's actual file hash is suitable for conflict detection, not catalog metadata.
       sha1: typeof mod.sha1 === "string" ? mod.sha1 : "",
       preference: preferences[filename]
     };
@@ -201,7 +199,6 @@ async function verifiedBackup(server: ManagedServer, snapshot: ModHistorySnapsho
   return content;
 }
 
-/** Runs inside withTrackedModMutation, sharing the same lock as ordinary changes. */
 export async function revertModHistoryEntry(server: ManagedServer, entry: StoredModHistoryEntry) {
   const current = await readModHistorySnapshot(server);
   const conflict = modRevertConflict(entry, current, managedContentRuntime(server).directory);
@@ -213,7 +210,6 @@ export async function revertModHistoryEntry(server: ManagedServer, entry: Stored
     if (entry.after) await runtime.removeMod(server, entry.after.filename);
     if (entry.before && beforeBytes) await restoreSnapshot(server, entry.before, beforeBytes);
   } catch (error) {
-    // Undo any partially completed upload/toggle before putting the current version back.
     try {
       const current = await readModHistorySnapshot(server);
       if (entry.after && current.some((mod) => sameModState(mod, entry.after))) throw error;

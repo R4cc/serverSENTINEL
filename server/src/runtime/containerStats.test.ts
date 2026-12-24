@@ -23,7 +23,6 @@ describe("ContainerStatsTracker and one-shot CPU calculation", () => {
       memory_stats: { usage: 600_000, limit: 1_000_000 },
       read: "2026-12-10T00:00:05.000Z"
     });
-    // delta cpu = 2e6, delta system = 10e6, 4 cores => 80%
     expect(second.cpuPercent).toBeCloseTo(80, 5);
   });
 

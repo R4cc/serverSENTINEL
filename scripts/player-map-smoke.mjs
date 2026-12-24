@@ -24,8 +24,6 @@ try {
       await page.locator('.playerMapMarker').first().waitFor();
       await page.getByRole('group',{name:'Players shown on map'}).getByRole('button',{name:'All time',exact:true}).click();
       await page.locator('.playerMap').scrollIntoViewIfNeeded();
-      // Fixed-size heads must stay aligned with their wrappers through every animation frame.
-      // Cluster membership may change after a gesture settles.
       await page.evaluate(() => {
         window.mapMotionErrors = [];
         const sample = () => {
@@ -169,7 +167,6 @@ try {
       await popup.waitFor({state:'detached'});
       await page.locator('.playerMapClusterMarker').first().click();
       await popup.waitFor();
-      // WebKit does not focus buttons on a pointer click; exercise dismissal from the dialog.
       await popup.focus();
       await page.keyboard.press('Escape');
       await popup.waitFor({state:'detached'});

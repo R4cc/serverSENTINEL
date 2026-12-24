@@ -7,11 +7,6 @@ function collector() {
   const received: Array<{ seq: number; text: string }> = [];
   return {
     received,
-    /**
-     * What this viewer would send to resume: the highest sequence it holds, counting both the
-     * backlog it was handed and everything delivered live since. Tracking only one of the two is
-     * what leaves a viewer asking for lines it already has.
-     */
     cursor: (backlog: { epoch: string; nextSeq: number }) => ({
       epoch: backlog.epoch,
       since: Math.max(backlog.nextSeq - 1, ...received.map((line) => line.seq))
@@ -64,7 +59,6 @@ describe("ConsoleChannel", () => {
     const backlog = channel.backlog({ since: 1, epoch: "an-older-epoch" });
     expect(backlog.lines).toHaveLength(2);
     expect(backlog.epoch).toBe(channel.epoch);
-    // The viewer is redrawing from scratch, so nothing was skipped from its point of view.
     expect(backlog.truncated).toBe(false);
   });
 
@@ -98,7 +92,6 @@ describe("ConsoleChannel", () => {
   it("handles ring wrap-around with mixed line and byte ceilings under burst floods", () => {
     const channel = new ConsoleChannel({ maxLines: 128, maxBytes: 1_024 });
     const upstream = channel.upstream();
-    // Feed a burst with no subscribers attached, then attach and verify wrap-around slices.
     for (let batch = 0; batch < 100; batch += 1) {
       let chunk = "";
       for (let line = 0; line < 20; line += 1) {
@@ -200,7 +193,6 @@ describe("ConsoleHub", () => {
     const viewer = collector();
     const first = await hub.attach(testServer, viewer.subscriber);
     first.start();
-    // The lines arrived live rather than in the backlog, so the cursor comes from what was delivered.
     expect(viewer.received.map((line) => line.text)).toEqual(["one\n", "two\n"]);
     const second = await hub.attach(testServer, collector().subscriber, viewer.cursor(first.backlog));
     expect(second.backlog.lines).toEqual([]);
@@ -229,8 +221,6 @@ describe("ConsoleHub", () => {
   });
 
   it("holds live output until the backlog has been sent, then delivers it in order", async () => {
-    // The producer emits while it is being attached, which is exactly when a viewer has its
-    // backlog but has not been sent it yet.
     const hub = new ConsoleHub(async (_server, upstream) => {
       upstream.write("arrived during attach\n");
       return () => {};
@@ -307,8 +297,6 @@ describe("ConsoleHub", () => {
   });
 
   it("starts a new producer for the next viewer after the previous one ended", async () => {
-    // A node hop ends when the node's stream ends. Holding it as live is what left a returning
-    // viewer watching a console nothing was writing to.
     let end: () => void = () => {};
     const stop = vi.fn();
     const start = vi.fn(async (_server: ManagedServer, upstream: ConsoleUpstream) => {
@@ -327,8 +315,6 @@ describe("ConsoleHub", () => {
   });
 
   it("does not replay the failure that ended a producer to the viewer that restarts it", async () => {
-    // The node was offline, the stream ended, and the node came back. The next viewer's verdict
-    // comes from the producer it starts, not from what the previous one reported on its way out.
     let attempt = 0;
     const hub = new ConsoleHub(async (_server: ManagedServer, upstream: ConsoleUpstream) => {
       attempt += 1;

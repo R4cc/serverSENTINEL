@@ -3,14 +3,6 @@ import { config } from "../../config.js";
 import { managedContainerLabels } from "../containerLabels.js";
 import type { ManagedServer } from "../../types.js";
 
-/**
- * Docker kills a container that has not exited within its stop timeout, and its ten second default
- * is far shorter than a Minecraft world save. That timeout is the only thing standing between a
- * world and a SIGKILL when something other than serverSENTINEL stops the container - a `docker stop`
- * from the shell, or the stop the daemon issues to everything it runs when the Docker package is
- * upgraded - because no `stop` console command precedes those.
- */
-
 const dockerRequestMock = vi.fn();
 const dockerJsonRequestMock = vi.fn();
 
@@ -61,7 +53,6 @@ function ownedInspect(configHash: string, running: boolean) {
   };
 }
 
-/** Answers this server's container inspect with `payload`; every other Docker read succeeds emptily. */
 function respondWith(payload: unknown) {
   dockerRequestMock.mockImplementation(async (_method: string, path: string) => {
     if (!path.startsWith(`/containers/${containerName}/json`)) return {};

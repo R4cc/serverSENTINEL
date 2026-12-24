@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { operationInProgress } from "../http/errors.js";
 
-/** Reserve before I/O; nested helpers share the reservation, unrelated requests never do. */
+/** Reserve before any I/O. */
 export class ServerMutationCoordinator {
   private readonly active = new Map<string, { owners: Set<symbol>; sharedFiles: boolean }>();
   private readonly context = new AsyncLocalStorage<ReadonlyMap<string, symbol>>();

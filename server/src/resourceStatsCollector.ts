@@ -11,7 +11,6 @@ export type ResourceStatsSample = {
   memoryUsageBytes: number;
   memoryLimitBytes: number;
   playersOnline?: number;
-  /** Anonymous measured TCP RTT values retained for the Player Insights history chart. */
   playerPingMs?: number[];
   networkRxBytes?: number;
   networkTxBytes?: number;
@@ -100,7 +99,6 @@ export class ResourceStatsCollector {
     try {
       this.options.statsRepository.prune(Date.now() - this.options.historyWindowMs);
     } catch {
-      // A failed startup prune must not prevent live collection.
     }
     void this.collectAll().catch(() => undefined);
     this.interval = setInterval(() => void this.collectAll().catch(() => undefined), this.options.pollMs);

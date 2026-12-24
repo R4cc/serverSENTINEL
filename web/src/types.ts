@@ -60,32 +60,13 @@ export type {
   VersionSource
 } from "@serversentinel/contracts";
 
-/**
- * The panel serializes servers and nodes as PublicServer / PublicNode. These
- * aliases keep the established UI vocabulary while the shape stays owned by the
- * shared contract, so a backend field change surfaces here as a type error
- * instead of a silently missing property.
- */
 export type ManagedServer = PublicServer;
 export type ManagedNode = PublicNode;
 
-/**
- * A synthetic node the UI shows before the API has described a real one: the
- * implicit local node in all-in-one mode, and the "no node selected" stub in
- * panel mode. Neither has server-assigned timestamps, so those are absent
- * rather than invented.
- */
 export type PlaceholderNode = Omit<ManagedNode, "createdAt" | "updatedAt">;
 
-/**
- * The node shape presentation code reads. Satisfied by both a real ManagedNode
- * from the API and a PlaceholderNode, so display helpers accept either; the
- * server-assigned timestamps are optional here because placeholders have none.
- * Use ManagedNode, not this, when typing an API response.
- */
 export type NodeView = PlaceholderNode & Partial<Pick<ManagedNode, "createdAt" | "updatedAt">>;
 
-/** A node paired with its servers for the workspace switcher. */
 export type ContextNode = NodeView & {
   servers: ManagedServer[];
 };
@@ -97,7 +78,6 @@ export type NodeInstallResponse = {
 
 export type NodeUpdateResponse = {
   ok: boolean;
-  /** `manual` means the node is too old to replace its own container and must be recreated on its host. */
   mode: "self" | "offline" | "current" | "manual";
   message: string;
   image?: string;
@@ -137,23 +117,14 @@ type OnboardingState = {
 
 export type AppState = {
   servers: ManagedServer[];
-  /**
-   * NodeView rather than ManagedNode because demo mode synthesizes this list
-   * from a PlaceholderNode. Real nodes fetched from the API stay ManagedNode.
-   */
   nodes?: NodeView[];
   appVersion?: string;
   buildId?: string;
   runtimeMode?: "all-in-one" | "panel" | "node";
   timeZone?: string;
   modrinthApiConfigured: boolean;
-  /** Whether MaxMind credentials exist, so the panel may download the GeoLite2 database it reads locally. */
   geoIpConfigured: boolean;
   playerHeads: PlayerHeadsState;
-  /**
-   * Optional features, as this installation has them configured and this account may use them.
-   * Absent until `/api/app` has answered, which the shell treats as "no module available yet".
-   */
   modules?: ModuleAccessState[];
   onboarding: OnboardingState;
   dockerSocketMounted: boolean;
@@ -314,7 +285,6 @@ export type InstalledMod = {
   dependencyHealth?: {
     status: "satisfied" | "missing" | "unknown";
     requiredCount: number;
-    /** Every required dependency, satisfied or not. Absent from panels that predate dependency links. */
     required?: Array<{
       projectId?: string;
       versionId?: string;
@@ -360,7 +330,6 @@ export type InstalledMod = {
 
 export type NotificationTone = "success" | "error" | "info" | "warning";
 
-/** Raises a toast. Every workspace hook takes this from App rather than reaching for the toaster. */
 export type Notify = (type: NotificationTone, text: string) => void;
 
 export type GeneralJob = {

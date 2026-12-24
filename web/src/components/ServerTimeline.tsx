@@ -247,7 +247,6 @@ export function writeTimelineMetricLayers(
     const target = storage ?? (typeof window === "undefined" ? undefined : window.localStorage);
     target?.setItem(timelineMetricLayersStorageKey, JSON.stringify(enabled));
   } catch {
-    // Storage can be unavailable in private or restricted browser contexts.
   }
 }
 
@@ -466,7 +465,6 @@ export function timelineClusterIconMarkers(cluster: MarkerCluster) {
   return icons;
 }
 
-// Space kept between two neighbouring markers on the rail.
 const timelineClusterGap = 6;
 
 export function positionTimelineClusters(clusters: MarkerCluster[], from: number, to: number, railWidth = 1_000): PositionedMarkerCluster[] {
@@ -491,9 +489,6 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
         : null
     };
   };
-  // Time buckets are narrower than a multi-event marker, so neighbouring buckets — and a marker
-  // flipped to end at the right edge — could draw over each other. Markers that would touch on
-  // this rail are combined into one, whose popover lists every event it holds.
   const measurements: ReturnType<typeof measure>[] = [];
   for (const cluster of clusters) {
     let current = measure(cluster);
@@ -532,10 +527,6 @@ export function timelineAnnotationGridTop(_clusters: PositionedMarkerCluster[]) 
   return timelineChartGrid.top;
 }
 
-/**
- * A pointer press dismisses the event popover unless it lands inside the popover itself or on a
- * cluster marker, whose own click handler owns opening, switching, and toggling the selection.
- */
 export function annotationPopoverDismissedByPointer(target: EventTarget | null, popover: Pick<Element, "contains"> | null) {
   const element = target as Element | null;
   if (!element || typeof element.closest !== "function") return true;
@@ -634,8 +625,6 @@ function readTimelinePalette(element: HTMLElement): TimelinePalette {
     accent: read("--accent", defaultTimelinePalette.accent),
     text: read("--text", defaultTimelinePalette.text),
     textMuted: read("--text-muted", defaultTimelinePalette.textMuted),
-    // --border-subtle is a width token; charts need the color, or ECharts silently
-    // falls back to its own defaults for row rules and the vertical scrollbar.
     border: read("--border-muted", defaultTimelinePalette.border),
     surface: read("--surface-raised", defaultTimelinePalette.surface),
     fontFamily: read("--font-sans", defaultTimelinePalette.fontFamily)
@@ -652,9 +641,6 @@ function useTimelinePresentation(panelRef: React.RefObject<HTMLElement | null>) 
       const next = readTimelinePalette(panel);
       setPalette((current) => sameJsonValue(current, next) ? current : next);
     };
-    // Only the theme classes move these colours. Watching `style` as well meant every write of
-    // --visual-viewport-height on :root — one per visual-viewport scroll frame on mobile — ran a
-    // full palette read plus two JSON.stringify calls for the equality check below.
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     const shell = panel.closest(".appShell");
@@ -666,8 +652,6 @@ function useTimelinePresentation(panelRef: React.RefObject<HTMLElement | null>) 
   return palette;
 }
 
-// Memoized so the hover tooltip, which re-renders the timeline on every animation frame the
-// pointer moves over a chart, does not rebuild the player lanes along with it.
 const PlayerSessionSection = memo(PlayerSessionSectionContent);
 
 function PlayerSessionSectionContent({
@@ -846,7 +830,6 @@ export function ServerTimeline({
   onOpenSchedules: (target?: ScheduleNavigationTarget) => void;
   serverId?: string;
   playerHeadsEnabled?: boolean;
-  /** Set while the overview is off screen: the timeline stays mounted but stops following live. */
   paused?: boolean;
 }) {
   const initialSpan = timelineRanges.find((range) => range.label === defaultTimelineRange)!.milliseconds;
@@ -963,9 +946,6 @@ export function ServerTimeline({
     };
   }, [loadWindow, onLatestSample]);
 
-  // `document.hidden` covers a backgrounded tab but not an overview that is merely off screen, and
-  // the timeline now outlives the page that shows it. Following live output nobody can see would
-  // trade the render this saves for a poll and a redraw every five seconds.
   useEffect(() => {
     if (!live || paused) return;
     const refreshLiveTimeline = () => {
@@ -984,7 +964,6 @@ export function ServerTimeline({
     };
   }, [live, paused, loadWindow, setViewport]);
 
-  // Coming back to a paused timeline should show current data, not the window it froze on.
   const wasPausedRef = useRef(paused);
   useEffect(() => {
     const resumed = wasPausedRef.current && !paused;
@@ -997,9 +976,6 @@ export function ServerTimeline({
     void loadWindow(next, true, { incremental: true });
   }, [paused, live, loadWindow, setViewport]);
 
-  // The events popover returns focus to the marker that opened it. Closing it unmounts the focused
-  // close button; unless the dismissal already moved focus somewhere (an outside click on a control),
-  // focus would otherwise fall to <body>.
   const popoverTriggerRef = useRef<HTMLElement | null>(null);
   const popoverOpen = Boolean(selectedCluster);
   useEffect(() => {
@@ -1034,8 +1010,6 @@ export function ServerTimeline({
     return () => window.removeEventListener("pointerdown", closeOnOutsidePointer);
   }, [selectedCluster]);
 
-  // A hidden element measures zero. Keeping the last real width stops the whole chart being laid
-  // out again for a size nobody is looking at, and then a second time on the way back.
   useEffect(() => {
     const rail = annotationRailRef.current;
     if (!rail) return;
@@ -1085,8 +1059,6 @@ export function ServerTimeline({
     [activeScheduleRanges.length, clusters]
   );
   const nextAnnotationGridTop = useMemo(() => timelineAnnotationGridTop(positionedClusters), [positionedClusters]);
-  // Panning changes annotation clusters continuously. Keep their reserved rail
-  // height fixed until the gesture ends so the chart does not bounce vertically.
   const stableAnnotationGridTopRef = useRef(nextAnnotationGridTop);
   const baseAnnotationGridTop = chartInteracting ? stableAnnotationGridTopRef.current : nextAnnotationGridTop;
   const activeScheduleGridHeight = visibleActiveScheduleRanges.length
@@ -1238,7 +1210,6 @@ export function ServerTimeline({
     }
     const timestamp = viewport.from + (x - metricGrid.left) / plotWidth * (viewport.to - viewport.from);
     if (hoverFrameRef.current !== undefined) window.cancelAnimationFrame(hoverFrameRef.current);
-    // Pointer events can arrive several times per frame; build the tooltip only for the one that is drawn.
     hoverFrameRef.current = window.requestAnimationFrame(() => {
       hoverFrameRef.current = undefined;
       setHoverTooltip({
@@ -1434,9 +1405,6 @@ export function ServerTimeline({
                       title={markerTitle(cluster, formatDate)}
                       aria-label={markerTitle(cluster, formatDate)}
                       aria-expanded={selectedCluster?.id === cluster.id}
-                      // Only the open cluster owns the popover; pointing every
-                      // marker at an id that is not in the document makes the
-                      // relationship unresolvable for assistive technology.
                       aria-controls={selectedCluster?.id === cluster.id ? "server-timeline-annotation-popover" : undefined}
                       onClick={() => {
                         setHoverTooltip(null);
@@ -1582,8 +1550,6 @@ export function ServerTimeline({
   );
 }
 
-/** The band's current reading and its average over the visible window, under the band name. */
-/** A band showing one of its series takes that series' own name and color (Network Out is not Network In). */
 function metricBandLabel(label: string, series: readonly SeriesKey[]) {
   return series.length === 1 && series[0] !== undefined && label === "Network" ? seriesOptions.find((option) => option.key === series[0])?.label ?? label : label;
 }
@@ -1596,8 +1562,6 @@ function metricBandTone(key: string, series: readonly SeriesKey[]) {
 
 const MetricBandSummary = memo(function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKeys: readonly SeriesKey[]; viewport: TimelineWindow }) {
   if (seriesKeys.length === 1) return <SingleMetricBandSummary samples={samples} seriesKey={seriesKeys[0]} viewport={viewport} />;
-  // Several series share the band (Network In and Out): name each latest value instead of showing
-  // the first series under the band's generic heading.
   return (
     <span className="serverTimelineMetricBandSummary">
       {seriesKeys.map((seriesKey) => <MetricBandSeriesLatest key={seriesKey} samples={samples} seriesKey={seriesKey} viewport={viewport} />)}

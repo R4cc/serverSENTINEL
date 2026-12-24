@@ -73,10 +73,6 @@ type RunRow = {
 
 const deleteServerMetadataStatements = new WeakMap<Database.Database, Database.Statement<[string, string, string, string]>>();
 
-/**
- * Removes the `storage_metadata` keys scoped to one server. Shared with node deletion, which drops a
- * node's servers in bulk and used to leave these behind for every one of them.
- */
 export function deleteServerScopedMetadata(database: Database.Database, serverId: string) {
   let statement = deleteServerMetadataStatements.get(database);
   if (!statement) {
@@ -178,7 +174,6 @@ export class ServersRepository {
     private readonly normalize: (value: unknown) => ManagedServer
   ) {}
 
-  /** Configuration includes schedule definitions, but no retained run history. */
   list(): ManagedServer[] { return this.listRecords("configuration"); }
   listWithScheduleSummaries(): ManagedServer[] { return this.listRecords("summary"); }
   listForRuntime(): ManagedServer[] { return this.listRecords("runtime"); }
@@ -246,8 +241,6 @@ export class ServersRepository {
   }
 
   private scheduleRuns(serverId: string, scheduleId: string) {
-    // Apply LIMIT through the schedule index before materializing or parsing captured logs.
-    // SQLite removes logs for summaries, so they never cross into the application heap.
     this.scheduleRunsStmt ??= this.storage.connection.prepare<[string, string], RunRow>(`
       SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at,
         CASE
@@ -322,9 +315,6 @@ export class ServersRepository {
       this.findServerNodeIdStmt ??= this.storage.connection.prepare<[string], { node_id: string }>("SELECT node_id FROM servers WHERE id = ?");
       const existing = this.findServerNodeIdStmt.get(server.id);
       if (!existing) throw new Error("Server not found");
-      // Which node owns a server is not metadata a metadata replace may change. Every legitimate caller
-      // spreads from the stored record and preserves it; a record that arrives with a different owner
-      // came from somewhere that should not be deciding ownership, such as a node's own response.
       if (existing.node_id !== server.nodeId) {
         throw new Error("A managed server cannot be reassigned to a different node");
       }
@@ -447,12 +437,7 @@ export class ServersRepository {
     });
   }
 
-  /**
-   * Claims the cron occurrence before the run starts. `last_run_at` is the scheduler's duplicate
-   * guard, and recording it only on completion left the occurrence unclaimed for the whole run: a
-   * panel restart, or a failure of the completion write, let the next 30-second poll match the same
-   * wall-clock minute and start the schedule a second time.
-   */
+  /** Claim the occurrence before the run, or a restart repeats it. */
   markScheduledRunStarted(serverId: string, scheduleId: string, ranAt: string) {
     this.markScheduledRunStartedStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
       UPDATE schedules SET last_run_at = ?, updated_at = ? WHERE server_id = ? AND id = ?

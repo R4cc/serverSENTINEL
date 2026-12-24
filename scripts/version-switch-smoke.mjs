@@ -3,9 +3,6 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
 
-// Drives Settings > Switch version in the real app against browser-local fixtures: the version
-// choice, the review overview with a disabled mod and a new dependency, and the result overview.
-// No server is mutated; the switch endpoints are answered here.
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-version-switch-" });
 const screenshotDirectory = process.env.VERSION_SWITCH_SCREENSHOTS;
 if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
@@ -120,7 +117,6 @@ try {
       await page.waitForFunction(() => !document.querySelector("#properties-display-name")?.disabled);
       assert.equal(await page.locator("#properties-minecraft-version").getAttribute("readonly"), "", "Minecraft version is editable inline");
 
-      // Unsaved settings would be discarded by the switch, so the button waits for them.
       await page.locator("#properties-display-name").fill("Survival edited");
       assert(await switchButton.isDisabled(), "Switch version is offered over unsaved changes");
       await page.getByRole("button", { name: "Discard", exact: true }).click();
@@ -131,19 +127,15 @@ try {
       const dialog = page.getByRole("dialog", { name: "Switch Minecraft version" });
       await dialog.waitFor();
       const minecraft = dialog.getByLabel("Minecraft version", { exact: true });
-      // Hold the catalogue until the dialog opens to exercise its initial offline fallback.
-      // Existing options do not mean the asynchronous catalogue has reached React yet.
       releaseMinecraftVersions();
       await minecraft.locator('option[value="1.21.4"]:checked').waitFor({ state: "attached" });
       assert.equal(await minecraft.inputValue(), "1.21.4", "The newest other release is not preselected");
       assert.match(await dialog.innerText(), /Currently 1\.21\.1/);
       await capture(page, `${width}-${theme}-choose`);
 
-      // Choosing the current version and loader is not a switch.
       await minecraft.selectOption("1.21.1");
       assert(await dialog.getByRole("button", { name: "Review changes", exact: true }).isDisabled());
 
-      // A downgrade asks for a backup before it can run.
       await minecraft.selectOption("1.20.6");
       await dialog.getByRole("button", { name: "Review changes", exact: true }).click();
       const downgrade = dialog.getByRole("button", { name: "Switch to 1.20.6", exact: true });
@@ -162,7 +154,6 @@ try {
       for (const text of ["Lithium", "No Fabric version for Minecraft 1.21.4", "New dependencies", "Required by Mod Menu.", "Will switch version", "1 mod switches version · 1 dependency added · 1 mod disabled · 1 already compatible."]) {
         assert(review.includes(text), `Review is missing "${text}"`);
       }
-      // Kept mods are tucked away so the overview opens on what changes.
       assert.equal(await dialog.locator("details.versionSwitchGroup").getAttribute("open"), null);
       await capture(page, `${width}-${theme}-review`);
 

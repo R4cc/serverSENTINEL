@@ -14,12 +14,6 @@ import {
 } from "../../core.js";
 import type { ZipExtractionPlan } from "../../zipArchive.js";
 
-/**
- * Filesystem mechanics for a managed server directory, shared by the panel's
- * local runtime handlers and the node agent's command handler. Callers resolve
- * and authorize paths first, then hand absolute paths to these operations.
- */
-
 export const editorFileSizeLimit = 2 * 1024 * 1024;
 export const fileUploadSizeLimit = 256 * 1024 * 1024;
 
@@ -90,8 +84,6 @@ export async function listServerDirectory(
   }
   const targetPublicPath = toPublicServerPath(scope, target);
   const childPathPrefix = targetPublicPath === "/" ? "/" : `${targetPublicPath}/`;
-  // Bound filesystem work in large world/region folders with a sliding-window pool.
-  // A rotating log or removed file should disappear from the listing rather than fail the folder.
   const settled = await mapWithConcurrency(entries, 32, async (entry) => {
     const absolutePath = join(target, entry.name);
     try {
@@ -141,19 +133,13 @@ async function readBoundedFile(handle: FileHandle, maximumBytes: number, sizeHin
   return Buffer.concat(chunks, total);
 }
 
-/**
- * Preview semantics differ between callers: the panel previews only small
- * text-like files, while the node agent previews anything under the editor
- * limit. Both share the same response envelope.
- */
 export async function previewServerFile(
   scope: ServerPathScope,
   target: string,
   options: { sizeLimit: number; requireTextLike: boolean }
 ) {
   const path = toPublicServerPath(scope, target);
-  // One resolution: the size check and the read both refer to the inode this handle opened, so a
-  // workload cannot swap the file for a symlink after the check and have the read follow it.
+  // Check and read through the same handle.
   const handle = await openContainedFile(target);
   try {
     const targetStat = await handle.stat();
@@ -262,10 +248,6 @@ export async function renameServerEntry(scope: ServerPathScope, source: string, 
   return { ok: true, path: toPublicServerPath(scope, target) };
 }
 
-/**
- * `beforeApply` runs after every path check but before the rename, so callers
- * that gate on runtime state report path errors ahead of state errors.
- */
 export async function moveServerEntry(
   scope: ServerPathScope,
   source: string,
@@ -353,7 +335,6 @@ export async function deleteServerEntry(scope: ServerPathScope, target: string, 
   return { ok: true, path };
 }
 
-/** Resolves the destination for an upload into an existing directory. */
 export async function resolveUploadTarget(scope: ServerPathScope, parent: string, filename: unknown) {
   const parentStat = await stat(parent);
   if (!parentStat.isDirectory()) {
@@ -370,10 +351,6 @@ function isUploadSource(value: unknown): value is UploadSource {
   return Boolean(value && typeof value === "object" && "stream" in value && (value as UploadSource).stream);
 }
 
-/**
- * Writes an upload to a sibling temporary file and publishes it exclusively, so a
- * failed or oversized transfer never leaves a partial file at the target path.
- */
 export async function writeRuntimeUpload(
   target: string,
   input: UploadSource,
@@ -407,7 +384,6 @@ export async function writeRuntimeUpload(
   }, true);
 }
 
-/** Atomically publishes complete bytes without clobbering a concurrent upload or runtime-created file. */
 export async function publishRuntimeUpload(temporary: string, target: string) {
   try {
     await link(temporary, target);

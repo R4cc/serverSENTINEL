@@ -1,6 +1,5 @@
 import { readContainedFile, validateExistingInsideServer, writeContainedFile, type ServerPathScope } from "../../core.js";
 
-// Match the editor limit; ordinary properties, EULA, and version metadata are much smaller.
 export const serverConfigurationMaxBytes = 2 * 1024 * 1024;
 
 export async function readServerConfiguration(scope: ServerPathScope, path: string) {

@@ -4,8 +4,6 @@ import { chromium, webkit } from "playwright";
 import { build } from "esbuild";
 import { launchBrowser, repositoryRoot, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
 
-// Demo intentionally disables node management. Exercise setup with the real modal
-// and synthetic callback results, never a node mutation or a real join token.
 const setup = await build({
   stdin: { resolveDir: repositoryRoot, loader: "tsx", contents: `
     import React, { useState } from 'react';
@@ -184,13 +182,11 @@ try {
       await nodesButton.focus();
       const descriptionId = await nodesButton.getAttribute("aria-describedby");
       assert.equal(await page.locator(`[id="${descriptionId}"]`).innerText(), "Update available for node: Alpha");
-      // The dot marks the update without pulsing; motion would be decoration.
       assert(await dot.evaluate(element => [element, "::after"].every(pseudo => {
         const style = pseudo === element ? getComputedStyle(element) : getComputedStyle(element, pseudo);
         return style.animationName === "none";
       })), "Node update dot animates");
       const assertToastFits = async () => {
-        // Sonner mounts the toast before its entrance transition has settled.
         await page.waitForFunction(() => [...document.querySelectorAll('.nodeUpdateToast button')].every(element => {
           const box = element.getBoundingClientRect();
           return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;

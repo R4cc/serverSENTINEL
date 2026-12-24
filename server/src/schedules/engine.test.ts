@@ -133,7 +133,6 @@ describe("scheduled run bookkeeping", () => {
 
     await expect(executeMatchedSchedule(server, schedule)).resolves.toBeUndefined();
 
-    // A stranded entry would keep the schedule reported as running forever.
     expect(activeScheduleExecutions.size).toBe(0);
     expect(operationsRepository.succeed).toHaveBeenCalledTimes(1);
   });
@@ -275,9 +274,6 @@ describe("scheduled run bookkeeping", () => {
     }));
   });
 
-  // The tick used to refuse to start at all while an export held the server, and because cron
-  // matching is per wall-clock minute and never retroactive, the occurrence was spent with no run,
-  // no status, and nothing for the operator to read afterwards.
   it("records an export collision as a skipped run instead of losing the occurrence", async () => {
     exportCoordinator.activeOperationId.mockReturnValue("export-1");
 
@@ -291,7 +287,6 @@ describe("scheduled run bookkeeping", () => {
   });
 
   it("lets a waiting run queue behind the export rather than skipping it", async () => {
-    // Reports the export holding the server for the first checks, then releasing it.
     exportCoordinator.activeOperationId
       .mockReturnValueOnce("export-1")
       .mockReturnValueOnce("export-1")
@@ -304,7 +299,6 @@ describe("scheduled run bookkeeping", () => {
       steps: [{ type: "command", command: "save-all", delaySeconds: 0 }]
     });
 
-    // The wait policy already accepts an unbounded delay, so it reaches the mutation wait instead.
     expect(serversRepository.recordScheduledRun).toHaveBeenCalledWith(server.id, schedule.id, expect.objectContaining({ status: "success" }));
     expect(freshOnlineCount).toHaveBeenCalledTimes(2);
     expect(sendConsoleCommand).toHaveBeenCalledTimes(1);
@@ -372,18 +366,15 @@ describe("scheduled run bookkeeping", () => {
     activeScheduleExecutions.set("run-a", active("run-a", true));
     activeScheduleExecutions.set("run-b", active("run-b", false));
     expect(cancelActiveScheduleRunsForSchedule(server.id, schedule.id)).toBe(false);
-    // Refusing has to leave the cancellable run alone, or the delete is half applied.
     expect(activeScheduleExecutions.get("run-a")?.controller.signal.aborted).toBe(false);
 
     activeScheduleExecutions.delete("run-b");
     expect(cancelActiveScheduleRunsForSchedule(server.id, schedule.id)).toBe(true);
     expect(activeScheduleExecutions.get("run-a")?.controller.signal.aborted).toBe(true);
 
-    // A schedule with nothing running is deletable.
     expect(cancelActiveScheduleRunsForSchedule(server.id, "schedule-none")).toBe(true);
   });
 
-  // A leading Start can make every later step reachable from a stopped server.
   it("runs schedules beginning with Start against a stopped server, and skips every other kind", () => {
     const stepsFor = (steps: ScheduledExecution["steps"]) => ({ steps });
 
@@ -394,7 +385,6 @@ describe("scheduled run bookkeeping", () => {
       { type: "action", procedure: "start", delaySeconds: 0 },
       { type: "command", command: "say online", delaySeconds: 0 }
     ]))).toBe(false);
-    // A command cannot reach a stopped server even when a Start follows it.
     expect(scheduleRequiresRunningServer(stepsFor([
       { type: "command", command: "save-all", delaySeconds: 0 },
       { type: "action", procedure: "start", delaySeconds: 0 }
@@ -406,7 +396,6 @@ describe("scheduled run bookkeeping", () => {
     { name: "waiting for players to leave", waitForPlayersToLeave: true }
   ])("starts a stopped server $name, since a stopped server has no players", async ({ waitForPlayersToLeave }) => {
     serverStatus.mockResolvedValue({ docker: { running: false } });
-    // A stopped server has no live count.
     freshOnlineCount.mockResolvedValue(null);
     await executeMatchedSchedule(server, {
       ...schedule, onlyWhenNoPlayers: true, waitForPlayersToLeave,

@@ -104,8 +104,6 @@ function requireResolvedServerPorts(server: ManagedServer) {
 }
 
 export async function startServerWithIntent(server: ManagedServer, options: { recovery?: boolean } = {}) {
-  // Recovery keeps the coordinator's retry budget and lets it settle its own observation.
-  // An explicit start clears that budget and supersedes any outstanding reconciliation.
   return withLifecycleLock(server, async () => {
     requireResolvedServerPorts(server);
     services.playerSnapshotCoordinator?.invalidate(server.id);
@@ -144,8 +142,6 @@ export async function stopServerWithIntent(server: ManagedServer) {
     });
     services.runtimeStateCoordinator?.noteStopped(server.id);
     const result = await runtimeForServer(server).lifecycle(server, "stop");
-    // The stopped process cannot be running stale mods, and the next start loads whatever is on
-    // disk, so a stop resolves a pending restart just as a restart does.
     services.serversRepository.clearRestartRequired(server.id);
     return result;
   });
@@ -168,9 +164,6 @@ export async function restartServerGracefully(server: ManagedServer) {
     try {
       return await restartAfterIntentRecorded(server);
     } catch (error) {
-      // The explicit failures inside settle the intent themselves, but a runtime call that throws
-      // (an image that will not pull on the start half) used to escape with the server still
-      // recorded as restarting/starting, which the coordinator never retried or cleared.
       const observed = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
       if (observed === true) {
         setRuntimeLifecycle(server, { runtimeIntent: "running", restartPhase: undefined });

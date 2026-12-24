@@ -10,19 +10,6 @@ import type { ManagedServer } from "../types.js";
 
 const defaultLevelName = "world";
 
-/**
- * A path that is simply absent is not an export failure -- a server that never had a `config/` or
- * `crash-reports/` folder has nothing to contribute. Every other error is real and must surface,
- * because swallowing it turns a disconnected node or an unreadable directory into a green export
- * with files silently missing.
- *
- * A remote node flattens filesystem errors into `command_failed` with the original message, so the
- * message is the only signal available for a node-side ENOENT. That covers two shapes: a raw errno
- * from the node's own filesystem, and the path-safety refusal the node raises before it ever calls
- * the filesystem -- which reports a missing path in the panel's own words and carries no errno once
- * it crosses the wire. Missing the second one failed the whole export over an absent `world_nether`,
- * which is simply how Fabric and vanilla lay out their dimensions.
- */
 export function isMissingPathError(error: unknown) {
   if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return true;
   const message = error instanceof Error ? error.message : "";
@@ -30,12 +17,6 @@ export function isMissingPathError(error: unknown) {
   return /ENOENT|no such file or directory/i.test(message);
 }
 
-/**
- * Most categories are a fixed set of paths under the server root. Three are resolved per server:
- * `content` against the runtime catalog, because Fabric keeps mods in `mods/` and Paper keeps plugins
- * in `plugins/`; `world` against `level-name`; and `panelSettings`, which is database rows and never
- * touches the filesystem.
- */
 type CategoryTargets = { files: readonly string[]; directories: readonly string[] };
 
 const staticCategoryTargets: Record<Exclude<ExportCategory, "content" | "panelSettings" | "world">, CategoryTargets> = {
@@ -51,26 +32,12 @@ const staticCategoryTargets: Record<Exclude<ExportCategory, "content" | "panelSe
   logs: { files: [], directories: ["logs", "crash-reports"] }
 };
 
-/**
- * Which folders hold this server's world.
- *
- * `level-name` renames the level folder, so a server configured with `level-name=survival` keeps
- * none of its data in `world/`. Paper and Spigot put the other dimensions in sibling `_nether` and
- * `_the_end` folders; Fabric and vanilla nest them inside the level folder, where the level entry
- * already covers them. The defaults stay in the list so a server whose properties cannot be read
- * still exports a conventional layout, and `worlds/` covers the Paper multi-world plugin convention.
- */
 export function worldDirectories(levelName: string | undefined) {
   const level = levelName?.trim() || defaultLevelName;
   const directories = [level, `${level}_nether`, `${level}_the_end`, defaultLevelName, `${defaultLevelName}_nether`, `${defaultLevelName}_the_end`, "worlds"];
   return [...new Set(directories)];
 }
 
-/**
- * Regenerable or re-downloadable, and large enough that including them would dominate an artifact
- * without ever being worth restoring. The server jar is covered by the runtime profile's artifact
- * metadata, so it is re-downloaded on import exactly the way provisioning downloads it.
- */
 const neverExported = new Set(["backups", "cache", "libraries", "versions"]);
 
 const exportMaxEntries = config.fileDownloadMaxEntries;
@@ -104,7 +71,6 @@ export function normalizeExportSelection(value: unknown): ExportSelection {
   if (contentStrategy !== "lockfile" && contentStrategy !== "jars") {
     throw new Error("contentStrategy must be lockfile or jars");
   }
-  // Order by the canonical list so a manifest reads the same regardless of how the client sent it.
   return {
     categories: EXPORT_CATEGORIES.filter((category) => categories.includes(category)),
     contentStrategy: contentStrategy as ExportContentStrategy
@@ -112,9 +78,7 @@ export function normalizeExportSelection(value: unknown): ExportSelection {
 }
 
 type CollectedFile = {
-  /** Path relative to the server root, always forward-slashed. */
   relativePath: string;
-  /** Node-resolved absolute path, opened lazily when the archive streams. */
   sourcePath: string;
   size: number;
   modifiedAt?: string;
@@ -186,14 +150,11 @@ async function collectDirectory(
   const files = listing.entries.filter((entry) => entry.type === "file");
   const directories = listing.entries.filter((entry) => entry.type === "directory");
 
-  // Validate every file with a sliding-window concurrency pool bounded by the shared server gate (32).
-  // On any real error, no further validations start and all in-flight ones settle before surfacing.
   await mapWithConcurrency(files, fileValidationConcurrency, async (entry) => {
     let sourcePath: string;
     try {
       sourcePath = await resolveGate.run(() => runtime.resolveExistingPath(server, entry.path));
     } catch (error) {
-      // Files deleted since the directory snapshot are genuinely gone.
       if (isMissingPathError(error)) return;
       throw error;
     }
@@ -210,10 +171,6 @@ async function collectDirectory(
 
 type RootEntry = { size: number; modifiedAt?: string };
 
-/**
- * Root-level files are looked up against a single listing rather than one call each: size and mtime
- * are the only things needed, and the parent listing is the one shape both runtimes already agree on.
- */
 async function readRootEntries(runtime: NodeRuntime, server: ManagedServer) {
   const entries = new Map<string, RootEntry>();
   try {
@@ -222,8 +179,6 @@ async function readRootEntries(runtime: NodeRuntime, server: ManagedServer) {
       if (entry.type === "file") entries.set(entry.name, { size: entry.size, modifiedAt: entry.modifiedAt });
     }
   } catch (error) {
-    // A server directory that does not exist yet has nothing to export; anything else -- an offline
-    // node, an unreadable root -- would silently drop every root-level file, so it must surface.
     if (!isMissingPathError(error)) throw error;
   }
   return entries;
@@ -250,11 +205,6 @@ async function collectFile(
   assertWithinEntryBudget(collected.length);
 }
 
-/**
- * Reads `level-name` so the world category can find a renamed level folder. A server without a
- * readable server.properties falls back to the conventional layout rather than failing the export --
- * the same file is also exported by the serverConfig category, so the name travels with the archive.
- */
 async function readLevelName(runtime: NodeRuntime, server: ManagedServer) {
   try {
     const target = await runtime.resolveExistingPath(server, "server.properties");
@@ -267,11 +217,6 @@ async function readLevelName(runtime: NodeRuntime, server: ManagedServer) {
   }
 }
 
-/**
- * Walks one server for the selected categories. `content` is collected here too so that a jars-mode
- * export and the size estimate both see the same files; lockfile mode drops the jars afterwards,
- * keeping only the ones Modrinth could not identify.
- */
 export async function collectServerCategories(
   runtime: NodeRuntime,
   server: ManagedServer,

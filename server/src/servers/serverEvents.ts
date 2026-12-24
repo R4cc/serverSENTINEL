@@ -91,10 +91,6 @@ function automationEvent(run: ScheduledRun): ServerEvent {
   };
 }
 
-/**
- * Builds the Overview event history from durable panel data. The transient runtime response stays
- * in the merge so a just-written line can appear before the ten-second collector pass persists it.
- */
 export function persistentServerEvents({
   timelineEvents,
   transientEvents = [],

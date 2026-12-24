@@ -4,7 +4,6 @@ import { build } from "vite";
 import { chromium } from "playwright";
 import { launchBrowser, startDemoHarness, repositoryRoot } from "./lib/demo-harness.mjs";
 
-// Exercise the shared component inside the real Sonner host, with deterministic reports.
 const root = resolve(repositoryRoot, "web").replaceAll("\\", "/");
 const bundle = await build({
   configFile: false, root, logLevel: "error",

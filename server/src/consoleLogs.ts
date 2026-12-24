@@ -59,8 +59,6 @@ export async function readConsoleLogTail(path: string, requestedLineLimit: numbe
       if (bytesRead === 0) break;
       const chunk = buffer.subarray(0, bytesRead);
       reversedChunks.push(chunk);
-      // `indexOf` scans in native code. A per-byte JS iteration over the same chunks walked up to
-      // 32 MiB one boxed byte at a time, on the request path for every console tail read.
       for (let found = chunk.indexOf(10); found !== -1; found = chunk.indexOf(10, found + 1)) {
         newlineCount += 1;
       }
@@ -69,8 +67,6 @@ export async function readConsoleLogTail(path: string, requestedLineLimit: numbe
     }
 
     reversedChunks.reverse();
-    // Trim discarded prefix chunks before concatenating/decoding so a multi-megabyte read never
-    // allocates a second full copy just to drop everything before the requested tail.
     const trimmed = sliceTrailingLineChunks(reversedChunks, lineLimit, position > 0);
     if (trimmed.length === 0) return "";
     const decoded = (trimmed.length === 1 ? trimmed[0] : Buffer.concat(trimmed)).toString("utf8");
@@ -84,8 +80,6 @@ function sliceTrailingLineChunks(chunks: Buffer[], lineLimit: number, startsMidF
   if (chunks.length === 0) return chunks;
   const lastChunk = chunks[chunks.length - 1];
   const trailingNewline = lastChunk.length > 0 && lastChunk[lastChunk.length - 1] === 10;
-  // Walk backwards across chunks to find the exact byte right after the (lineLimit)-th newline
-  // before the end of the file, avoiding concatenating bytes that will be discarded.
   let remaining = lineLimit + (trailingNewline ? 1 : 0);
   for (let chunkIndex = chunks.length - 1; chunkIndex >= 0; chunkIndex -= 1) {
     const chunk = chunks[chunkIndex];
@@ -103,7 +97,6 @@ function sliceTrailingLineChunks(chunks: Buffer[], lineLimit: number, startsMidF
     }
   }
   if (!startsMidFile) return chunks;
-  // Reached our byte cap mid-file before seeing `lineLimit` newlines: drop the partial first line.
   for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
     const found = chunks[chunkIndex].indexOf(10);
     if (found !== -1) {

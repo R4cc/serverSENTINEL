@@ -79,13 +79,6 @@ function nodeFromRow(row: NodeRow) {
 }
 
 export class NodesRepository {
-  /**
-   * The node table is read on every hot polling path: the observation coordinator resolves a node
-   * per server per tick, and each background collector resolves one again per server per poll. That
-   * turned a handful of rows into dozens of full table scans and normalization passes per second.
-   * Every write funnels through this class, so the read-through cache is invalidated on mutation
-   * rather than expiring on a timer.
-   */
   private cached: ManagedNode[] | undefined;
   private readAllStmt?: Database.Statement<[], NodeRow>;
   private findByIdStmt?: Database.Statement<[string], NodeRow>;
@@ -156,8 +149,7 @@ export class NodesRepository {
 
   update(updater: (nodes: ManagedNode[]) => void) {
     this.mutate(() => this.storage.transaction(() => {
-      // Deliberately uncached: the updater mutates the array it is handed and the result is written
-      // straight back, so it must start from the stored rows.
+      // Uncached on purpose: the updater mutates this array.
       const nodes = this.readAll();
       updater(nodes);
       const normalized = nodes.map(normalizeNode);
@@ -177,7 +169,6 @@ export class NodesRepository {
     return this.readAllStmt.all().map(nodeFromRow);
   }
 
-  /** Drops the cached read even when the transaction throws, so a rollback cannot leave it stale. */
   private mutate<T>(run: () => T): T {
     try {
       return run();

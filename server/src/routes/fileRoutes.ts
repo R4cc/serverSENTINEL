@@ -75,8 +75,6 @@ async function requireRelocationPermissions(
     await requireRequestPermission(request, "mods.enableDisable");
     return;
   }
-  // Relocating content can install or remove executable code. The toggle
-  // permission covers only adding/removing .disabled on the same JAR.
   await requireFilePathPermission(request, runtime, server, source,
     runtime.isServerSettingsFile(server, source) ? "servers.editSettings" : sourceIsMod ? "mods.remove" : "files.edit");
   await requireFilePathPermission(request, runtime, server, target,
@@ -126,10 +124,7 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
   const lease = serverMutations.acquire(server.id);
   try {
     return await lease.run(async () => {
-      // The claim is taken before the archive is read. Planning reads it, the permission decision below
-      // is made from that plan, and extraction opens it a third time — so with the claim taken after
-      // planning the archive could be deleted and re-uploaded in between, and files authorized from one
-      // archive were written from another. Every mutating file route honours this claim.
+      // Claim before reading, so the archive cannot be swapped after the permission check.
       const operation = services.operationsRepository.create({
         type: "file.extract",
         serverId: server.id,
@@ -149,7 +144,6 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
         if (plan.blocked.length) throwHttp(409, `Extraction is blocked by ${plan.blocked[0].path}`, { code: "EXTRACTION_BLOCKED" });
         ({ touchesMods, touchesServerSettings } = await requireArchiveExtractionPermissions(request, server, runtime, destination, plan));
       } catch (error) {
-        // The claim must not outlive a refusal, or the server is left unable to accept file mutations.
         services.operationsRepository.fail(operation.id, operationErrorMessage(error, "ZIP extraction failed"), { task: "Extraction failed" });
         throw error;
       }
@@ -320,7 +314,6 @@ app.put<{ Params: { id: string }; Body: { path?: string; content?: string; lease
     const lease = services.fileEditLeasesRepository.requireOwned(leaseId, server.id, path, owner);
     const current = await readFileWithRevision(runtime, server, target);
     assertFileRevision(request.body.revision, lease.fileRevision, current.revision);
-    // A slow remote read may have outlived the lease or its session.
     services.fileEditLeasesRepository.requireOwned(leaseId, server.id, path, owner);
     const result = await checkedFileMutation(server, runtime.isServerSettingsFile(server, target), () => runtime.writeFile(server, target, request.body.content))() as Record<string, unknown>;
     services.fileEditLeasesRepository.release(lease.leaseId, owner);

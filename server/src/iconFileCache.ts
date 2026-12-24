@@ -9,11 +9,6 @@ type ExtensionHint = {
   path: string;
 };
 
-/**
- * Remembers the last matching filename for each `(directory, key)` pair so repeated lookups
- * validate the known icon with a single `stat()` instead of probing up to five extensions.
- * Every lookup still `stat()`s the file, so deletions and mtime updates are observed immediately.
- */
 const extensionHints = new Map<string, ExtensionHint>();
 
 function isMissingPathError(error: unknown) {

@@ -46,7 +46,6 @@ export class RuntimeResolutionError extends Error {
   }
 }
 
-/** The shared rule, plus the panel's refusal to manage anything it cannot resolve a runtime for. */
 export function minecraftJavaMajorVersion(minecraftVersion: string): JavaMajorVersion {
   const javaMajorVersion = javaMajorVersionForMinecraft(minecraftVersion);
   if (javaMajorVersion) return javaMajorVersion;

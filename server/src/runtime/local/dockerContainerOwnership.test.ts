@@ -3,12 +3,6 @@ import { managedContainerLabels } from "../containerLabels.js";
 import type { DockerContainerInspect } from "./dockerContainers.js";
 import type { ManagedServer } from "../../types.js";
 
-/**
- * `dockerContainer` is an editable per-server setting, so a server can be pointed at a container that
- * another managed server owns. Every local Docker path must check the owning server id stamped on the
- * container, not just the managed marker, or one server drives its neighbour's runtime.
- */
-
 const dockerRequestMock = vi.fn();
 const dockerJsonRequestMock = vi.fn();
 const dockerBufferRequestMock = vi.fn();
@@ -52,7 +46,6 @@ function managedServer(id: string): ManagedServer {
   };
 }
 
-/** An inspect payload for a running container that is managed by, and labelled for, `ownerId`. */
 function neighbourInspect(): DockerContainerInspect {
   return {
     Id: "container-owned-by-neighbour",
@@ -68,7 +61,6 @@ function neighbourInspect(): DockerContainerInspect {
   };
 }
 
-// The attacker's server: a different id, configured with the neighbour's container name.
 const attacker = managedServer(ownerId);
 
 describe("local Docker container ownership", () => {

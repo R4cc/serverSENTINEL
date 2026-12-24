@@ -3,12 +3,6 @@ import { RemoteNodeRuntime } from "./remoteNodeRuntime.js";
 import { compactNodeServerSpec } from "./protocol.js";
 import type { ManagedServer } from "../types.js";
 
-/**
- * A node answers server.create and server.update with a whole server record that the panel persists,
- * so a compromised node could name another node's server and have the panel rewrite that record --
- * including its nodeId -- handing the sibling's server to the attacker.
- */
-
 const ownNodeId = "node-1";
 const siblingServerId = "22222222-2222-2222-2222-222222222222";
 const ownServerId = "11111111-1111-1111-1111-111111111111";
@@ -36,7 +30,6 @@ function managedServer(overrides: Partial<ManagedServer> = {}): ManagedServer {
   };
 }
 
-/** Builds a runtime whose node returns whatever `response` says, capturing what the panel persists. */
 function runtimeReturning(response: unknown) {
   const persisted: ManagedServer[] = [];
   const updated: ManagedServer[] = [];
@@ -55,7 +48,6 @@ function runtimeReturning(response: unknown) {
 
 describe("remote node server identity binding", () => {
   it("persists a created server under the node the command was sent to", async () => {
-    // The node claims the server belongs to a different node.
     const { runtime, persisted } = runtimeReturning(managedServer({ nodeId: "node-2" }));
 
     const created = await runtime.createServer({});
@@ -98,11 +90,6 @@ describe("remote node server identity binding", () => {
   });
 });
 
-/**
- * A node only ever receives `compactNodeServerSpec`, and it answers `server.update` by spreading that
- * spec back. Its reply therefore cannot carry anything outside the projection, so the panel has to
- * merge it onto the stored record rather than persist it whole.
- */
 describe("remote node update replies", () => {
   const storedWithBookkeeping = () => managedServer({
     javaArgs: "-Xms2G -Xmx4G",
@@ -119,7 +106,6 @@ describe("remote node update replies", () => {
     }]
   });
 
-  /** The reply a real node sends: the spec it was given, with the update applied, across JSON. */
   function nodeUpdateReply(stored: ManagedServer, overrides: Partial<ManagedServer>) {
     return JSON.parse(JSON.stringify({ ...compactNodeServerSpec(stored), ...overrides })) as unknown;
   }
@@ -136,9 +122,6 @@ describe("remote node update replies", () => {
 
     expect(result.displayName).toBe("Renamed");
     expect(result.updatedAt).toBe("2026-02-02T00:00:00.000Z");
-    // The reply has no createdAt because the node was never told one, and the store rejects a record
-    // without it -- which is how renaming a server on a node failed with
-    // "server.createdAt must be a non-empty string".
     expect(updated[0].createdAt).toBe(stored.createdAt);
     expect(updated[0].schedules).toEqual(stored.schedules);
     expect(updated[0].restartRequiredSince).toBe(stored.restartRequiredSince);
@@ -158,8 +141,6 @@ describe("remote node update replies", () => {
     await runtime.updateServer(stored, { dockerPorts: "25570:25570/tcp", javaArgs: "" });
 
     expect(updated[0].dockerPorts).toBe("25570:25570/tcp");
-    // Merging must not turn a cleared field back on: the projection names every field a node owns,
-    // so an absent one overwrites the stored value instead of falling back to it.
     expect(updated[0].javaArgs).toBeUndefined();
     expect(updated[0].startOnNodeStart).toBe(false);
   });

@@ -3,11 +3,6 @@ import { sortVersionSwitchContent, type VersionSwitchContentEntry } from "@serve
 import { modrinthJarFile, normalizeReleaseChannel, versionChannel, widerReleaseChannel } from "../modrinth/compatibility.js";
 import type { ModrinthProject, ModrinthVersion, ReleaseChannel } from "../types.js";
 
-/**
- * Decides what a Minecraft version switch does to each installed mod or plugin. Kept free of I/O:
- * every Modrinth lookup arrives through `lookups`, so the decision rules can be tested directly.
- */
-
 export type VersionSwitchInstalledContent = {
   filename: string;
   enabled: boolean;
@@ -17,7 +12,6 @@ export type VersionSwitchInstalledContent = {
     projectId: string;
     versionId: string;
     versionNumber?: string;
-    /** The release channel of the installed version, when Modrinth reported one. */
     versionType?: string;
     gameVersions: string[];
     loaders: string[];
@@ -25,7 +19,6 @@ export type VersionSwitchInstalledContent = {
 };
 
 export type VersionSwitchLookups = {
-  /** The newest installable version of a project for the target, or undefined when none exists. */
   latestForTarget: (projectId: string, channel: ReleaseChannel) => Promise<ModrinthVersion | undefined>;
   versions: (versionIds: string[]) => Promise<Map<string, ModrinthVersion>>;
   projects: (projectIds: string[]) => Promise<Map<string, ModrinthProject>>;
@@ -42,11 +35,6 @@ export type VersionSwitchContentContext = {
 const maxDependencyPasses = 8;
 const dependencyLookupConcurrency = 4;
 
-/**
- * The channel a jar is switched within. The stored preference defaults to release, but a jar that
- * already runs a beta or alpha build has accepted that channel: projects that publish only betas
- * would otherwise never find a version for the target.
- */
 export function versionSwitchChannel(item: Pick<VersionSwitchInstalledContent, "channel" | "metadata">): ReleaseChannel {
   const installed = item.metadata?.versionType ? versionChannel(item.metadata.versionType) : "release";
   return widerReleaseChannel(normalizeReleaseChannel(item.channel), installed);
@@ -68,7 +56,6 @@ export function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-/** The fields every plan entry copies from the installed jar. */
 export function versionSwitchBaseEntry(item: VersionSwitchInstalledContent) {
   return {
     filename: item.filename,
@@ -88,7 +75,6 @@ export async function planVersionSwitchContent(
   const target = `Minecraft ${context.minecraftVersion}`;
   const loaderSet = new Set(context.loaders);
   const entries: VersionSwitchContentEntry[] = [];
-  /** The version each entry will run after the switch, for the dependency pass. */
   const resultingVersion = new Map<VersionSwitchContentEntry, ModrinthVersion | undefined>();
   const keptVersionIds: Array<[VersionSwitchContentEntry, string]> = [];
 
@@ -126,8 +112,6 @@ export async function planVersionSwitchContent(
       return;
     }
     if (!latest) {
-      // Say so when the target exists only in a less stable channel than the jar follows, rather
-      // than claiming nothing is published.
       let outsideChannel: ModrinthVersion | undefined;
       if (channel !== "alpha") {
         try { outsideChannel = await lookups.latestForTarget(metadata.projectId, "alpha"); } catch { outsideChannel = undefined; }
@@ -155,12 +139,10 @@ export async function planVersionSwitchContent(
 
   if (keptVersionIds.length) {
     let kept = new Map<string, ModrinthVersion>();
-    try { kept = await lookups.versions(keptVersionIds.map(([, id]) => id)); } catch { /* dependencies unknown: left as they are */ }
+    try { kept = await lookups.versions(keptVersionIds.map(([, id]) => id)); } catch { }
     for (const [entry, versionId] of keptVersionIds) resultingVersion.set(entry, kept.get(versionId));
   }
 
-  // Required dependencies: a kept or updated mod may need a project that is being disabled, or a
-  // new version may require one that is not installed. Disabling cascades, so repeat until stable.
   const installedByProject = new Map<string, VersionSwitchContentEntry>();
   for (const entry of entries) {
     if (entry.projectId && (!installedByProject.has(entry.projectId) || entry.enabled)) {
@@ -182,7 +164,6 @@ export async function planVersionSwitchContent(
   const installs = new Map<string, VersionSwitchContentEntry>();
   const removedInstalls = new Set<VersionSwitchContentEntry>();
   const unavailable = new Set<string>();
-  /** Disabled because of a dependency: which project, and whether it is installed. */
   const blockedBy = new Map<VersionSwitchContentEntry, { projectId: string; installed?: VersionSwitchContentEntry }>();
   const resolveMissingInstalls = async (projectIds: readonly string[]) => {
     const resolved = new Map<string, ModrinthVersion | undefined>();
@@ -225,7 +206,6 @@ export async function planVersionSwitchContent(
     for (const entry of currentEntries) {
       if (enabledAfter(entry) && entry.projectId) enabledProjects.add(entry.projectId);
     }
-    // Prefetch all newly discovered missing dependencies for this pass in parallel.
     const toLookup = new Set<string>();
     for (const entry of currentEntries) {
       if (!enabledAfter(entry)) continue;
@@ -243,7 +223,6 @@ export async function planVersionSwitchContent(
       for (const projectId of requiredIdsFor(entry)) {
         if (enabledProjects.has(projectId)) continue;
         const installedEntry = installedByProject.get(projectId);
-        // Already disabled by its owner before the switch: the switch does not make that worse.
         if (installedEntry && !installedEntry.enabled) continue;
         if (!installedEntry && installs.has(projectId)) {
           enabledProjects.add(projectId);
@@ -251,8 +230,6 @@ export async function planVersionSwitchContent(
           continue;
         }
         if (entry.action === "install") {
-          // A new dependency that cannot be satisfied itself is not installed; whatever needed it
-          // is disabled on the next pass.
           removedInstalls.add(entry);
           installs.delete(entry.projectId!);
           unavailable.add(entry.projectId!);
@@ -273,7 +250,6 @@ export async function planVersionSwitchContent(
     if (!changed) break;
   }
 
-  // Keep only the installs that something staying enabled needs, directly or through another install.
   const pruned = entries.filter((entry) => entry.action !== "install");
   const needing = pruned.filter(enabledAfter);
   for (const entry of needing) {
@@ -294,7 +270,7 @@ export async function planVersionSwitchContent(
   ])];
   let projects = new Map<string, ModrinthProject>();
   if (projectIds.length) {
-    try { projects = await lookups.projects(projectIds); } catch { /* Titles and icons are cosmetic. */ }
+    try { projects = await lookups.projects(projectIds); } catch { }
   }
   const titleOf = (projectId: string, fallback: string) => projects.get(projectId)?.title || fallback;
   const previousNames = new Map<string, string>();

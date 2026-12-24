@@ -24,7 +24,6 @@ describe("console terminal delivery", () => {
     expect(writes).toHaveLength(1);
     drain();
     expect(writes.length).toBeGreaterThan(1);
-    // Minecraft codes expand into ANSI sequences; visible output uses a 256 KiB input budget.
     expect(Math.max(...writes.map(text => text.length))).toBeLessThan(295_000);
     const expected = lines.map(line => line.text.replace("§a", "\x1b[38;2;85;255;85m").replace("\n", "\r\n")).join("");
     expect(writes.join("") === expected).toBe(true);

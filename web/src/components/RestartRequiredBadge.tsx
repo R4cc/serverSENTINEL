@@ -14,7 +14,6 @@ const actionLabels: Record<RestartRequiredChange["action"], string> = {
 export function RestartRequiredBadge({ changes = [], runtimeType = "fabric", stopped = false }: {
   changes?: RestartRequiredChange[];
   runtimeType?: ServerRuntimeType;
-  /** A stopped server picks the changes up when it next starts, so there is nothing to restart. */
   stopped?: boolean;
 }) {
   const tooltipId = useId();

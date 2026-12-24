@@ -6,7 +6,6 @@ let apiKeyProvider = async () => process.env.MODRINTH_API_KEY || "";
 const defaultModrinthTimeoutMs = 15_000;
 const defaultModrinthDeadlineMs = 35_000;
 const defaultModrinthConcurrency = 8;
-// Leave headroom below Modrinth's per-IP allowance for other clients on the host.
 const modrinthRequestSpacingMs = 300;
 const maxRateLimitDelayMs = 60_000;
 const maxTransientRetryDelayMs = 10_000;
@@ -103,7 +102,6 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
         return reader.cancel(reason);
       }
     });
-    // Retain the deadline until EOF, cancellation or failure, including a stalled body after headers.
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   } catch (error) {
     cleanup();
@@ -117,8 +115,6 @@ async function acquireRequestSlot() {
     activeRequests += 1;
     return;
   }
-  // The slot is handed over by releaseRequestSlot, which leaves the count alone, so waking here
-  // must not increment again.
   await new Promise<void>((resolve) => requestWaiters.push(resolve));
 }
 
@@ -134,10 +130,7 @@ function releaseRequestSlot() {
       requestWaiters.splice(0, requestWaitersHead);
       requestWaitersHead = 0;
     }
-    // Pass the slot straight to the next waiter. Decrementing first opened a window in which a
-    // fresh caller took the same slot before the woken waiter resumed, so the ceiling was exceeded
-    // by however many waiters were awake but not yet running — worst exactly while Modrinth is
-    // already rate limiting.
+    // Hand the slot over directly; releasing it first lets a new caller exceed the limit.
     waiter();
     return;
   }
@@ -195,8 +188,6 @@ async function waitForApiTurn(deadlineAt: number) {
       return;
     }
     await waitWithinDeadline(delayMs, deadlineAt, "MODRINTH_RATE_LIMITED");
-    // Recheck after waking: another caller may have started, or a response may
-    // have extended the cooldown. Delayed timers must not cause catch-up bursts.
   }
 }
 
@@ -217,7 +208,6 @@ type ModrinthFetchOptions = {
   method?: "GET" | "POST";
   json?: unknown;
   signal?: AbortSignal;
-  /** "idle" limits each wait for more of the body instead of the whole transfer, for large files. */
   bodyTimeout?: "total" | "idle";
 };
 
@@ -228,8 +218,6 @@ async function executeModrinthFetch(url: string, options: ModrinthFetchOptions =
   if (options.json !== undefined) headers["Content-Type"] = "application/json";
   const timeoutMs = options.timeoutMs ?? defaultModrinthTimeoutMs;
   const deadlineMs = options.deadlineMs ?? defaultModrinthDeadlineMs;
-  // Queueing a large scan is expected. The request deadline starts at admission,
-  // rather than expiring later mods before their first network request.
   let deadlineAt = Number.POSITIVE_INFINITY;
   const retryAttempts = 3;
   let canRetryPublicGetWithoutAuthorization = (options.method ?? "GET") === "GET" && options.json === undefined && Boolean(headers.Authorization);
@@ -242,7 +230,6 @@ async function executeModrinthFetch(url: string, options: ModrinthFetchOptions =
       acquiredSlot = true;
       if (apiUrl) await waitForApiTurn(deadlineAt);
       if (!Number.isFinite(deadlineAt)) deadlineAt = Date.now() + deadlineMs;
-      // CDN downloads do not consume the API allowance.
       if (apiUrl) await waitForRateLimitCooldown(deadlineAt);
       options.signal?.throwIfAborted();
       const remainingMs = deadlineAt - Date.now();
@@ -319,8 +306,6 @@ export async function modrinthFetch(url: string, options: ModrinthFetchOptions =
   }
   const response = await entry.promise;
   entry.waiters -= 1;
-  // Hand the original response to the final waiter so unshared GETs avoid stream teeing/cloning
-  // completely and shared GETs leave zero unconsumed tee branches buffered in memory.
   return entry.waiters === 0 ? response : response.clone();
 }
 

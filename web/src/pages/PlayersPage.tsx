@@ -31,16 +31,6 @@ import {
   type PlayerInsightsRange
 } from "../features/players/playerInsightsView";
 
-/**
- * The Players workspace.
- *
- * Every figure on this page is either observed or derived from something observed, and the ones
- * that are estimated say so in their own label rather than in a footnote. Where the panel could not
- * derive something — no GeoLite2 database, no server location, not enough history — the card says
- * which of those it was and what would fix it, because those are the states a real installation
- * spends its first week in.
- */
-
 const rosterPageSize = 8;
 type PlayerMapScope = "online" | "all";
 
@@ -70,8 +60,6 @@ function PlayerLocationDisplay({ location }: { location: PlayerInsightsEntry["lo
   const flag = countryFlag(location.countryCode);
   const label = formatLocation(location);
   const accuracy = locationAccuracyPresentation(location);
-  // Precise is the normal case. A badge on every row drowned out the rows that are
-  // only approximate, so precision is badged only when it is the exception.
   const precise = accuracy?.tone === "precise";
   return (
     <span className="playerLocation">
@@ -194,10 +182,6 @@ function PlayerRoster({
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
-  // Only a different server starts the reader over. The roster refreshes every thirty seconds and
-  // its length moves whenever anyone joins or leaves, so resetting on that threw whoever was
-  // reading page three back to page one for no reason they could see. A page that no longer exists
-  // is clamped below instead.
   useEffect(() => setPage(0), [serverId]);
   const columns = useMemo<ColumnDef<SortableTableFeatures, PlayerInsightsEntry>[]>(() => [
     { id: "player", accessorKey: "player", header: "Player" },
@@ -206,7 +190,6 @@ function PlayerRoster({
     { id: "pingMs", accessorFn: (entry) => entry.online ? entry.pingMs : entry.lastSessionAveragePingMs, header: "Ping" },
     { id: "lastSeenAt", accessorKey: "lastSeenAt", header: "Last seen" }
   ], []);
-  // The searchable text only changes with the roster, not with each keystroke.
   const searchIndex = useMemo(() => players.map((entry) => `${entry.player} ${formatLocation(entry.location)}`.toLocaleLowerCase()), [players]);
   const tableData = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -276,8 +259,6 @@ function PlayerRoster({
                   <PlayerPingDisplay entry={entry} formatDate={formatDate} />
                 </td>
                 <td className="playerNumericColumn" data-label="Last seen">
-                  {/* A connected player is being seen right now; their stored timestamp is when
-                      this session was last recorded, which read as hours-old beside "Online". */}
                   {entry.online
                     ? <span className="playerSeenNow" title={entry.lastSeenAt ? `Connected; last recorded ${formatDate(entry.lastSeenAt)}` : "Connected"}>Now</span>
                     : entry.lastSeenAt ? formatDate(entry.lastSeenAt) : unknownValue}
@@ -398,7 +379,6 @@ export function PlayersPage({
   error: string;
   busy: boolean;
   range: PlayerInsightsRange;
-  /** The range the plotted data covers; trails `range` while a newly chosen range loads. */
   displayedRange?: PlayerInsightsRange;
   onRangeChange: (range: PlayerInsightsRange) => void;
   onReload: () => void;
@@ -406,7 +386,6 @@ export function PlayersPage({
   onRefreshGeoDatabase: () => void;
   canManage: boolean;
   playerHeadsEnabled: boolean;
-  /** Phone layout. The chart needs it because its geometry is drawn in viewBox units, not pixels. */
   compactLayout: boolean;
   formatDate: (value: string | number | Date) => string;
   formatNumber: (value: number) => string;

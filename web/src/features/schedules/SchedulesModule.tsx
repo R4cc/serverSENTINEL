@@ -5,16 +5,6 @@ import type { ManagedServer, Notify, ScheduleNavigationTarget, ScheduledExecutio
 import { SchedulePage } from "../../pages/SchedulesPage";
 import { useSchedulesWorkspace } from "./useSchedulesWorkspace";
 
-/**
- * The schedules module's entire browser surface: its workspace state and its page, behind one
- * dynamic import. The shell never references either directly, so a visitor who cannot reach
- * schedules — because the module is off, or because their account lacks `schedules.view` — never
- * downloads this chunk.
- *
- * The one thing the shell still needs from here is whether a schedule mutation is in flight, which
- * the UI cache control has to know before it may clear anything. That leaves through
- * `onBusyChange` rather than by hoisting the workspace back into the shell.
- */
 export type SchedulesModuleProps = {
   activeServer: ManagedServer | null;
   activeServerIsDemo: boolean;
@@ -71,8 +61,6 @@ export function SchedulesModule(props: SchedulesModuleProps) {
   const { onBusyChange } = props;
   useEffect(() => {
     onBusyChange(busy);
-    // Leaving the page has to clear the flag too, or a mutation that was running as the visitor
-    // navigated away would keep the cache control locked for the rest of the session.
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
 

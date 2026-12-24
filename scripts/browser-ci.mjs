@@ -6,8 +6,6 @@ import { parseArgs } from "node:util";
 import { appendFileSync } from "node:fs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
-// Approximate seconds from CI timings, used only for scheduling. Cohesion now
-// includes the spacing assertions during the same page/dialog visits.
 const suites = [
   [3, "server-settings", "scripts/server-settings-smoke.mjs"],
   [46, "properties-ui", "scripts/properties-ui-smoke.mjs"],
@@ -65,7 +63,6 @@ export async function runSuites(entries, { concurrency = 2, cwd = repositoryRoot
       if (!passed) failures.push(name);
     }
   }
-  // Let every script finish its harness cleanup, even when another suite fails.
   await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, worker));
   return failures;
 }

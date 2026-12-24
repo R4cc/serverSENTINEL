@@ -1,12 +1,3 @@
-/**
- * Just enough tar to get one file out of MaxMind's GeoLite2 archive.
- *
- * The download is a `.tar.gz` holding a dated directory with the `.mmdb` inside it. Pulling in a
- * tar dependency for a single ~60 MB member is not worth it, and buffering the whole expanded
- * archive to reach that member is not worth it either — so this consumes the gunzip stream chunk
- * by chunk and hands the wanted member's bytes to a sink as they arrive.
- */
-
 const blockSize = 512;
 
 type TarHeader = {
@@ -49,13 +40,6 @@ export type TarMemberSink = {
   finish(): Promise<void> | void;
 };
 
-/**
- * Streams the first member matching `wanted` into a sink.
- *
- * Returns the member's name and size, or undefined when the archive held no match. Members after
- * the wanted one are skipped without being buffered, so the peak cost is one 512-byte block plus
- * whatever the sink keeps.
- */
 export async function extractFirstTarMember(
   chunks: AsyncIterable<Buffer | Uint8Array>,
   wanted: (name: string) => boolean,
@@ -88,7 +72,6 @@ export async function extractFirstTarMember(
           await sink.finish();
           extracted = { name: header!.name, size: header!.size };
           sink = undefined;
-          // Everything after the wanted member is of no interest, and the archive is large.
           return extracted;
         }
         continue;

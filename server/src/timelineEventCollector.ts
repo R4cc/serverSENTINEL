@@ -19,17 +19,6 @@ type TimelineEventCollectorOptions = {
 const futureEventToleranceMs = 5 * 60 * 1000;
 const pollConcurrency = 8;
 
-/**
- * A reader of the console output this collector has already fetched.
- *
- * The panel polls each server's recent log once, for the timeline. Anything else that needs the
- * same text — Player Insights reads the login lines out of it — subscribes here rather than
- * fetching it again, which is the difference between one node request per server and two.
- *
- * Observers are given what was read and nothing else: no control over the poll, no say in what is
- * parsed. Whatever they do with it is their business, including doing nothing at all while their
- * module is switched off, which is why unsubscribing is the whole of that gate.
- */
 export type ServerLogObserver = (input: {
   server: ManagedServer;
   text: string;
@@ -44,9 +33,6 @@ function eventIdentity(event: ServerEvent) {
 }
 
 function eventKey(identity: string, occurrence: number) {
-  // Preserve the historic key for the common first occurrence so deploying this fix does not
-  // duplicate every retained event. Only genuinely repeated lines at the same instant gain a
-  // suffix, allowing join/leave/join sequences to survive as three distinct state changes.
   if (occurrence === 0) return identity;
   return `${identity}:${occurrence}`;
 }
@@ -56,7 +42,6 @@ type ProcessedLogSnapshot = {
   text: string;
 };
 
-/** Where output not covered by the previous poll starts. */
 function unseenOffset(previous: string, text: string) {
   const seen = previous.slice(0, previous.lastIndexOf("\n") + 1);
   if (!seen) return 0;
@@ -75,7 +60,6 @@ export class TimelineEventCollector {
 
   constructor(private readonly options: TimelineEventCollectorOptions) {}
 
-  /** Subscribes to the console output this collector reads. Returns the unsubscribe. */
   observeLogs(observer: ServerLogObserver) {
     this.logObservers.add(observer);
     return () => {
@@ -136,8 +120,6 @@ export class TimelineEventCollector {
       const text = typeof result?.text === "string" ? result.text : "";
       const source = result?.source === "logs/latest.log" ? "logs/latest.log" : "docker";
       const referenceDate = new Date();
-      // Before parsing, and never allowed to interfere with it: an observer that throws is its own
-      // problem, and must not cost this server its timeline events for the pass.
       for (const observer of this.logObservers) {
         if (!this.current(server.id)) return;
         try {
@@ -158,7 +140,6 @@ export class TimelineEventCollector {
       const events: Array<{ eventKey: string; event: ServerEvent & { occurredAt: number } }> = [];
       const occurrences = new Map<string, number>();
 
-      // Scan line boundaries in place instead of allocating an array of every line via split().
       let offset = 0;
       let lineIndex = 0;
       const length = text.length;

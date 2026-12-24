@@ -17,12 +17,6 @@ export function updatePlanEntryForMod(plan: ModUpdatePlan | null, mod: Installed
   return plan?.updates.find((entry) => modFilenameIdentity(entry.filename) === filename || modFilenameIdentity(entry.currentFilename) === filename) ?? null;
 }
 
-/**
- * The same lookup as {@link updatePlanEntryForMod}, indexed once. Resolving a plan entry per row was
- * a linear scan of the whole plan, so a list of n installed mods cost n * n filename normalizations
- * on every render. Both filenames of an entry are keys, and the first entry to claim a key keeps it,
- * which is the entry `find` would have returned.
- */
 export function updatePlanEntryLookup(plan: ModUpdatePlan | null) {
   const byFilename = new Map<string, ModUpdatePlanEntry>();
   for (const entry of plan?.updates ?? []) {
@@ -33,7 +27,6 @@ export function updatePlanEntryLookup(plan: ModUpdatePlan | null) {
   return (mod: InstalledMod) => byFilename.get(modFilenameIdentity(mod.filename)) ?? null;
 }
 
-/** Keep visible update data until an equally new or newer successful scan is available. */
 export function retainNewestUpdatePlan(current: ModUpdatePlan | null, incoming: ModUpdatePlan | null) {
   if (!incoming) return current;
   if (!current || current.serverId !== incoming.serverId) return incoming;
@@ -76,7 +69,6 @@ export function canUpdateAllSafe(plan: ModUpdatePlan | null, changesAllowed: boo
 /** The most files the panel accepts in one safe update request. */
 const safeUpdateBatchLimit = 100;
 
-/** Turning a file on or off renames it, and update requests are matched by name. */
 export function renameUpdatePlanEntry(plan: ModUpdatePlan | null, from: string, to: string, enabled: boolean) {
   if (!plan?.updates.some((entry) => entry.filename === from)) return plan;
   return {

@@ -5,14 +5,6 @@ import type { AppState, ModuleAccessState, ModuleId, Notify } from "../../types"
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
 import { errorMessage } from "../../utils/appHelpers";
 
-/**
- * The installation-wide switch for an optional module. Turning one off stops its background work
- * and closes its endpoints for everyone, so it is confirmed first and the effect is spelled out;
- * turning one on is reversible and applies immediately.
- *
- * The response carries the refreshed catalog back, so the shell learns which modules it may load
- * without a full app refresh.
- */
 export function useModuleSettings(inputs: {
   canManage: boolean;
   setAppState: (update: (current: AppState) => AppState) => void;

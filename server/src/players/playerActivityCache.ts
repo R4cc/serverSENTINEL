@@ -2,7 +2,6 @@ import type { PlayerActivityHour } from "@serversentinel/contracts";
 import type { ResourceStatsRepository } from "../storage/resourceStatsRepository.js";
 import { playerActivityHours } from "./playerInsights.js";
 
-/** Finished aggregates only: bounded across server selections, with at most one minute of lag. */
 export class PlayerActivityCache {
   private readonly entries = new Map<string, { at: number; hours: PlayerActivityHour[] }>();
 

@@ -386,13 +386,12 @@ export async function withTrackedModMutation<T>(server: ManagedServer, action: (
 async function refreshCachedModInventory(server: ManagedServer) {
   const coordinator = services.modUpdatePlanCoordinator;
   if (coordinator) {
-    // A mutation owns the inventory now; an older background scan must not publish over it.
+    // A mutation supersedes any scan already running.
     coordinator.invalidate(server.id);
     try { await coordinator.refresh(server, false); } catch (error) {
       logWarn({ serverId: server.id, ...errorLogFields(error) }, "Could not refresh cached mod inventory after the change");
     }
   } else if (services.storageDatabase?.connection.open) {
-    // File-manager changes still happen with managed content disabled. Re-enable must warm them.
     new ModUpdatePlanRepository(services.storageDatabase).clearInstalledSnapshot(server.id);
   }
 }
@@ -517,7 +516,7 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
     const preferredChannel = normalizeReleaseChannel(existingPreference?.channel);
     let versionInfo = mod.versionInfo;
     if (options.forceRefresh) {
-      try { versionInfo = await lookupModrinthUpdateFromMetadata(server, metadata, preferredChannel, options); } catch { /* retain existing */ }
+      try { versionInfo = await lookupModrinthUpdateFromMetadata(server, metadata, preferredChannel, options); } catch { }
     }
     return {
       ...mod,
@@ -545,7 +544,6 @@ export async function enrichInstalledModDependencies(result: unknown, options: {
   try {
     versions = await fetchVersions(versionIds, { cacheOnly: options.fetchMetadata === false });
   } catch {
-    // Dependency health is supplemental; an unavailable Modrinth API must not block the installed-mod list.
   }
   const resolved = installed.map(({ metadata }) => {
     if (!metadata) return null;
@@ -559,7 +557,6 @@ export async function enrichInstalledModDependencies(result: unknown, options: {
     try {
       projects = await fetchProjects(projectIds);
     } catch {
-      // Project names and icons are optional; dependency identifiers remain actionable.
     }
   }
   return {
@@ -609,7 +606,6 @@ export async function listModsWithPanelMetadata(server: ManagedServer, options: 
     for (const listener of listeners) listener(progress);
   };
   const requestOptions = { ...options, onProgress: reportProgress };
-  // Local listing already resolves updates. Only remote results need panel enrichment.
   const request = runtime.listMods(server, requestOptions)
     .then((result) => runtime instanceof RemoteNodeRuntime ? reconcileRemoteInstalledMods(server, result, requestOptions) : result)
     .finally(() => { if (modListRequests.get(requestKey) === requestState) modListRequests.delete(requestKey); });
@@ -655,10 +651,7 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
     }, modStat.ino);
     return { entry, modPath, modStat, sha1 };
   };
-  // Keep a bounded worker pool of 4 active hashing streams without wave-barrier stalls.
   const prepared = await mapWithConcurrency(modEntries, hashScanConcurrency, prepare);
-  // Saved identity belongs to the bytes it was recorded for. A JAR replaced in place under the same
-  // name kept the previous project's identity, so the next update replaced it with that project.
   const identityChanged = (name: string, sha1: string) => {
     const recorded = prefs[name]?.modrinth?.hashes?.sha1;
     return typeof recorded === "string" && recorded !== sha1;
@@ -768,17 +761,11 @@ export async function localModIcon(server: ManagedServer, filenameInput: unknown
   const icon = existsSync(iconsDir) ? await findCachedIconFile(iconsDir, modIconKey(filename)) : null;
   if (!icon) return null;
   const iconPath = await validateExistingResolvedInsideServer(server, icon.path);
-  // Opened without following a final-component symlink: the cache entry lives inside the server root,
-  // which the workload can write, so the pathname may point somewhere else by the time it is opened.
+  // The workload can write here, so do not follow symlinks.
   const { stream } = await openContainedReadStream(iconPath);
   return { contentType: iconContentType(icon.filename), stream };
 }
 
-/**
- * Install staging writes `<name>.serversentinel-<uuid>.tmp` next to its destination. Every in-process
- * failure path removes it, but a crash or a SIGKILL mid-download cannot — and nothing else sweeps,
- * while the `.jar` filter on the mod list hides the leftovers from whoever is paying for the disk.
- */
 const abandonedInstallTemporaryMaxAgeMs = 60 * 60 * 1000;
 
 async function sweepAbandonedInstallTemporaries(server: ManagedServer, directory: string) {
@@ -795,7 +782,6 @@ async function sweepAbandonedInstallTemporaries(server: ManagedServer, directory
         await rm(target, { force: true }).catch(() => undefined);
       }));
   } catch {
-    // A directory that cannot be read is not a reason to refuse the install that follows.
   }
 }
 
@@ -917,7 +903,6 @@ async function replaceManagedContentJar(
         const created = await runtime.resolveExistingPath(server, `${directory}/${candidate}`);
         await runtime.deleteFile(server, created, undefined);
       } catch {
-        // An upload can reach disk before a remote response fails, so always try cleanup.
       }
     }
     try {
@@ -1008,15 +993,9 @@ export async function updateModrinthMod(server: ManagedServer, input: unknown) {
     const targetFilename = safeModFilename(safeInstalledModFilename(file.filename));
     const currentEnabled = !filename.endsWith(".disabled");
     const existingTarget = mods.find((mod) => mod.filename === targetFilename || mod.filename === `${targetFilename}.disabled`);
-    // Dropping the file being updated is only safe when what survives is in the same enabled state.
-    // A disabled copy of the target used to satisfy this, so updating an enabled mod deleted it and
-    // left only the disabled one — reported, including in batch updates, as a successful update.
     const existingTargetFilename = typeof existingTarget?.filename === "string" ? existingTarget.filename : "";
     const existingTargetEnabled = Boolean(existingTargetFilename) && !existingTargetFilename.endsWith(".disabled");
     if (existingTarget && existingTargetFilename !== filename) {
-      // A matching filename alone is not the update: another project can ship a JAR with the same
-      // name, and treating it as a duplicate deleted the mod being updated. Deduplicate only when the
-      // bytes already on disk are the target version's file.
       const targetSha1 = file.hashes?.sha1;
       const sameContent = typeof targetSha1 === "string" && existingTarget.sha1 === targetSha1;
       if (sameContent && existingTargetEnabled === currentEnabled) {
@@ -1024,8 +1003,6 @@ export async function updateModrinthMod(server: ManagedServer, input: unknown) {
         logInfo({ ...serverLogFields(server), filename, targetFilename, versionId: latest.id, action: "update_mod", status: "deduplicated", durationMs: durationSince(startedAt) }, "Mod update removed older duplicate");
         return { ok: true, filename: existingTarget.filename, version: latest.version_number, channel: versionChannel(latest.version_type), replaced: filename };
       }
-      // Refused before anything moves: the upload would collide with it, and the rollback after a
-      // failed upload removes whatever sits at the target name -- including this unrelated file.
       throw Object.assign(
         new Error(`${existingTargetFilename} already exists and is not the update for ${filename}; remove or rename it first`),
         { statusCode: 409, code: "CONFLICT" }
@@ -1349,8 +1326,6 @@ async function planRequiredModrinthInstalls(input: {
     });
 
     if (requiredDeps.length > 1) {
-      // Warm metadata caches in bulk before descending so multi-dependency installs avoid
-      // serial single-project / single-version round trips.
       const depVersionIds = requiredDeps.map((d) => d.version_id).filter((id): id is string => Boolean(id));
       const depProjectIds = requiredDeps.map((d) => d.project_id).filter((id): id is string => Boolean(id));
       const [prefetchedVersions] = await Promise.all([

@@ -36,11 +36,6 @@ type SchedulesWorkspaceInputs = {
   refreshApp(): Promise<void>;
 };
 
-/**
- * Demo runs continue in the background after the workspace is left, and the panel is not holding
- * them for us, so the handles that can cancel one live beside the module rather than inside the
- * component. Coming back to a run still in progress can then still cancel it.
- */
 const demoRunControllers = new Map<string, AbortController>();
 
 export function useSchedulesWorkspace({
@@ -372,10 +367,6 @@ export function useSchedulesWorkspace({
     }
   }
 
-  /**
-   * Fetches the console output the run lists deliberately omit. Demo runs already carry their
-   * fixture logs inline, so they resolve without a request.
-   */
   async function loadScheduleRunLogs(run: ScheduledRun) {
     if (!activeServer || activeServerIsDemo) return run;
     const result = await api<{ run: ScheduledRun }>(`/api/servers/${activeServer.id}/schedules/${run.scheduleId}/runs/${run.id}`);

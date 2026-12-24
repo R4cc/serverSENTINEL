@@ -49,7 +49,6 @@ describe("resolveModGuards", () => {
     const guards = resolveModGuards({ ...modDefaults, modrinthApiConfigured: false });
     expect(guards.addModFromModrinthDisabled).toBe(true);
     expect(guards.addModFromModrinthDisabledReason).toBe("Add a Modrinth API key in Settings before searching for mods.");
-    // Uploading a local file does not need the key.
     expect(guards.uploadModDisabled).toBe(false);
   });
 

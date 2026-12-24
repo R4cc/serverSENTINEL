@@ -5,10 +5,6 @@ import { InlineState } from "./InlineState";
 import { ActiveServerStripLoadingSkeleton, ApplicationLoadingSkeleton } from "./LoadingSkeletons";
 import { Banner } from "./UiPrimitives";
 
-/**
- * The stack of banners, skeletons, and load errors rendered above whichever page
- * is active. Each entry is independent — several can be visible at once.
- */
 export const WorkspaceNotices = memo(function WorkspaceNotices({
   activePage,
   dockerDisconnected,

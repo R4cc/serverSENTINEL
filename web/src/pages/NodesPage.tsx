@@ -17,7 +17,6 @@ type AddNodeInput = {
   dataMount: string;
 };
 
-/* Limit the initial rows per host; search reveals all servers on a matching host. */
 const collapsedServerLimit = 6;
 const nodeNameCollator = new Intl.Collator();
 
@@ -134,9 +133,6 @@ function InstallInstructions({
           {result.install.joinToken && <p className="sensitiveHint">This command contains a secret join token. Copy it only to the node host.</p>}
         </div>
       </div>
-      {/* A group of toggles rather than a tablist: these buttons swap the snippet
-          below in place and never own a tabpanel, so `role="tablist"` promised
-          arrow-key semantics the markup could not deliver. */}
       <div className="installTabs" role="group" aria-label="Install method">
         <Button variant="ghost" compact className={method === "run" ? "active" : ""} aria-pressed={method === "run"} onClick={() => onMethodChange("run")}>
           docker run<span className="installTabBadge">Recommended</span>
@@ -163,7 +159,6 @@ function isAddNodeSuccess(node?: NodeView) {
 
 function addNodeFlowState(node: NodeView | undefined, expiresAt: string): AddNodeFlowState {
   if (isAddNodeSuccess(node)) return "success";
-  // Connected, but Docker or the protocol version blocks it: past Connect, stuck at Verify.
   if (node?.status === "online") return "unverified";
   if (node?.status === "offline" && node.connectedAt) return "disconnected";
   if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) return "expired";
@@ -453,7 +448,6 @@ export function NodesPage({
   canManageNodes: boolean;
   busy: boolean;
   busyNodeId: string;
-  /** The manual status refresh is in flight. */
   refreshing?: boolean;
   browserPanelUrl: string;
   selectedNode: NodeView | null;
@@ -506,8 +500,6 @@ export function NodesPage({
     return `Upgrade node agent to ${panelVersion}`;
   };
 
-  // Derived inside the memo: splitting the list first meant the dependency was a fresh array on
-  // every render, so this and everything keyed off it recomputed even when the fleet was unchanged.
   const sortedNodes = useMemo(() => {
     const internalNode = nodes.find((node) => node.isInternal || node.type === "local");
     const externalNodes = nodes.filter((node) => !(node.isInternal || node.type === "local"));
@@ -533,8 +525,6 @@ export function NodesPage({
       servers: servers.length,
       serversRunning: servers.filter((server) => serverStateLabel(server.id) === "RUNNING").length,
       players: servers.reduce((total, server) => total + onlinePlayers(playerSnapshots[server.id]), 0),
-      // Stale and unknown counts still add their last known value, but the tile stops calling the
-      // total current once any server's count is not live.
       playersCurrent: servers.every((server) => {
         const state = playerSnapshots[server.id]?.state;
         return state === "live" || state === "stopped";
@@ -645,10 +635,7 @@ export function NodesPage({
             const canAddServer = isNodeRuntimeUsable(node);
             const addServerReason = nodeBlockReason(node) || "Node cannot host new servers right now.";
             const nodePlayers = node.servers.reduce((total, server) => total + onlinePlayers(playerSnapshots[server.id]), 0);
-            // A plainly online node gets no pill: the badge only earns its place on an exception.
             const showStatusBadge = Boolean(operation) || node.status !== "online";
-            // When this visitor can never press Upgrade -- the node is not live, or they lack the
-            // permission -- a permanently greyed button is replaced by a note saying what is pending.
             const showUpdateNote = nodeUpdateAvailable(node) && (!nodeCanPanelUpdate(node) || !canManageNodes) && !operation;
             const nodeMeta = [
               node.isInternal ? "Panel host" : "Remote host",
@@ -706,8 +693,6 @@ export function NodesPage({
                             <span className="nodeServerRowName" title={server.displayName}>{server.displayName}</span>
                             <span className={`nodeServerRowState ${state.toLowerCase()}`} title={`${state.charAt(0)}${state.slice(1).toLowerCase()}`}>
                               <span className={`nodeStatusDot ${state === "RUNNING" ? "online" : state === "STOPPED" ? "offline" : "unknown"}`} aria-hidden="true" />
-                              {/* The state is an uppercase token in data; it reads as a sentence-case word. Running is
-                                  the normal case, so it is left to the green dot and only an exception is spelled out. */}
                               <span className={state === "RUNNING" ? "srOnly" : undefined}>{state.charAt(0)}{state.slice(1).toLowerCase()}</span>
                             </span>
                             <span className={`nodeServerRowPlayers${snapshot?.state === "stale" ? " unknown" : ""}`} title={playerLabel === "-" ? "Player count unavailable" : `${playerLabel} players online${snapshot?.state === "stale" ? " (last verified snapshot)" : ""}`}>

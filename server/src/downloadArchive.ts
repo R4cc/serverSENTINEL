@@ -31,14 +31,8 @@ export function safeArchivePath(path: string) {
 
 type ZipArchiveStreamOptions = {
   compress?: boolean;
-  /**
-   * Selects a zlib level globally or per archive member. Level 0 stores bytes without DEFLATE.
-   * When set, this takes precedence over `compress` so callers can mix stored and compressed members.
-   */
   compressionLevel?: number | ((entry: FileArchiveEntry) => number);
-  /** Called with the uncompressed byte count of every chunk read from a member. */
   onInputBytes?: (bytes: number) => void;
-  /** For live servers, whose files may grow between planning and reading. Off, a changed size fails the archive. */
   sizesMayChange?: boolean;
 };
 
@@ -52,7 +46,6 @@ const ZIP64_EOCD_SIZE = 56;
 const ZIP64_EOCDL_SIZE = 20;
 const EOCD_SIZE = 22;
 
-// 3 = Unix, 63 = PKWARE spec 6.3
 const VERSION_MADE_BY = (3 << 8) | 63;
 const VERSION_NEEDED_UTF8 = 20;
 const VERSION_NEEDED_ZIP64 = 45;
@@ -183,7 +176,6 @@ function buildCentralDirectoryRecord(member: ArchiveMember) {
   member.utf8Name.copy(buffer, offset);
   offset += member.utf8Name.length;
 
-  // Info-ZIP Universal Timestamp extra field ("UT")
   buffer.writeUInt16LE(0x5455, offset);
   buffer.writeUInt16LE(INFO_ZIP_UT_EXTRA_SIZE - 4, offset + 2);
   buffer.writeUInt8(0x03, offset + 4);
@@ -217,7 +209,6 @@ function buildEndOfCentralDirectory(entryCount: number, centralDirectorySize: nu
   if (!needZip64) return eocd;
 
   const combined = Buffer.allocUnsafe(ZIP64_EOCD_SIZE + ZIP64_EOCDL_SIZE + EOCD_SIZE);
-  // ZIP64 End of Central Directory Record
   combined.writeUInt32LE(0x06064b50, 0);
   writeUInt64LE(combined, ZIP64_EOCD_SIZE - 12, 4);
   combined.writeUInt16LE(VERSION_MADE_BY, 12);
@@ -229,7 +220,6 @@ function buildEndOfCentralDirectory(entryCount: number, centralDirectorySize: nu
   writeUInt64LE(combined, centralDirectorySize, 40);
   writeUInt64LE(combined, centralDirectoryOffset, 48);
 
-  // ZIP64 End of Central Directory Locator
   const locatorOffset = ZIP64_EOCD_SIZE;
   combined.writeUInt32LE(0x07064b50, locatorOffset);
   combined.writeUInt32LE(0, locatorOffset + 4);
@@ -240,10 +230,7 @@ function buildEndOfCentralDirectory(entryCount: number, centralDirectorySize: nu
   return combined;
 }
 
-/**
- * Archive members are opened lazily, long after the plan was validated, so each one is opened without
- * following a final-component symlink rather than reopened by name with whatever it now points at.
- */
+/** Opened long after validation, so refuse a final-component symlink. */
 export function createZipArchiveStream(
   entries: FileArchiveEntry[],
   openStream: (entry: FileArchiveEntry) => Promise<Readable> = async (entry) => (await openContainedReadStream(entry.sourcePath)).stream,
@@ -333,7 +320,6 @@ export function createZipArchiveStream(
     yield buildEndOfCentralDirectory(members.length, written - centralDirectoryOffset, centralDirectoryOffset, written);
   }
 
-  // The pipeline destroys `output` with the cause, which is where the consumer sees it.
   pipeline(archive, output).catch(() => undefined);
   return output as Readable;
 }

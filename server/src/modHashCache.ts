@@ -33,7 +33,6 @@ export class ModHashCache {
       try {
         return await pending;
       } catch (error) {
-        // If another caller aborted its own read stream, fall through to hash with our own read().
         if (!(error instanceof Error && error.name === "AbortError")) throw error;
       }
     }

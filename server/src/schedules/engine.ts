@@ -15,7 +15,6 @@ import type { ManagedServer, OperationRecord, ScheduleProcedure, ScheduledExecut
 
 const scheduleShutdownReason = new Error("Panel shutdown");
 
-/** Stop waits promptly; an in-progress lifecycle action is awaited before its run settles. */
 export function stopScheduleExecutions() {
   for (const active of activeScheduleExecutions.values()) {
     if (!active.controller.signal.aborted) active.controller.abort(scheduleShutdownReason);
@@ -144,10 +143,6 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
   });
   try {
     const runtime = runtimeForServer(server);
-    // A run allowed to wait already accepts an unbounded delay, and withScheduleMutation blocks it
-    // on the export further down. Every other policy used to be dropped by the tick before it even
-    // tested the cron match, which lost the occurrence with nothing recorded to explain it, so the
-    // export becomes a reported skip rather than a silent no-op.
     if (!schedule.waitForPlayersToLeave && services.exportCoordinator.activeOperationId(server.id)) {
       logInfo({ ...serverLogFields(server), scheduleId: schedule.id, reason: "export_in_progress" }, "Schedule skipped");
       return { status: "skipped", message: "Skipped because a server export was running", details: details() };
@@ -172,8 +167,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
       return { status: "skipped", message: "Skipped because Minecraft server is stopped", details: details() };
     }
     const serverStoppedAtStart = !status.docker?.running;
-    // Players may have joined while this run waited for an export to finish. A stopped server only
-    // gets this far when the run begins with Start; it has nobody online and no count to read.
+    // Players may have joined while this run waited for an export to finish.
     if (schedule.onlyWhenNoPlayers && status.docker?.running) {
       throwIfScheduleCancelled(active.controller.signal);
       active.message = "Checking online players";
@@ -190,8 +184,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
     }
 
     if (schedule.waitForPlayersToLeave) {
-      // Player and export waits are safe to resume. Persist the phase change at the last possible
-      // point before step delays and side effects, so a restart never replays a command or action.
+      // Persist this before any side effect, so a restart never replays a command.
       services.operationsRepository.update(active.operationId, {
         result: scheduleWaitRecovery(schedule, active.id, active.startedAt, "executing")
       });
@@ -217,10 +210,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
       active.waitingDelaySeconds = undefined;
       active.waitingUntil = undefined;
       throwIfScheduleCancelled(active.controller.signal);
-      // The empty-server check above is only true at the moment it ran. A delay is exactly the window
-      // in which players join, so an empty-only run checks again before acting on a stale answer.
-      // Skipped while the run itself has the server stopped: it is empty because it is off. Once a
-      // later Start brings it back, players can join again and the check applies as before.
+      // Players can join during a delay, so check again unless the run itself has the server stopped.
       const lastAction = schedule.steps.slice(0, index).findLast((previous) => previous.type === "action");
       const serverStoppedByRun = lastAction ? lastAction.procedure === "stop" : serverStoppedAtStart;
       if (schedule.onlyWhenNoPlayers && delaySeconds && !serverStoppedByRun) {
@@ -265,9 +255,6 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
           let startupLogsBefore = hasFollowingStep && step.procedure !== "stop"
             ? await scheduledRunLogSnapshot(runtime, server)
             : undefined;
-          // A server that has never been started has no container, so there are no logs to read yet.
-          // Its first container starts with an empty log, which is a sound baseline for spotting the
-          // startup line; without this, Start followed by a command could never run on a new server.
           if (hasFollowingStep && step.procedure === "start" && startupLogsBefore === undefined
             && await runtimeContainerAbsent(runtime, server)) {
             startupLogsBefore = "";
@@ -282,9 +269,6 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
             await waitForScheduleStartup(runtime, server, startupLogsBefore!);
           }
           active.message = scheduleProcedureCompletedMessage[step.procedure];
-          // The guard covers the lifecycle step itself; once it has finished, a later delay or
-          // command can be cancelled (or the schedule deleted) again. A Stop that a later Start in
-          // this run is meant to undo stays guarded, so cancelling cannot strand the server offline.
           const startFollows = schedule.steps.slice(index + 1).some((next) => next.type === "action" && next.procedure !== "stop");
           active.cancellable = !(step.procedure === "stop" && startFollows);
         } catch (error) {
@@ -309,10 +293,7 @@ async function runScheduledExecution(server: ManagedServer, schedule: ScheduledE
   }
 }
 
-/**
- * The record captured when a run began can be minutes or hours old by the time it is used: a settings
- * change during a wait (a renamed container, new ports) must not be missed or undone by the old copy.
- */
+/** Re-read: the server's settings may have changed while the run waited. */
 function currentServerRecord(server: ManagedServer) {
   return services.serversRepository.find(server.id) ?? server;
 }
@@ -341,10 +322,6 @@ function runScheduleProcedure(server: ManagedServer, procedure: ScheduleProcedur
   return startServerWithIntent(server);
 }
 
-/**
- * Whether the run needs a running server to begin. A leading Start can bring a stopped server up
- * before later commands run; every other first step needs the server to already be running.
- */
 export function scheduleRequiresRunningServer(schedule: Pick<ScheduledExecution, "steps">) {
   const first = schedule.steps[0];
   return first?.type !== "action" || first.procedure !== "start";
@@ -414,13 +391,10 @@ async function withScheduleMutation<T>(
     }
     await waitForCommandDelay(1, active.controller.signal);
   }
-  // The final availability check and mutation registration are synchronous. An export cannot
-  // slip between them on this event loop, while action failures still propagate without retrying
-  // already-executed schedule steps.
+  // Keep check and registration synchronous, so no export can slip between.
   return services.exportCoordinator.withMutation(serverId, action);
 }
 
-/** Docker answered and has no container for this server (see `dockerStatus`), as opposed to "unknown". */
 async function runtimeContainerAbsent(runtime: NodeRuntime, server: ManagedServer) {
   const status = await runtime.serverStatus(server).catch(() => undefined) as
     { docker?: { available?: boolean; running?: boolean; state?: string } } | undefined;
@@ -530,8 +504,6 @@ export async function executeMatchedSchedule(
     progress: 10,
     task: resumed ? `Resuming schedule ${schedule.name}` : `Running schedule ${schedule.name}`
   });
-  // Claim the occurrence now rather than at completion, so the duplicate guard in tickSchedules
-  // holds even if this run dies partway or the panel restarts inside the matched minute.
   if (!resumed) {
     try {
       services.serversRepository.markScheduledRunStarted(server.id, schedule.id, startedAt);
@@ -557,18 +529,10 @@ export async function executeMatchedSchedule(
   try {
     result = await runScheduledExecution(server, schedule, active);
   } finally {
-    // Nothing after this point may leave the run in the active list: a stranded entry keeps the
-    // schedule reported as running forever and leaves its cancel control armed against a run
-    // that has already finished.
     activeScheduleExecutions.delete(runId);
   }
-  // Only a checkpoint before any steps is safe to resume. Leave that durable operation running,
-  // but remove the in-memory execution and await all of its work before storage closes.
   if (active.controller.signal.reason === scheduleShutdownReason
     && parseScheduleWaitRecovery(services.operationsRepository.find(operation.id) ?? operation)) return;
-  // Run history represents the invocation instant, not the completion instant.
-  // Keeping this aligned with the matched cron minute also makes the durable
-  // duplicate guard correct for long-running actions and DST overlaps.
   const ranAt = active.startedAt;
   const run: ScheduledRun = {
     id: runId,
@@ -582,8 +546,6 @@ export async function executeMatchedSchedule(
   try {
     services.serversRepository.recordScheduledRun(server.id, schedule.id, run);
   } catch (error) {
-    // History is best effort; the operation record below is what the console and the run list
-    // fall back on, so a persistence failure must not also abandon it in the running state.
     logError({ ...serverLogFields(server), scheduleId: schedule.id, runId, ...errorLogFields(error) }, "Schedule run history could not be recorded");
   }
   if (result.status === "failed") {
@@ -608,11 +570,6 @@ export async function executeMatchedSchedule(
   }
 }
 
-/**
- * `requireAvailability` decides what an active export means. A person pressing Run now gets the
- * refusal reported back to them, so the assertion stands; the scheduler asks for it to be relaxed
- * because it has nobody to report to, and records the skip against the run history instead.
- */
 export function startScheduleExecution(
   server: ManagedServer,
   schedule: ScheduledExecution,
@@ -681,8 +638,6 @@ export function resumeWaitingScheduleExecutions(operations: readonly OperationRe
   return resumed;
 }
 
-// Two hours comfortably spans even a one-hour DST fall-back overlap; instants farther apart
-// than this cannot map to the same wall-clock minute key.
 const sameWallMinuteWindowMs = 2 * 60 * 60 * 1000;
 let cachedMinuteBucket = -1;
 let cachedMinuteTimeZone = "";
@@ -738,9 +693,6 @@ export async function tickSchedules() {
         continue;
       }
 
-      // Started even while an export holds the server. Cron matching is per wall-clock minute and
-      // never retroactive, so refusing here spent the occurrence with nothing to show for it; the
-      // run itself now decides whether to skip or wait, and either way it says so.
       startScheduleExecution(server, schedule, { requireAvailability: false });
     }
   }

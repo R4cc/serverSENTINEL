@@ -156,12 +156,6 @@ export function clampNumber(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
-/**
- * Labels for the heap scale, each with its true position on the track. Interior ticks are whole
- * multiples of a power-of-two step (memory is reasoned about in 2, 4, 8 GB), so the gaps between
- * labels are equal. Rounded quarter points produced uneven runs such as 1, 5, 9, 12, 16 GB.
- * An interior tick crowding either end label is dropped.
- */
 export function memoryScaleTicks(min: number, max: number): { value: number; percent: number }[] {
   const span = max - min;
   if (!(span > 0)) return [{ value: min, percent: 0 }];

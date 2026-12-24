@@ -34,11 +34,6 @@ import { localNodeId } from "../nodes/nodeService.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { ManagedServer, ServerActivity, ServerEvent, ServerRuntimeProfile } from "../types.js";
 
-/**
- * A viewer's resume point. Both halves have to be present and well formed to be trusted: without a
- * matching epoch a sequence number refers to some other buffer, and honouring it would silently
- * skip the lines the viewer actually needs.
- */
 function consoleCursor(params: URLSearchParams): ConsoleCursor | undefined {
   const epoch = params.get("epoch");
   const since = Number(params.get("since"));
@@ -193,10 +188,7 @@ app.delete<{
   await requireRequestPermission(request, "servers.delete");
   return serverMutations.run(request.params.id, async () => {
     const server = await getServer(request.params.id);
-    // `withMutation` only excludes exports. Without this, deleting a server whose files another
-    // operation is still writing — a ZIP extraction runs in the background after returning 202 — races
-    // the recursive remove: the container goes first, the tree is partly removed, and an ENOTEMPTY
-    // from a directory that refilled mid-walk aborts before the database row is deleted.
+    // Also excludes background work still writing this server's files.
     const active = services.operationsRepository.listActive(server.id);
     requireNoActiveModMutation(server.id);
     if (active.length > 0) {
@@ -206,8 +198,6 @@ app.delete<{
     await removeModHistoryArchives(server).catch((error) => {
       logWarn({ serverId: server.id, ...errorLogFields(error) }, "Could not remove deleted server's mod history archives");
   });
-  // The buffer and its upstream follow outlive the container otherwise: `dispose` is only reached
-  // by the idle timer, which never runs while a viewer is still attached.
   consoleHub.dispose(server.id);
   return deleted;
   });
@@ -309,15 +299,8 @@ app.get("/ws/console", { websocket: true }, async (socket, request) => {
     if (!authorization.allow()) return;
     stopHeartbeat = startConsoleHeartbeat(client);
     socket.on("close", stopHeartbeat);
-    // `attach` below subscribes synchronously and then awaits its upstream, which for a remote node
-    // is a round trip. A viewer that gives up inside that window would otherwise register its close
-    // handler on an already-closed socket, stranding the subscriber and holding the upstream follow
-    // open for the life of the process.
     logDebug({ ...serverLogFields(server), source: "console_websocket" }, "Console stream connected");
 
-    // Per viewer, not per buffer: a viewer that cannot keep up drops its own frames and resumes
-    // from its cursor, rather than slowing the output everyone else is reading. Coalescing live
-    // lines over one display frame turns bursty output into a single compressed WebSocket frame.
     const sender = createConsoleSender(client, undefined, { logBatchMs: 16 });
     socket.on("close", sender.dispose);
     const session = await consoleHub.attach(server, {
@@ -340,7 +323,6 @@ app.get("/ws/console", { websocket: true }, async (socket, request) => {
 
     sender.send({ type: "backlog", ...session.backlog });
     session.start();
-    // The viewer refetches status over HTTP; this only tells it that now is the moment to.
     sender.send({ type: "status" });
   } catch (error) {
     stopHeartbeat?.();
@@ -359,11 +341,6 @@ app.get("/ws/console", { websocket: true }, async (socket, request) => {
   }
 });
 
-/**
- * The polling fallback for viewers whose network blocks websockets. It reads the same buffer as the
- * stream, so a viewer can move between the two transports without its sequence numbers meaning
- * anything different.
- */
 app.get<{ Params: { id: string }; Querystring: { since?: string; epoch?: string } }>("/api/servers/:id/console", async (request) => {
   await requireRequestPermission(request, "console.view");
   const server = await getServer(request.params.id);

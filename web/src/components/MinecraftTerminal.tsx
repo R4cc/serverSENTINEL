@@ -11,7 +11,6 @@ import { ConsoleTerminalWriter } from "../utils/consoleTerminalWriter";
 import { consumeTerminalTouchScroll, terminalViewportAtBottom } from "../utils/minecraftTerminal";
 import { loadTerminalRenderer } from "./terminalResources";
 
-/** What the console page needs of a terminal selection to copy it and to let go of it afterwards. */
 export type TerminalSelection = {
   text: string;
   clear(): void;
@@ -19,25 +18,14 @@ export type TerminalSelection = {
 
 type MinecraftTerminalProps = {
   snapshotReady: boolean;
-  /** Imperative log store that delivers appends and generation resets without re-rendering React. */
   logStore: ConsoleLogStore;
   fontSize: ConsoleFontSize;
   scrollback: ConsoleScrollback;
-  /**
-   * Reports what is selected as it changes. The selection is drawn by xterm rather than held by the
-   * document, so it is invisible to `window.getSelection()` and nothing outside this component can
-   * see it — including the Ctrl+C the page has to answer.
-   */
   onSelectionChange?: (selection: TerminalSelection) => void;
 };
 
 type TerminalTheme = ReturnType<typeof terminalTheme>;
 
-/**
- * The console's output surface, and only that. Command entry is a real input next to it — see
- * {@link ../components/ConsolePrompt} — which leaves this with nothing to draw but the workload's
- * output, and nothing to redraw at all.
- */
 export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, snapshotReady, fontSize, scrollback, onSelectionChange }: MinecraftTerminalProps) {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -66,7 +54,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     const terminal = new Terminal({
       allowTransparency: true,
       convertEol: false,
-      // Nothing is typed here, so there is no caret to show and no keyboard to accept.
       cursorInactiveStyle: "none",
       disableStdin: true,
       fontFamily: styles.getPropertyValue("--font-mono") || "ui-monospace, SFMono-Regular, Consolas, monospace",
@@ -80,9 +67,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     terminal.loadAddon(fitAddon);
     terminal.loadAddon(webLinksAddon);
     terminal.open(container);
-    // xterm creates a focusable input surface even when stdin is disabled. This terminal is output
-    // only, so leave the helper available for xterm's mouse-driven selection internals without
-    // exposing an invisible, non-functional "Terminal input" control in the keyboard or a11y flow.
     if (terminal.textarea) {
       terminal.textarea.tabIndex = -1;
       terminal.textarea.setAttribute("aria-hidden", "true");
@@ -91,20 +75,16 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     let terminalDisposed = false;
     let revealListener: { dispose(): void } | null = null;
     let viewportInteraction = 0;
-    // Retain follow intent across delayed xterm resize callbacks until the reader intervenes.
     let resizeFollowInteraction: number | null = null;
     const handleViewportInteraction = () => { viewportInteraction++; };
-    // xterm consumes wheel events before they bubble out of its viewport.
     container.addEventListener("wheel", handleViewportInteraction, { passive: true, capture: true });
     container.addEventListener("touchstart", handleViewportInteraction, { passive: true, capture: true });
     container.addEventListener("pointerdown", handleViewportInteraction, { passive: true, capture: true });
     const writer = new ConsoleTerminalWriter(terminal, (replaced, completedGeneration) => {
-      // A newer replacement may already have been published before this write settled.
       if (logStoreRef.current.generation !== completedGeneration) return;
       if (replaced || resizeFollowInteraction === viewportInteraction) terminal.scrollToBottom();
       else if (!terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY)) setNewOutputAvailable(true);
-      // A write callback means parsed, not painted. Reveal on the final renderer frame,
-      // so users never see the intermediate rows of a large snapshot.
+      // The write callback means parsed, not painted.
       if (shellRef.current?.classList.contains("initializing")) {
         const generationAtReveal = logStoreRef.current.generation;
         revealListener?.dispose();
@@ -118,10 +98,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     });
     writerRef.current = writer;
 
-    // The fallback DOM renderer rewrites a row's markup for every cell change, so a scrolling
-    // console repaints the whole viewport line by line. The GPU renderer draws it as one frame.
-    // It has to be loaded after open(), and it is unavailable often enough — no WebGL2, a
-    // blocklisted driver, a lost context after the GPU resets — that both paths have to work.
     let webglAddon: WebglAddon | null = null;
     const disposeWebgl = () => {
       webglAddon?.dispose();
@@ -130,11 +106,7 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     let contextLoss: { dispose(): void } | undefined;
     const activateWebgl = async () => {
       try {
-        // Fetch while the snapshot is in flight; the optional renderer and data can prepare
-        // independently, but both must be ready before revealing the output.
         const renderer = await loadTerminalRenderer();
-        // The import can settle after a fast navigation away; loading an addon into a disposed
-        // terminal throws, and constructing one would take a GPU context nothing would release.
         if (terminalDisposed || !renderer) return;
         webglAddon = new renderer.WebglAddon();
         contextLoss = webglAddon.onContextLoss(disposeWebgl);
@@ -143,11 +115,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
         disposeWebgl();
       }
     };
-    // A renderer change after the terminal is visible replaces the DOM rows with canvases. Although
-    // the buffer itself is unchanged, that replacement uses a different drawing width and makes
-    // wrapped logs visibly resize about a second after opening the page. Start the optional upgrade
-    // immediately and keep the terminal behind its initializing state until either WebGL or the DOM
-    // fallback is final, so the first visible frame is also the stable one.
     const rendererReady = activateWebgl();
 
     const selectionChange = terminal.onSelectionChange(() => {
@@ -182,8 +149,7 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
         terminal.scrollLines(scroll.lines);
       }
 
-      // xterm's rendered screen is not a native scroll container. Claim the
-      // gesture so the page cannot scroll or trigger pull-to-refresh instead.
+      // Claim the gesture, or the page scrolls instead.
       if (event.cancelable) event.preventDefault();
     };
     const handleTouchEnd = () => {
@@ -195,14 +161,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     container.addEventListener("touchend", handleTouchEnd, { passive: true });
     container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
 
-    // Reflow is now just reflow: there is no drawn input line for a resize to strand, which is
-    // what the phone keyboard opening and closing used to disturb.
-    //
-    // A console with no box yet is the case to refuse rather than to attempt. Asked to fit into
-    // nothing, xterm does not decline — it proposes its minimum geometry and takes it, which is how
-    // a terminal that mounts behind `hidden`, or one frame ahead of its own layout, ends up a
-    // handful of columns wide with every line of output wrapped to match. Reporting whether a fit
-    // happened lets the first write wait for a real one instead of drawing into that.
     let followFitFrame: number | null = null;
     let followFitInteraction = 0;
     const fit = () => {
@@ -214,8 +172,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
         const previousCols = terminal.cols;
         fitAddon.fit();
         if (following && (previousRows !== terminal.rows || previousCols !== terminal.cols)) {
-          // Resizing can move xterm off the tail and mark it as user-scrolled.
-          // Wait for its queued viewport sync to update scroll dimensions first.
           if (followFitFrame !== null) window.cancelAnimationFrame(followFitFrame);
           resizeFollowInteraction = viewportInteraction;
           followFitInteraction = viewportInteraction;
@@ -230,9 +186,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       }
     };
 
-    // The buffer is written once the terminal has a width to wrap it against. Until then the
-    // console stays behind its skeleton: there is no width at which the output would be right, and
-    // rewrapping it afterwards is the reflow this is here to avoid.
     let initialized = false;
     let initializationPending = false;
     const initialize = () => {
@@ -266,8 +219,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
 
     scheduleFit();
 
-    // Observing also delivers the container's current size, so a console that is already laid out
-    // initializes from here and one that is not initializes on the frame it gains a box.
     const resizeObserver = new ResizeObserver(scheduleFit);
     resizeObserver.observe(container);
 
@@ -290,15 +241,12 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       contextLoss?.dispose();
       selectionChange.dispose();
       scrollChange.dispose();
-      // Nothing is selected in a terminal that no longer exists, and the page must not be left
-      // holding a selection whose clear() would reach into a disposed terminal.
       selectionListenerRef.current?.({ text: "", clear: () => {} });
       fitRef.current = () => {};
       terminalRef.current = null;
       appliedThemeRef.current = null;
       initialRenderCompleteRef.current = false;
-      // Release the GPU context before the terminal goes away; navigating between servers
-      // remounts this component and browsers cap how many live WebGL contexts a page may hold.
+      // Browsers limit how many WebGL contexts are alive.
       terminalDisposed = true;
       disposeWebgl();
       terminal.dispose();
@@ -309,18 +257,6 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     if (snapshotReady) fitRef.current();
   }, [snapshotReady]);
 
-  // The palette lives in CSS variables, so there is no prop to depend on. Reading it means
-  // `getComputedStyle` plus four `getPropertyValue` calls, which force the browser to flush
-  // pending style recalculation — so this must not run per render. Every log flush is a render,
-  // and at streaming rates that is up to sixty forced recalcs a second.
-  //
-  // The trigger is enumerable instead: the palette only moves when the theme class changes, and
-  // App writes that class onto both the document element and the app shell (including when the
-  // system scheme flips, which it folds into the same class). Watch those and read on demand.
-  //
-  // Assigning `options.theme` is compared by reference inside xterm, so handing it a fresh object
-  // rebuilds the colour set and forces a full repaint of every row — at streaming log rates that
-  // reads as flicker. Only assign when the resolved colours actually changed.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -402,10 +338,6 @@ function terminalTheme(styles: CSSStyleDeclaration) {
   return {
     background: cssVar(styles, "--terminal-bg", "#17191e"),
     foreground: cssVar(styles, "--terminal-text", "#dfe3eb"),
-    // Nothing is typed into this terminal, so it has no cursor to show. `cursorInactiveStyle`
-    // covers it while unfocused, but clicking to select text focuses xterm's hidden textarea and
-    // brings the focused cursor back — a block sitting under the last line of output, right above
-    // the command line. Focus has to stay available for copying, so the cursor is drawn in nothing.
     cursor: "rgba(0, 0, 0, 0)",
     selectionBackground: "rgba(112, 208, 255, 0.28)"
   };

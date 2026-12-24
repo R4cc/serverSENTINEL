@@ -85,7 +85,6 @@ type NodeUpdateRequest = {
 type NodeContainerInspect = {
   Id: string;
   Name?: string;
-  /** The image id the container was created from, which is what its inherited config came from. */
   Image?: string;
   State?: { Status?: string; Running?: boolean; ExitCode?: number; OOMKilled?: boolean; StartedAt?: string; FinishedAt?: string; Health?: { Status?: string } };
   Config?: Record<string, unknown> & {
@@ -162,7 +161,6 @@ export function nodeReconnectDelayMs(attempt: number, random = Math.random) {
   return Math.round(floor + (ceiling - floor) * Math.min(1, Math.max(0, random())));
 }
 const removablePreviousNodeStates = new Set(["created", "dead", "exited", "removing"]);
-/** Queued console bytes on the panel socket past which the node stops reading container logs. */
 const consoleStreamHighWaterMark = 4 * 1024 * 1024;
 const consoleStreamDrainPollMs = 50;
 const consoleStreamBatchMs = 8;
@@ -171,11 +169,6 @@ const modsHashConcurrency = 8;
 
 let nodeStorageDatabase: StorageDatabase | undefined;
 let nodeUpdateInProgress = false;
-/**
- * Set by the running agent so a failed self-update can hand its report to the panel immediately.
- * The panel marks a node offline the moment an update starts and then waits for it to come back, so
- * a node that stays on its original session after a failure would sit there looking offline.
- */
 let reconnectToPanel: ((reason: string) => void) | undefined;
 
 function nodeStorage() {
@@ -191,11 +184,6 @@ function parseNodeIdentity(value: string): NodeIdentity {
   return { nodeId: parsed.nodeId, nodeSecret: parsed.nodeSecret };
 }
 
-/**
- * The node's own record of an update that did not finish. It is persisted because the report has to
- * survive the agent restart that recovery can involve, and it is cleared as soon as the panel has
- * accepted a session carrying it.
- */
 function readStoredNodeUpdateFailure(): NodeUpdateFailure | undefined {
   const value = nodeStorage().metadata(nodeUpdateFailureMetadataKey);
   return value === undefined ? undefined : normalizeNodeUpdateFailure(safeJsonParse(value));
@@ -298,8 +286,7 @@ function runtimeConfigHashInput(server: ManagedServer, options: { includeTermina
     timeZone: config.timeZone,
     ...(options.includeTerminal ? { terminal: minecraftTerminalConfigFingerprint() } : {}),
     ...(options.includeRestartPolicy ? { restartPolicy: "no" } : {}),
-    // Docker only accepts a stop timeout at create time, so it belongs in the hash: a container
-    // built with the old grace period has to be replaced before the new one takes effect.
+    // Docker takes the stop timeout only at create time, so it is part of the hash.
     stopTimeoutSeconds: config.minecraftStopTimeoutSeconds,
     optimizationVersion: MINECRAFT_RUNTIME_OPTIMIZATION_VERSION
   };
@@ -454,8 +441,6 @@ async function requestContainerLifecycleAction(server: ManagedServer, action: "s
     const failure = await request().then(() => undefined, (error: unknown) => ({ error }));
     if (!failure) return;
     const { error } = failure;
-    // Docker accepts sysctls and ulimits at create time and only applies them when the container
-    // starts, so a host that forbids them (rootless Docker, older kernels) first fails here.
     const unsupportedHostTuning = hostTuning && isUnsupportedHostTuningError(error);
     if (recoveries >= 2 || !(unsupportedHostTuning || isMissingDockerNetworkError(error))) throw error;
     signal?.throwIfAborted();
@@ -684,9 +669,6 @@ async function runtimeStatus(server: ManagedServer, prefetchedDetails?: NodeCont
   const serverJarAvailable = Boolean(serverJar && existsSync(await inside(server, serverJar, false, root)));
   const recreatable = !details && configured && available && serverJarAvailable;
   const controllable = details ? managed : recreatable;
-  // The server record is deliberately not echoed back: the panel builds its status projection from
-  // its own stored record (see publicServerStatus), so echoing it duplicated the spec the panel had
-  // just sent, once per item in every batched observation.
   return {
     docker: {
       configured,
@@ -730,7 +712,6 @@ async function resourceStats(server: ManagedServer, details?: NodeContainerInspe
   }
   const name = encodeURIComponent(containerName(server));
   const stats = await dockerRequest<DockerStatsSample>("GET", `/containers/${name}/stats?stream=false&one-shot=true`);
-  // `readAt` is dropped deliberately: the node protocol reports its own `sampledAt` wall-clock stamp.
   const { readAt: _readAt, ...sample } = nodeContainerStatsTracker.sample(statsKey, stats);
   return {
     available: true,
@@ -836,10 +817,7 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
           }
         };
 
-        // A container can write faster than the panel's socket drains — a crash loop, a mod logging
-        // per tick. Every other high-volume path here awaits its send; this one cannot, so it pauses
-        // the docker response instead. Without it the frames queue in the agent's heap without limit
-        // and take the whole node down, not just the console.
+        // Pause Docker while the panel socket is full, or frames pile up in memory.
         const applyBackpressure = () => {
           if (closed || drainTimer || socket.bufferedAmount <= consoleStreamHighWaterMark) return;
           response.pause();
@@ -857,8 +835,6 @@ function startConsoleStream(server: ManagedServer, streamId: string, socket: Web
           drainTimer.unref?.();
         };
 
-        // Micro-batch rapid Docker log chunks over a short window so bursty Minecraft output
-        // crosses the node WebSocket in larger frames instead of one JSON frame per line.
         flushPendingLogs = () => {
           clearLogBatchTimer?.();
           if (closed || bufferedLength === 0) {
@@ -1013,10 +989,6 @@ async function prepareNodeUpdateUnlocked(payload: unknown) {
       } catch (storageError) {
         console.error(`Could not persist the node update failure: ${(storageError as Error).message}`);
       }
-      // The panel is waiting for this node to come back from the update. Handing it a fresh session
-      // is what turns a silent stall into a reported failure on the Nodes page. The cleanup stage is
-      // the exception: the replacement already owns the session there, and this container is going
-      // away, so the report rides along on the replacement's next handshake instead.
       if (failure.stage !== "cleanup") reconnectToPanel?.("node update failed");
     });
   }, 500);
@@ -1078,26 +1050,13 @@ async function prepareNodeRemoval() {
   };
 }
 
-/**
- * Container config keys Docker fills in from the image when the operator did not set them. Copying
- * the running container's resolved config into the replacement pins them to the *old* image, so a
- * release that changes any of them cannot be self-updated into: the entrypoint of the Debian-based
- * image (`docker-entrypoint.sh`) does not exist in the Distroless one, and a container created with
- * it fails to start with "executable file not found in $PATH".
- */
+/** Drop values inherited from the old image, or the replacement container cannot start. */
 const imageDerivedContainerConfigFields = ["Entrypoint", "Cmd", "WorkingDir", "User", "Healthcheck", "Volumes", "ExposedPorts", "StopSignal", "Shell", "ArgsEscaped", "OnBuild"] as const;
 
 function sameConfigValue(left: unknown, right: unknown) {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
 
-/**
- * Builds the create body for the replacement container: everything the operator configured, minus
- * the values that only came from the outgoing image. A field is treated as operator-set when it
- * differs from that image's own config, so an explicit `--entrypoint` or command still survives.
- * When the outgoing image can no longer be inspected the inherited values are dropped anyway —
- * letting the new image supply its defaults recovers, while carrying stale ones cannot.
- */
 export function nodeReplacementContainerConfig(
   inspect: NodeContainerInspect,
   image: string,
@@ -1156,9 +1115,7 @@ async function selfUpdateContainer(inspect: NodeContainerInspect, image: string,
     stage = "create";
     const previousName = `${currentName}-previous-${Date.now()}`;
     await dockerRequest("POST", `/containers/${encodeURIComponent(inspect.Id)}/rename?name=${encodeURIComponent(previousName)}`, 204);
-    // Only now does the old container answer to that name. Recording it before the rename made a
-    // failed rename look like one that had happened, so recovery tried to rename the container to
-    // the name it still held and reported an unrecovered failure for an untouched node.
+    // Record the rename only after it succeeds; recovery relies on it.
     oldName = previousName;
     const created = await dockerJsonRequest<{ Id?: string }>("POST", `/containers/create?name=${encodeURIComponent(currentName)}`, nodeReplacementContainerConfig(inspect, image, previousImageConfig), 201);
     replacementId = created?.Id || currentName;
@@ -1177,9 +1134,6 @@ async function selfUpdateContainer(inspect: NodeContainerInspect, image: string,
     await cleanupPreviousNodeContainers(currentName, oldName);
     await writeStatus("healthy", { oldName, cleanup: "previous-container-removed" });
   } catch (error) {
-    // A cleanup failure means the replacement is already healthy and owns the panel session, so the
-    // update itself succeeded: rolling it back here would trade a working node for a stale one. This
-    // container steps aside instead and leaves the leftover for the next update's cleanup sweep.
     const recovery = stage === "cleanup"
       ? await standDownAfterCleanupFailure(inspect.Id, oldName ?? currentName)
       : await restorePreviousNodeContainer({ previousId: inspect.Id, oldName, currentName, replacementId });
@@ -1190,11 +1144,6 @@ async function selfUpdateContainer(inspect: NodeContainerInspect, image: string,
 
 type NodeUpdateRecovery = { recovered: boolean; notes: string[] };
 
-/**
- * Undoes a failed update so the host is left exactly as it was: the half-built replacement is
- * removed and the container this agent is running in gets its own name back. Without this the node
- * keeps serving under a `-previous-<timestamp>` name and every later update stacks another one.
- */
 async function restorePreviousNodeContainer(input: { previousId: string; oldName?: string; currentName: string; replacementId?: string }): Promise<NodeUpdateRecovery> {
   const notes: string[] = [];
   if (input.replacementId) {
@@ -1279,11 +1228,6 @@ function withoutBuildMetadataEnvironment(environment?: string[]) {
   });
 }
 
-/**
- * Drops environment entries the outgoing image baked in, so the new image's own defaults apply.
- * `SERVERSENTINEL_NODE_IMAGE` is the reason this matters: carrying it forward pins a node to the
- * image tag of the release it was first created from.
- */
 function withoutInheritedEnvironment(environment?: string[], imageEnvironment?: string[]) {
   if (!environment || !imageEnvironment?.length) return environment;
   const inherited = new Set(imageEnvironment);
@@ -1319,11 +1263,6 @@ async function verifyUpdatedNodeSession(currentName: string) {
   throw new Error(`Updated node container ${currentName} did not reconnect to the panel${await updatedNodeContainerLogTail(currentName)}`);
 }
 
-/**
- * The last log line of the failed replacement, quoted into the failure the panel shows. Docker
- * reports the actual cause there (a missing entrypoint, a bad mount, a port clash) and it is the
- * one thing an operator cannot read for themselves once the container has been removed.
- */
 async function updatedNodeContainerLogTail(currentName: string) {
   try {
     const logs = await dockerBufferRequest("GET", `/containers/${encodeURIComponent(currentName)}/logs?stdout=1&stderr=1&tail=20`, 200, 10_000, undefined, dockerLogTailMaxBytes);
@@ -1419,7 +1358,6 @@ async function readRecentServerLogs(server: ManagedServer, lineLimit?: number, r
   }
 }
 
-/** Length without a trailing character whose remaining bytes have not been written yet. */
 function completeUtf8Length(content: Buffer) {
   for (let back = 1; back <= Math.min(3, content.length); back += 1) {
     const byte = content[content.length - back];
@@ -1509,7 +1447,6 @@ async function observeServer(item: ServerObservationItem, signal?: AbortSignal):
   }
   if (rootOutcome?.ok) resolvedRoot = rootOutcome.value;
   signal?.throwIfAborted();
-  // Share a single server.properties read when both players and overviewFiles are requested.
   const sharedPropertiesPromise = (!inspectionFailed && sections.has("players")) || sections.has("overviewFiles")
     ? (async () => readServerConfiguration({ serverDir: resolvedRoot ?? await serverRoot(server) }, "server.properties"))().catch(() => "")
     : undefined;
@@ -1555,7 +1492,6 @@ async function observeServers(payload: unknown, signal?: AbortSignal): Promise<S
     }
   }));
   signal?.throwIfAborted();
-  // Headroom for the response envelope and the per-section error objects that replace dropped data.
   return fitServerObservationResponse({ observedAt: new Date().toISOString(), items: results }, nodeProtocolControlMessageMaxBytes - 64 * 1024);
 }
 
@@ -1837,8 +1773,6 @@ async function modInstall(server: ManagedServer, input: unknown, signal?: AbortS
     channel,
     forceIncompatible,
     overrideMinecraftVersion,
-    // The node agent has no way to prompt, so it keeps installing content whose
-    // server-side support Modrinth reports as unknown.
     requireKnownServerSide: false
   });
   const { file, matchesMinecraft } = candidate;
@@ -2056,11 +1990,7 @@ export async function startNodeAgent() {
   registerShutdownHandlers(async () => {
     stopping = true;
     if (reconnectTimer) clearTimeout(reconnectTimer);
-    // Closing the session lets the panel mark this node offline immediately
-    // instead of waiting out its heartbeat timeout, and checkpoints the WAL.
     panelSocket?.close(1001, "Node agent shutting down");
-    // Left assigned on purpose: a late reader gets a closed-connection error
-    // rather than silently reopening the data root mid-shutdown.
     nodeStorageDatabase?.close();
   }, {
     logger: {
@@ -2076,8 +2006,7 @@ export async function startNodeAgent() {
     persisted = await readNodeIdentity();
     const target = panelWebSocketUrl();
     console.info(`Connecting node agent to ${target}`);
-    // Without a handshake deadline, a proxy that accepts TCP and never answers the upgrade leaves the
-    // socket CONNECTING forever: no close event, so no retry is ever scheduled.
+    // A proxy may never answer the upgrade, and then no retry is scheduled.
     const socket = new WebSocket(target, { perMessageDeflate: false, maxPayload: nodeProtocolControlMessageMaxBytes, handshakeTimeout: 30_000 });
     panelSocket = socket;
     const activeStreams = new Map<string, () => void>();
@@ -2120,29 +2049,19 @@ export async function startNodeAgent() {
       if (heartbeatWatchdog) clearInterval(heartbeatWatchdog);
       if (stableSessionTimer) clearTimeout(stableSessionTimer);
       if (stopping) return;
-      // During a self-update the replacement container handshakes with this node's identity, so the
-      // panel closes this session on purpose. Reconnecting here would evict the replacement, which
-      // reconnects and evicts this one, flapping the node until the outgoing container is removed.
-      // A failed update clears the flag before calling reconnectToPanel, so the report still lands.
       if (nodeUpdateInProgress) {
         console.warn(`Node agent disconnected during a self-update: ${reason}. The replacement container owns the session.`);
-        // Nothing was scheduled, so a failed update calling reconnectToPanel later must not find the
-        // flag set and return without reconnecting.
         reconnectScheduled = false;
         return;
       }
       const reconnectDelayMs = nodeReconnectDelayMs(reconnectAttempt);
       reconnectAttempt += 1;
       console.warn(`Node agent disconnected: ${reason}. Reconnecting in ${Math.max(1, Math.round(reconnectDelayMs / 1000))}s.`);
-      // Kept referenced: while disconnected this timer is the only handle keeping the agent process
-      // alive, and an unreferenced one let it exit instead of retrying. Shutdown clears it.
       reconnectTimer = setTimeout(() => {
         reconnectTimer = undefined;
         void connect();
       }, reconnectDelayMs);
     };
-    // Closing the session is what makes the panel take a fresh handshake, which is how a stored
-    // update failure reaches it. Terminating rather than closing keeps the panel from waiting.
     reconnectToPanel = (reason: string) => {
       if (socket.readyState === WebSocket.OPEN) socket.close(4001, "Node update failed");
       reconnect(reason);
@@ -2187,9 +2106,6 @@ export async function startNodeAgent() {
           transfer.received += payload.byteLength;
           if (transfer.received > transfer.expectedSize || transfer.received > transfer.prepared.maximumBytes) throw new Error("Upload exceeded its declared limit");
           transfer.hash.update(payload);
-          // Pause the shared socket until this chunk reaches disk. Without this backpressure a slow
-          // volume retained every upload chunk in a promise chain (up to the full transfer limit),
-          // and an early ENOSPC rejection could go unobserved until transferFinish.
           backpressure.pause(transfer);
           const writes = transfer.writes.then(() => writeTransferChunk(transfer.file, payload));
           transfer.writes = writes;
@@ -2448,8 +2364,7 @@ export async function startNodeAgent() {
       activeRequests.delete(message.id);
       if (socket.readyState === WebSocket.OPEN) {
         const serialized = JSON.stringify(result);
-        // The panel closes the whole session on a frame above the control limit, failing every other
-        // in-flight request with it. Fail only this one.
+        // An oversized frame closes the whole session, so fail only this request.
         socket.send(utf8ExceedsBytes(serialized, nodeProtocolControlMessageMaxBytes)
           ? JSON.stringify({ type: "response", id: message.id, ok: false, error: { code: "response_too_large", message: "The node's reply exceeded the protocol message limit" } })
           : serialized);

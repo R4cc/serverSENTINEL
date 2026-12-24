@@ -1,4 +1,3 @@
-/* Canonical file-manager layout and interaction rules. Keep this import last. */
 @media (min-width: 981px) {
   .filesPage.filesPage--withInspector { grid-template-columns: minmax(0, 1fr) clamp(var(--side-rail-min-width), 20vw, var(--side-rail-max-width)); }
 }
@@ -115,9 +114,6 @@
   container-type: inline-size;
 }
 
-/* The actions row keeps its button height while it is empty, so selecting the first item does not
-   grow the bar and push the table down under the pointer -- where the second click of a
-   double-click would then land on a different row. */
 .filesPage .selectionActions {
   min-width: 0;
   min-height: var(--control-height-compact);
@@ -128,8 +124,6 @@
   .filesPage .selectionActions { min-height: 44px; }
 }
 
-/* The folder buttons share a row with Upload, New folder and Refresh, so they take the same compact
-   height instead of standing 8px taller beside them. */
 @media (hover: hover) and (pointer: fine) and (min-width: 721px) {
   .filesPage .fileNavButtons .uiButton--icon {
     width: var(--control-height-compact);
@@ -143,9 +137,6 @@
   }
 }
 
-/* An icon-only button is otherwise a full control tall, and Clear selection is the one in this row:
-   at 40px it outgrew the 32px actions beside it and grew the bar as it appeared. Touch sizes keep
-   their 44px target. */
 @media (hover: hover) and (pointer: fine) and (min-width: 721px) {
   .filesPage .selectionActions .uiButton--icon {
     width: var(--control-height-compact);
@@ -206,8 +197,6 @@
 .filesPage .fileTableHead,
 .filesPage .fileTableRow {
   display: grid;
-  /* Name takes about half of a wide table rather than everything the metadata
-     columns leave over, so a file's date, type and size stay near its name. */
   grid-template-columns: 42px minmax(240px, 2.4fr) minmax(172px, 1fr) minmax(115px, .8fr) minmax(86px, .6fr);
   min-width: 680px;
   padding-inline: var(--space-2);
@@ -221,7 +210,6 @@
   display: contents;
 }
 
-/* Inset like the cells below, so each label starts where its column's values do. */
 .filesPage .fileTableHead .uiSortHeaderButton {
   width: 100%;
   min-width: 0;
@@ -264,8 +252,6 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-/* Consecutive selected rows read as one block: square the corners they share and drop the outline
-   between them, instead of a stack of separate cards with doubled edges. */
 .filesPage .fileTableRow[aria-selected="true"]:has(+ .fileTableRow[aria-selected="true"]) {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
@@ -401,8 +387,6 @@
   line-height: 1.4;
 }
 
-/* One card: the counts title the list of paths they count, in the same card style as the
-   confirmation dialogs' details. */
 .deleteSummary {
   display: grid;
   border: var(--border-subtle) solid var(--border-row);
@@ -582,8 +566,6 @@
 .zipFolderSkeleton .uiSkeleton--icon { width: 28px; height: 28px; }
 .zipFolderSkeleton .uiSkeleton--text { width: min(220px, 65%); }
 
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
-
 @media (max-width: 1100px) {
 
   .filesPage {
@@ -718,7 +700,6 @@
   background: transparent;
 }
 
-/* A multi-item summary rules off its heading as a single item's title block does. */
 .filesPage .fileDetailsContent > h2 { padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-row); }
 .filesPage .fileDetailsContent dl { padding: 0; border: 0; border-radius: 0; background: transparent; }
 .filesPage .filePreviewPanel { padding-top: var(--space-3); border-top: 1px solid var(--border-row); }
@@ -887,8 +868,6 @@
   border-color: var(--border-muted);
 }
 
-/* In a listing the glyph's colour already says folder or config file; a boxed,
-   tinted tile on every row was the heaviest thing in the table. */
 .filesPage .fileTableRow .fileTypeIcon {
   width: 28px;
   height: 28px;
@@ -992,9 +971,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* Here the details panel stacks under the list. A list as tall as the screen left it below the
-     fold, so selecting a file appeared to do nothing; while something is selected the list gives up
-     enough height for the panel's title and first rows to show. */
   .filesPage.filesPage--withInspector .filesExplorer {
     height: max(360px, calc(100vh - 538px));
     height: max(360px, calc(100dvh - 538px));
@@ -1003,7 +979,6 @@
 
 @media (max-width: 720px) {
 
-  /* The folder buttons lead, as they do on wider screens, with the path after them. */
   .workspacePage-files .filesPage .fileNavBar {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -1056,8 +1031,6 @@
   .workspacePage-files .filesPage .fileNavBar .fileToolbar .uiButton:last-child .fileToolbarLabel { display: none; }
 }
 
-/* Breadcrumbs read as a path -- plain names separated by chevrons, the current folder in the text
-   colour -- rather than a row of outlined chips, the last of which looked like a focused field. */
 .filesPage .fileBreadcrumbs {
   align-items: center;
   gap: 2px;
@@ -1103,9 +1076,6 @@
   height: 14px;
 }
 
-/* The filter and the list's count or selection share one row, so the list starts a row higher and
-   the panel has one divider fewer. The row is as tall as its tallest control whether or not
-   anything is selected, so selecting never moves the rows under the pointer. */
 .filesPage .fileFilterBar {
   display: flex;
   align-items: center;
@@ -1149,14 +1119,11 @@
   display: none;
 }
 
-/* A select-all box with no rows to select is not offered at all. */
 .filesPage .fileCheckboxCell input:disabled,
 .filePhoneSelectAll input:disabled {
   visibility: hidden;
 }
 
-/* Selected rows: a tint and an accent bar down the left. Consecutive ones form one block, outlined
-   around its outside only, with no divider or doubled edge between its rows. */
 .filesPage .fileTableRow[aria-selected="true"] {
   --selected-edge: color-mix(in srgb, var(--accent) 30%, transparent);
   box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--selected-edge);
@@ -1179,7 +1146,6 @@
   box-shadow: inset 3px 0 0 var(--accent), inset -1px 0 0 var(--selected-edge);
 }
 
-/* Several selected items: what they are and what can be done with all of them. */
 .filesPage .fileDetailsSelection {
   display: grid;
   gap: 2px;
@@ -1235,9 +1201,6 @@
   min-height: 0;
 }
 
-/* On a phone the filter row is too narrow to share, so the count or selection sits on its own row,
-   which stands in for the column headings: it carries the select-all box, lined up over the rows'
-   own boxes, and the name sort -- the only column a phone shows. */
 @media (max-width: 720px) {
   .filesPage .fileFilterBar {
     display: grid;
@@ -1282,8 +1245,6 @@
   }
 }
 
-/* Anchored near the top rather than centred: centred, an error line appearing under the name moved
-   the whole dialog up by half its height. */
 @media (min-width: 721px) {
   .modalBackdrop.fileActionBackdrop {
     align-items: start;

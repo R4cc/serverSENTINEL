@@ -42,8 +42,6 @@ export class ResourceStatsRepository {
   }
 
   listRange(serverId: string, from: number, to: number, includePrevious = false): ResourceStatsSample[] {
-    // Plucking the one column skips building a row object per sample, which a seven-day window
-    // otherwise does about 120,000 times before parsing.
     this.listRangeStmt ??= this.storage.connection.prepare<[string, number, number], string>(`
       SELECT sample_json FROM resource_stats
       WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
@@ -69,7 +67,6 @@ export class ResourceStatsRepository {
     return json ? parseSample(json) : undefined;
   }
 
-  /** SQLite's single MAX selects the other column from that same newest valid row. */
   activitySamples(serverId: string, from: number, to: number) {
     this.activitySamplesStmt ??= this.storage.connection.prepare<[string, number, number], { sampledAt: number; playersOnline: number }>(`
       SELECT MAX(sampled_at) AS sampledAt, json_extract(sample_json, '$.playersOnline') AS playersOnline
@@ -81,17 +78,6 @@ export class ResourceStatsRepository {
     return this.activitySamplesStmt.all(serverId, from, to);
   }
 
-  /**
-   * The newest sample in each of `points` equal slices of [from, to], for series that keep only that
-   * sample per slice. Parsing the whole window instead decoded every retained row -- about 120,000 for
-   * seven days -- to keep at most `points` of them. The slice index repeats the float arithmetic of
-   * `playerLatencyHistory` so both sides agree on which slice a boundary sample belongs to.
-   *
-   * The slices are chosen from the primary-key index alone and only the chosen rows are read back;
-   * carrying `sample_json` through the grouping read every row of the window from the table.
-   * CROSS JOIN pins that order: left to the planner, the ORDER BY made it scan every row of the
-   * server and re-run the grouping for each one.
-   */
   latestPerSlice(serverId: string, from: number, to: number, points: number): ResourceStatsSample[] {
     if (points < 1 || to <= from) return [];
     this.latestPerSliceStmt ??= this.storage.connection.prepare<[string, number, number, number, number, number, number, string], string>(`

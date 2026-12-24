@@ -1,7 +1,5 @@
 import { StatusBadge } from "../../components/UiPrimitives";
 
-// "update" means an update exists (informational), so it shares the accent. "restart" is the
-// only warning-coloured chip, so a pending restart stands out from an available update.
 type ModStatusTone = "ready" | "update" | "review" | "restart" | "not-recommended" | "unknown";
 
 function sharedTone(tone: ModStatusTone) {

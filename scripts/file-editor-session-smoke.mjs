@@ -3,8 +3,6 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { launchBrowser, repositoryRoot } from './lib/demo-harness.mjs';
 
-// Render the real hook and modal with deferred API responses, so races are
-// deterministic and require neither a live server nor real edit leases.
 const bundle = await build({
   stdin: { contents: `
     import React from 'react';
@@ -146,7 +144,6 @@ try {
   await finish(await request('PUT', '/file'), { revision: 'r3' });
   assert.equal((await state()).dirty, false);
 
-  // Closed and superseded reads cannot reopen or clear a newer loading state.
   await action('openFile', '/late.txt');
   const lateRead = await request('GET', '/file?path=%2Flate.txt');
   await action('requestCloseEditor');
@@ -161,7 +158,6 @@ try {
   assert.equal((await state()).fileReadError, '');
   await finish(newRead, { path: '/new.txt', content: 'new', revision: 'r1' });
 
-  // A lease acquired after close must be released, never adopted.
   await action('enterFileEditMode');
   const lateLease = await request('POST', '/file/lease');
   await action('requestCloseEditor');

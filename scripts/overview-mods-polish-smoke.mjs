@@ -45,7 +45,6 @@ async function assertRequestRecovery(browser) {
   const snapshotRequests = [];
   const page = await context.newPage();
   await page.addInitScript(() => {
-    // Drive a saved-snapshot polling tick without making this regression wait a full minute.
     const minutePolls = new Map();
     const setInterval = window.setInterval.bind(window);
     const clearInterval = window.clearInterval.bind(window);
@@ -212,7 +211,6 @@ try {
       if (width >= 1024) {
         await page.locator('.serverTimelinePanel[aria-busy="false"]').waitFor();
         const metrics = page.getByRole("group", { name: "Metric layers" });
-        // Toggle a metric without resetting the range or rebuilding the player chart.
         const cpu = metrics.getByRole("button", { name: "CPU", exact: true });
         const chart = await page.locator(".serverTimelinePlayerChart .serverTimelineEChart").elementHandle();
         await cpu.click();

@@ -31,7 +31,7 @@ export class ModPreferencesRepository {
     return Number(this.storage.metadata(`mod-preferences-revision:${serverId}`) ?? 0);
   }
 
-  /** Enrichment may span a long upstream scan; never replace an intervening mutation's data. */
+  /** Never overwrite a change made while the scan ran. */
   replaceAllIfUnchanged(serverId: string, preferences: Record<string, ModPreference>, revision: number) {
     if (!this.storage.connection.open) return false;
     return this.storage.transaction(() => {

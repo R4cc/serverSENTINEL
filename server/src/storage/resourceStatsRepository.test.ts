@@ -24,8 +24,6 @@ function repositoryWith(history: Record<string, ResourceStatsSample[]>) {
 
 describe("resource stats slices", () => {
   it("keeps exactly the samples the latency series would choose from the full window", () => {
-    // Uneven spans, irregular sample spacing and samples exactly on slice edges exercise the
-    // float slice arithmetic that the query must reproduce.
     const from = 1_000_003;
     const to = from + 60 * 60 * 1000 + 17;
     const points = 96;

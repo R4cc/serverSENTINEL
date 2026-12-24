@@ -77,14 +77,7 @@ function zipError(message: string, code = "invalid_zip_archive") {
   return httpError(400, message, { code });
 }
 
-/**
- * A ZIP entry name may be 65,535 bytes, which is ~32,000 path segments. Indexing synthesizes a
- * record for every ancestor of every entry, so cost grows with the square of the depth: a 627 KB
- * archive of 20 empty files nested 8,000 deep measured at 160,000 records, 1.28 GB of heap, and
- * 3.5 s of blocked event loop. Neither the entry count nor the expanded-size limit sees it — the
- * entries are real and their uncompressed size is zero. Depth is what has to be bounded, and no
- * legitimate archive comes close to this.
- */
+/** Caps path depth: deeply nested names exhaust memory. */
 const maxEntryPathSegments = 64;
 const maxEntryPathLength = 4096;
 
@@ -122,11 +115,7 @@ async function openZip(path: string, options: YauzlOptions = { lazyEntries: true
   });
 }
 
-/**
- * The entry cap is enforced while walking the central directory rather than after it. Collecting every
- * entry first means an archive claiming millions of entries is retained in full before the count is
- * ever compared, which defeats the limit it is checked against.
- */
+/** Enforce the cap while reading; the entry count is untrusted. */
 function readZipEntries(zip: ZipFile, maxEntries: number, closeOnEnd = true) {
   return new Promise<Entry[]>((resolvePromise, reject) => {
     const entries: Entry[] = [];
@@ -217,8 +206,6 @@ function buildZipIndexFromEntries(rawEntries: Entry[], limits: ZipArchiveLimits)
   }
 
   for (const [path, directory] of implicitDirectories) {
-    // `a` as a file beside `a/b.txt` would pass planning, write `a`, then fail creating the folder
-    // halfway through extraction. Reject it here, before anything is written.
     if (explicitFiles.has(path)) throw zipError(`ZIP archive entry ${path} is both a file and a folder`);
     if (!explicit.has(path)) entries.push(directory);
   }
@@ -231,10 +218,7 @@ export async function indexZipArchive(archivePath: string, limits: ZipArchiveLim
   return buildZipIndexFromEntries(rawEntries, limits);
 }
 
-/**
- * Streams one member through its own descriptor. yauzl's shared reader throws an uncaught exception
- * when a stream is destroyed while its read is queued behind another member's.
- */
+/** yauzl's shared reader throws uncaught when a stream is destroyed while its read is queued behind another. */
 async function openEntryStream(zip: ZipFile, archivePath: string, entryPath: string, entry: Entry): Promise<Readable> {
   const { fileDataStart } = await zip.readLocalFileHeaderPromise(entry, { minimal: true });
   const raw = entry.compressedSize === 0
@@ -248,12 +232,10 @@ async function openEntryStream(zip: ZipFile, archivePath: string, entryPath: str
   const piped = entry.compressionMethod === 8
     ? pipeline(raw, createInflateRaw({ chunkSize: bulkStreamHighWaterMark }), verified)
     : pipeline(raw, verified);
-  // The pipeline destroys `verified` with the cause, which is where the consumer sees it.
   piped.catch(() => undefined);
   return verified;
 }
 
-/** Fails before the stream ends, so the caller's pipeline rejects before it publishes the file. */
 function entryVerifier(path: string, entry: Entry) {
   let crc = 0;
   let size = 0;
@@ -272,14 +254,6 @@ function entryVerifier(path: string, entry: Entry) {
   });
 }
 
-/**
- * Reads one named entry out of an archive without expanding anything else. The import flow uses it
- * to pull `manifest.json` for validation, long before it is willing to write a server's files.
- *
- * Scans the central directory once on a single open `ZipFile` handle (skipping implicit-directory
- * synthesis and full sorting) while still enforcing entry-count, expanded-size, path-safety,
- * symlink, duplicate, and CRC-32 invariants.
- */
 export async function readZipEntryBuffer(archivePath: string, entryPath: string, maxBytes: number, limits: ZipArchiveLimits) {
   const zip = await openZip(archivePath);
   try {
@@ -318,7 +292,7 @@ export async function readZipEntryBuffer(archivePath: string, entryPath: string,
       for await (const chunk of stream) {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
         total += buffer.byteLength;
-        // The central directory is attacker-controlled metadata; enforce the cap against real bytes too.
+        // Declared sizes are untrusted; count the real bytes.
         if (total > maxBytes) throw zipError(`Archive entry ${entryPath} is larger than ${maxBytes} bytes`, "zip_entry_too_large");
         chunks.push(buffer);
       }
@@ -369,11 +343,6 @@ export async function planZipExtraction(archivePath: string, destinationPath: st
   return planZipExtractionFromIndex(await indexZipArchive(archivePath, limits), archivePath, destinationPath);
 }
 
-/**
- * Windows and macOS volumes are case-insensitive by default, so `Config.txt` and `config.txt` land
- * on one file: the second silently overwrote the first, and the conflict scan -- which only looks at
- * what already exists on disk -- reported both as extracted.
- */
 function assertNoCaseCollisions(index: ZipIndex) {
   if (process.platform !== "win32" && process.platform !== "darwin") return;
   const seen = new Map<string, string>();
@@ -489,7 +458,6 @@ export async function extractZipArchive(input: {
       input.report(progress, task);
     };
 
-    // Group directories by depth so sibling folders are created in parallel while parents always land first.
     const directoriesByDepth = new Map<number, IndexedEntry[]>();
     const fileEntries: IndexedEntry[] = [];
     for (const entry of index.entries) {

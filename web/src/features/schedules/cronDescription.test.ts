@@ -13,7 +13,6 @@ describe("describeCronExpression", () => {
   });
 
   it("does not call a step past the end of its field an interval", () => {
-    // Minute 0 is the only match, so this runs hourly.
     expect(describeCronExpression("*/90 * * * *")).not.toBe("Every 90 minutes");
     expect(describeCronExpression("0 */36 * * *")).not.toBe("Every 36 hours");
     expect(describeCronExpression("*/1 * * * *")).toBe("Every minute");

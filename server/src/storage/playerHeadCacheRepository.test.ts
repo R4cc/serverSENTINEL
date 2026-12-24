@@ -56,10 +56,8 @@ describe("player head storage", () => {
     const changesAfter = database.connection.prepare<[], { changes: number }>("SELECT total_changes() AS changes").get()!.changes;
 
     expect(hit?.lastAccessedAt).toBe(50);
-    // Reading an avatar must not trigger a synchronous SQLite write.
     expect(changesAfter).toBe(changesBefore);
 
-    // Enforcing limits flushes pending touches first, so player0 survives and player1 (oldest) is evicted.
     expect(cache.enforceLimits(2, 100)).toEqual({ entries: 2, bytes: 8 });
     expect(cache.get("player0", 60)).toBeDefined();
     expect(cache.get("player1", 60)).toBeUndefined();

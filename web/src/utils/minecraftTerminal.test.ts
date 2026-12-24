@@ -35,9 +35,7 @@ describe("Minecraft terminal helpers", () => {
 
     expect(shouldCopyTerminalSelection(ctrlC, onlyTerminal)).toBe(true);
     expect(shouldCopyTerminalSelection({ ...ctrlC, ctrlKey: false, metaKey: true }, onlyTerminal)).toBe(true);
-    // Nothing selected in the terminal leaves Ctrl+C as the shell key that abandons the command line.
     expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, terminal: "" })).toBe(false);
-    // The browser copies what it can see itself; answering these too would copy the wrong text.
     expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, input: true })).toBe(false);
     expect(shouldCopyTerminalSelection(ctrlC, { ...onlyTerminal, document: "picked with the mouse" })).toBe(false);
     expect(shouldCopyTerminalSelection({ ...ctrlC, shiftKey: true }, onlyTerminal)).toBe(false);
@@ -91,7 +89,6 @@ describe("Minecraft terminal helpers", () => {
 
   it("turns console lines into plain text for copying and saving", () => {
     expect(minecraftLogToPlainText([{ text: "§aReady§r in 5s" }, { text: "&#ff0000Red" }, { text: "" }])).toBe("Ready in 5s\nRed\n");
-    // Lines from the panel carry their own newline, which must not double the spacing.
     expect(minecraftLogToPlainText([{ text: "one\n" }, { text: "two\r\n" }, { text: "\n" }, { text: "three\n" }])).toBe("one\ntwo\n\nthree");
   });
 });

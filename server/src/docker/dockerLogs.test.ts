@@ -53,7 +53,6 @@ describe("Docker log decoding", () => {
     const second = Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0, 0, rest.length]), rest]);
     const decoder = new DockerLogTextDecoder();
 
-    // Decoding each frame on its own, as the node agent used to, corrupts both halves.
     const frameDecoder = new DockerLogDecoder();
     expect(frameDecoder.write(first).toString("utf8") + frameDecoder.write(second).toString("utf8")).toContain("\uFFFD");
 

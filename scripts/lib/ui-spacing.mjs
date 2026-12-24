@@ -29,7 +29,6 @@ export async function checkSpacing(page, label) {
       const box = container.getBoundingClientRect();
       const glyph = svg.getBoundingClientRect();
       if (box.width < glyph.width || box.height < glyph.height) continue;
-      // Composite event icons deliberately overlay a player head and a smaller status glyph.
       if (container.closest(".eventIcon--withPlayerHead, .timelineAnnotationIconStack")) continue;
       icons++;
       const name = container.getAttribute("aria-label") || container.getAttribute("title") || container.className;
@@ -80,12 +79,10 @@ export async function checkSpacing(page, label) {
 }
 
 export async function checkBannerVariants(page, label) {
-  // Force a real workspace error banner with a long backend message and retry action.
   await page.route("**/api/app", route => route.fulfill({ status: 503, json: { error: { code: "UNAVAILABLE", message: "The backend is temporarily unavailable. ".repeat(8) } } }));
   await page.reload();
   await page.locator(".inlineState-error.uiBanner").waitFor();
   await checkSpacing(page, `${label} workspace error`);
-  // Reuse rendered Banner markup to exercise every tone, density, and content shape.
   await page.evaluate(() => {
     const source = document.querySelector(".inlineState-error.uiBanner");
     const gallery = document.createElement("div");

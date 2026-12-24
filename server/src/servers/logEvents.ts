@@ -61,8 +61,6 @@ type ParsedEventInput = {
 };
 
 function eventFromParsedLine(input: ParsedEventInput): ServerEvent {
-  // Timeline reconstruction uses the id to retain source order for events with identical second
-  // precision. Pad the index so line 10 cannot sort before line 9 lexically.
   const sourceIndex = String(input.index).padStart(8, "0");
   const id = `${input.source}-${sourceIndex}-${input.timestamp ?? ""}-${signatureHashPrefix(input.signature)}`;
   return {
@@ -92,11 +90,7 @@ function cleanPlayerName(value: string) {
     .replace(trailingAddressPattern, "");
 }
 
-// Minecraft keeps the client socket address next to the name while a connection is
-// still being negotiated (`Steve (/1.2.3.4:5678) lost connection: ...`, `Disconnecting
-// /1.2.3.4:5678: ...`) and logs the bare name only once the player is in the world.
-// An addressed disconnect therefore belongs to a client that never joined, so it must
-// not be reported as a player leaving.
+// An addressed disconnect was still negotiating and never joined.
 function connectingClientName(value: string) {
   const trimmed = value.trim();
   return connectingParenthesizedAddressPattern.test(trimmed) || connectingBareAddressPattern.test(trimmed);
@@ -111,14 +105,6 @@ function conciseEventDetails(value: string) {
   return normalized.length > 220 ? `${normalized.slice(0, 217)}...` : normalized;
 }
 
-/**
- * One console line split into the parts every reader of the log stream needs: when it was written,
- * how severe the server called it, and the message with the prefix removed.
- *
- * Separate from event recognition below because Player Insights reads the same lines for a
- * different reason, and the timestamp rule — Minecraft's time-only stamps mean the most recent
- * occurrence in the runtime zone — is subtle enough that a second copy of it would drift.
- */
 export type ParsedLogLine = {
   timestamp?: string;
   level: string;
@@ -142,9 +128,6 @@ function resolveLogTimestamp(rawTime: string | undefined, referenceDate: Date): 
     const seconds = Number(rawTime.slice(6, 8));
     const date = new Date(refMs);
     date.setHours(hours, minutes, seconds, 0);
-    // Minecraft's time-only log lines refer to the most recent occurrence in
-    // the configured runtime zone. Canonicalize that wall time before it
-    // crosses the API boundary so browsers in another zone see one instant.
     if (date.getTime() > refMs) date.setDate(date.getDate() - 1);
     timestamp = date.toISOString();
   } else {

@@ -310,7 +310,6 @@
 .settingsHubRow {
   min-height: 76px;
   display: grid;
-  /* The label column is capped so each control starts near its label on a wide screen. */
   grid-template-columns: minmax(220px, 340px) minmax(260px, 1fr);
   align-items: center;
   gap: var(--space-5);
@@ -321,8 +320,6 @@
   border-top: 1px solid var(--border-row);
 }
 
-/* The keyboard equivalent of the hover wash: a row that holds focus reads the
-   same as the row under the pointer. */
 .settingsHubRow:hover,
 .settingsHubRow:focus-within {
   background: var(--fill-subtle);
@@ -341,8 +338,6 @@
   gap: 6px;
 }
 
-/* On touch layouts the help button grows to a 44px target. Holding its wrapper to one line lets the
-   target overflow evenly instead of making a titled row taller than its neighbours. */
 .settingsHubRowTitle .uiHelpTooltip {
   display: inline-flex;
   align-items: center;
@@ -355,8 +350,6 @@
   font-weight: var(--weight-title);
 }
 
-/* Only the row's description. A descendant selector also restyled the Optional badge and the help
-   tooltip's spans inside the title, which made the badge taller than every other badge. */
 .settingsHubRowCopy > span:not(.settingsHubRowTitle) {
   color: var(--text-muted);
   font-size: var(--type-meta-size);
@@ -420,8 +413,6 @@
 }
 
 .settingsHubToggle {
-  /* The same 310px column as the selects and sliders, starting at its left edge,
-     so a toggle lines up with the controls in the rows around it. */
   width: min(100%, 310px);
   min-height: var(--control-input-height);
   display: inline-flex;
@@ -431,7 +422,6 @@
   cursor: pointer;
 }
 
-/* A toggle whose input is disabled must not keep advertising itself as clickable. */
 .settingsHubToggle:has(input:disabled) {
   cursor: not-allowed;
   opacity: 0.55;
@@ -618,8 +608,6 @@
   background: var(--fill-subtle);
 }
 
-/* A long username truncates rather than stretching the row past the panel; the
-   cell caps its own width so the fixed cap cannot push the actions column out. */
 .settingsHubUsers .userNameCell strong {
   max-width: 100%;
 }
@@ -631,9 +619,6 @@
   padding: var(--settings-overview-inset);
 }
 
-/* The UI cache row spans the card like rows in the other categories, so its hover wash reaches the
-   card edges and its copy and action line up with the facts above instead of sitting a row's
-   padding further in. */
 .settingsHubSystemOverview > .settingsHubRows {
   margin-inline: calc(-1 * var(--settings-overview-inset));
 }
@@ -758,7 +743,6 @@
   border-left: 1px solid var(--border-row);
 }
 
-/* The first column starts on the facts' left edge; only the divided columns need inner padding. */
 .settingsHubTechnical > div:first-child {
   padding-left: 0;
 }
@@ -926,7 +910,6 @@
   }
 }
 
-/* Settings layout cohesion */
 .keyForm {
   display: block;
   width: 100%;
@@ -935,8 +918,6 @@
 .keyForm fieldset {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 168px;
-  /* The input sits under its own label, so the action lines up with the input
-     rather than centring against the taller label-plus-input stack. */
   align-items: end;
   gap: var(--space-3);
   width: 100%;
@@ -971,8 +952,6 @@
   gap: var(--space-2);
 }
 
-/* Reads as a filled-in field, so it takes the same frame as the input it stands
-   in for; `border-color` alone never painted one. */
 .secretPreview {
   min-width: 0;
   min-height: var(--control-height);
@@ -1013,8 +992,6 @@
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
-/* The reset-password dialog shows which account it is about in a read-only
-   field; without its own surface it reads as something you can type into. */
 .userModalForm input[readonly] {
   border-color: var(--border-row);
   background: var(--surface-read-only);
@@ -1022,8 +999,6 @@
   cursor: default;
 }
 
-/* Field help inside the user dialogs. Without this a `small` inside the label
-   would compute against the label's own reduced size and come out unreadable. */
 .userModalForm .fieldHint {
   display: block;
   color: var(--text-muted);
@@ -1041,7 +1016,6 @@
   line-height: 1.45;
 }
 
-/* Responsive settings layout keeps labels, helpers, and controls readable on phones. */
 @media (max-width: 860px) {
   .keyForm fieldset {
     grid-template-columns: minmax(0, 1fr);
@@ -1067,8 +1041,6 @@
     width: 100%;
   }
 
-  /* Wrap only when the masked value and its badge no longer fit on one line; forcing a column
-     doubled the field's height even where the row had room for both. */
   .secretPreview {
     flex-wrap: wrap;
     row-gap: var(--space-2);
@@ -1084,8 +1056,6 @@
     padding: var(--space-3);
   }
 }
-
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 @media (max-width: 1100px) {
 

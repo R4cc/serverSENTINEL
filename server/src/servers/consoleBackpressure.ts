@@ -1,16 +1,8 @@
 import type { ConsoleEpoch, ConsoleLine } from "@serversentinel/contracts";
 
-/**
- * Console frames originate from a managed workload, which controls how fast they arrive, while the
- * browser on the other end controls how fast they drain. Sending unconditionally lets the gap between
- * the two accumulate in the panel's WebSocket queue, so every console producer pushes through a sender
- * that drops frames once the queue passes a ceiling and tells the viewer what it missed.
- */
-
 export type BackpressuredClient = {
   send: (payload: string) => void;
   readyState: number;
-  /** `ws` sockets expose this; a plain test double may not, in which case no frame is ever dropped. */
   bufferedAmount?: number;
 };
 
@@ -23,12 +15,6 @@ type CachedLogBatch = {
   payload: string;
 };
 
-/**
- * Weakly caches the serialized JSON frame keyed by the batch's leading `ConsoleLine` object.
- * Every viewer attached to the same server channel receives identical `ConsoleLine` instances, so
- * flushing on a synchronized batch window lets N viewers share one `JSON.stringify` call and
- * releases entries automatically once the leading line is evicted from the channel ring.
- */
 const serializedLogBatchCache = new WeakMap<ConsoleLine, CachedLogBatch>();
 
 function serializeLogBatch(epoch: ConsoleEpoch, lines: readonly ConsoleLine[]): string {
@@ -57,11 +43,6 @@ type SharedFlushBucket = {
   pending: Set<() => void>;
 };
 
-/**
- * Coalesces flush timers across console senders sharing the same `logBatchMs` window. All viewers
- * on a server flush together on one timer instead of scheduling N drifting timers, which both cuts
- * timer overhead and aligns batches so `serializeLogBatch` hits across viewers.
- */
 const sharedFlushBuckets = new Map<number, SharedFlushBucket>();
 
 function scheduleBucketFlush(batchMs: number, flushFn: () => void) {
@@ -93,22 +74,15 @@ function cancelBucketFlush(batchMs: number, flushFn: () => void) {
 }
 
 type ConsoleSenderOptions = {
-  /** Coalesce live log frames over this window (ms) to cut WebSocket framing and JSON overhead. */
   logBatchMs?: number;
-  /** Flush a coalesced log batch immediately once buffered text reaches this byte budget. */
   logBatchMaxBytes?: number;
 };
 
 type ConsoleSender = {
-  /** Sends the event unless the client is too far behind. Returns false when the frame was dropped. */
   send: (event: unknown) => boolean;
-  /** Queues live console lines for coalesced delivery (or sends immediately when batching is off). */
   sendLog: (epoch: ConsoleEpoch, lines: readonly ConsoleLine[]) => boolean;
-  /** Flushes any coalesced log batch immediately. */
   flush: () => boolean;
-  /** Cancels any pending batch timer and drops unsent queued lines on disconnect. */
   dispose: () => void;
-  /** Frames dropped so far, for logging when the stream closes. */
   droppedFrames: () => number;
 };
 
@@ -134,8 +108,6 @@ export function createConsoleSender(
       noticePending = true;
       return false;
     }
-    // Once the viewer catches up, say so before resuming: a silent gap in a console reads as a bug in
-    // the server being managed rather than as a dropped frame.
     if (noticePending) {
       noticePending = false;
       client.send(JSON.stringify({

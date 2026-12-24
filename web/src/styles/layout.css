@@ -26,9 +26,6 @@
 .serverStripControlsReason { margin: 0; font-size: var(--type-helper-size); color: var(--text-muted); }
 .serverStripOperation { display: flex; align-items: center; gap: var(--space-2); }
 
-/* Deliberately not `.activeServerStrip span`: the strip's spans are badges,
-   status dots and button labels, each of which owns its own type. A blanket
-   rule here only forced every one of them to be undone again further down. */
 .muted {
   color: var(--text-muted);
   font-size: 13px;
@@ -82,10 +79,6 @@ button .buttonIcon {
   display: none;
 }
 
-/* The compact shell stacks the sidebar into a top bar at 1100px, so the
-   disclosure opens downwards from there — not only on phones. Keep this
-   breakpoint in step with the compact shell in `responsive.css` and with the
-   initial collapsed state in `App.tsx`. */
 @media (max-width: 1100px) {
   .sidebarToggleIconDesktop {
     display: none;
@@ -112,12 +105,6 @@ button .buttonIcon {
   vector-effect: non-scaling-stroke;
 }
 
-/* Sidebar --------------------------------------------------------------------
-   The rail is a flat pane one tone off the canvas, set apart by a hairline. It
-   is a list, not a stack of cards: rows carry no border, the current page is a
-   neutral fill, and groups are separated by a short label rather than a rule.
-   Text, hover and selection all derive from the rail's own foreground tokens,
-   which the compact shell in `responsive.css` re-points at the page surface. */
 .sidebar {
   position: sticky;
   top: 0;
@@ -138,12 +125,10 @@ button .buttonIcon {
 
 @media (min-width: 1101px) {
   .sidebar {
-    /* Covers the viewport exposed above the sticky rail during elastic overscroll. */
     box-shadow: 0 -100vh 0 var(--sidebar-background);
   }
 }
 
-/* Header: a small mark, the wordmark on one line and a quiet toggle. */
 .brandBlock {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--sidebar-rail-size);
@@ -215,7 +200,6 @@ button .buttonIcon {
   transform: none;
 }
 
-/* Navigation rows. */
 .sideNav {
   display: grid;
   gap: 1px;
@@ -228,8 +212,6 @@ button .buttonIcon {
 .sideNav button {
   position: relative;
   width: 100%;
-  /* Navigation rows stand 20% taller than the shared sidebar row so the page list
-     reads less cramped; on touch layouts this still clears the 44px target. */
   min-height: calc(var(--sidebar-row-height) * 1.2);
   display: flex;
   align-items: center;
@@ -304,7 +286,6 @@ button .buttonIcon {
   transform: translateY(-50%);
 }
 
-/* Server group: a label, the server switcher and that server's pages. */
 .serverNavigationGroup {
   display: grid;
   gap: 1px;
@@ -361,9 +342,6 @@ button .buttonIcon {
   transform: none;
 }
 
-/* Disabled here means "no server exists yet", which is a state the visitor is
-   meant to read, not squint at: the trigger keeps its contrast and signals
-   unavailability with a dashed border instead of the shared dim. */
 .sidebar .serverSwitcherTrigger:disabled {
   opacity: 1;
   border-style: dashed;
@@ -428,7 +406,6 @@ button .buttonIcon {
 .serverSwitcherOptionDot.stopped,
 .serverSwitcherOptionDot.exited { background: var(--sentinel-danger); }
 
-/* The server list is a floating menu, so it is glass like every other menu. */
 .sidebar .serverSwitcherMenu {
   left: 0;
   right: auto;
@@ -510,7 +487,6 @@ button .buttonIcon {
   font-weight: var(--weight-meta);
 }
 
-/* Footer: settings with the panel version, and the signed-in account. */
 .settingsNavLabel {
   flex: 1 1 auto;
   display: inline-flex;
@@ -568,8 +544,6 @@ button .buttonIcon {
   transition: opacity 80ms ease, max-width var(--sidebar-ease), visibility 80ms ease;
 }
 
-/* The account chip sits inside the footer `.sideNav`, so its button opts out of
-   the row layout every other button there takes. */
 .accountChip .accountLogoutButton {
   width: var(--control-icon-button-size);
   min-width: var(--control-icon-button-size);
@@ -595,9 +569,6 @@ button .buttonIcon {
   height: 16px;
 }
 
-/* Collapsed desktop rail: icons only, centred in a narrow column. The server
-   switcher and its label have no icon form, so the group is set off from Nodes
-   by a hairline instead. */
 .sidebarCollapsed {
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
 }
@@ -637,8 +608,6 @@ button .buttonIcon {
   padding: 0;
 }
 
-/* Scoped to the rail: the collapsed state is set on the app shell, so an unscoped
-   reset also cleared deliberate icon offsets inside the workspace. */
 .sidebarCollapsed .sidebar .sideIcon,
 .sidebarCollapsed .sidebar .buttonIcon {
   margin: 0;
@@ -696,7 +665,6 @@ button .buttonIcon {
   margin-bottom: 0;
 }
 
-/* A programmatic focus target after compact navigation, not a control. */
 .workspaceHeader h2:focus { outline: none; }
 
 .workspaceActions {
@@ -933,7 +901,6 @@ button .buttonIcon {
   font-weight: var(--weight-title);
 }
 
-/* The copy's own line only: a bare `span` also reached into the action button's label. */
 .inlineState:not(.uiBanner) > div > span {
   color: var(--text-soft);
   font-size: 13px;
@@ -1059,7 +1026,6 @@ button .buttonIcon {
   filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--overlay) 25%, transparent));
 }
 
-/* A real target on the right, not a 20px glyph tucked into the corner. */
 .sonnerToast [data-close-button] {
   top: 50% !important;
   right: 6px !important;
@@ -1137,7 +1103,6 @@ button .buttonIcon {
   outline-offset: 2px !important;
 }
 
-/* Keep both choices readable without squeezing the update message between them. */
 .sonnerToast.nodeUpdateToast {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1179,15 +1144,11 @@ button .buttonIcon {
     min-height: 44px !important;
   }
 
-  /* Sonner's phone toaster is 100% wide from its left offset, so its right offset never applies.
-     Size the toast from both offsets set in AppToaster (12px left, 64px plus the safe-area inset
-     right) so the menu toggle on the right stays uncovered. */
   .sonnerToast {
     width: calc(100vw - 76px - env(safe-area-inset-right, 0px)) !important;
   }
 }
 
-/* Custom styling for Sonner toast close button to place it in the top right, non-colored */
 .sonnerToast [data-close-button] {
   position: absolute !important;
   left: auto !important;
@@ -1195,7 +1156,6 @@ button .buttonIcon {
   top: 8px !important;
   transform: none !important;
   
-  /* Reset generic button styles */
   min-height: unset !important;
   height: 20px !important;
   width: 20px !important;
@@ -1206,7 +1166,6 @@ button .buttonIcon {
   justify-content: center !important;
   pointer-events: auto !important;
   
-  /* Make it non-colored / transparent background with neutral border/text */
   background: transparent !important;
   border: none !important;
   color: var(--text-muted) !important;
@@ -1522,8 +1481,6 @@ button .buttonIcon {
   background: var(--surface);
 }
 
-/* The body is a fieldset, so the user-agent border, inline margin, and min-content
-   floor have to go or they draw a grooved box inside the modal shell. */
 .userModalBody {
   overflow: auto;
   margin: 0;
@@ -1538,7 +1495,6 @@ button .buttonIcon {
   gap: var(--space-3);
 }
 
-/* The account being reset gets its own row so the two password fields sit side by side. */
 .userModalFields > .userModalFieldWide {
   grid-column: 1 / -1;
 }
@@ -1709,8 +1665,6 @@ button .buttonIcon {
   gap: var(--space-4);
 }
 
-/* Server context header layout */
-/* Compact contextual server command header */
 .activeServerStrip {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1719,7 +1673,6 @@ button .buttonIcon {
   min-width: 0;
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  /* The strip sits in the page flow, so it is a flat panel like its neighbours. */
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-md);
   background: var(--panel-surface);
@@ -1786,9 +1739,6 @@ button .buttonIcon {
   text-transform: none;
 }
 
-/* The badge is a `span` carrying `tabindex`, so the global focus ring -- which
-   only reaches buttons and form controls -- never applied to it, leaving the one
-   keyboard-reachable element on the strip with no visible focus. */
 .restartRequirementBadge:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
 }
@@ -1831,7 +1781,6 @@ button .buttonIcon {
   transform: translateY(0);
 }
 
-/* The dot travels with the name, so a long name ellipsizes beside it instead of leaving it alone on a row. */
 .activeServerStrip .serverStripName {
   display: inline-flex;
   align-items: center;
@@ -1868,8 +1817,6 @@ button .buttonIcon {
   background: var(--sentinel-success);
 }
 
-/* Stopped reads red here as it does in the server switcher, the Nodes list and every other runtime
-   badge; amber is kept for "needs attention". */
 .serverCommandStatusDot.stopped,
 .serverCommandStatusDot.exited {
   background: var(--sentinel-danger);
@@ -2036,8 +1983,6 @@ button .buttonIcon {
   min-width: 112px;
 }
 
-/* Restart is the strip's neutral action, so it looks like every other secondary
-   button; Start and Stop keep their solid status colours. */
 .activeServerStrip .uiButton.runtimeControlButton.restart {
   border-color: var(--control-secondary-edge);
   background: var(--solid-control-surface);
@@ -2045,9 +1990,6 @@ button .buttonIcon {
   box-shadow: var(--shadow-xs);
 }
 
-/* The strip restates the base colours of Restart, which also outranks the
-   `uiButton--secondary` hover state. The values match the primitive it shadows
-   so the strip responds like every other control. */
 .activeServerStrip .uiButton.runtimeControlButton.restart:hover:not(:disabled) {
   border-color: var(--control-secondary-edge);
   background: color-mix(in srgb, var(--solid-control-surface), var(--text) 6%);
@@ -2071,8 +2013,6 @@ button .buttonIcon {
   height: var(--control-height-default);
   min-width: 40px;
   min-height: var(--control-height-default);
-  /* A plain secondary control, like Restart beside it: the accent tint it had only showed in the
-     light theme, where it read as a selected state. */
   border-color: var(--control-secondary-edge);
 }
 
@@ -2103,12 +2043,9 @@ button .buttonIcon {
   }
 }
 
-/* Collapsing the rail animates the shell's columns. */
 @media (prefers-reduced-motion: reduce) {
   .appShell { transition: none; }
 }
-
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 @media (max-width: 720px) {
 
@@ -2314,7 +2251,6 @@ button .buttonIcon {
   .usersTable .roleCell { flex-wrap: wrap; }
 }
 
-/* Shared runtime controls also appear before Overview has been opened. */
 .uiButton.runtimeControlButton {
   height: var(--control-height);
   min-height: var(--control-height);
@@ -2334,10 +2270,6 @@ button .buttonIcon {
   background: color-mix(in srgb, var(--sentinel-success) 84%, var(--text));
 }
 
-/* Stop is destructive but it is not the page's task: on Files or Mods a solid red
-   fill made it the loudest thing on screen. It rests as an outlined control with a
-   red label and fills only under the pointer; the confirmation dialog keeps the
-   solid critical button for the moment of commitment. */
 .uiButton.runtimeControlButton.stop {
   border-color: color-mix(in srgb, var(--sentinel-danger) 55%, var(--control-secondary-edge));
   background: var(--solid-control-surface);

@@ -31,8 +31,6 @@ export function ConfirmationModal({
     setTextMissing(false);
   }, [options]);
 
-  // A required reason is checked here, not by the browser: its validation bubble is unstyled, sits
-  // over the dialog's own text, and disappears again before it can be read.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (options.textInput?.required && !textValue.trim()) {

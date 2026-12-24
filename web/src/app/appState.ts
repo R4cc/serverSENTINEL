@@ -30,9 +30,6 @@ export function usePreferencesState() {
   const [consoleFontSize, setConsoleFontSize] = useState(() => readConsoleFontSize());
   const [consoleScrollback, setConsoleScrollback] = useState(() => readConsoleScrollback());
   const [demoRunning, setDemoRunning] = useState(true);
-  // Demo fixtures live in a lazily loaded chunk, so these start empty whenever the
-  // chunk is not resolved yet. Every path that turns demo mode on awaits the load
-  // and then calls resetDemoState(), which fills them in.
   const [demoFiles, setDemoFiles] = useState<Record<string, string>>(() => demoFixturesLoaded() ? { ...demoFixtures().initialDemoFiles } : {});
   const [demoInstalledMods, setDemoInstalledMods] = useState<InstalledMod[]>(() => demoFixturesLoaded() ? demoFixtures().modsForDemoFixture(readModsDemoFixture()) : []);
   const [demoSchedules, setDemoSchedules] = useState<ScheduledExecution[]>(() => demoFixturesLoaded() ? demoFixtures().schedulesForDemoFixture(readScheduleDemoFixture()) : []);
@@ -88,7 +85,6 @@ export function usePreferencesState() {
     writeStoredValue(consoleScrollbackStorageKey, String(consoleScrollback));
   }, [consoleScrollback]);
 
-  /** Callers must have awaited loadDemoFixtures() before reaching this. */
   function resetDemoState() {
     setDemoRunning(true);
     setDemoFiles({ ...demoFixtures().initialDemoFiles });

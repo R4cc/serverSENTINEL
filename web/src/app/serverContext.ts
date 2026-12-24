@@ -14,7 +14,6 @@ export function useServerContext(input: {
   demoMode: boolean;
   demoSchedules: ScheduledExecution[];
 }) {
-  // The fixture only matters in demo mode; outside it, skip parsing the URL on every render.
   const modsDemoFixture = input.demoMode ? readModsDemoFixture() : "default";
   const effectiveAppState = useMemo<AppState>(() => {
     if (!input.demoMode) return input.appState;
@@ -26,9 +25,7 @@ export function useServerContext(input: {
         ...input.appState.servers.filter((server) => !isDemoServerId(server.id))
       ],
       nodes: demoFixtures().demoFleetNodes(),
-      // `modules` is deliberately not overridden here. Demo mode replaces the data, not the
-      // installation's configuration, and the Modules settings would otherwise report every module
-      // as enabled while the switch beside it wrote to the real panel.
+      // `modules` stays real: the settings switch writes to the real panel.
       runtimeMode,
       modrinthApiConfigured: demoFixtureModrinthConfigured(modsDemoFixture),
       dockerSocketMounted: true,

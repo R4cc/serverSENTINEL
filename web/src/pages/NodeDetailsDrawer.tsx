@@ -277,7 +277,6 @@ export function NodeDetailsDrawer({
             {operation?.phase === "waiting" ? <Spinner size="md" /> : <span className={`nodeStatusDot ${node.status}`} />}
           </span>
           <div>
-            {/* Only phase changes are announced; the elapsed counter ticks every second outside the live region. */}
             <div aria-live="polite" aria-atomic="true">
               <strong>{statusTitle}</strong>
               <p>{statusDescription}</p>

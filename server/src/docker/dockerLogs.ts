@@ -22,7 +22,6 @@ function dockerLogHeaderState(buffer: Buffer, offset: number) {
 export class DockerLogDecoder {
   private pendingChunks: Buffer[] = [];
   private pendingBytes = 0;
-  /** Exact byte count required to complete the leading buffered frame (0 when waiting on a partial header). */
   private neededBytes = 0;
 
   write(chunk: Buffer) {
@@ -32,13 +31,10 @@ export class DockerLogDecoder {
     if (this.pendingBytes > 0) {
       this.pendingChunks.push(chunk);
       this.pendingBytes += chunk.length;
-      // Avoid O(n^2) concatenation while accumulating a large frame across many small socket chunks.
       if (this.neededBytes > 0 && this.pendingBytes < this.neededBytes) {
         return emptyBuffer;
       }
       if (this.neededBytes === 0 && this.pendingBytes < dockerLogHeaderLength) {
-        // Check header validity eagerly so raw TTY streams that start with invalid bytes still
-        // flush immediately rather than waiting for 8 bytes.
         buffer = Buffer.concat(this.pendingChunks, this.pendingBytes);
         if (dockerLogHeaderState(buffer, 0) === "invalid") {
           this.pendingChunks = [];
@@ -119,12 +115,6 @@ export class DockerLogDecoder {
   }
 }
 
-/**
- * Frame decoding and text decoding together. Docker frames, and the HTTP chunks carrying them,
- * end at arbitrary byte offsets, so a multi-byte character can straddle two writes. Converting
- * each write with `toString("utf8")` turned both halves into U+FFFD; the string decoder holds an
- * incomplete trailing sequence until the bytes that finish it arrive.
- */
 export class DockerLogTextDecoder {
   private readonly frames = new DockerLogDecoder();
   private readonly text = new StringDecoder("utf8");

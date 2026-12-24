@@ -8,11 +8,6 @@ import { modsFromListResult, remoteModMetadata } from "../installedModMetadata.j
 import { errorMessage, planVersionSwitchContent, versionSwitchBaseEntry, versionSwitchChannel, type VersionSwitchInstalledContent } from "./versionSwitchContent.js";
 import type { ManagedServer, ReleaseChannel } from "../types.js";
 
-/**
- * The managed-content half of a Minecraft version switch: reading what is installed, planning it
- * against Modrinth, and carrying the plan out. The runtime half lives in servers/versionSwitch.ts.
- */
-
 export type ContentChannels = Map<string, ReleaseChannel>;
 
 function installedContent(listed: unknown): VersionSwitchInstalledContent[] {
@@ -36,14 +31,11 @@ function installedContent(listed: unknown): VersionSwitchInstalledContent[] {
   });
 }
 
-/** Plans installed content for `minecraftVersion`, and records each jar's release channel for the apply. */
 export async function planInstalledContent(server: ManagedServer, minecraftVersion: string): Promise<{ content: VersionSwitchContentEntry[]; channels: ContentChannels }> {
   const naming = managedContentRuntime(server);
   const installed = installedContent(await listModsWithPanelMetadata(server));
-  // The apply updates within the same channel the plan searched, so record the effective one.
   const channels: ContentChannels = new Map(installed.map((item) => [item.filename, versionSwitchChannel(item)]));
   if (minecraftVersion === naming.target.minecraftVersion) {
-    // A loader or build change alone leaves the game version, and so every jar's fit, as it was.
     const content = installed.map((item): VersionSwitchContentEntry => ({
       ...versionSwitchBaseEntry(item),
       action: item.enabled ? "keep" : "unchanged",
@@ -64,10 +56,6 @@ export async function planInstalledContent(server: ManagedServer, minecraftVersi
   return { content, channels };
 }
 
-/**
- * Carries a plan out on a server that already runs the target version. A jar whose update or
- * install fails is disabled so the server can still start; every jar gets an outcome.
- */
 export async function applyContentPlan(server: ManagedServer, plan: VersionSwitchPlan, channels: ContentChannels) {
   const runtime = runtimeForServer(server);
   const outcomes = new Map<VersionSwitchContentEntry, VersionSwitchOutcome>();
@@ -89,7 +77,6 @@ export async function applyContentPlan(server: ManagedServer, plan: VersionSwitc
     outcome(entry, { status: versionSwitchPlannedStatus[entry.action], version: entry.currentVersion, reason: entry.reason });
   }
   for (const entry of planned("disable")) await disable(entry, entry.reason);
-  // Installing one dependency also installs its own, which may be planned here too.
   const installedProjects = new Set<string | undefined>();
   for (const entry of planned("install")) {
     try {
@@ -100,7 +87,6 @@ export async function applyContentPlan(server: ManagedServer, plan: VersionSwitc
       outcome(entry, { status: "installed", version: entry.targetVersion, finalFilename: entry.targetFilename, reason: entry.reason });
     } catch (error) {
       outcome(entry, { status: "failed", reason: `Could not install: ${failure(error)}` });
-      // Whatever needed it cannot load without it.
       for (const dependent of plan.content) {
         if (outcomes.has(dependent) || !entry.requiredBy?.includes(dependent.displayName) || !dependent.enabled) continue;
         await disable(dependent, `Requires ${entry.displayName}, which could not be installed.`);

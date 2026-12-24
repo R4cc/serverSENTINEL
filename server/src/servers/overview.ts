@@ -23,14 +23,8 @@ const consoleHeartbeatIntervalMs = 5_000;
 
 export type Client = BackpressuredClient;
 
-/**
- * Growth between two polls is bounded so a workload that writes faster than the poll interval cannot
- * turn one `readFileRange` into an arbitrarily large allocation. Skipping ahead loses the middle of a
- * burst, which the viewer is told about, rather than allocating all of it.
- */
 const consoleLogPollMaxBytes = 1024 * 1024;
 
-/** History requested on the first attachment. Reconnects replay from a timestamp. */
 export const dockerFollowInitialTail = 200;
 export const dockerFollowRetryMs = 1_000;
 
@@ -125,8 +119,6 @@ export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUp
         offset = logStat.size;
         if (skipped > 0) {
           decoder = new StringDecoder("utf8");
-          // Numbered in place rather than sent as a side-channel frame, so the gap keeps its
-          // position in the console instead of arriving wherever the viewer happens to be.
           upstream.notice(`[serverSENTINEL] Skipped ${skipped} bytes of logs/latest.log written faster than the console could read them.`);
         }
         upstream.write(decoder.write(chunk));
@@ -155,13 +147,6 @@ export function streamLatestServerLog(server: ManagedServer, upstream: ConsoleUp
   };
 }
 
-/**
- * Follows a container's output into the server's console buffer.
- *
- * The follow ends whenever the container does, which a restart makes routine, so it reattaches
- * instead of leaving the console silent until someone reloads the page. Timestamp overlap
- * recovers output written during the outage, with counted deduplication of retained records.
- */
 export function streamDockerLogs(server: ManagedServer, upstream: ConsoleUpstream) {
   if (!dockerControlConfigured(server) || !dockerAvailable()) {
     logWarn({ ...serverLogFields(server), source: "docker" }, "Docker log stream unavailable");
@@ -211,8 +196,7 @@ export function streamDockerLogs(server: ManagedServer, upstream: ConsoleUpstrea
       resume = new DockerLogResume();
       attachedToContainer = false;
     }
-    // Pin the inspected ID so replacement between inspect and logs cannot reuse an old cursor.
-    // Replacements get all startup output, even when it exceeds the initial history tail.
+    // Pin the container ID: a replacement must not reuse an old cursor.
     const tail = hasAttached ? "all" : dockerFollowInitialTail;
     const since = attachedToContainer ? `&since=${resume.since}` : "";
     let finishStream: (() => void) | undefined;
@@ -237,9 +221,6 @@ export function streamDockerLogs(server: ManagedServer, upstream: ConsoleUpstrea
         hasAttached = true;
         attachedToContainer = true;
         const decoder = new DockerLogDecoder();
-        // No socket pausing here: the buffer is shared, so one viewer falling behind must not stop
-        // the workload's output reaching everyone else. Memory stays bounded by the buffer's own
-        // retention, and a viewer that falls too far behind is told its resume point was trimmed.
         const records = resume.attachment((text) => {
           if (closed) return;
           if (announceReattachOnOutput) {

@@ -104,15 +104,6 @@ type ConsoleCopyKeystroke = {
   altKey: boolean;
 };
 
-/**
- * Whether a keystroke should copy what is selected in the terminal.
- *
- * The terminal draws its own selection, so nothing the browser knows about is selected and its
- * native copy has nothing to act on. The page has to answer the keystroke itself — but only when
- * the terminal is what holds the selection: text selected in the command line, or anywhere else on
- * the page, is the browser's to copy, and a selection of nothing leaves Ctrl+C as the shell key
- * that abandons the command line.
- */
 export function shouldCopyTerminalSelection(event: ConsoleCopyKeystroke, selected: {
   terminal: string;
   input: boolean;
@@ -127,7 +118,6 @@ const minecraftFormatPattern = /[§&]([0-9a-fl-or]|#[0-9a-f]{6})/gi;
 
 export function minecraftFormattingToAnsi(text: string) {
   if (!text.includes("§") && !text.includes("&")) return text;
-  // Copy ordinary text in spans instead of allocating a string for every character of a backlog.
   return text.replace(minecraftFormatPattern, (_token, code: string) => {
     const mapped = minecraftAnsiCodes[code];
     if (mapped) return mapped;
@@ -139,9 +129,7 @@ function isAsciiDigit(code: number) {
   return code >= 48 && code <= 57;
 }
 
-/** Returns the index of the closing `]` if `text` at `start..end` begins with `[HH:MM:SS(.fff)]`, else -1. */
 function timestampEndIndex(text: string, start: number, end: number) {
-  // Minimum `[00:00:00]` is 10 characters.
   if (end - start < 10) return -1;
   if (
     text.charCodeAt(start) !== 91 // '['
@@ -175,20 +163,6 @@ function dimStampedLine(line: string, stampLength: number) {
   return `\x1b[2m${line.slice(0, stampLength)}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`;
 }
 
-/**
- * Turns console lines into what xterm should draw: Minecraft's section codes become ANSI,
- * timestamps and severity levels are styled, and bare line feeds become the carriage-return pair
- * a terminal needs to start the next row at column 0 — all in a single scan over the formatted text.
- *
- * The leading timestamp is dimmed, a WARN line is amber and an ERROR, FATAL or SEVERE line red. Only
- * lines that open with a `[HH:MM:SS]` stamp are touched, the colours are the terminal theme's own (so
- * they follow light and dark), and the foreground is restored at the end of the line so nothing bleeds
- * onward. Colours a plugin printed itself still win, because they come later in the line.
- *
- * This used to buffer partial lines as well, because it was handed raw stream chunks that could
- * stop mid-line. Lines are framed once now, where the panel numbers them, so everything arriving
- * here is already whole.
- */
 export function minecraftLogToTerminalText(text: string) {
   if (!text) return "";
   const formatted = minecraftFormattingToAnsi(text);
@@ -224,7 +198,6 @@ export function minecraftLogToTerminalText(text: string) {
   return parts.length === 1 ? parts[0] : parts.join("");
 }
 
-/** Console lines as a reader would copy or save them: formatting codes removed, one line per row. */
 export function minecraftLogToPlainText(
   lines: readonly { text: string }[] | { readonly length: number; at(index: number): { text: string } | undefined }
 ) {

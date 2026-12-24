@@ -392,8 +392,6 @@ export function useFileEditorSession({
       if (!ownsRequest(owner)) return;
       setSavedEditorText(savedText);
       setFileRevision(result.revision);
-      // Successful writes consume the backend lease; keep newer text, but
-      // require a fresh lease against this revision before editing again.
       setFileEditLease(null);
       setFileEditMode(false);
       setNotice(`Saved ${selectedPath}`);

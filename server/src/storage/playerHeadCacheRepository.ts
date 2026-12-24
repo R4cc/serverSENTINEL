@@ -41,11 +41,6 @@ function entry(row: PlayerHeadCacheRow): PlayerHeadCacheEntry {
 }
 
 export class PlayerHeadCacheRepository {
-  /**
-   * Buffers LRU access timestamp updates in memory so avatar reads do not trigger a synchronous
-   * SQLite write transaction on every image request. Flushed in one batched transaction whenever
-   * the buffer fills or before `enforceLimits` evicts least-recently-used entries.
-   */
   private readonly pendingTouches = new Map<string, number>();
   private getStmt?: Database.Statement<[string], PlayerHeadCacheRow>;
   private touchStmt?: Database.Statement<[number, string]>;

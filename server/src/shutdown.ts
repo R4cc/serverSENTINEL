@@ -5,15 +5,6 @@ type ShutdownLogger = {
 
 const shutdownSignals = ["SIGTERM", "SIGINT"] as const;
 
-/**
- * Container runtimes stop serverSENTINEL with SIGTERM, and Node's default
- * handling terminates the process outright. That skips every registered
- * teardown step: in-flight requests are cut mid-reply, background pollers keep
- * their timers, and the SQLite handle closes without a WAL checkpoint. Draining
- * through `close` first keeps both the HTTP surface and the data root
- * consistent, and the timeout guarantees the container still stops if a
- * teardown step hangs.
- */
 export function registerShutdownHandlers(
   close: () => Promise<void>,
   options: { logger: ShutdownLogger; timeoutMs?: number }

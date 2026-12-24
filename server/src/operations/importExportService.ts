@@ -58,16 +58,12 @@ async function serverIsRunning(server: ManagedServer) {
   try {
     return runtimeRunning(await runtimeForServer(server).serverStatus(server)) === true;
   } catch {
-    // A node that cannot answer cannot prove the server is stopped, so treat it as unsafe to export.
+    // Unknown state counts as running.
     return true;
   }
 }
 
-/**
- * A world copied out from under a running server is a torn snapshot: region files are rewritten in
- * place while chunks are saved, so the archive can contain half-written chunks that roll back or
- * corrupt on restore. Rather than warn, exports require every selected server to be stopped.
- */
+/** Exports need stopped servers: a live world copy can be corrupt. */
 async function assertServersStopped(servers: ManagedServer[]) {
   const states = await mapWithConcurrency(servers, 8, async (server) => ({
     displayName: server.displayName,
@@ -84,7 +80,6 @@ async function availableBytes(path: string) {
     const stats = await statfs(path);
     return Number(stats.bavail) * Number(stats.bsize);
   } catch {
-    // Not every platform and filesystem reports this; the precheck degrades to "unknown".
     return undefined;
   }
 }
@@ -102,9 +97,6 @@ export async function estimateExport(serverIds: string[] | undefined, selection:
         serverIsRunning(server)
       ]);
       inventoryByServer.set(server.id, collected);
-      // A lockfile export leaves out the jars it can name, so counting the whole content directory
-      // would inflate the figure the modal shows and could trip the disk precheck on a selection that
-      // actually fits.
       const omitted = lockfileMode
         ? lockfileOmittedFilenames(services.modPreferencesRepository.list(server.id))
         : new Set<string>();
@@ -131,10 +123,6 @@ export async function estimateExport(serverIds: string[] | undefined, selection:
   ]);
 
   const totalBytes = estimates.reduce((total, estimate) => total + estimate.totalBytes, 0);
-  // Only a stopped server has an inventory worth carrying forward. A running one keeps rewriting its
-  // world, and it can stop without any panel mutation to invalidate the token -- a crash never runs
-  // through `withMutation` -- so the export that follows would archive members with the sizes
-  // measured here and fail the moment one of them streams a different number of bytes.
   const inventoryReusable = estimates.every((estimate) => !estimate.running)
     && servers.every((server) => services.exportCoordinator.mutationVersion(server.id) === mutationVersions.get(server.id));
   const inventoryId = inventoryReusable
@@ -149,11 +137,6 @@ export async function estimateExport(serverIds: string[] | undefined, selection:
   return { servers: estimates, totalBytes, availableBytes: freeBytes, inventoryId };
 }
 
-/**
- * Compression means the artifact is smaller than the raw selection, so this is deliberately
- * pessimistic: it refuses only when even an uncompressed copy plus the configured headroom would not
- * fit. A false pass still fails cleanly on ENOSPC while writing.
- */
 async function assertExportDiskSpace(estimatedBytes: number) {
   const free = await availableBytes(config.exportsDir);
   if (free === undefined) return;
@@ -164,31 +147,16 @@ async function assertExportDiskSpace(estimatedBytes: number) {
   }
 }
 
-/**
- * The import counterpart of the export precheck. An import stages the extracted tree under `tmpDir`
- * and then moves it into `serversDir`, so the archive's own expanded size has to fit alongside the
- * archive that is already on disk. Export refused up front on space; import had no equivalent and
- * would run until ENOSPC, part way through writing a server it had already recorded.
- */
 async function assertImportDiskSpace(archivePath: string) {
   const free = await availableBytes(config.tmpDir);
   if (free === undefined) return;
   const archiveBytes = await stat(archivePath).then((info) => info.size).catch(() => 0);
-  // The expanded tree is at least the archive's size and usually larger; the export headroom is
-  // reused so both sides refuse at the same margin.
   const needed = archiveBytes + config.exportMinFreeBytes;
   if (free < needed) {
     throw new Error(`Not enough free space for this import: about ${Math.ceil(needed / 1024 / 1024)} MiB is needed and ${Math.floor(free / 1024 / 1024)} MiB is available. Free up space and try again.`);
   }
 }
 
-/**
- * The node that owns the server can build the export ZIP itself, which spares the panel from pulling
- * every file across the node protocol only to compress it here. A node that refuses the request --
- * an agent whose export manifest schema predates the panel's, or one configured with a lower size or
- * file limit -- must not fail the export. Nothing has been written when the refusal arrives, so the
- * panel degrades to building the archive from the same files instead of ending the operation.
- */
 export async function streamRemoteExportArchive(input: {
   runtime: Pick<NodeRuntime, "downloadExportArchive">;
   server: ManagedServer;
@@ -209,7 +177,6 @@ export async function streamRemoteExportArchive(input: {
       input.plan.totalBytes + archiveOverhead
     );
   } catch (error) {
-    // A cancelled export is not a refusal; falling back would only rebuild what nobody wants.
     if (input.signal.aborted) throw error;
     input.onRefused(error);
     return undefined;
@@ -217,9 +184,6 @@ export async function streamRemoteExportArchive(input: {
 }
 
 export async function startExportOperation(input: { serverIds?: string[]; selection: ExportSelection; inventoryId?: string }, createdBy: string) {
-  // Explicit ids are durable scope even when preflight later discovers a missing server. This keeps
-  // expensive traversal and deterministic preflight failures in the background operation while an
-  // all-server export snapshots the current ids before it is accepted.
   const serverIds = input.serverIds ?? (await resolveExportServers(undefined)).map((server) => server.id);
   services.exportCoordinator.assertCanStart(serverIds);
   return services.operationService.enqueue<{
@@ -278,8 +242,6 @@ export async function startExportOperation(input: { serverIds?: string[]; select
     try {
       await services.exportArtifactMaintenance.prepareNewExport(serverIds);
       const servers = await resolveExportServers(serverIds);
-      // Re-checked inside the operation: the request may have queued behind other work, and a server
-      // that was stopped when the operator clicked export can be running by the time it runs.
       await assertServersStopped(servers);
       const planningStartedAt = Date.now();
       const plan = await createExportPlan({
@@ -369,8 +331,6 @@ export function startImportOperation(input: { archivePath: string; targetNodeId:
     onError: (error, operation) => {
       logError({ operationId: operation.id, action: "import", status: "failed", ...errorLogFields(error) }, "Import operation failed");
     },
-    // The upload has served its purpose either way, and it is the size of a whole server. Releasing
-    // it here rather than trusting the browser keeps a closed tab from stranding gigabytes on disk.
     onSettled: async () => {
       await rm(input.archivePath, { force: true }).catch((error) => {
         logWarn({ action: "import", errorDetails: detailedErrorMessage(error) }, "Could not remove an uploaded import archive; periodic maintenance will retry");
@@ -395,10 +355,6 @@ export function startImportOperation(input: { archivePath: string; targetNodeId:
   });
 }
 
-/**
- * Removes uploaded archives that no import ever consumed -- a closed tab, a failed validation, or a
- * replaced file selection all leave one behind. Runs on the same tick as export artifact maintenance.
- */
 export async function sweepAbandonedImports(now = Date.now(), maxAgeMs = config.importRetentionMs) {
   let entries;
   try {

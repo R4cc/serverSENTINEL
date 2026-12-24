@@ -98,11 +98,6 @@ import { resumableScheduleWaitOperations, resumeWaitingScheduleExecutions, sched
 
 const resourceStatsPollMs = 5_000;
 const timelineEventPollMs = 10_000;
-/**
- * How far back Player Insights reads. Bounded by what the panel already retains — timeline events
- * and resource samples are both kept for a week — so the module adds no history of its own beyond
- * the per-player geography it stores.
- */
 const playerInsightsHistoryWindow = 7 * 24 * 60 * 60 * 1000;
 const operationRetentionMs = 30 * 24 * 60 * 60 * 1000;
 const operationRetentionMaxRows = 1_000;
@@ -123,10 +118,7 @@ let activeAppReservation: symbol | undefined;
 async function buildAppInstance(reservation: symbol) {
 initializeRuntimeDataRoot(config.paths);
 const app = Fastify({
-  // One hop, not `true`. Trusting the whole X-Forwarded-For chain lets any client choose its own
-  // `request.ip`, and that is what the rate limiter keys on — so login throttling could be defeated
-  // by rotating the header. A single hop matches the documented reverse-proxy deployment and makes
-  // `request.ip` the address the proxy itself observed, which the client cannot forge.
+  // Trust one hop only: a longer chain lets clients spoof request.ip and dodge login throttling.
   trustProxy: config.trustProxy ? (_address, hop) => hop < 1 : false,
   logger: {
     level: config.logLevel,
@@ -236,8 +228,6 @@ services.exportArtifactMaintenance = new ExportArtifactMaintenance(
   operationRetentionMs,
   operationRetentionMaxRows
 );
-// With the schedules module switched off nothing will resume these, so they are left out of the
-// resumable set and failed with the rest of the incomplete work rather than staying "running".
 const resumableScheduleWaits = services.moduleRegistry.isEnabled("schedules")
   ? resumableScheduleWaitOperations(services.operationsRepository.listActiveByType("schedule.run"))
   : [];
@@ -307,9 +297,6 @@ await app.register(rateLimit, globalRateLimit);
 await app.register(multipart, { limits: { files: 1, fields: 4 } });
 await app.register(websocket, {
   options: {
-    // Console backlogs and bursts are highly repetitive JSON and shrink ~85% under deflate.
-    // Remote node agents disable permessage-deflate on connect, so binary file transfers over
-    // /api/nodes/connect remain uncompressed. Disabling context takeover bounds per-socket memory.
     perMessageDeflate: {
       threshold: 1024,
       zlibDeflateOptions: { level: 3, memLevel: 4 },
@@ -338,12 +325,9 @@ app.addHook("onRequest", async (request) => {
   }
 });
 
-// Must stay `onRequest`: later hooks run after the body of an anonymous request has been parsed.
+// Must stay `onRequest`: later hooks run after an anonymous request's body has been parsed.
 app.addHook("onRequest", async (request) => {
   const route = requestRoute(request);
-  // Websocket routes are gated too. Scoping this to `/api/` left `/ws/console` outside it, and the
-  // demo account holds every permission, so demo mode streamed a real server's live console while
-  // `/api/app` was busy hiding that the server existed at all.
   const isApiRequest = route.startsWith("/api/");
   if (!isApiRequest && !route.startsWith("/ws/")) return;
   if (route.startsWith("/api/auth/") || route === "/api/nodes/connect") return;
@@ -360,8 +344,6 @@ app.addHook("preValidation", async (request) => {
   else if (typeof request.body !== "object" || Array.isArray(request.body)) badRequest("The request body must be a JSON object", { code: "VALIDATION_ERROR" });
 });
 
-// WebSocket endpoints intentionally do not use the JSON API error envelope:
-// /api/nodes/connect is the node-agent handshake, and /ws/console streams terminal frames.
 registerAuthRoutes(app, {
   authRateLimit,
   destructiveRateLimit,
@@ -419,13 +401,6 @@ registerOperationsRoutes(app, {
       }
       return services.operationsRepository.find(operation.id);
     }
-    /**
-     * Everything else has no way to stop the work it names. Flipping the row to `cancelled` was
-     * worse than doing nothing: `listActive` only counts `queued`/`running`, so leaving that set
-     * released the guards serialising the operation — a second extraction could start into the same
-     * directory while the first was still writing — and every later progress write was rejected by
-     * `WHERE status IN ('queued','running')`, freezing the record while the work ran to completion.
-     */
     throwHttp(409, "This operation cannot be cancelled once it has started", { code: "OPERATION_NOT_CANCELLABLE" });
   },
   operations: services.operationsRepository
@@ -460,11 +435,6 @@ await services.moduleRegistry.registerRoutes(app, "schedules", (scope) => regist
 
 await services.moduleRegistry.registerRoutes(app, "managedContent", registerModRoutes);
 
-/**
- * Settings first, then the environment. An installation configured through a compose file keeps
- * working untouched, and an operator who enters credentials in Settings overrides it without
- * having to edit the deployment.
- */
 function maxmindCredentials() {
   const settings = services.settingsRepository.get();
   const accountId = settings.maxmindAccountId ?? config.maxmindAccountId;
@@ -473,10 +443,6 @@ function maxmindCredentials() {
 }
 
 async function playerInsightsSnapshot(options: { serverId?: string; windowMs?: number } = {}) {
-  // Scoped to one server when the workspace asks for it, which is how the page is reached: the
-  // reference location, the roster, and the quiet hours all belong to the server being looked at.
-  // Resolve the requested server through the shared lookup so a stale id gets the same 404 as the
-  // rest of the API instead of a plausible-looking empty workspace.
   const servers = options.serverId ? [await getServer(options.serverId)] : await listManagedServers();
   const geoDatabase = services.playerGeoDatabase;
   const historyWindowMs = options.windowMs ?? playerInsightsHistoryWindow;
@@ -511,8 +477,6 @@ await services.moduleRegistry.registerRoutes(app, "playerInsights", (scope) => r
   requireRequestPermission,
   insights: playerInsightsSnapshot,
   setServerLocation: async (serverId, address) => {
-    // Confirms the server exists before writing configuration for it, so a stale id cannot leave an
-    // orphaned entry behind, and so the caller gets the same 404 the rest of the API gives.
     await getServer(serverId);
     if (!address) return services.playerInsightsServerLocations.set(serverId, {});
     const resolved = await resolveServerLocation(services.playerGeoDatabase?.cityReader, address);
@@ -527,14 +491,10 @@ await services.moduleRegistry.registerRoutes(app, "playerInsights", (scope) => r
     const geoDatabase = services.playerGeoDatabase;
     if (!geoDatabase) throwHttp(503, "The Player insights module is not running.", { code: "MODULE_UNAVAILABLE" });
     await geoDatabase.refresh({ force: true });
-    // A newly downloaded database can place addresses the previous one could not, so every
-    // configured server address is measured against it again rather than staying unresolved.
     const servers = await listManagedServers();
     for (const entry of services.playerInsightsServerLocations.list(servers.map((server) => server.id))) {
       if (!entry.address) continue;
       const resolved = await resolveServerLocation(geoDatabase.cityReader, entry.address);
-      // A location edit, clear, or module stop can land while DNS is in flight. Only publish this
-      // result if both the runtime and the address it was resolving are still current.
       if (services.playerGeoDatabase !== geoDatabase) break;
       services.playerInsightsServerLocations.setIfAddress(entry.serverId, entry.address, {
         address: entry.address,
@@ -548,8 +508,6 @@ await services.moduleRegistry.registerRoutes(app, "playerInsights", (scope) => r
   logInfo
 }));
 
-// Load the local runtime adapter and archive/Docker handlers only in all-in-one mode so
-// panel-only frontend containers keep those modules out of V8 heap.
 const localRuntime = config.runtimeMode === "all-in-one"
   ? await (async () => {
       const [{ LocalNodeRuntime }, adapter] = await Promise.all([
@@ -641,7 +599,6 @@ services.runtimeStateCoordinator = new RuntimeStateCoordinator({
   exitConfirmationMs: 5_000,
   readServers: listRuntimeServers,
   isServerActive: (serverId) => services.serversRepository.exists(serverId),
-  // Lifecycle needs only Docker state. Public status also probes logs and console command input.
   serverStatus: async (server) => localRuntime && server.nodeId === localNodeId
     ? { docker: await dockerStatus(server) }
     : runtimeForServer(server).serverStatus(server),
@@ -676,8 +633,6 @@ services.runtimeStateCoordinator = new RuntimeStateCoordinator({
     successTask: "Server stopped"
   }, () => stopServerWithIntent(server)),
   setLifecycle: (serverId, patch) => {
-    // Indexed lookup rather than a full list scan: this runs on the five-second reconcile poll, and
-    // `list()` loads every server's ports, schedules, and retained runs to reach one row.
     const server = services.serversRepository.findForRuntime(serverId);
     if (!server) return;
     setRuntimeLifecycle(server, patch);
@@ -764,10 +719,6 @@ services.moduleRegistry.registerRuntime("playerInsights", createPlayerInsightsMo
       geoDatabase,
       pingCollector,
       collector: new PlayerGeoCollector({
-        // Registered after the timeline collector above precisely because geography and connection
-        // matching share the console text the panel already fetched. A missing collector is a wiring
-        // mistake, and failing the module's start is how the registry reports one — quietly
-        // collecting nothing would not.
         observeLogs: (observer) => {
           const collector = services.timelineEventCollector;
           if (!collector) throw new Error("Player Insights needs the timeline event collector to read console output");
@@ -797,8 +748,6 @@ services.moduleRegistry.registerRuntime("playerInsights", createPlayerInsightsMo
 app.addHook("onClose", async () => {
   services.remoteObservationCoordinator?.stop();
   services.runtimeStateCoordinator?.stop();
-  // The mod update coordinator belongs to the managed-content module and is stopped by the
-  // registry's own shutdown hook below, along with every other module runtime.
   services.resourceStatsCollector?.stop();
   services.timelineEventCollector?.stop();
   services.playerSnapshotCoordinator?.stop();

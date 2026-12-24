@@ -100,8 +100,6 @@ describe("managed content request counts", () => {
     expect(listMods.mock.calls.every(([, options]) => options.forceRefresh !== true)).toBe(true);
   });
 
-  // Another project's JAR at the target filename was taken for an already-installed copy of the
-  // update, and the mod being updated was deleted as its "duplicate".
   it("refuses an update whose target filename belongs to a different installed file", async () => {
     const removeMod = vi.fn();
     listMods.mockResolvedValue({ mods: [{ ...mods[0], sha1: "aaa" }, { ...mods[1], sha1: "bbb" }] });

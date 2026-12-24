@@ -1,13 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config.js";
 
-/**
- * A daemon restart - `apt upgrade docker-ce` being the case that started this - stops every running
- * container unless live-restore is on. serverSENTINEL cannot write the host's daemon configuration,
- * so the most it can do is read the flag and say so instead of letting the next upgrade be the way
- * an operator finds out.
- */
-
 const dockerAvailableMock = vi.fn(() => true);
 const dockerRequestMock = vi.fn();
 

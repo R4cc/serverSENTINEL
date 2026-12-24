@@ -18,7 +18,6 @@ export type FileDownloadResult = {
 
 export type ExportArchiveDownloadResult = {
   filename: string;
-  /** Streaming ZIPs do not know their compressed size until their final protocol frame. */
   size?: number;
   stream: Readable;
 };
@@ -37,7 +36,6 @@ export type NodeRuntime = {
   serverStatus(server: ManagedServer): Promise<unknown>;
   lifecycle(server: ManagedServer, action: RuntimeAction): Promise<unknown>;
   sendConsoleCommand(server: ManagedServer, command: unknown): Promise<unknown>;
-  /** Attaches this server's output to its console buffer and resolves with the detach. */
   streamConsole(server: ManagedServer, upstream: ConsoleUpstream): Promise<() => void>;
   serverLogs(server: ManagedServer, lineLimit?: number): Promise<unknown>;
   readPlayerObservation(server: ManagedServer): Promise<PlayerObservation>;

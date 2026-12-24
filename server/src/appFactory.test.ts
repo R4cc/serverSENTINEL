@@ -36,12 +36,6 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-/**
- * How many readers the timeline collector is handing its console output to.
- *
- * Reaches past the public surface on purpose: the point being asserted is that Player Insights adds
- * a subscriber rather than a second poll, and the count is the only observable difference.
- */
 function observedLogSubscribers(collector: unknown) {
   return (collector as { logObservers?: Set<unknown> } | undefined)?.logObservers?.size ?? 0;
 }
@@ -147,7 +141,6 @@ describe("Fastify application factory", () => {
     vi.spyOn(services.playerSnapshotCoordinator!, "freshOnlineCount").mockResolvedValue(2);
     await mkdir(server.serverDir, { recursive: true });
     await writeFile(join(server.serverDir, "archive.zip"), "mock archive");
-    // Local archive validation only checks that this path exists; the mocked runtime owns the plan.
     runtime.resolveExistingPath = async (record, path) => path === "archive.zip" ? join((record as ManagedServer).serverDir, path) : path;
     await mkdir(archiveServer.serverDir, { recursive: true });
     await writeFile(join(archiveServer.serverDir, "archive.zip"), "mock archive");
@@ -379,8 +372,6 @@ describe("Fastify application factory", () => {
         expect(operation.json().status, operation.body).toBe("succeeded");
       });
 
-      // The modal links the artifact with a plain anchor so the browser streams a multi-gigabyte
-      // archive itself, and a navigation cannot carry `x-requested-with`.
       const download = await app.inject({
         method: "GET",
         url: `/api/exports/${operationId}/download`,
@@ -408,11 +399,9 @@ describe("Fastify application factory", () => {
       });
       expect(deletedDownload.statusCode).toBe(404);
 
-      // The exemption is for this artifact alone; the rest of the API still requires the header.
       const operations = await app.inject({ method: "GET", url: "/api/operations", headers: { cookie } });
       expect(operations.statusCode).toBe(400);
 
-      // And it is not an open door: the artifact still needs an authenticated session.
       const anonymous = await app.inject({ method: "GET", url: `/api/exports/${operationId}/download` });
       expect(anonymous.statusCode).toBe(401);
     } finally {
@@ -483,7 +472,6 @@ describe("Fastify application factory", () => {
       expect((await app.inject({
         method: "POST", url: `${base}/files/download/intent`, headers: { cookie }, payload: { paths: ["/world"] }
       })).statusCode).toBe(400);
-      // A prepared archive is not a bearer credential: revocation applies to its entries too.
       const user = services.usersRepository.list()[0];
       services.usersRepository.create({ ...user, id: "backup-admin", username: "backup-admin" });
       services.usersRepository.updateById(user.id, (current) => ({ ...current, rolePreset: "custom", permissions: [] }));
@@ -523,8 +511,6 @@ describe("Fastify application factory", () => {
       expect(login.statusCode, login.body).toBe(200);
       const cookie = sessionCookieFrom(login);
 
-      // A missing server is a deterministic preflight failure. The create route must still return
-      // the operation immediately; real exports may spend much longer traversing a large world.
       const started = await app.inject({
         method: "POST",
         url: "/api/exports",
@@ -737,7 +723,6 @@ describe("Fastify application factory", () => {
     const browserModIconRequest = await app.inject({ method: "GET", url: "/api/servers/server-1/mods/icon?filename=a.jar&v=1" });
     expect(browserModIconRequest.body).not.toContain("CSRF protection");
 
-    // Only the icon route itself is exempt, not any GET whose URL mentions it.
     const smuggledExemption = await app.inject({ method: "GET", url: "/api/app?next=/mods/icon" });
     expect(smuggledExemption.statusCode, smuggledExemption.body).toBe(400);
     expect(smuggledExemption.body).toContain("CSRF protection");
@@ -918,7 +903,6 @@ describe("Fastify application factory", () => {
       });
       expect(adminDownload.statusCode, adminDownload.body).toBe(200);
       expect(adminDownload.rawPayload.subarray(0, 2).toString("latin1")).toBe("PK");
-      // Instance settings never enter the artifact, so no credential can reach it in any category.
       expect(adminDownload.rawPayload.toString("latin1")).not.toContain("must-not-be-exported");
       expect(adminDownload.rawPayload.toString("latin1")).not.toContain("player_heads_enabled");
 
@@ -981,8 +965,6 @@ describe("Fastify application factory", () => {
       expect(registered.statusCode, registered.body).toBe(200);
       const adminCookie = sessionCookieFrom(registered);
 
-      // console.view expands to itself only, so this account is authenticated
-      // but holds none of the server permissions the catalogs gate on.
       const created = await app.inject({
         method: "POST",
         url: "/api/users",
@@ -1296,8 +1278,6 @@ describe("Fastify application factory", () => {
         { id: "playerInsights", enabled: true, accessible: true }
       ]);
 
-      // An account without schedules.view sees the module as present but out of reach, which is
-      // what keeps the browser from fetching its code for them.
       const viewerCreated = await app.inject({
         method: "POST",
         url: "/api/users",
@@ -1319,7 +1299,6 @@ describe("Fastify application factory", () => {
         { id: "playerInsights", enabled: true, accessible: false }
       ]);
 
-      // Reading the catalog is a settings-level right; changing it is not.
       expect((await app.inject({ method: "GET", url: "/api/modules", headers: { ...csrf, cookie: viewerCookie } })).statusCode).toBe(200);
       const refusedToggle = await app.inject({
         method: "PUT",
@@ -1346,7 +1325,6 @@ describe("Fastify application factory", () => {
       expect(refused.statusCode, refused.body).toBe(403);
       expect(refused.json().error.code).toBe("MODULE_DISABLED");
 
-      // Modules are independent: switching one off leaves the other one's endpoints answering.
       const otherModule = await app.inject({ method: "GET", url: modsUrl, headers: { ...csrf, cookie: adminCookie } });
       expect(otherModule.json().error?.code).not.toBe("MODULE_DISABLED");
 
@@ -1412,8 +1390,6 @@ describe("Fastify application factory", () => {
       expect(registered.statusCode, registered.body).toBe(200);
       const cookie = sessionCookieFrom(registered);
 
-      // The twelve-hour update check is the module's background work, and it only exists while the
-      // module does: nothing builds it at boot when the module is off.
       expect(services.modUpdatePlanCoordinator).toBeDefined();
 
       const disabled = await app.inject({
@@ -1436,7 +1412,6 @@ describe("Fastify application factory", () => {
         expect(response.json().error.code).toBe("MODULE_DISABLED");
       }
 
-      // Installing is refused by the same guard, before any handler could touch the filesystem.
       const install = await app.inject({
         method: "POST",
         url: "/api/modrinth/install",
@@ -1466,7 +1441,6 @@ describe("Fastify application factory", () => {
       const reachable = await app.inject({ method: "GET", url: `/api/servers/${serverId}/mods`, headers: { ...csrf, cookie } });
       expect(reachable.json().error?.code).not.toBe("MODULE_DISABLED");
 
-      // Switching the module off is not an uninstall: what a server has on disk is left alone.
       expect(await readFile(installedJar, "utf8")).toBe("installed content");
     } finally {
       await app.close();
@@ -1504,22 +1478,16 @@ describe("Fastify application factory", () => {
       expect(registered.statusCode, registered.body).toBe(200);
       const cookie = sessionCookieFrom(registered);
 
-      // The database and the collector are the module's whole exposure to a player's address, and
-      // they exist only while the module does.
       expect(services.playerGeoDatabase).toBeDefined();
       expect(services.playerGeoCollector).toBeDefined();
-      // The collector reads the console output the timeline collector already fetched rather than
-      // asking a node for it again, so switching the module on adds exactly one subscriber.
       expect(observedLogSubscribers(services.timelineEventCollector)).toBe(1);
 
       const insights = await app.inject({ method: "GET", url: insightsUrl, headers: { ...csrf, cookie } });
       expect(insights.statusCode, insights.body).toBe(200);
       expect(insights.json().attribution).toContain("MaxMind");
-      // Nothing was configured, so the panel says it has no database rather than pretending to.
       expect(insights.json().geoDatabase).toMatchObject({ available: false, configured: false });
       expect(insights.json().summary).toMatchObject({ countries: 0, knownPlayers: 0 });
 
-      // Something the module derived earlier, which must survive being switched off.
       services.storageDatabase.connection.prepare("INSERT INTO nodes (id, name, type, status, is_internal, created_at, updated_at) VALUES ('node-1', 'Node', 'remote', 'online', 0, '2026-01-01', '2026-01-01')").run();
       services.storageDatabase.connection.prepare(`
         INSERT INTO servers (id, node_id, display_name, server_dir, runtime_profile_json, created_at, updated_at)
@@ -1583,7 +1551,6 @@ describe("Fastify application factory", () => {
       expect(withoutPermission.statusCode, withoutPermission.body).toBe(200);
       const viewerLogin = await app.inject({ method: "POST", url: "/api/auth/login", headers: csrf, payload: { username: "console-only", password: "password123" } });
       const viewerCookie = sessionCookieFrom(viewerLogin);
-      // Backend authorization stays the authority: the browser's gating is a saving, not the fence.
       const refusedForViewer = await app.inject({ method: "GET", url: insightsUrl, headers: { ...csrf, cookie: viewerCookie } });
       expect(refusedForViewer.statusCode, refusedForViewer.body).toBe(403);
 
@@ -1596,8 +1563,6 @@ describe("Fastify application factory", () => {
       expect(disabled.statusCode, disabled.body).toBe(200);
       expect(services.playerGeoDatabase).toBeUndefined();
       expect(services.playerGeoCollector).toBeUndefined();
-      // The subscription goes with it, so the panel keeps reading logs for the timeline and nothing
-      // looks at a login line.
       expect(observedLogSubscribers(services.timelineEventCollector)).toBe(0);
 
       for (const request of [
@@ -1625,7 +1590,6 @@ describe("Fastify application factory", () => {
       });
       expect(reEnabled.statusCode, reEnabled.body).toBe(200);
       expect(restarted.playerGeoCollector).toBeDefined();
-      // Disabling was not deleting: the module resumes from what it already knew.
       expect(restarted.playerGeoRepository.stats().entries).toBe(1);
     } finally {
       await app.close();
@@ -1661,8 +1625,6 @@ describe("Fastify application factory", () => {
       expect(register.statusCode, register.body).toBe(200);
       const cookie = sessionCookieFrom(register);
 
-      // Each user carries the full permission list, so a handful of them puts the reply
-      // comfortably past the compression threshold without depending on a built frontend.
       for (const username of ["operator", "maintainer", "viewer"]) {
         const created = await app.inject({
           method: "POST",
@@ -1702,9 +1664,6 @@ describe("Fastify application factory", () => {
         expect(operation.json().status, operation.body).toBe("succeeded");
       });
 
-      // Only the route-level opt-out keeps the artifact's Content-Length -- and with it the size the
-      // browser's download UI reports for a file that can reach many gigabytes. Re-compressing an
-      // already-deflated ZIP would cost CPU for nothing and drop that header.
       const download = await app.inject({
         method: "GET",
         url: `/api/exports/${operationId}/download`,

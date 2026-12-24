@@ -23,14 +23,9 @@ export function loadMinecraftTerminal() {
 }
 
 function reportCopyFailure() {
-  // Same wording and lifetime as the shell's other clipboard failures.
   toast.error("Could not copy to clipboard", { id: "console-copy-failed", duration: 7000, closeButton: true, dismissible: true });
 }
 
-/**
- * Isolated header subscriber: only this small bar tracks the live line count so incoming console
- * bursts never re-render the rest of the console page or the command prompt.
- */
 const ConsoleOutputHeader = memo(function ConsoleOutputHeader({
   logStore,
   serverName
@@ -84,15 +79,6 @@ const ConsoleOutputHeader = memo(function ConsoleOutputHeader({
   );
 });
 
-/**
- * The console page: an output surface with a command line under it. The terminal stays behind a
- * skeleton until the log snapshot for this server has landed, so switching servers never shows
- * stale output.
- *
- * It stays mounted while the rest of the server workspace is browsed and hides itself when
- * another page is showing, because rebuilding the terminal costs a full re-parse of the
- * scrollback before it can paint anything.
- */
 export const ServerConsoleTab = memo(function ServerConsoleTab({
   active,
   serverName,
@@ -127,23 +113,14 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
   useEffect(() => {
     let disposed = false;
     const ready = () => { if (!disposed) setTerminalCodeReady(true); };
-    // Resolve lazyPage before rendering it to avoid React's Suspense reveal delay. Snapshot
-    // delivery proceeds independently. A failed preload falls through to the normal lazy retry.
     void loadMinecraftTerminal().then(ready, ready);
     return () => { disposed = true; };
   }, []);
 
-  /**
-   * Answers Ctrl+C for the whole console, in the capture phase so it settles before the command
-   * line's own Ctrl+C — which abandons the line — ever sees the keystroke. Handling it here is also
-   * what makes the shortcut work while the terminal itself holds focus, where the command line's
-   * handler never runs at all.
-   */
   const handleCopyShortcut = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     const selection = selectionRef.current;
     const target = event.target as Partial<HTMLInputElement> | null;
-    // Linux xterm mirrors output selections into its hidden textarea for middle-click paste.
-    // That mirror still belongs to the terminal, not to a separate editable field or document.
+    // On Linux, xterm mirrors the selection into its hidden textarea.
     const terminalTarget = target instanceof Element && Boolean(target.closest(".minecraftTerminal"));
     const copyable = shouldCopyTerminalSelection(event, {
       terminal: selection?.text ?? "",
@@ -155,8 +132,6 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
     event.preventDefault();
     event.stopPropagation();
     void copyToClipboard(selection.text).then((copied) => {
-      // Letting go of the selection is the only acknowledgement the console can give, and it leaves
-      // the next Ctrl+C free to be the shell key again.
       if (copied) selection.clear();
       else reportCopyFailure();
     });
@@ -165,7 +140,6 @@ export const ServerConsoleTab = memo(function ServerConsoleTab({
   return (
     <section className="tabPage layoutWide consoleTabPage" hidden={!active}>
       <Surface className="consolePanel">
-        {/* The page is already titled Console, so this row carries what can be done with the output. */}
         <ConsoleOutputHeader logStore={logStore} serverName={serverName} />
         <div className="terminal">
           <div

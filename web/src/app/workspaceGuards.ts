@@ -4,11 +4,6 @@ import type { ServerStripAlert, ServerStripHealth } from "../components/ActiveSe
 
 export const stoppedServerMutationMessage = "Stop the server before changing mods, plugins, or server properties.";
 
-/**
- * The alert and health line shown in the active server strip. An alert (node
- * unavailable) takes precedence — when one is showing, the health line is
- * suppressed so the strip never reports two conflicting states at once.
- */
 export function resolveServerStripStatus(input: {
   activeNodeRuntimeBlocked: boolean;
   activeNodeStatus: string;
@@ -61,10 +56,6 @@ export function resolveServerStripStatus(input: {
   return { alert, health };
 }
 
-/**
- * Why the runtime controls are unavailable, and whether the server is settled
- * enough for config that only applies to a stopped container to be edited.
- */
 export function resolveRuntimeGuards(input: {
   authOperationalLock: boolean;
   canBasic: boolean;
@@ -124,7 +115,6 @@ export function resolveRuntimeGuards(input: {
   return { runtimeControlsDisabledReason, serverRequiresStoppedForMutableConfig };
 }
 
-/** Whether the properties form and its danger zone accept edits, and why not. */
 export function resolveServerSettingsGuards(input: {
   isProvisioning: boolean;
   dockerOperationalLock: boolean;

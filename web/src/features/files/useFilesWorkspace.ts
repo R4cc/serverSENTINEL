@@ -215,7 +215,6 @@ export function useFilesWorkspace({
     return nextPath;
   }
 
-  // Empty with nothing selected: the page shows the folder's item count in that place instead.
   const selectionSummary = selectedEntries.length === 0
     ? ""
     : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize)}` : ""}`;
@@ -249,8 +248,6 @@ export function useFilesWorkspace({
       : serverMutationLocked
         ? serverMutationBlockedReason
       : serverRequiresStoppedForMutableConfig && selectedTouchesServerSettings
-        // Names the file rather than the general rule about mods, plugins and properties: in a file
-        // menu, server.properties is the one thing that is locked.
         ? "Stop the server to change server.properties."
       : fileOperationBusy
         ? "A file operation is already running."
@@ -297,11 +294,6 @@ export function useFilesWorkspace({
     return () => controller.abort();
   }, [selectedEntry, fileScope, demoFiles]);
 
-  /**
-   * Carries the selection across a reload, dropping whatever no longer exists. Surviving paths are
-   * matched through a set, so a folder with thousands of selected rows does not cost a scan of the
-   * whole listing per selected path.
-   */
   function applyPostLoadSelection(nextEntries: FileEntry[], preserveSelection: boolean) {
     if (!preserveSelection) {
       setSelectedFilePaths([]);
@@ -696,8 +688,6 @@ export function useFilesWorkspace({
   }
 
   function downloadUrl(url: string, filename: string) {
-    // The same-origin attachment route authenticates the session cookie. Let the browser
-    // stream to disk and own progress/cancellation instead of buffering the response in JS.
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = filename;
@@ -807,7 +797,6 @@ export function useFilesWorkspace({
   async function startZipExtraction(destinationPath: string) {
     if (!activeServer || !selectedZipEntry || !canExtractSelectedZip) return;
     const archiveEntry = selectedZipEntry;
-    // Extraction always replaces files with the same name, so say so before anything is overwritten.
     const confirmed = await requestConfirmation({
       title: `Extract ${archiveEntry.name}?`,
       description: `Contents will be extracted to ${destinationPath || "/"}.`,
