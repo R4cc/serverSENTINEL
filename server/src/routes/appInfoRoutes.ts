@@ -13,7 +13,7 @@ import { publicNodes, readNodes } from "../nodes/nodeService.js";
 import { listScheduleServers } from "../servers/store.js";
 
 import { playerHeadProvider } from "../playerHeadService.js";
-import { modrinthApiKey } from "../mods/modService.js";
+import { modrinthApiKey } from "../modrinth/modrinthClient.js";
 import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
 import { requireStrictBoolean } from "../http/validation.js";
 import { runtimeForServer } from "../appServices.js";

@@ -3,7 +3,8 @@ import { runtimeForServer } from "../appServices.js";
 import { fetchProjects, fetchVersions, latestCompatibleVersionFor, minecraftVersionsInclude, normalizeReleaseChannel } from "../modrinth/compatibility.js";
 import { managedContentRuntime } from "../servers/versions.js";
 import { modrinthIconProxyUrl } from "./icons.js";
-import { installModWithRemoteVersionFallback, listModsWithPanelMetadata, updateModrinthMod } from "./modService.js";
+import { listModsWithPanelMetadata } from "./installedMods.js";
+import { installModWithRemoteVersionFallback, updateModrinthMod } from "./modInstall.js";
 import { modsFromListResult, remoteModMetadata } from "../installedModMetadata.js";
 import { errorMessage, planVersionSwitchContent, versionSwitchBaseEntry, versionSwitchChannel, type VersionSwitchInstalledContent } from "./versionSwitchContent.js";
 import type { ManagedServer, ReleaseChannel } from "../types.js";
@@ -43,13 +44,14 @@ export async function planInstalledContent(server: ManagedServer, minecraftVersi
     }));
     return { content, channels };
   }
-  const filter = { loaders: naming.loaders, runtimeName: naming.definition.displayName, contentKind: naming.singular, minecraftVersion };
+  const target = { loaders: naming.loaders, minecraftVersion };
   const content = await planVersionSwitchContent(installed, {
-    ...filter,
+    ...target,
+    runtimeName: naming.displayName,
     versionMatches: minecraftVersionsInclude,
     iconUrl: modrinthIconProxyUrl
   }, {
-    latestForTarget: (projectId, channel) => latestCompatibleVersionFor(projectId, { ...filter, channel }),
+    latestForTarget: (projectId, channel) => latestCompatibleVersionFor(projectId, { ...target, channel }),
     versions: (versionIds) => fetchVersions(versionIds),
     projects: (projectIds) => fetchProjects(projectIds)
   });

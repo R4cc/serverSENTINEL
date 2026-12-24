@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modrinthSearchPageInfo } from "./pagination.js";
+import { modrinthSearchPageInfo } from "./catalog.js";
 
 describe("modrinthSearchPageInfo", () => {
   it("advances by upstream rows consumed even when fewer rows survive local filtering", () => {

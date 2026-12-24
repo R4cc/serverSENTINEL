@@ -40,7 +40,7 @@ describe("Modrinth metadata caches", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("loads installed version metadata in one bulk request and supports cache-only reads", async () => {
+  it("loads installed version metadata in one bulk request and rereads it from the cache", async () => {
     const dependencyVersions = [
       { ...version, id: "v1", project_id: "project-a" },
       { ...version, id: "v2", project_id: "project-b" }
@@ -48,12 +48,10 @@ describe("Modrinth metadata caches", () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify(dependencyVersions), { status: 200 }) as never);
 
     const first = await fetchVersions(["v1", "v2", "v1"]);
-    const second = await fetchVersions(["v1", "v2"], { cacheOnly: true });
-    const missing = await fetchVersions(["not-cached"], { cacheOnly: true });
+    const second = await fetchVersions(["v1", "v2"]);
 
     expect(first.get("v1")?.project_id).toBe("project-a");
     expect(second.get("v2")?.project_id).toBe("project-b");
-    expect(missing.size).toBe(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/v2/versions?ids=");
   });

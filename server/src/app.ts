@@ -26,7 +26,7 @@ import { appBuildId, appUserAgentFor, appVersion } from "./buildInfo.js";
 import { initializeOnboarding } from "./onboarding.js";
 import { dockerReachable } from "./docker/dockerClient.js";
 import { dockerLiveRestoreEnabled, dockerLiveRestoreGuidance } from "./docker/dockerDaemon.js";
-import { configureModrinthApiKeyProvider } from "./modrinth/modrinthClient.js";
+import { configureModrinthApiKeyProvider, modrinthApiKey } from "./modrinth/modrinthClient.js";
 import { ModUpdatePlanCoordinator } from "./modrinth/updatePlanCoordinator.js";
 import { registerShutdownHandlers } from "./shutdown.js";
 import { nodeProtocolControlMessageMaxBytes } from "./nodes/protocol.js";
@@ -43,7 +43,10 @@ import { registerImportExportRoutes } from "./routes/importExportRoutes.js";
 import { sweepAbandonedImports } from "./operations/importExportService.js";
 import { registerServerRoutes } from "./routes/serverRoutes.js";
 import { registerFileRoutes } from "./routes/fileRoutes.js";
-import { buildModUpdatePlan, localInstallMod, localListMods, localModIcon, localRemoveMod, localToggleMod, localUploadMod, modrinthApiKey } from "./mods/modService.js";
+import { localModIcon } from "./mods/icons.js";
+import { buildModUpdatePlan, localListMods } from "./mods/installedMods.js";
+import { localRemoveMod, localToggleMod, localUploadMod } from "./mods/localMods.js";
+import { localInstallMod } from "./mods/modInstall.js";
 import { registerOperationsRoutes } from "./routes/operationsRoutes.js";
 import { registerScheduleRoutes } from "./routes/scheduleRoutes.js";
 import { registerModuleRoutes } from "./routes/moduleRoutes.js";
@@ -272,7 +275,7 @@ const prunedLeases = services.fileEditLeasesRepository.pruneExpired();
 if (prunedLeases > 0) {
   logInfo({ leaseCount: prunedLeases }, "Pruned expired file edit leases");
 }
-configureModrinthApiKeyProvider(modrinthApiKey);
+configureModrinthApiKeyProvider(async () => services.settingsRepository.get().modrinthApiKey || process.env.MODRINTH_API_KEY || "");
 await app.register(helmet, {
   contentSecurityPolicy: {
     useDefaults: false,

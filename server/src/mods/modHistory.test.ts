@@ -10,7 +10,7 @@ import { ModPreferencesRepository } from "../storage/modPreferencesRepository.js
 import type { ManagedServer, ModPreference } from "../types.js";
 import type { NodeRuntime, RuntimeUploadSource } from "../nodes/types.js";
 import { modHistoryRepository, modRevertConflict, modRevertPermission, publicModHistoryEntry, readModHistorySnapshot, revertModHistoryEntry } from "./modHistory.js";
-import { withRecordedModMutation } from "./modService.js";
+import { withRecordedModMutation } from "./modMutations.js";
 
 vi.mock("../appServices.js", () => ({ services: {}, runtimeForServer: vi.fn() }));
 

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeForServer, services } from "../appServices.js";
 import { fetchProjects, fetchVersions, latestCompatibleVersionFor } from "../modrinth/compatibility.js";
-import { installModWithRemoteVersionFallback, listModsWithPanelMetadata, updateModrinthMod } from "../mods/modService.js";
+import { listModsWithPanelMetadata } from "../mods/installedMods.js";
+import { installModWithRemoteVersionFallback, updateModrinthMod } from "../mods/modInstall.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer, ModrinthVersion, StoredUser } from "../types.js";
 import { applyServerSettingsUpdate } from "./serverSettingsUpdate.js";
@@ -12,11 +13,9 @@ vi.mock("../appServices.js", () => ({ services: {}, runtimeForServer: vi.fn() })
 vi.mock("./provisioning.js", () => ({ serverJarProvider: { resolveServerJar: vi.fn() } }));
 vi.mock("./lifecycle.js", () => ({ recordOperation: vi.fn((_input: unknown, action: (operation: unknown) => unknown) => action({})) }));
 vi.mock("./serverSettingsUpdate.js", () => ({ applyServerSettingsUpdate: vi.fn() }));
-vi.mock("../mods/modService.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../mods/modService.js")>(),
-  listModsWithPanelMetadata: vi.fn(),
-  updateModrinthMod: vi.fn(),
-  installModWithRemoteVersionFallback: vi.fn(),
+vi.mock("../mods/installedMods.js", () => ({ listModsWithPanelMetadata: vi.fn() }));
+vi.mock("../mods/modInstall.js", () => ({ updateModrinthMod: vi.fn(), installModWithRemoteVersionFallback: vi.fn() }));
+vi.mock("../mods/modMutations.js", () => ({
   withRecordedModMutation: vi.fn((_server: unknown, _user: unknown, action: () => unknown) => action())
 }));
 vi.mock("../modrinth/compatibility.js", async (importOriginal) => ({

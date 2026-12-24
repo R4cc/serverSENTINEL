@@ -7,12 +7,13 @@ import { pipeline } from "node:stream/promises";
 import { runtimeForServer, services } from "../appServices.js";
 import { mapWithConcurrency, safeInstalledModFilename } from "../core.js";
 import { throwHttp } from "../http/errors.js";
+import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { managedContentRuntime } from "../servers/versions.js";
 import { ModHistoryRepository, type ModHistorySnapshot, type StoredModHistoryEntry } from "../storage/modHistoryRepository.js";
 import type { ManagedServer, ModHistoryEntry, Permission } from "../types.js";
-import { modFileSizeLimit, sizeLimitTransform, uploadManagedContentBuffer } from "./managedContent.js";
+import { sizeLimitTransform, uploadManagedContentBuffer } from "./managedContent.js";
 import { modsFromListResult, remoteModMetadata } from "../installedModMetadata.js";
-import { listModsWithPanelMetadata } from "./modService.js";
+import { listModsWithPanelMetadata } from "./installedMods.js";
 
 export type ModHistoryActor = { id: string; username: string };
 export function modHistoryRepository() { return new ModHistoryRepository(services.storageDatabase); }
@@ -82,7 +83,7 @@ export async function archiveModSnapshot(server: ManagedServer, snapshots: ModHi
       const temporary = join(dir, `${randomUUID()}.tmp`);
       const hash = createHash("sha1");
       try {
-        await pipeline(download.stream, sizeLimitTransform(modFileSizeLimit), new Transform({
+        await pipeline(download.stream, sizeLimitTransform(managedContentFileSizeLimit), new Transform({
           transform(chunk: Buffer, _encoding, callback) { hash.update(chunk); callback(null, chunk); }
         }), createWriteStream(temporary, { flags: "wx" }));
         const actual = hash.digest("hex");

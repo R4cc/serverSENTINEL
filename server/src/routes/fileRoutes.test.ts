@@ -31,7 +31,7 @@ vi.mock("../auth/sessionService.js", () => ({
     return context.user;
   }
 }));
-vi.mock("../mods/modService.js", () => ({ withTrackedModMutation: (_server: unknown, action: () => Promise<unknown>) => action() }));
+vi.mock("../mods/modMutations.js", () => ({ withTrackedModMutation: (_server: unknown, action: () => Promise<unknown>) => action() }));
 vi.mock("../servers/lifecycle.js", () => ({
   operationErrorMessage: (error: Error) => error.message,
   requireServerStoppedForMutableConfiguration: async () => {

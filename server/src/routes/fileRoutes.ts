@@ -12,7 +12,7 @@ import { requireRequestPermission } from "../auth/sessionService.js";
 import { getServer } from "../servers/store.js";
 import { operationErrorMessage, requireServerStoppedForMutableConfiguration } from "../servers/lifecycle.js";
 import { archiveDownloadTokens, assertFileRevision, cleanupArchiveDownloadTokens, createArchiveDownloadToken, dedupeDownloadSelections, downloadSelection, fileContentRevision, fileDownloadIntentMode, fileEditLockPath, fileLeaseOwner, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission, prepareDownload, type DownloadSelection } from "../files/fileService.js";
-import { withTrackedModMutation } from "../mods/modService.js";
+import { withTrackedModMutation } from "../mods/modMutations.js";
 import { fileUploadSizeLimit, safeFileManagerName } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { type ZipExtractionPlan } from "../zipArchive.js";

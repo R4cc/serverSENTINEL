@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { badRequest } from "../http/validation.js";
 import { notFound } from "../http/errors.js";
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { extname, join } from "node:path";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { config } from "../config.js";
@@ -12,9 +10,7 @@ import { serverLogFields } from "../servers/serverLogFields.js";
 import { assertModrinthUrl } from "../http/outboundUrls.js";
 import { managedContentRuntime } from "../servers/versions.js";
 import { cachedIconFilenames, findCachedIconFile, isMissingPathError } from "../iconFileCache.js";
-import { ensureInsideServer, ensureWritableResolvedInsideServer, mapWithConcurrency, validateExistingInsideServer, validateExistingResolvedInsideServer } from "../core.js";
-import { LruCache } from "../lruCache.js";
-import { modrinthFetch } from "../modrinth/modrinthClient.js";
+import { ensureInsideServer, ensureWritableResolvedInsideServer, mapWithConcurrency, openContainedReadStream, safeInstalledModFilename, validateExistingInsideServer, validateExistingResolvedInsideServer } from "../core.js";
 import { fetchProject } from "../modrinth/compatibility.js";
 import type { InstalledModMetadata, ManagedServer } from "../types.js";
 
@@ -23,7 +19,7 @@ const modrinthAssetTimeoutMs = 10_000;
 const modrinthIconRequests = new Map<string, Promise<{ bytes: Buffer; contentType: string }>>();
 const modrinthIconRefreshRequests = new Map<string, Promise<void>>();
 
-export function modIconKey(filename: string) {
+function modIconKey(filename: string) {
   return Buffer.from(filename.replace(/\.jar\.disabled$/, ".jar"), "utf8").toString("base64url");
 }
 
@@ -32,15 +28,20 @@ export type ModIconDirIndex = {
   filenames: ReadonlySet<string>;
 };
 
-export async function createModIconDirIndex(server: ManagedServer): Promise<ModIconDirIndex> {
+/** Null until the first icon is saved. */
+async function existingIconsDir(server: ManagedServer) {
   const { directory } = managedContentRuntime(server);
-  let iconsDir: string;
   try {
-    iconsDir = await validateExistingInsideServer(server, `${directory}/.serversentinel-icons`);
+    return await validateExistingInsideServer(server, `${directory}/.serversentinel-icons`);
   } catch (error) {
     if (!isMissingPathError(error)) throw error;
-    return { iconsDir: null, filenames: new Set() };
+    return null;
   }
+}
+
+export async function createModIconDirIndex(server: ManagedServer): Promise<ModIconDirIndex> {
+  const iconsDir = await existingIconsDir(server);
+  if (!iconsDir) return { iconsDir, filenames: new Set() };
   try {
     return { iconsDir, filenames: new Set(await readdir(iconsDir)) };
   } catch (error) {
@@ -58,31 +59,9 @@ export function hasIndexedModIcon(index: ModIconDirIndex, filename: string) {
 }
 
 async function modIconUrl(server: ManagedServer, filename: string, index?: ModIconDirIndex) {
-  let iconsDir: string;
-  let icon: { filename: string; path: string; mtimeMs: number } | null = null;
-  if (index) {
-    if (!index.iconsDir) return undefined;
-    iconsDir = index.iconsDir;
-    const match = cachedIconFilenames(modIconKey(filename)).find((candidate) => index.filenames.has(candidate));
-    if (!match) return undefined;
-    const path = join(iconsDir, match);
-    try {
-      const fileStat = await stat(path);
-      if (fileStat.isFile()) icon = { filename: match, path, mtimeMs: fileStat.mtimeMs };
-    } catch (error) {
-      if (!isMissingPathError(error)) throw error;
-      return undefined;
-    }
-  } else {
-    const { directory } = managedContentRuntime(server);
-    try {
-      iconsDir = await validateExistingInsideServer(server, `${directory}/.serversentinel-icons`);
-    } catch (error) {
-      if (!isMissingPathError(error)) throw error;
-      return undefined;
-    }
-    icon = await findCachedIconFile(iconsDir, modIconKey(filename));
-  }
+  const iconsDir = index ? index.iconsDir : await existingIconsDir(server);
+  if (!iconsDir || (index && !hasIndexedModIcon(index, filename))) return undefined;
+  const icon = await findCachedIconFile(iconsDir, modIconKey(filename));
   if (!icon) return undefined;
   await validateExistingResolvedInsideServer(server, icon.path);
   const version = Math.trunc(icon.mtimeMs).toString(36);
@@ -90,14 +69,8 @@ async function modIconUrl(server: ManagedServer, filename: string, index?: ModIc
 }
 
 export async function deleteModIcon(server: ManagedServer, filename: string) {
-  const { directory } = managedContentRuntime(server);
-  let iconsDir: string;
-  try {
-    iconsDir = await validateExistingInsideServer(server, `${directory}/.serversentinel-icons`);
-  } catch (error) {
-    if (!isMissingPathError(error)) throw error;
-    return;
-  }
+  const iconsDir = await existingIconsDir(server);
+  if (!iconsDir) return;
   await Promise.all(cachedIconFilenames(modIconKey(filename)).map(async (entry) => {
     try {
       const iconPath = await validateExistingResolvedInsideServer(server, join(iconsDir, entry));
@@ -106,6 +79,17 @@ export async function deleteModIcon(server: ManagedServer, filename: string) {
       if (!isMissingPathError(error)) throw error;
     }
   }));
+}
+
+export async function localModIcon(server: ManagedServer, filenameInput: unknown) {
+  const filename = safeInstalledModFilename(filenameInput as string | undefined);
+  const iconsDir = await existingIconsDir(server);
+  const icon = iconsDir && await findCachedIconFile(iconsDir, modIconKey(filename));
+  if (!icon) return null;
+  const iconPath = await validateExistingResolvedInsideServer(server, icon.path);
+  // The workload can write here, so do not follow symlinks.
+  const { stream } = await openContainedReadStream(iconPath);
+  return { contentType: iconContentType(icon.filename), stream };
 }
 
 function iconExtension(iconUrl: string, contentType: string | null) {
@@ -117,7 +101,7 @@ function iconExtension(iconUrl: string, contentType: string | null) {
   return [".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(extension) ? extension : ".png";
 }
 
-export function iconContentType(filename: string) {
+function iconContentType(filename: string) {
   const extension = extname(filename).toLowerCase();
   if (extension === ".webp") return "image/webp";
   if (extension === ".jpg" || extension === ".jpeg") return "image/jpeg";
@@ -299,46 +283,13 @@ export async function fetchModrinthIcon(iconUrl: unknown) {
   return request;
 }
 
-const unknownModrinthJarHashes = new LruCache<string, true>(2_000);
-
-export async function ensureModrinthIconForFile(
-  server: ManagedServer,
-  filename: string,
-  filePath: string,
-  metadata?: InstalledModMetadata,
-  options: { skipIdentification?: boolean; sha1?: string; iconDirIndex?: ModIconDirIndex } = {}
-) {
-  const cached = await modIconUrl(server, filename, options.iconDirIndex);
-  if (cached) return cached;
+export async function ensureModrinthIconForFile(server: ManagedServer, filename: string, metadata: InstalledModMetadata | undefined, index: ModIconDirIndex) {
+  const cached = await modIconUrl(server, filename, index);
+  if (cached || !metadata) return cached;
   try {
-    if (metadata?.projectId) {
-      const project = await fetchProject(metadata.projectId);
-      await saveModIcon(server, filename, project.icon_url);
-    } else if (!options.skipIdentification) {
-      let hash = options.sha1;
-      if (!hash) {
-        const safeFilePath = await validateExistingResolvedInsideServer(server, filePath);
-        const digest = createHash("sha1");
-        for await (const chunk of createReadStream(safeFilePath)) digest.update(chunk as Buffer);
-        hash = digest.digest("hex");
-      }
-      if (unknownModrinthJarHashes.get(hash)) return undefined;
-      const version = await modrinthFetch(`https://api.modrinth.com/v2/version_file/${hash}?algorithm=sha1`)
-        .then((response) => response.json() as Promise<{ project_id?: string }>)
-        .catch((error: { details?: { upstreamStatus?: number } }) => {
-          if (error.details?.upstreamStatus === 404) return { project_id: undefined };
-          throw error;
-        });
-      if (version.project_id) {
-        const project = await fetchProject(version.project_id);
-        await saveModIcon(server, filename, project.icon_url);
-      } else {
-        unknownModrinthJarHashes.set(hash, true);
-        return undefined;
-      }
-    }
+    const project = await fetchProject(metadata.projectId);
+    await saveModIcon(server, filename, project.icon_url);
   } catch {
   }
   return modIconUrl(server, filename);
 }
-

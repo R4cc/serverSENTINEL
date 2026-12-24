@@ -1,6 +1,6 @@
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import type { ModCompatibility, ModrinthProject, ModrinthVersion, ReleaseChannel, ServerRuntimeType } from "../types.js";
-import { allowedForChannel, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, versionChannel, type ModrinthJarFile } from "./compatibility.js";
+import { allowedForChannel, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, versionCompatibility, type ModrinthJarFile } from "./compatibility.js";
 
 type ManagedContentNaming = {
   displayName: string;
@@ -36,17 +36,8 @@ export function compatibilityFromSelectedVersion(input: {
   reason: string;
 }): ModCompatibility {
   return {
-    status: input.compatible ? "compatible" : "incompatible",
-    compatible: input.compatible,
-    reason: input.reason,
-    matchedVersionId: input.version.id,
-    matchedVersionNumber: input.version.version_number,
-    matchedVersionType: versionChannel(input.version.version_type),
-    matchedLoaders: input.version.loaders,
-    matchedGameVersions: input.version.game_versions,
-    file: input.file,
-    serverSide: input.projectSides.server_side,
-    clientSide: input.projectSides.client_side
+    ...versionCompatibility(input.compatible ? "compatible" : "incompatible", input.reason, input.version, input.projectSides),
+    file: input.file
   };
 }
 

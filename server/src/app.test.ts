@@ -33,7 +33,7 @@ import {
 import { uploadManagedContentBuffer } from "./mods/managedContent.js";
 import { isMinecraftStopCommand } from "./servers/lifecycle.js";
 import { mutableServerConfigurationBlockedReason } from "./servers/mutableConfigurationGate.js";
-import { modrinthSearchFacets } from "./mods/modService.js";
+import { modrinthSearchFacets } from "./mods/catalog.js";
 import { assertSameOriginRequest } from "./http/requestOrigin.js";
 import { publicInstalledModsResult, publicServerStatus } from "./servers/publicViews.js";
 import { sanitizeScheduleSteps, waitForCommandDelay } from "./schedules/steps.js";

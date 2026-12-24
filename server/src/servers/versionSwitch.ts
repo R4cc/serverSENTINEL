@@ -12,7 +12,7 @@ import { services } from "../appServices.js";
 import { hasPermission } from "../permissions.js";
 import { asObject, optionalString } from "../storage/valueValidation.js";
 import { errorLogFields, logInfo, logWarn } from "../logging.js";
-import { withRecordedModMutation } from "../mods/modService.js";
+import { withRecordedModMutation } from "../mods/modMutations.js";
 import { applyContentPlan, planInstalledContent, type ContentChannels } from "../mods/versionSwitchContentService.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";
 import { serverLogFields } from "./serverLogFields.js";
