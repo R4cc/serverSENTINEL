@@ -1,32 +1,19 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-loading-smoke-" });
 let browser;
 try {
   browser = await launchBrowser(chromium);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-  await signInThroughApi(context, harness.baseUrl);
-  const headers = { "X-Requested-With": "XMLHttpRequest" };
-  const session = await (await context.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-  const base = await (await context.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
-  const servers = ["Alpha", "Beta"].map((name, index) => ({
-    id: `loading-${index}`, displayName: name, nodeId: "local", nodeName: "Panel Host",
-    directoryLabel: `/test/${name}`, storageName: name.toLowerCase(), schedules: [],
-    runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", javaMajorVersion: 21 },
-    dockerContainer: name.toLowerCase(), dockerImage: "test", hasDockerContainer: true,
-    javaArgs: "-Xmx2G", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
-  }));
-  const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready" }];
-  const app = { ...base, servers, nodes, currentUser: session.user, dockerSocketMounted: true };
+  const { context, page, errors: pageErrors } = await openSignedInContext(browser, harness.baseUrl, { width: 1440, height: 1000 });
+  const servers = ["Alpha", "Beta"].map((displayName, index) => serverFixture({ id: `loading-${index}`, displayName, storageName: displayName.toLowerCase() }));
+  const { session, app, nodes } = await panelFixture(context, harness.baseUrl, servers);
   let storageMode = "ok", storageDelay = 0, filesDelay = 0, fileRevision = 1;
   let fileFailure = false;
   let sessionEnded = false;
   let storageRequests = 0, fileRequests = 0;
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", error => pageErrors.push(error.message));
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -36,7 +23,7 @@ try {
       return route.continue();
     }
     if (sessionEnded) return json({ error: { message: "Authentication required" } }, 401);
-    if (path === "/api/auth/session") return json({ ...session, demo: false });
+    if (path === "/api/auth/session") return json(session);
     if (path === "/api/app") return json(app);
     if (path === "/api/nodes") return json({ nodes });
     if (path.endsWith("/storage")) {

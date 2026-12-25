@@ -145,3 +145,32 @@ export async function signInThroughApi(context, baseUrl) {
     throw new Error(`Demo startup is broken: demo / demo could not sign in.${detail ? ` ${detail.trim()}` : ""}`);
   }
 }
+
+export async function openSignedInContext(browser, baseUrl, { width, height = 900, theme, activePage, activeServer, ...options }) {
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", ...options });
+  await context.addInitScript(({ theme, saved }) => {
+    if (theme) localStorage.setItem("serversentinel-theme", theme);
+    for (const [key, value] of Object.entries(saved)) {
+      if (value) localStorage.setItem(`serversentinel-${key}`, JSON.stringify({ value, savedAt: Date.now() }));
+    }
+  }, { theme, saved: { "active-page": activePage, "active-server": activeServer } });
+  await signInThroughApi(context, baseUrl);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  return { context, page, errors };
+}
+
+export async function openAppShell(page, url) {
+  await page.goto(url);
+  await waitForAppShell(page);
+}
+
+export async function openWorkspace(page, name, beforeClick) {
+  const target = page.locator(`[data-nav-page="${name}"]`);
+  await target.waitFor({ state: "attached" });
+  if (!await target.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
+  await beforeClick?.();
+  await target.click();
+  await page.locator(`.workspacePage-${name}`).waitFor();
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-performance-" });
 function observeStartup({ theme, page }) {
@@ -16,12 +16,8 @@ let browser;
 try {
   browser = await launchBrowser(chromium);
   for (const width of [1350, 1024, 412]) for (const theme of ["light", "dark"]) {
-    const context = await browser.newContext({ viewport: { width, height: 940 }, reducedMotion: "reduce" });
-    await signInThroughApi(context, harness.baseUrl);
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height: 940 });
     await context.addInitScript(observeStartup, { theme, page: "overview" });
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
     const requests = [];
     page.on("request", request => requests.push(request.url()));
     await page.goto(harness.baseUrl);
@@ -39,10 +35,8 @@ try {
     console.log(`Performance smoke passed: ${width}px ${theme}, CLS ${cls.toFixed(4)}`);
     await context.close();
   }
-  const context = await browser.newContext({ viewport: { width: 412, height: 940 }, reducedMotion: "reduce" });
-  await signInThroughApi(context, harness.baseUrl);
+  const { context, page } = await openSignedInContext(browser, harness.baseUrl, { width: 412, height: 940 });
   await context.addInitScript(observeStartup, { theme: "dark", page: "nodes" });
-  const page = await context.newPage();
   const requests = [];
   page.on("request", request => requests.push(request.url()));
   await page.route("**/api/app", async route => {

@@ -1,23 +1,16 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, webkit } from 'playwright';
-import { launchBrowser, signInThroughApi, startDemoHarness } from './lib/demo-harness.mjs';
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from './lib/demo-harness.mjs';
 const harness = await startDemoHarness({ dataDirectoryPrefix: 'serversentinel-node-details-' });
 try {
   for (const [engine, widths] of [[chromium, [1440, 2560, 768, 390, 320]], [webkit, [1024, 390]]]) {
     const browser = await launchBrowser(engine);
     try {
       for (const width of widths) {
-        const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' });
-        await signInThroughApi(context, harness.baseUrl);
-        const page = await context.newPage();
-        const errors = [];
-        page.on('pageerror', error => errors.push(error.message));
-        await page.goto(harness.baseUrl);
-        await page.locator('.appShell').waitFor();
-        const nav = page.locator('[data-nav-page="nodes"]');
-        if (!await nav.isVisible()) await page.getByRole('button', { name: 'Expand navigation' }).click();
-        await nav.click();
+        const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height: 1000 });
+        await openAppShell(page, harness.baseUrl);
+        await openWorkspace(page, 'nodes');
         const trigger = page.getByRole('button', { name: 'Details', exact: true }).first();
         await trigger.click();
         const dialog = page.locator('.nodeDetailsDrawer');

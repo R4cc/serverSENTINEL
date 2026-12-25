@@ -1,38 +1,8 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
-import { build } from "vite";
-import { chromium } from "playwright";
-import { launchBrowser } from "./lib/demo-harness.mjs";
+import { openHookFixture } from "./lib/fixture-page.mjs";
 
-const bundle = await build({
-  configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  build: {
-    write: false, minify: false,
-    lib: { entry: resolve("scripts/fixtures/export-workspace.ts"), name: "AsyncWorkspaces", formats: ["iife"] }
-  }
-});
-const code = bundle[0].output.find((entry) => entry.type === "chunk" && entry.isEntry).code;
-const browser = await launchBrowser(chromium);
+const { browser, page, errors, state, settle, reply, request } = await openHookFixture("scripts/fixtures/export-workspace.ts");
 try {
-  const page = await browser.newPage();
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("http://async.test/**", (route) => route.fulfill({
-    contentType: "text/html", body: '<div id="root"></div>'
-  }));
-  await page.goto("http://async.test/");
-  await page.addScriptTag({ content: code });
-  assert.deepEqual(errors, []);
-  const state = () => page.locator("#state").textContent().then(JSON.parse);
-  const settle = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const reply = async (index, body, status = 200) => {
-    await page.evaluate(({ index, body, status }) => window.reply(index, body, status), { index, body, status });
-    await settle();
-  };
-  const request = async (path, method = "GET", after = -1) => {
-    await page.waitForFunction(({ path, method, after }) => window.pending.some((item, index) => index > after && item.path === path && item.method === method), { path, method, after });
-    return page.evaluate(({ path, method, after }) => window.pending.findIndex((item, index) => index > after && item.path === path && item.method === method), { path, method, after });
-  };
 
   const empty = { latest: null, artifact: null };
   const running = { latest: { id: "export-A", status: "running", canCancel: true, createdAt: "2026-09-05" }, artifact: null };

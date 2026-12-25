@@ -1,13 +1,10 @@
 import { createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "./fetch-queue";
 import type { ServerRuntimeType } from "@serversentinel/contracts";
 import { useJavaMemory, useMinecraftVersions, useRuntimeVersions } from "../../web/src/pages/useServerSettings";
 
 const target = window as any;
-const pending: Array<{ path: string; resolve: (response: Response) => void }> = [];
-window.fetch = (path) => new Promise((resolve) => pending.push({ path: String(path), resolve }));
-target.pending = pending;
-target.reply = (index: number, body: unknown, status = 200) => pending[index].resolve(new Response(JSON.stringify(body), { status }));
 function Harness() {
   const [runtime, setRuntime] = useState<ServerRuntimeType>("fabric");
   const [minecraft, setMinecraft] = useState("1.21.4");

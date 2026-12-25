@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { launchBrowser, signInThroughApi, startDemoHarness } from './lib/demo-harness.mjs';
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from './lib/demo-harness.mjs';
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: 'serversentinel-editor-layout-' });
 let browser;
 try {
   browser = await launchBrowser(chromium);
   for (const width of [1440, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'no-preference' });
-    await signInThroughApi(context, harness.baseUrl);
-    const page = await context.newPage();
-    await page.goto(harness.baseUrl);
-    const nav = page.locator('[data-nav-page="files"]');
-    await page.locator('.appShell').waitFor();
-    if (!await nav.isVisible()) await page.getByRole('button', { name: 'Expand navigation' }).click();
-    await nav.click();
+    const { context, page } = await openSignedInContext(browser, harness.baseUrl, { width, height: 1000, reducedMotion: 'no-preference' });
+    await openAppShell(page, harness.baseUrl);
+    await openWorkspace(page, 'files');
     const file = page.getByRole('rowheader', { name: 'server.properties', exact: true });
     await file.waitFor();
     for (let opening = 0; opening < 2; opening++) {

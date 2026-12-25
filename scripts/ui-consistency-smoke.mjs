@@ -1,17 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-ui-consistency-" });
-
-async function openPage(page, name) {
-  const nav = page.locator(`[data-nav-page="${name}"]`);
-  await nav.waitFor({ state: "attached" });
-  if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-  await nav.click();
-  await page.locator(`.workspacePage-${name}`).waitFor();
-}
 
 async function checkLayout(page, surface) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, "Document overflows");
@@ -40,12 +32,7 @@ try {
   ]) {
     const browser = await launchBrowser(engine);
     try {
-      const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      await context.addInitScript(theme => localStorage.setItem("serversentinel-theme", theme), theme);
-      await signInThroughApi(context, harness.baseUrl);
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme });
       const sessionRoute = async route => {
         const response = await route.fetch();
         await route.fulfill({ response, json: { ...await response.json(), demo: false } });
@@ -56,10 +43,9 @@ try {
         { id: "ui-operator", username: "OperatorWithALongDisplayName", rolePreset: "operator", permissions: ["servers.view"], createdAt: "2026-10-04T00:00:00.000Z" }
       ] } });
       await page.route("**/api/users", usersRoute);
-      await page.goto(harness.baseUrl);
-      await page.locator(".appShell").waitFor();
+      await openAppShell(page, harness.baseUrl);
 
-      await openPage(page, "settings");
+      await openWorkspace(page, "settings");
       if (width <= 720) await page.getByRole("combobox", {name:"Settings category"}).selectOption("integrations");
       else await page.getByRole("tab", { name: "Integrations", exact: true }).click();
       await page.locator('input[name="modrinthApiKey"], .keyFormConfigured .keyFormActions button').first().waitFor();
@@ -103,7 +89,7 @@ try {
       }
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
-      await openPage(page, "nodes");
+      await openWorkspace(page, "nodes");
       await page.waitForLoadState("networkidle");
       await page.unroute("**/api/auth/session", sessionRoute);
       await page.unroute("**/api/users", usersRoute);
@@ -131,7 +117,7 @@ try {
         await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Details");
       }
 
-      await openPage(page, "mods");
+      await openWorkspace(page, "mods");
       await page.locator(".modsWorkspaceRow").first().waitFor();
       const installed = page.getByRole("searchbox", { name: "Search installed mods", exact: true });
       await installed.fill("no-such-mod");

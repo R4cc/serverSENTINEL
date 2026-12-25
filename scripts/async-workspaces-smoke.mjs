@@ -1,39 +1,8 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
-import { build } from "vite";
-import { chromium } from "playwright";
-import { launchBrowser } from "./lib/demo-harness.mjs";
+import { openHookFixture } from "./lib/fixture-page.mjs";
 
-const bundle = await build({
-  configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  build: {
-    write: false, minify: false,
-    lib: { entry: resolve("scripts/fixtures/async-workspaces.ts"), name: "AsyncWorkspaces", formats: ["iife"] }
-  }
-});
-const code = bundle[0].output.find((entry) => entry.type === "chunk" && entry.isEntry).code;
-const browser = await launchBrowser(chromium);
+const { browser, page, errors, state, settle, reply, request } = await openHookFixture("scripts/fixtures/async-workspaces.ts");
 try {
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5_000);
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("http://async.test/**", (route) => route.fulfill({
-    contentType: "text/html", body: '<div id="root"></div>'
-  }));
-  await page.goto("http://async.test/");
-  await page.addScriptTag({ content: code });
-  assert.deepEqual(errors, []);
-  const state = () => page.locator("#state").textContent().then(JSON.parse);
-  const settle = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const reply = async (index, body, status = 200) => {
-    await page.evaluate(({ index, body, status }) => window.reply(index, body, status), { index, body, status });
-    await settle();
-  };
-  const request = async (path, method = "GET", after = -1) => {
-    await page.waitForFunction(({ path, method, after }) => window.pending.some((item, index) => index > after && item.path === path && item.method === method), { path, method, after });
-    return page.evaluate(({ path, method, after }) => window.pending.findIndex((item, index) => index > after && item.path === path && item.method === method), { path, method, after });
-  };
   const mod = { filename: "shared.jar", displayName: "Shared", enabled: true, size: 1, modifiedAt: "2026-01-01" };
   const a = await request("/api/servers/A/mods");
   await reply(a, { mods: [mod] });
