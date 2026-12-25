@@ -34,6 +34,7 @@ export type ServerExportState = {
 
 const emptyExportState: ServerExportState = { latest: null, artifact: null };
 const pollIntervalMs = 1000;
+
 export function exportStatePollInterval(state: ServerExportState) {
   return state.latest?.status === "queued" || state.latest?.status === "running" ? pollIntervalMs : 5_000;
 }

@@ -516,4 +516,3 @@ export function demoVersionSwitchResult(plan: VersionSwitchPlan): VersionSwitchR
   }));
   return { plan, outcomes, counts: versionSwitchOutcomeCounts(outcomes) };
 }
-
