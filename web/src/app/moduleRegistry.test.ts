@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MODULE_IDS } from "@serversentinel/contracts";
+import { modsPageChunk } from "../features/mods/modsPageChunk";
 import type { ModuleAccessState } from "../types";
 import { pageTitle } from "./appConfig";
 import { readStoredActivePage, writeStoredActivePage } from "./navigationStorage";
@@ -68,6 +69,13 @@ describe("web module registry", () => {
       expect(module.page).toBeTruthy();
       expect(typeof module.preload).toBe("function");
     }
+  });
+
+  it("preloads the page along with the module that hosts it, so opening Mods does not wait for a second download", async () => {
+    const preloadPage = vi.spyOn(modsPageChunk, "preload").mockResolvedValue();
+    await moduleForPage("mods")!.preload();
+    expect(preloadPage).toHaveBeenCalledOnce();
+    preloadPage.mockRestore();
   });
 
   it("gives the same signature to catalogs that mean the same thing, and different ones otherwise", () => {

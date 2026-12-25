@@ -1,5 +1,6 @@
 import { isModuleAccessible, type ModuleAccessState } from "@serversentinel/contracts";
 import type { ActivePage, ModuleId } from "../types";
+import { modsPageChunk } from "../features/mods/modsPageChunk";
 import { lazyPage } from "./lazyPage";
 
 const schedulesChunk = lazyPage(() => import("../features/schedules/SchedulesModule"), (module) => module.SchedulesModule);
@@ -18,7 +19,8 @@ export type WebModuleDefinition = {
 
 export const webModules: readonly WebModuleDefinition[] = [
   { id: "schedules", page: "schedule", preload: schedulesChunk.preload },
-  { id: "managedContent", page: "mods", preload: managedContentChunk.preload },
+  // The Overview runs the module without its page, so only opening Mods asks for both.
+  { id: "managedContent", page: "mods", preload: () => Promise.all([managedContentChunk.preload(), modsPageChunk.preload()]) },
   { id: "playerInsights", page: "players", preload: playerInsightsChunk.preload }
 ];
 

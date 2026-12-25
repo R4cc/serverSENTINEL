@@ -216,8 +216,11 @@
   padding-inline: var(--space-3);
 }
 
+/* A folder can hold hundreds of files: the browser lays out only the rows near the screen. */
 .filesPage .fileTableRow {
   cursor: default;
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--table-row-height);
 }
 
 @container (max-width: 1100px) {
@@ -688,6 +691,10 @@
 .filesPage .previewUnavailable .uiButton { margin-top: var(--space-2); }
 .fileTableRow {
   transition: background 150ms linear, border-color 150ms linear, color 150ms linear, transform 150ms linear;
+}
+/* Selecting everything would start eight transitions in each of hundreds of rows. */
+.filesPanel:has(:is(.fileSelectAllCell, .filePhoneSelectAll):hover, :is(.fileSelectAllCell, .filePhoneSelectAll) :focus-visible) .fileTableRow {
+  transition: none;
 }
 
 .themeDark .fileToolbar,

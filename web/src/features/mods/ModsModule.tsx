@@ -11,10 +11,11 @@ import { errorMessage } from "../../utils/appHelpers";
 import { modUpdateRefreshResultMessage } from "./modUpdatePlan";
 import type { ManagedContentTerminology } from "./contentTerminology";
 import { resolveModGuards } from "./modAccess";
+import { modsPageChunk } from "./modsPageChunk";
 import { useModsWorkspace } from "./useModsWorkspace";
 import { modUpdateCheckProgressLabel, modUpdateCheckProgressPercent } from "./modUpdatePlan";
 
-const { Component: ModsPage } = lazyPage(() => import("../../pages/ModsPage"), (module) => module.ModsPage);
+const { Component: ModsPage } = modsPageChunk;
 const { Component: ModHistoryPage } = lazyPage(() => import("./ModHistoryPage"), (module) => module.ModHistoryPage);
 
 export type ModsModuleBridge = {

@@ -119,7 +119,13 @@ export default defineConfig(({ command }) => ({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: vendorChunk,
+        codeSplitting: {
+          groups: [
+            { name: (id) => vendorChunk(id) ?? null },
+            // Everything the first paint needs, instead of a dozen tiny files the browser queues for.
+            { name: "shell", tags: ["$initial"] }
+          ]
+        },
         chunkFileNames(chunk) {
           const readableName = /^(?:dist|index|index\.esm|src)$/.test(chunk.name)
             ? chunkName(chunk.moduleIds) ?? chunk.name
