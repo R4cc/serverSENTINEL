@@ -11,6 +11,7 @@ import { filterInstalledMods } from "./modsWorkspaceHelpers";
 import { buildModDependencyGraph } from "./modDependencyGraph";
 import { RequiredByChip } from "./ModDependencyLinks";
 import { ModStatusBadge } from "./ModStatusBadge";
+import { ProgressiveRows } from "../../components/ProgressiveRows";
 import { SearchField } from "../../components/SearchField";
 import { fabricContentTerminology, type ManagedContentTerminology } from "./contentTerminology";
 
@@ -127,7 +128,7 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
           Array.from({ length: 5 }, (_, index) => <InstalledModSkeletonRow key={index} />)
         ) : visible.length === 0 ? (
           <EmptyState compact className="modsWorkspaceEmpty" title={mods.length ? `No matching ${terminology.plural}` : `No ${terminology.plural} installed yet`} message={mods.length ? "Try a different search." : `Add a compatible ${terminology.runtimeName} ${terminology.singular} or upload a jar to get started.`} />
-        ) : visible.map((item) => (
+        ) : <ProgressiveRows items={visible}>{(item) => (
           <InstalledModRow
             key={item.mod.filename}
             item={item}
@@ -140,7 +141,7 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
             setLinkSource={setLinkSource}
             actions={rowActions}
           />
-        ))}
+        )}</ProgressiveRows>}
       </div>
     </Surface>
   );

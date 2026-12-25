@@ -2,6 +2,7 @@ import "../../styles/file-manager.css";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { AppIcon, FileTypeIcon } from "../../components/FileTypeIcon";
 import { FileEditorModal } from "../../components/FileEditorModal";
+import { ProgressiveRows } from "../../components/ProgressiveRows";
 import { InlineState } from "../../components/InlineState";
 import { Banner, Button, LoadingLabel, SkeletonBlock, Surface } from "../../components/UiPrimitives";
 import { ActionMenu, type ActionMenuItem } from "../../components/ActionMenu";
@@ -582,7 +583,7 @@ export function FilesPage({
                 </div>
               </div>
             )}
-            {sortedFileEntries.map((entry) => {
+            <ProgressiveRows key={listing.path} items={sortedFileEntries}>{(entry) => {
               const selected = selectedFilePathSet.has(entry.path);
               const focusable = focusedFilePath === entry.path || (!focusedFilePath && firstEntryPath === entry.path);
               return (
@@ -598,7 +599,7 @@ export function FilesPage({
                   callbacks={rowCallbacks}
                 />
               );
-            })}
+            }}</ProgressiveRows>
           </div>
           </section>
         </Surface>
