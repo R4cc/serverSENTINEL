@@ -1,5 +1,19 @@
 # Changelog
 
+## 26.12.16 - 2026-12-24
+
+A visual polish release. Nothing moves to a new place and no features change.
+
+- **Controls:** Button and field labels no longer run words together, fields show one focus ring instead of two, and all dropdowns share one arrow. Buttons respond when pressed, menu items fit their menu, and toast close buttons are easier to hit.
+- **Readability:** Small labels, badges and error texts have more contrast, and the smallest timeline text is larger. A starting server is amber everywhere.
+- **Overview:** Grouped timeline markers no longer overlap, the end marker of an open session is no longer cut in half, and loading placeholders match the layout that replaces them. A failed load is reported once instead of twice.
+- **Mods:** Switches and version buttons no longer run off the edge on medium-sized windows, long version numbers wrap instead of being cut, and the update history fits on tablets.
+- **Files:** Tablets show more files, long folder names in the path end in "…", and the list for choosing an extraction folder is a plain list instead of a stack of blue buttons. On phones, the editor no longer shifts when you start typing.
+- **Settings and properties:** Rows, switches and facts line up, and the save bar says when a port error is blocking it. Memory and port fields have the same height as the others.
+- **Nodes and schedules:** Node status is written out properly, empty nodes no longer show a box inside a box, and the schedule editor uses one field style with all seven weekdays in one row on phones.
+- **Creating a server:** The steps span the full width and keep their names on tablets, and an invalid port is outlined in red.
+- **Export and import:** Export rows stay on one line and buttons are no longer cut off on phones.
+
 ## 26.12.15 - 2026-12-24
 
 A console release. Update your nodes too: the fixes for remote servers restarting need the new version on both sides.

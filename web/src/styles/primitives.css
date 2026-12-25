@@ -173,7 +173,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiPanelHeader--compact h3 { font-size: var(--type-card-title-size); }
 .uiPanelHeader p,
 .uiPanelHeaderCopy p { margin: 0; color: var(--text-muted); font-size: var(--type-helper-size); font-weight: var(--weight-body); line-height: 1.45; }
-.uiPanelHeaderCopy:has(.uiPanelHeaderTitle [class$="SectionIcon"]) > p { margin-left: calc(32px + var(--space-3)); }
+.uiPanelHeaderCopy:has(.uiPanelHeaderTitle [class$="SectionIcon"]) > p { margin-top: -6px; margin-left: calc(32px + var(--space-3)); }
 .uiPanelHeaderActions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 
 .uiHelpTooltip {
