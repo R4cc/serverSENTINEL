@@ -18,15 +18,11 @@ export class ResourceStatsRepository {
     `.pluck(true).all(serverId, cutoff).map(parseSample);
   }
 
-  append(serverId: string, sample: ResourceStatsSample, cutoff: number) {
-    const serialized = JSON.stringify(sample);
-    this.storage.transaction(() => {
-      this.storage.sql<[string, number, string]>`
-        INSERT INTO resource_stats (server_id, sampled_at, sample_json) VALUES (?, ?, ?)
-        ON CONFLICT(server_id, sampled_at) DO UPDATE SET sample_json = excluded.sample_json
-      `.run(serverId, sample.sampledAt, serialized);
-      this.storage.sql<[string, number]>`DELETE FROM resource_stats WHERE server_id = ? AND sampled_at < ?`.run(serverId, cutoff);
-    });
+  append(serverId: string, sample: ResourceStatsSample) {
+    this.storage.sql<[string, number, string]>`
+      INSERT INTO resource_stats (server_id, sampled_at, sample_json) VALUES (?, ?, ?)
+      ON CONFLICT(server_id, sampled_at) DO UPDATE SET sample_json = excluded.sample_json
+    `.run(serverId, sample.sampledAt, JSON.stringify(sample));
   }
 
   listRange(serverId: string, from: number, to: number, includePrevious = false): ResourceStatsSample[] {

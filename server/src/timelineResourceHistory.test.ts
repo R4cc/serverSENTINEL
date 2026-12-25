@@ -25,7 +25,7 @@ function setup(skip: (at: number) => boolean = () => false) {
       cpuPercent: 40 + (index % 2) * 20, cpuCapacityCores: 2, memoryUsageBytes: 500, memoryLimitBytes: 1_000,
       networkRxBytes: index * 10_000, networkTxBytes: index * 20_000
     };
-    repository.append("a", sample, 0);
+    repository.append("a", sample);
   }
   storage.connection.exec("COMMIT");
   return { repository, listRange: vi.spyOn(repository, "listRange"), history: new TimelineResourceHistory(repository) };

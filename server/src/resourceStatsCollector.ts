@@ -24,6 +24,7 @@ type ResourceStatsHistory = {
 };
 
 const defaultHistoryWindowMs = 60 * 60 * 1000;
+const pruneIntervalMs = 60 * 1000;
 
 type CollectorOptions = {
   pollMs: number;
@@ -89,15 +90,12 @@ export class ResourceStatsCollector {
   private readonly inFlight = new Map<string, Promise<ResourceStatsSample>>();
   private interval: NodeJS.Timeout | undefined;
   private closed = false;
+  private prunedAt = 0;
 
   constructor(private readonly options: CollectorOptions) {}
 
   start() {
     if (this.interval || this.closed) return;
-    try {
-      this.options.statsRepository.prune(Date.now() - this.options.historyWindowMs);
-    } catch {
-    }
     void this.collectAll().catch(() => undefined);
     this.interval = setInterval(() => void this.collectAll().catch(() => undefined), this.options.pollMs);
     this.interval.unref?.();
@@ -109,8 +107,20 @@ export class ResourceStatsCollector {
     this.interval = undefined;
   }
 
+  /** Once a minute: a delete for every sample nearly doubles what the database writes to disk. */
+  private pruneExpired() {
+    const now = Date.now();
+    if (Math.abs(now - this.prunedAt) < pruneIntervalMs) return;
+    this.prunedAt = now;
+    try {
+      this.options.statsRepository.prune(now - this.options.historyWindowMs);
+    } catch {
+    }
+  }
+
   async collectAll() {
     if (this.closed) return;
+    this.pruneExpired();
     const servers = await this.options.readServers();
     if (this.closed) return;
     await Promise.allSettled(servers.map((server) => this.collectServer(server)));
@@ -148,7 +158,7 @@ export class ResourceStatsCollector {
     }
     if (this.closed || this.options.isServerActive?.(server.id) === false) return sample;
     sample = this.options.decorateSample?.(server, sample) ?? sample;
-    this.options.statsRepository.append(server.id, sample, sample.sampledAt - this.options.historyWindowMs);
+    this.options.statsRepository.append(server.id, sample);
     return sample;
   }
 }

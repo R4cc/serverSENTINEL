@@ -1,3 +1,4 @@
+import { LruCache } from "../lruCache.js";
 import type { ServerEvent, ServerTimelineEvent } from "../types.js";
 import type { StorageDatabase } from "./database.js";
 
@@ -8,10 +9,38 @@ export const timelineLogPositionKey = "timeline-log-position:";
 
 const parseTimelineEvent = (json: string) => JSON.parse(json) as ServerTimelineEvent;
 
+const chunkMs = 6 * 60 * 60 * 1000;
+const chunksPerWeek = 29;
+const cachedServers = 5;
+
 export class TimelineEventsRepository {
+  /** Every write to the table must go through this class, or a chunk here goes stale. */
+  private readonly chunks = new LruCache<string, readonly ServerTimelineEvent[]>(cachedServers * chunksPerWeek);
+  private prunedBefore = -Infinity;
+
   constructor(private readonly storage: StorageDatabase) {}
 
-  list(serverId: string, from: number, to: number): ServerTimelineEvent[] {
+  /** Open overviews ask for a week every five seconds, so each stored event is decoded once. The events are shared: do not change them. */
+  list(serverId: string, requestedFrom: number, to: number): ServerTimelineEvent[] {
+    // Cached chunks still hold pruned events.
+    const from = Math.max(requestedFrom, this.prunedBefore);
+    if (to - from > chunksPerWeek * chunkMs) return this.read(serverId, from, to);
+    const events: ServerTimelineEvent[] = [];
+    for (let start = Math.floor(from / chunkMs) * chunkMs; start <= to; start += chunkMs) {
+      const key = `${serverId}:${start}`;
+      let chunk = this.chunks.get(key);
+      if (!chunk) {
+        chunk = this.read(serverId, start, start + chunkMs - 1);
+        this.chunks.set(key, chunk);
+      }
+      for (const event of chunk) {
+        if (event.occurredAt >= from && event.occurredAt <= to) events.push(event);
+      }
+    }
+    return events;
+  }
+
+  private read(serverId: string, from: number, to: number): ServerTimelineEvent[] {
     return this.storage.sql<[string, number, number], string>`
       SELECT event_json FROM timeline_events
       WHERE server_id = ? AND occurred_at >= ? AND occurred_at <= ?
@@ -33,6 +62,7 @@ export class TimelineEventsRepository {
         statement.run(serverId, eventKey, event.occurredAt, JSON.stringify(event));
       }
     });
+    for (const { event } of events) this.chunks.delete(`${serverId}:${Math.floor(event.occurredAt / chunkMs) * chunkMs}`);
   }
 
   logPosition(serverId: string) {
@@ -45,6 +75,7 @@ export class TimelineEventsRepository {
   }
 
   prune(cutoff: number) {
+    this.prunedBefore = Math.max(this.prunedBefore, cutoff);
     return this.storage.sql<[number]>`DELETE FROM timeline_events WHERE occurred_at < ?`.run(cutoff).changes;
   }
 }
