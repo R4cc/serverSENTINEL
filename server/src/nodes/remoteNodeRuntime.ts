@@ -32,12 +32,11 @@ type ContentOperation = "list" | "enableDisable" | "remove" | "upload" | "instal
 
 const defaultRemoteCommandTimeoutMs = 15_000;
 const provisioningCommandTimeoutMs = 10 * 60 * 1000;
-const transferCommandTimeoutMs = 2 * 60 * 1000;
 const modsListCommandTimeoutMs = 30_000;
 const modrinthCommandTimeoutMs = 5 * 60 * 1000;
 const archiveCommandTimeoutMs = 30 * 60 * 1000;
 const exportTransferTimeoutMs = 6 * 60 * 60 * 1000;
-const fileDownloadTransferTimeoutMs = exportTransferTimeoutMs;
+const fileTransferTimeoutMs = exportTransferTimeoutMs;
 const unlimitedTransferBytes = Number.MAX_SAFE_INTEGER;
 const lifecycleCommandTimeoutMs = Math.max(defaultRemoteCommandTimeoutMs, (config.minecraftStopTimeoutSeconds + 30) * 1_000);
 /** Starting may first replace the container, which can pull a new Java image. */
@@ -104,7 +103,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   private async upload(server: ManagedServer, command: "files.upload" | "mods.upload" | "content.upload", payload: Record<string, unknown>, content: RuntimeUploadSource) {
     const node = this.binaryTransferNode(server);
     if (content.size === undefined) throw new Error("Streamed uploads require a declared size");
-    return this.connections.upload(node, command, { server: compactNodeServerSpec(server), ...payload }, content.stream, content.size, transferCommandTimeoutMs);
+    return this.connections.upload(node, command, { server: compactNodeServerSpec(server), ...payload }, content.stream, content.size, fileTransferTimeoutMs);
   }
 
   private contentCommand<T extends ContentOperation>(server: ManagedServer, operation: T) {
@@ -368,7 +367,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult> {
-    const download = await this.connections.download(this.binaryTransferNode(server), "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileDownloadTransferTimeoutMs);
+    const download = await this.connections.download(this.binaryTransferNode(server), "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileTransferTimeoutMs);
     if (download.size === undefined) throw new Error("Node omitted file download size");
     return { ...download, size: download.size };
   }

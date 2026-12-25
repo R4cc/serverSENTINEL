@@ -549,8 +549,8 @@ describe("RemoteNodeRuntime command timeouts", () => {
 
     expect(calls).toEqual([
       { command: "files.download", timeoutMs: 6 * 60 * 60 * 1000 },
-      { command: "files.upload", timeoutMs: 120_000 },
-      { command: "mods.upload", timeoutMs: 120_000 },
+      { command: "files.upload", timeoutMs: 6 * 60 * 60 * 1000 },
+      { command: "mods.upload", timeoutMs: 6 * 60 * 60 * 1000 },
       { command: "mods.list", timeoutMs: 30_000 },
       { command: "mods.install", timeoutMs: 300_000 }
     ]);
