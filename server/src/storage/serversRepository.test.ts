@@ -162,7 +162,7 @@ describe("ServersRepository", () => {
     servers.replaceMetadata({ ...original, displayName: "Renamed" });
     const revision = servers.findForRuntime(original.id)!.configurationRevision;
     expect(revision).toEqual(expect.any(String));
-    servers.setRuntimeIntent(original.id, "running");
+    servers.setRuntimeLifecycle(original.id, { runtimeIntent: "running" });
     servers.markRestartRequired(original.id);
     servers.updateSchedule(original.id, original.schedules![0], "new schedule time");
     expect(servers.findForRuntime(original.id)!.configurationRevision).toBe(revision);
@@ -181,7 +181,7 @@ describe("ServersRepository", () => {
         status: "success", startedAt: server.createdAt, logs: ["captured output"] }]
     };
     servers.create(server);
-    servers.setRuntimeIntent(server.id, "running");
+    servers.setRuntimeLifecycle(server.id, { runtimeIntent: "running" });
 
     const summary = servers.findWithScheduleSummaries(server.id)!;
     const expected = { ...summary, schedules: [] };
@@ -406,8 +406,7 @@ describe("ServersRepository", () => {
     servers.create(server);
 
     expect(servers.listWithScheduleSummaries()[0].runtimeIntent).toBe("stopped");
-    expect(servers.setRuntimeIntent(server.id, "running", "2026-01-02T00:00:00.000Z")).toBe(true);
-    expect(servers.setRuntimeIntent(server.id, "running", "2026-01-03T00:00:00.000Z")).toBe(false);
+    servers.setRuntimeLifecycle(server.id, { runtimeIntent: "running" });
 
     const running = servers.listWithScheduleSummaries()[0];
     servers.replaceMetadata({ ...running, displayName: "Renamed", runtimeIntent: "stopped" });

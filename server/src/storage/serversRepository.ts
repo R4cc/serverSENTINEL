@@ -319,13 +319,6 @@ export class ServersRepository {
     `.run(now, serverId).changes > 0;
   }
 
-  setRuntimeIntent(serverId: string, state: "running" | "stopped", now = new Date().toISOString()) {
-    return this.storage.sql<[string, string, string, string]>`
-      UPDATE servers SET runtime_intent = CASE WHEN runtime_intent = 'restarting' THEN runtime_intent ELSE ? END, updated_at = ?
-      WHERE id = ? AND runtime_intent IS NOT ?
-    `.run(state, now, serverId, state).changes > 0;
-  }
-
   markStartOnNodeStart(nodeId: string, now = new Date().toISOString()) {
     return this.storage.sql<[string, string]>`
       UPDATE servers SET runtime_intent = 'running', restart_phase = NULL,
