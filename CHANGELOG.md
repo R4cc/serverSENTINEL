@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.12.17 - 2026-12-25
+
+A maintenance release. The code behind servers, nodes, mods, exports and the web interface was simplified, with about 2,000 fewer lines. The protocol between panel and nodes is unchanged.
+
+- **Nodes:** The panel and remote nodes now start, stop and monitor servers with the same code instead of two copies. When a node refuses an upload, the panel stops sending it at once.
+- **Mods:** Opening an install review while more search results were loading no longer leaves the search stuck.
+- **Exports:** A failed download from a remote node is always closed, even if its target folder cannot be created.
+- **Signing out:** Signing out clears everything the page had loaded, as an expired session already did.
+
 ## 26.12.16 - 2026-12-24
 
 A visual polish release. Nothing moves to a new place and no features change.
