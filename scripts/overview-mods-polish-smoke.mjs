@@ -117,7 +117,7 @@ async function assertRequestRecovery(browser) {
     await page.locator(".modsWorkspaceSwitch").click();
     await patched;
     await page.waitForTimeout(100);
-    assert.equal(await identity.innerText(), "Polished Library", "Toggle response replaced the display name with a filename");
+    assert.equal(await identity.textContent(), "Polished Library", "Toggle response replaced the display name with a filename");
     assert.equal(snapshotRequests.filter(request => request.forced).length, 1, "A mutation triggered another browser update scan");
     installedDelay = 0;
     await page.locator(".modsWorkspaceSwitch").click();
@@ -126,7 +126,7 @@ async function assertRequestRecovery(browser) {
     await page.getByRole("button", { name: "Check updates", exact: true }).click();
     await page.getByText("Could not check updates", { exact: true }).waitFor();
     await page.getByText("Could not load installed mods", { exact: true }).waitFor();
-    assert.equal(await identity.innerText(), "Polished Library", "Failed refresh discarded the installed list");
+    assert.equal(await identity.textContent(), "Polished Library", "Failed refresh discarded the installed list");
     failing = false;
     const updateError = page.locator(".inlineState").filter({ has: page.getByText("Could not check updates", { exact: true }) });
     await updateError.getByRole("button", { name: "Retry", exact: true }).click();
@@ -166,7 +166,7 @@ async function assertRequestRecovery(browser) {
     await openWorkspace(page, "settings");
     await appRefreshed;
     await openWorkspace(page, "mods");
-    assert.equal(await identity.innerText(), "Offline Saved Library", "A changed node block reason discarded saved mods");
+    assert.equal(await identity.textContent(), "Offline Saved Library", "A changed node block reason discarded saved mods");
     assert.equal(snapshotRequests.length, offlineLoaded, "A changed node block reason or page revisit refetched saved snapshots");
     assert(snapshotRequests.slice(offlineStart).every(request => !request.forced), "Offline synchronization triggered an upstream scan");
     assert.deepEqual(errors, []);
@@ -281,7 +281,7 @@ try {
 
       await page.getByRole("button", { name: "Update all safe (1)", exact: true }).click();
       await page.locator(".modsWorkspaceBatchAction").waitFor({ state: "hidden" });
-      assert.equal(await safeRow.locator(".modsWorkspaceVersion").innerText(), "0.6.0");
+      assert.equal(await safeRow.locator(".modsWorkspaceVersion").textContent(), "0.6.0");
       await openWorkspace(page, "overview");
       await page.waitForFunction(() => document.querySelectorAll(".modUpdatesListItem").length === 1);
       assert.equal(await page.locator(".modUpdatesListItem").count(), 1, "Overview retained a completed safe update");
