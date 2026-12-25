@@ -26,6 +26,14 @@ async function fetchUpdateCandidates(server: ManagedServer, installed: Installed
   return candidates;
 }
 
+/** A project deleted from Modrinth has no versions; reported as a failure, it would hold up the whole server's check. */
+async function publishedVersions(...request: Parameters<typeof fetchProjectVersions>) {
+  return fetchProjectVersions(...request).catch((error) => {
+    if ((error as { details?: { upstreamStatus?: number } }).details?.upstreamStatus === 404) return [];
+    throw error;
+  });
+}
+
 async function lookupModUpdate(
   server: ManagedServer,
   metadata: InstalledModMetadata,
@@ -36,10 +44,10 @@ async function lookupModUpdate(
   if (!minecraftVersion) return null;
   const { projectId, versionId } = metadata;
   const target = { loaders, minecraftVersion, channel };
-  let versions = options.candidates ?? await fetchProjectVersions(projectId, target, options);
+  let versions = options.candidates ?? await publishedVersions(projectId, target, options);
   let latest = latestCompatibleProjectVersion(versions, target);
   if (!latest) {
-    versions = await fetchProjectVersions(projectId, undefined, options);
+    versions = await publishedVersions(projectId, undefined, options);
     latest = latestCompatibleProjectVersion(versions, target);
   }
   if (versionId !== latest?.id) {

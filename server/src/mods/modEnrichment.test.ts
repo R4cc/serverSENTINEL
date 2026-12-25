@@ -14,6 +14,8 @@ import type { ManagedServer, ModPreference, ModrinthVersion } from "../types.js"
 import { buildModUpdatePlan, listModsWithPanelMetadata, localListMods } from "./installedMods.js";
 import { localInstallMod } from "./modInstall.js";
 import { createModUpdatePlan } from "../modrinth/updatePlan.js";
+import { ModUpdatePlanCoordinator } from "../modrinth/updatePlanCoordinator.js";
+import { httpError } from "../http/errors.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import * as core from "../core.js";
 import { Readable } from "node:stream";
@@ -182,6 +184,25 @@ describe("local batched mod identification", () => {
     expect(bulk[0]).toMatchObject({ currentVersion: "1", latestVersion: "2", upToDate: false });
     const lookedUp = vi.mocked(modrinthFetch).mock.calls.map(([url]) => new URL(url).pathname).filter((path) => path.endsWith("/version"));
     expect(lookedUp.sort()).toEqual(["/v2/project/project-2/version", "/v2/project/project-3/version"]);
+  });
+
+  it("keeps checking the other mods once a project is deleted from Modrinth", async () => {
+    const { hash: deleted } = await addJar(0);
+    await addJar(1);
+    const coordinator = new ModUpdatePlanCoordinator({ intervalMs: 60_000, readServers: async () => [server], buildPlan: buildModUpdatePlan });
+    vi.mocked(runtimeForServer).mockReturnValue({ listMods: localListMods } as unknown as NodeRuntime);
+    await coordinator.refresh(server);
+
+    versions.delete(deleted);
+    resetModrinthMetadataCachesForTests();
+    vi.mocked(modrinthFetch).mockImplementation(async (url, options) => {
+      if (new URL(url).pathname === "/v2/project/project-0/version") throw httpError(424, "Modrinth request failed: 404 Not Found", { details: { upstreamStatus: 404 } });
+      if (new URL(url).pathname === "/v2/versions") return new Response("[]");
+      return respond(url, options);
+    });
+    const plan = await coordinator.refresh(server);
+
+    expect(plan.updates.map(({ filename, status }) => [filename, status])).toEqual([["mod-0.jar", "blocked"], ["mod-1.jar", "up_to_date"]]);
   });
 
   it("leaves unknown jars unmanaged without repeating individual identification", async () => {
