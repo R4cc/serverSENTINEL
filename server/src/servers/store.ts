@@ -7,7 +7,7 @@ import { badRequest, optionalStrictBoolean, requireStrictBoolean, validateDocker
 import { throwHttp } from "../http/errors.js";
 import { nextCronRun } from "@serversentinel/contracts";
 import { parseDockerPorts } from "../core.js";
-import { sanitizeScheduleSteps } from "../schedules/steps.js";
+import { isScheduleProcedure, sanitizeScheduleSteps } from "../schedules/steps.js";
 import { activeScheduledRunsFor } from "../schedules/activeRuns.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { normalizeManagedPorts } from "./ports.js";
@@ -64,7 +64,7 @@ function normalizeScheduledRunStep(value: unknown, fallbackIndex: number): Sched
   const status = requiredString(step.status, `run.details.steps[${fallbackIndex}].status`);
   if (status !== "success" && status !== "failed") badRequest("Scheduled run step status must be success or failed");
   const procedure = optionalString(step.procedure, `run.details.steps[${fallbackIndex}].procedure`);
-  if (procedure !== undefined && procedure !== "restart") badRequest("Scheduled run action must use the restart procedure");
+  if (procedure !== undefined && !isScheduleProcedure(procedure)) badRequest("Scheduled run action must use a known procedure");
   const logCaptureStatus = optionalString(step.logCaptureStatus, `run.details.steps[${fallbackIndex}].logCaptureStatus`);
   if (logCaptureStatus !== undefined && !["captured", "empty", "unavailable"].includes(logCaptureStatus)) {
     badRequest("Scheduled run log capture status is invalid");
