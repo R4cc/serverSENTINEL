@@ -16,7 +16,7 @@ import { buildServerOverview } from "../servers/overview.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { runtimeResultRunning } from "../runtime/runningState.js";
 import { config } from "../config.js";
-import { validateServerId } from "../http/validation.js";
+import { optionalStrictBoolean, validateServerId } from "../http/validation.js";
 import type { DockerLogAttachment } from "../docker/dockerLogResume.js";
 import type { ConsoleFailure, ConsoleUpstream } from "../servers/consoleChannel.js";
 import { consoleFailure, followConsole } from "../servers/consoleFollower.js";
@@ -183,7 +183,10 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async deleteServer(server: ManagedServer, input: unknown) {
-    const result = await this.command(server, "server.delete", { input }, provisioningCommandTimeoutMs);
+    const { confirmName, deleteFiles } = (input ?? {}) as { confirmName?: unknown; deleteFiles?: unknown };
+    if (confirmName !== server.displayName) throw new Error(`Type "${server.displayName}" to confirm deletion`);
+    const checked = { confirmName, deleteFiles: optionalStrictBoolean(deleteFiles, "deleteFiles", false) };
+    const result = await this.command(server, "server.delete", { input: checked }, provisioningCommandTimeoutMs);
     this.servers.delete(server.id);
     return result;
   }

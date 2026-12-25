@@ -521,13 +521,25 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(created).not.toHaveProperty("portConflictUnresolved");
   });
 
+  it.each([
+    [{ deleteFiles: true }, 'Type "Survival" to confirm deletion'],
+    [{ confirmName: "Creative", deleteFiles: true }, 'Type "Survival" to confirm deletion'],
+    [undefined, 'Type "Survival" to confirm deletion'],
+    [{ confirmName: "Survival", deleteFiles: "false" }, "deleteFiles must be a boolean"]
+  ])("does not ask the node to delete a server for the unconfirmed input %j", async (input, message) => {
+    const { runtime, calls } = runtimeWithRecorder();
+
+    await expect(runtime.deleteServer(testServer(), input)).rejects.toThrow(message);
+    expect(calls).toEqual([]);
+  });
+
   it("lets commands that may pull an image or walk a large world outlive the default request timeout", async () => {
     const { runtime, calls } = runtimeWithRecorder({ docker: { running: true } });
     const imagePullMs = 600_000;
 
     await runtime.lifecycle(testServer(), "start");
     await runtime.lifecycle(testServer(), "restart");
-    await runtime.deleteServer(testServer(), { deleteFiles: true });
+    await runtime.deleteServer(testServer(), { confirmName: "Survival", deleteFiles: true });
     await runtime.duplicateFile(testServer(), "world.zip", "copy.zip");
     await runtime.deleteFile(testServer(), "world", true);
 
