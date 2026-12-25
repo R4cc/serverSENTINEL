@@ -4,7 +4,8 @@ import { Readable } from "node:stream";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
+import { nodeCapabilities, nodeFeatures, nodeProtocolMaxActiveRequests, nodeProtocolVersion } from "./protocol.js";
+import { collectServerCategories } from "../servers/exportSelection.js";
 import { parseLogEvent } from "../servers/logEvents.js";
 import { RemoteNodeRuntime } from "./remoteNodeRuntime.js";
 import { serverConfigurationFingerprint } from "./serverUpdateRecovery.js";
@@ -181,6 +182,30 @@ describe("RemoteNodeRuntime export streaming", () => {
     const { runtime, calls } = runtimeWithRecorder();
     await expect(runtime.downloadExportArchive(testServer(), { padding: "x".repeat(8 * 1024 * 1024) }, "export.zip", 4096)).resolves.toBeUndefined();
     expect(calls).toEqual([]);
+  });
+});
+
+describe("RemoteNodeRuntime folder walks", () => {
+  it("keeps a bushy folder tree within the node's command limit", async () => {
+    let active = 0;
+    let peak = 0;
+    const connections = {
+      request: async (_node: ManagedNode, _command: string, payload: { path: string }) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        active -= 1;
+        const depth = payload.path.split("/").length;
+        return { path: `/${payload.path}`, entries: depth > 3 ? [] : Array.from({ length: 8 }, (_, index) => (
+          { name: `d${index}`, path: `/${payload.path}/d${index}`, type: "directory", size: 0 }
+        )) };
+      }
+    } as unknown as PanelNodeConnections;
+
+    await collectServerCategories(remoteRuntime(testNode(), connections), testServer(), ["modConfig"]);
+
+    expect(peak).toBeGreaterThan(8);
+    expect(peak).toBeLessThan(nodeProtocolMaxActiveRequests);
   });
 });
 

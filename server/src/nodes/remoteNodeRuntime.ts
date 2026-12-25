@@ -2,6 +2,7 @@ import { serverConfigurationFingerprint, type AppliedServerUpdate } from "./serv
 import { serverMutations } from "../servers/mutationCoordinator.js";
 import { basename, dirname } from "node:path";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
+import { ConcurrencyGate } from "../core.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
 import type { ManagedNode, ManagedServer, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
@@ -46,6 +47,8 @@ const lifecycleTimeoutMs = {
   stop: lifecycleCommandTimeoutMs,
   restart: lifecycleCommandTimeoutMs + provisioningCommandTimeoutMs
 } satisfies Record<RuntimeAction, number>;
+/** Folder walks fan out per level, and a node refuses its 65th active command. */
+const listingConcurrency = 32;
 const retryableStreamErrors = new Set(["node_offline", "node_overloaded", "stream_failed"]);
 
 function normalizeRemotePath(path: string) {
@@ -70,6 +73,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   private readonly connections: RemoteNodeRuntimeOptions["connections"];
   private readonly observations: RemoteNodeRuntimeOptions["observations"];
   private readonly servers: RemoteNodeRuntimeOptions["servers"];
+  private readonly listings = new ConcurrencyGate(listingConcurrency);
 
   constructor(readonly nodeId: string, options: RemoteNodeRuntimeOptions) {
     this.lookupNode = options.lookupNode;
@@ -359,8 +363,8 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return basename(absolutePath).toLowerCase() === "server.properties";
   }
 
-  listFiles(server: ManagedServer, target: string) {
-    return this.command(server, "files.list", { path: normalizeRemotePath(target) });
+  async listFiles(server: ManagedServer, target: string) {
+    return this.listings.run(() => this.command(server, "files.list", { path: normalizeRemotePath(target) }));
   }
 
   previewFile(server: ManagedServer, target: string) {

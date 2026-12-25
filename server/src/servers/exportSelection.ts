@@ -1,6 +1,6 @@
 import { EXPORT_CATEGORIES, serverRuntimeDefinition, type ExportCategory, type ExportContentStrategy, type ExportSelection } from "@serversentinel/contracts";
 import { config } from "../config.js";
-import { compareNames, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
+import { compareNames, ConcurrencyGate, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
 import { parseFileListing } from "../files/downloads.js";
@@ -103,27 +103,6 @@ function assertWithinEntryBudget(count: number) {
 const fileValidationConcurrency = 32;
 const directoryWalkConcurrency = 8;
 const categoryWalkConcurrency = 4;
-
-class ConcurrencyGate {
-  private active = 0;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(private readonly limit: number) {}
-
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.active >= this.limit) {
-      await new Promise<void>((resolve) => this.waiters.push(resolve));
-    }
-    this.active += 1;
-    try {
-      return await task();
-    } finally {
-      this.active -= 1;
-      const next = this.waiters.shift();
-      if (next) next();
-    }
-  }
-}
 
 async function collectDirectory(
   runtime: NodeRuntime,
