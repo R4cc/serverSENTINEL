@@ -40,7 +40,7 @@ export function createPlayerInsightsReader() {
       pingMeasurements: services.playerPingCollector?.measurements(servers.map((server) => server.id))
         ?? servers.map((server) => ({ serverId: server.id, status: "unsupported" as const, onlinePlayers: 0, measuredPlayers: 0 })),
       resourceSamples: Object.fromEntries(servers.map((server) => [server.id, services.resourceStatsRepository.latestPerSlice(server.id, now - historyWindowMs, now, playerLatencyPoints)])),
-      activityHours: playerActivityCache.hours(servers.map((server) => server.id), config.timeZone, playerInsightsHistoryWindow, now),
+      activityHours: await playerActivityCache.hours(servers.map((server) => server.id), config.timeZone, playerInsightsHistoryWindow, now),
       geoDatabase: geoDatabase?.state() ?? {
         available: false,
         configured: Boolean(maxmindCredentials()),

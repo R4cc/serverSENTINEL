@@ -237,7 +237,7 @@ function point(
   };
 }
 
-function aggregate(points: ServerTimelineResourcePoint[], maxPoints: number) {
+export function aggregateTimelinePoints(points: ServerTimelineResourcePoint[], maxPoints: number) {
   if (points.length <= maxPoints) return points;
   const bucketSize = Math.ceil(points.length / maxPoints);
   const output: ServerTimelineResourcePoint[] = [];
@@ -409,7 +409,7 @@ function* resourcePointSteps(samples: ResourceStatsSample[], from: number, to: n
     }
     output.push(current);
   }
-  return aggregate(output, maxPoints);
+  return aggregateTimelinePoints(output, maxPoints);
 }
 
 function runStatus(status: string): ServerTimelineScheduleMarker["status"] {

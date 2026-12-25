@@ -6,7 +6,7 @@ import { localRemoveMod, localToggleMod, localUploadMod } from "../mods/localMod
 import { localInstallMod } from "../mods/modInstall.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
 import { dockerAction, dockerResourceStats } from "../runtime/local/dockerContainers.js";
-import { toPublicServerPath } from "../runtime/local/fileService.js";
+import { directoryBytes, toPublicServerPath } from "../runtime/local/fileService.js";
 import * as adapter from "../servers/localRuntimeAdapter.js";
 import { readLocalPlayerObservation, serverOverviewData } from "../servers/overview.js";
 import { createManagedServer } from "../servers/provisioning.js";
@@ -36,6 +36,7 @@ export const localNodeRuntime: NodeRuntime = {
   isModsPath,
   isServerSettingsFile,
   listFiles: adapter.localListFiles,
+  directoryBytes: (_server, target) => directoryBytes(target),
   previewFile: adapter.localPreviewFile,
   downloadFile: adapter.localDownloadFile,
   downloadArchive: adapter.localDownloadArchive,

@@ -23,7 +23,6 @@ import { publicServer, publicServerStatus } from "../servers/publicViews.js";
 import { serverJarProvider, startProvisionOperation } from "../servers/provisioning.js";
 import { type CreateServerInput } from "../servers/ports.js";
 import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
-import { measureWorldSize } from "../servers/exportSelection.js";
 import { timelineHistoryWindow as timelineHistoryWindowMs } from "../servers/overview.js";
 import { persistentServerEvents } from "../servers/serverEvents.js";
 import type { ConsoleCursor } from "../servers/consoleChannel.js";
@@ -31,7 +30,8 @@ import { consoleHub } from "../servers/consoleService.js";
 import { runtimeResultRunning } from "../runtime/runningState.js";
 import { startConsoleHeartbeat, type ConsoleClient } from "../servers/consoleViewer.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
-import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineResourcePointsPaged, timelineScheduleMarkers } from "../serverTimeline.js";
+import { cachedWorldSize } from "../servers/worldSize.js";
+import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineScheduleMarkers } from "../serverTimeline.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { ManagedServer, ServerActivity, ServerEvent, ServerRuntimeProfile } from "../types.js";
@@ -363,15 +363,11 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
   const timelineEvents = services.timelineEventsRepository.list(server.id, contextFrom, to);
   // Read with the events: a later snapshot could name a player whose join event is missing here.
   const playerSnapshot = services.playerSnapshotCoordinator?.latest(server.id);
-  const rawSamples = await services.resourceStatsRepository.listRangePaged(server.id, from, to, true);
   const latestRaw = services.resourceStatsRepository.latest(server.id);
-  const samples = await timelineResourcePointsPaged(rawSamples, from, to, maxPoints, latestRaw?.cpuCapacityCores);
-  const latestFromRange = latestRaw && rawSamples.at(-1)?.sampledAt === latestRaw.sampledAt
-    ? rawSamples.slice(-2)
-    : undefined;
+  const samples = await services.timelineResourceHistory.points(server.id, from, to, maxPoints, latestRaw?.cpuCapacityCores);
   const latest = latestRaw
     ? timelineResourcePoints(
-        latestFromRange ?? services.resourceStatsRepository.listRange(server.id, latestRaw.sampledAt, latestRaw.sampledAt, true),
+        services.resourceStatsRepository.listRange(server.id, latestRaw.sampledAt, latestRaw.sampledAt, true),
         latestRaw.sampledAt,
         latestRaw.sampledAt,
         2,
@@ -439,7 +435,7 @@ app.get<{ Params: { id: string } }>("/api/servers/:id/storage", async (request) 
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
   const [worldSize, storage] = await Promise.allSettled([
-    measureWorldSize(runtime, server),
+    cachedWorldSize(server),
     runtime.serverStorage(server) as Promise<{ totalBytes: number; availableBytes: number }>
   ]);
   const storageValue = storage.status === "fulfilled" ? storage.value : undefined;

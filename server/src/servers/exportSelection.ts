@@ -40,6 +40,10 @@ export function worldDirectories(levelName: string | undefined) {
 
 const neverExported = new Set(["backups", "cache", "libraries", "versions"]);
 
+function exportableDirectories(directories: readonly string[]) {
+  return directories.filter((directory) => !neverExported.has(directory.toLowerCase()));
+}
+
 const exportMaxEntries = config.fileDownloadMaxEntries;
 const exportMaxDepth = 64;
 
@@ -235,13 +239,12 @@ export async function collectServerCategories(
     const targets = categoryTargets(server, category, levelName);
     const files: CollectedFile[] = [];
     const presentRootFiles = targets.files.filter((name) => rootEntries.has(name));
-    const exportableDirectories = targets.directories.filter((directory) => !neverExported.has(directory.toLowerCase()));
 
     await Promise.all([
       mapWithConcurrency(presentRootFiles, 16, async (name) => {
         await collectFile(runtime, server, name, rootEntries, files, resolveGate);
       }),
-      mapWithConcurrency(exportableDirectories, directoryWalkConcurrency, async (directory) => {
+      mapWithConcurrency(exportableDirectories(targets.directories), directoryWalkConcurrency, async (directory) => {
         await collectDirectory(runtime, server, `/${directory}`, directory, files, 0, resolveGate);
       })
     ]);
@@ -252,8 +255,20 @@ export async function collectServerCategories(
 }
 
 export async function measureWorldSize(runtime: NodeRuntime, server: ManagedServer) {
-  const [world] = await collectServerCategories(runtime, server, ["world"]);
-  return world?.totalBytes ?? 0;
+  if (!runtime.directoryBytes) {
+    const [world] = await collectServerCategories(runtime, server, ["world"]);
+    return world?.totalBytes ?? 0;
+  }
+  const directories = exportableDirectories(worldDirectories(await readLevelName(runtime, server)));
+  const sizes = await Promise.all(directories.map(async (directory) => {
+    try {
+      return await runtime.directoryBytes!(server, await runtime.resolveExistingPath(server, `/${directory}`));
+    } catch (error) {
+      if (isMissingPathError(error)) return 0;
+      throw error;
+    }
+  }));
+  return sizes.reduce((total, size) => total + size, 0);
 }
 
 export function archiveEntriesForFiles(prefix: string, files: readonly CollectedFile[]): FileArchiveEntry[] {

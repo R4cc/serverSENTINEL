@@ -24,6 +24,7 @@ import { SessionsRepository } from "../storage/sessionsRepository.js";
 import { SettingsRepository } from "../storage/settingsRepository.js";
 import { TimelineEventsRepository } from "../storage/timelineEventsRepository.js";
 import { UsersRepository } from "../storage/usersRepository.js";
+import { TimelineResourceHistory } from "../timelineResourceHistory.js";
 
 const operationRetentionMs = 30 * 24 * 60 * 60 * 1000;
 const operationRetentionMaxRows = 1_000;
@@ -72,6 +73,7 @@ export function openServices(app: FastifyInstance) {
     operationRetentionMaxRows
   );
   services.resourceStatsRepository = new ResourceStatsRepository(services.storageDatabase);
+  services.timelineResourceHistory = new TimelineResourceHistory(services.resourceStatsRepository);
   services.timelineEventsRepository = new TimelineEventsRepository(services.storageDatabase);
 }
 

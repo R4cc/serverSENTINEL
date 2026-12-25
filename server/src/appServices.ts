@@ -13,6 +13,7 @@ import type { PlayerSnapshotCoordinator } from "./playerSnapshots.js";
 import type { ResourceStatsCollector } from "./resourceStatsCollector.js";
 import type { RuntimeStateCoordinator } from "./runtimeStateCoordinator.js";
 import type { TimelineEventCollector } from "./timelineEventCollector.js";
+import type { TimelineResourceHistory } from "./timelineResourceHistory.js";
 import type { StorageDatabase } from "./storage/database.js";
 import type { UsersRepository } from "./storage/usersRepository.js";
 import type { NodesRepository } from "./storage/nodesRepository.js";
@@ -50,6 +51,7 @@ interface AppServices {
   modUpdatePlanCoordinator: ModUpdatePlanCoordinator | undefined;
   resourceStatsRepository: ResourceStatsRepository;
   timelineEventsRepository: TimelineEventsRepository;
+  timelineResourceHistory: TimelineResourceHistory;
   playerGeoRepository: PlayerGeoRepository;
   playerInsightsServerLocations: ServerLocationStore;
   playerGeoDatabase: GeoDatabase | undefined;

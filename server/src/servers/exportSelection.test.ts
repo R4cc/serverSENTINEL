@@ -201,4 +201,19 @@ describe("export selection", () => {
       .toThrow(/lockfile or jars/);
     expect(() => normalizeExportSelection({})).toThrow(/must be an array/);
   });
+
+  it("uses the runtime's own size walk for the world when it has one", async () => {
+    const measured: string[] = [];
+    const runtime = {
+      readFile: async () => { throw new Error(missingPathMessage); },
+      resolveExistingPath: async (_server: ManagedServer, path: string) => {
+        if (path === "/world_the_end") throw new Error(missingPathMessage);
+        return `/resolved${path}`;
+      },
+      directoryBytes: async (_server: ManagedServer, path: string) => { measured.push(path); return 10; }
+    } as unknown as Parameters<typeof measureWorldSize>[0];
+    const directories = worldDirectories("world").filter((directory) => directory !== "world_the_end");
+    expect(await measureWorldSize(runtime, server("paper"))).toBe(directories.length * 10);
+    expect(measured).toEqual(directories.map((directory) => `/resolved/${directory}`));
+  });
 });

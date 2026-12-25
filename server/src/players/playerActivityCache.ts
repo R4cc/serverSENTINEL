@@ -7,7 +7,7 @@ export class PlayerActivityCache {
 
   constructor(private readonly repository: Pick<ResourceStatsRepository, "activitySamples">) {}
 
-  hours(serverIds: string[], timeZone: string, windowMs: number, now: number) {
+  async hours(serverIds: string[], timeZone: string, windowMs: number, now: number) {
     const ids = serverIds.length <= 1 ? serverIds : [...new Set(serverIds)].sort();
     const key = `${timeZone}\0${windowMs}\0${ids.join("\0")}`;
     const cached = this.entries.get(key);
@@ -17,8 +17,8 @@ export class PlayerActivityCache {
       return cached.hours;
     }
     const from = now - windowMs;
-    const resourceSamples: Record<string, ReturnType<typeof this.repository.activitySamples>> = {};
-    for (const id of ids) resourceSamples[id] = this.repository.activitySamples(id, from, now);
+    const resourceSamples: Record<string, Awaited<ReturnType<typeof this.repository.activitySamples>>> = {};
+    for (const id of ids) resourceSamples[id] = await this.repository.activitySamples(id, from, now);
     const hours = playerActivityHours({ resourceSamples, timeZone, from });
     this.entries.delete(key);
     if (this.entries.size >= 32) this.entries.delete(this.entries.keys().next().value!);

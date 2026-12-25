@@ -108,6 +108,29 @@ export async function listServerDirectory(
   };
 }
 
+/** Total file size below a directory, without following links. Anything deleted meanwhile counts as nothing. */
+export async function directoryBytes(root: string) {
+  const ifPresent = <T>(fallback: T) => (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return fallback;
+    throw error;
+  };
+  let total = 0;
+  let directories = [root];
+  while (directories.length) {
+    const children = await mapWithConcurrency(directories, 4, async (directory) => {
+      const entries = await readdir(directory, { withFileTypes: true }).catch(ifPresent([]));
+      const files = entries.filter((entry) => !entry.isDirectory());
+      await mapWithConcurrency(files, 16, async (entry) => {
+        const size = await lstat(join(directory, entry.name)).then((stats) => stats.size, ifPresent(0));
+        total += size;
+      });
+      return entries.filter((entry) => entry.isDirectory()).map((entry) => join(directory, entry.name));
+    });
+    directories = children.flat();
+  }
+  return total;
+}
+
 async function readBoundedFile(handle: FileHandle, maximumBytes: number, sizeHint?: number) {
   const limit = maximumBytes + 1;
   const initialSize = sizeHint !== undefined && sizeHint >= 0

@@ -3,6 +3,8 @@ import type { ResourceStatsSample } from "../resourceStatsCollector.js";
 import type { StorageDatabase } from "./database.js";
 
 const rangePageSize = 2_000;
+const activityPageMs = 6 * 60 * 60 * 1000;
+const playersOnlineKey = '"playersOnline":';
 const parseSample = (json: string) => JSON.parse(json) as ResourceStatsSample;
 
 export class ResourceStatsRepository {
@@ -68,14 +70,29 @@ export class ResourceStatsRepository {
     return json ? parseSample(json) : undefined;
   }
 
-  activitySamples(serverId: string, from: number, to: number) {
-    return this.storage.sql<[string, number, number], { sampledAt: number; playersOnline: number }>`
-      SELECT MAX(sampled_at) AS sampledAt, json_extract(sample_json, '$.playersOnline') AS playersOnline
-      FROM resource_stats
+  /** The last known player count of every ten seconds. */
+  async activitySamples(serverId: string, from: number, to: number) {
+    const range = this.storage.sql<[string, number, number], [number, string]>`
+      SELECT sampled_at, sample_json FROM resource_stats
       WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
-        AND json_type(sample_json, '$.playersOnline') IN ('integer', 'real')
-      GROUP BY CAST((sampled_at + 5000) / 10000 AS INTEGER)
-    `.all(serverId, from, to);
+      ORDER BY sampled_at
+    `.raw(true);
+    const samples: Array<{ sampledAt: number; playersOnline: number }> = [];
+    let lastSlot: number | undefined;
+    for (let pageFrom = from; pageFrom <= to; pageFrom += activityPageMs) {
+      if (pageFrom > from) await nextTurn();
+      for (const [sampledAt, json] of range.all(serverId, pageFrom, Math.min(to, pageFrom + activityPageMs - 1))) {
+        // Seven days hold 120,000 samples: reading the one field takes a third of the time of parsing them.
+        const at = json.indexOf(playersOnlineKey);
+        const playersOnline = at < 0 ? NaN : Number.parseFloat(json.slice(at + playersOnlineKey.length, at + playersOnlineKey.length + 24));
+        if (Number.isNaN(playersOnline)) continue;
+        const slot = Math.floor((sampledAt + 5_000) / 10_000);
+        if (slot === lastSlot) samples[samples.length - 1] = { sampledAt, playersOnline };
+        else samples.push({ sampledAt, playersOnline });
+        lastSlot = slot;
+      }
+    }
+    return samples;
   }
 
   latestPerSlice(serverId: string, from: number, to: number, points: number): ResourceStatsSample[] {

@@ -83,3 +83,16 @@ describe("paged resource stats ranges", () => {
     expect(turns).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("activity samples", () => {
+  it("keeps the last known count of every ten seconds, across pages", async () => {
+    const hour = 60 * 60 * 1000;
+    const history = [sample(1_000, 1, []), sample(4_000, 2, []), sample(6_000, 3, []), sample(16_000, 4, []), sample(7 * hour, 5, []), sample(20 * hour, 6, [])];
+    const unknown = { ...sample(8_000, 0, []), playersOnline: undefined } as unknown as ResourceStatsSample;
+    const repository = repositoryWith({ a: [...history, unknown] });
+    const counts = async (from: number, to: number) => (await repository.activitySamples("a", from, to)).map((entry) => entry.playersOnline);
+    expect(await counts(0, 20 * hour)).toEqual([2, 3, 4, 5, 6]);
+    expect(await counts(5_000, 7 * hour - 1)).toEqual([3, 4]);
+    expect(await counts(30 * hour, 40 * hour)).toEqual([]);
+  });
+});
