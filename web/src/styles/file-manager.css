@@ -216,8 +216,11 @@
   padding-inline: var(--space-3);
 }
 
+/* A folder can hold hundreds of files: the browser lays out only the rows near the screen. */
 .filesPage .fileTableRow {
   cursor: default;
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--table-row-height);
 }
 
 @container (max-width: 1100px) {
