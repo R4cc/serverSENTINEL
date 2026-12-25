@@ -262,7 +262,7 @@ export class PanelNodeConnections {
 
   async download(
     node: ManagedNode,
-    command: Extract<NodeTransferStartMessage["command"], "files.download" | "exports.download">,
+    command: Extract<NodeTransferStartMessage["command"], "files.download" | "files.bundle" | "exports.download">,
     payload: unknown,
     maxBytes: number,
     timeoutMs = 2 * 60 * 1000,

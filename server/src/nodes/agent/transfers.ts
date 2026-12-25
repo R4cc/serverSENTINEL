@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { EXPORT_ARTIFACT_TYPE, EXPORT_MANIFEST_ENTRY, EXPORT_SCHEMA_VERSION, serverRuntimeDefinition } from "@serversentinel/contracts";
 import WebSocket from "ws";
 import { config } from "../../config.js";
-import { openContainedReadStream, safeInstalledModFilename, safeModFilename } from "../../core.js";
+import { openContainedReadStream, readContainedFile, safeInstalledModFilename, safeModFilename } from "../../core.js";
 import type { FileArchiveEntry } from "../../downloadArchive.js";
 import { exportArchiveCompressionLevel } from "../../exportCompression.js";
 import { managedContentFileSizeLimit } from "../../managedContentLimits.js";
@@ -16,6 +16,9 @@ import { serverMutations } from "../../servers/mutationCoordinator.js";
 import type { ManagedServer } from "../../types.js";
 import {
   decodeTransferChunk,
+  nodeProtocolBundleFileBytes,
+  nodeProtocolBundleMaxFiles,
+  nodeProtocolBundleOmitted,
   nodeProtocolMaxActiveTransfers,
   type NodeTransferFinishMessage,
   type NodeTransferReadyMessage,
@@ -26,6 +29,8 @@ import { sendTransferBody, writeTransferChunk, type NodeReadBackpressure } from 
 import { requireStoppedForMutableConfiguration } from "./containers.js";
 import { effectiveServer } from "./effectiveServer.js";
 import { inside, isMutableConfigurationPath, publicPath, safeName, safeRelative, serverRoot, writableInside, writableResolvedInside } from "./paths.js";
+
+const bundleReadConcurrency = 16;
 
 function transferPayload(message: NodeTransferStartMessage) {
   const payload = typeof message.payload === "object" && message.payload !== null ? message.payload as Record<string, unknown> : {};
@@ -96,6 +101,24 @@ export async function prepareBinaryUpload(message: NodeTransferStartMessage): Pr
   };
 }
 
+/** Each file as a 32-bit length and its content, in the order asked for. */
+async function* bundleParts(server: ManagedServer, paths: unknown[], maxBytes: number) {
+  const root = await serverRoot(server);
+  let remainingBytes = maxBytes - paths.length * 4;
+  for (let index = 0; index < paths.length; index += bundleReadConcurrency) {
+    const files = await Promise.all(paths.slice(index, index + bundleReadConcurrency).map((path) => (
+      inside(server, path, true, root).then((target) => readContainedFile(target, nodeProtocolBundleFileBytes)).catch(() => undefined)
+    )));
+    yield Buffer.concat(files.flatMap((content) => {
+      const included = content && content.byteLength <= remainingBytes ? content : undefined;
+      remainingBytes -= included?.byteLength ?? 0;
+      const length = Buffer.allocUnsafe(4);
+      length.writeUInt32LE(included?.byteLength ?? nodeProtocolBundleOmitted);
+      return included ? [length, included] : [length];
+    }));
+  }
+}
+
 export async function prepareBinaryDownload(message: NodeTransferStartMessage) {
   const { payload, server } = transferPayload(message);
   if (message.command === "files.download") {
@@ -106,6 +129,12 @@ export async function prepareBinaryDownload(message: NodeTransferStartMessage) {
       throw new Error("File exceeds the configured download limit");
     }
     return { filename: basename(target), size: download.size, stream: download.stream };
+  }
+  if (message.command === "files.bundle") {
+    const paths = payload.paths;
+    if (!Array.isArray(paths) || paths.length > nodeProtocolBundleMaxFiles) throw new Error("Bundle paths are invalid");
+    const stream = Readable.from(bundleParts(server, paths, message.maxBytes ?? 0), { objectMode: false });
+    return { filename: "files.bundle", size: undefined, stream };
   }
   if (message.command === "exports.download") {
     const manifest = payload.manifest;

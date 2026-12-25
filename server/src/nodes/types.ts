@@ -55,6 +55,8 @@ export type NodeRuntime = {
   directoryBytes?(server: ManagedServer, target: string): Promise<number>;
   previewFile(server: ManagedServer, target: string): Promise<unknown>;
   downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult>;
+  /** Opens files one after the other in the given order, without a round trip for each. */
+  fileOpener?(server: ManagedServer, files: ReadonlyArray<Pick<FileArchiveEntry, "sourcePath" | "size">>): (sourcePath: string) => Promise<Readable>;
   downloadArchive(server: ManagedServer, entries: FileArchiveEntry[], filename: string): Promise<FileDownloadResult>;
   downloadExportArchive?(server: ManagedServer, manifest: unknown, filename: string, maxBytes: number): Promise<ExportArchiveDownloadResult | undefined>;
   planArchiveExtraction(server: ManagedServer, archivePath: string, destinationPath: string): Promise<ZipExtractionPlan>;

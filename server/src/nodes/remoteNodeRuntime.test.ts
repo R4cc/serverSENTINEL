@@ -2,10 +2,11 @@ import { config } from "../config.js";
 import { missingPathMessage } from "../core.js";
 import { describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { nodeCapabilities, nodeFeatures, nodeProtocolMaxActiveRequests, nodeProtocolVersion } from "./protocol.js";
+import { nodeCapabilities, nodeFeatures, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolMaxActiveRequests, nodeProtocolVersion } from "./protocol.js";
 import { collectServerCategories } from "../servers/exportSelection.js";
 import { parseLogEvent } from "../servers/logEvents.js";
 import { RemoteNodeRuntime } from "./remoteNodeRuntime.js";
@@ -245,6 +246,86 @@ describe("RemoteNodeRuntime folder trees", () => {
     const walk = ["files.list config", "files.list config/a", "files.list config/b"];
     expect(await collect(() => undefined, { capabilities: nodeCapabilities.filter((capability) => capability !== "files.tree") })).toEqual(walk);
     expect(await collect(() => { throw new Error("The node's reply exceeded the protocol message limit"); })).toEqual(["files.tree config", ...walk]);
+  });
+});
+
+describe("RemoteNodeRuntime file bundles", () => {
+  const omitted = Symbol("omitted");
+
+  function bundlingRuntime(contents: Record<string, string | typeof omitted>, options: { capabilities?: string[]; bundleError?: Error } = {}) {
+    const node = { ...testNode(), features: [...nodeFeatures], ...(options.capabilities ? { capabilities: options.capabilities } : {}) };
+    const transfers: string[] = [];
+    const connections = {
+      connectedNode: () => node,
+      download: async (_node: ManagedNode, command: string, payload: { path: string; paths: string[] }) => {
+        transfers.push(`${command} ${payload.paths ?? payload.path}`);
+        if (command === "files.download") return { filename: payload.path, size: 1, stream: Readable.from([Buffer.from(`own:${payload.path}`)]) };
+        if (options.bundleError) throw options.bundleError;
+        const parts = payload.paths.flatMap((path) => {
+          const content = contents[path];
+          const length = Buffer.alloc(4);
+          length.writeUInt32LE(typeof content === "string" ? content.length : nodeProtocolBundleOmitted);
+          return typeof content === "string" ? [length, Buffer.from(content)] : [length];
+        });
+        return { filename: "files.bundle", stream: Readable.from([Buffer.concat(parts)]) };
+      }
+    } as unknown as PanelNodeConnections;
+    return { runtime: remoteRuntime(node, connections), transfers };
+  }
+
+  async function openAll(runtime: RemoteNodeRuntime, files: Array<{ sourcePath: string; size: number }>) {
+    const open = runtime.fileOpener(testServer(), files);
+    const read: string[] = [];
+    for (const { sourcePath } of files) read.push(await text(await open(sourcePath)));
+    return read;
+  }
+
+  const small = (...paths: string[]) => paths.map((sourcePath) => ({ sourcePath, size: 10 }));
+
+  it("fetches runs of small files together and large ones on their own", async () => {
+    const { runtime, transfers } = bundlingRuntime({ a: "one", b: "", c: "three", d: "four" });
+    const files = [...small("a", "b"), { sourcePath: "region", size: nodeProtocolBundleFileBytes + 1 }, ...small("c", "d")];
+
+    expect(await openAll(runtime, files)).toEqual(["one", "", "own:region", "three", "four"]);
+    expect(transfers).toEqual(["files.bundle a,b", "files.download region", "files.bundle c,d"]);
+  });
+
+  it("limits the files and bytes of one bundle", async () => {
+    const names = Array.from({ length: nodeProtocolBundleMaxFiles + 2 }, (_, index) => `f${index}`);
+    const many = bundlingRuntime(Object.fromEntries(names.map((name) => [name, name])));
+    expect(await openAll(many.runtime, small(...names))).toEqual(names);
+    expect(many.transfers).toHaveLength(2);
+
+    const heavy = bundlingRuntime(Object.fromEntries(names.slice(0, 40).map((name) => [name, name])));
+    await openAll(heavy.runtime, names.slice(0, 40).map((sourcePath) => ({ sourcePath, size: nodeProtocolBundleFileBytes })));
+    expect(heavy.transfers.map((transfer) => transfer.split(",").length)).toEqual([16, 16, 8]);
+  });
+
+  it("downloads files a bundle left out one by one, asking for them only once", async () => {
+    const { runtime, transfers } = bundlingRuntime({ a: "one", b: omitted, c: omitted, d: "four" });
+    expect(await openAll(runtime, small("a", "b", "c", "d"))).toEqual(["one", "own:b", "own:c", "four"]);
+    expect(transfers).toEqual(["files.bundle a,b,c,d", "files.download b", "files.download c"]);
+  });
+
+  it("falls back to single downloads on an older node and after a failed bundle", async () => {
+    const own = ["own:a", "own:b"];
+    const older = bundlingRuntime({}, { capabilities: nodeCapabilities.filter((capability) => capability !== "files.bundle") });
+    expect(await openAll(older.runtime, small("a", "b"))).toEqual(own);
+    expect(older.transfers).toEqual(["files.download a", "files.download b"]);
+    const failing = bundlingRuntime({}, { bundleError: new Error("Transfer size or SHA-256 did not match") });
+    expect(await openAll(failing.runtime, small("a", "b"))).toEqual(own);
+  });
+
+  it("asks for nothing more once the archive is closed", async () => {
+    const names = Array.from({ length: 200 }, (_, index) => `f${index}`);
+    const { runtime, transfers } = bundlingRuntime(Object.fromEntries(names.map((name) => [name, "x".repeat(1000)])));
+    const entries = names.map((name) => ({ sourcePath: name, archivePath: name, type: "file" as const, size: nodeProtocolBundleFileBytes }));
+    const { stream } = await runtime.downloadArchive(testServer(), entries, "files.zip");
+    stream.on("error", () => undefined);
+    await vi.waitFor(() => expect(transfers.length).toBeGreaterThan(0));
+    stream.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(transfers.length).toBeLessThan(200 / 16);
   });
 });
 

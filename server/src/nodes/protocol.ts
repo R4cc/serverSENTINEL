@@ -11,6 +11,10 @@ export const nodeProtocolMaxActiveStreams = 32;
 export const nodeProtocolMaxActiveTransfers = 4;
 export const nodeProtocolObservationBatchSize = 32;
 export const nodeProtocolTransferChunkBytes = 256 * 1024;
+export const nodeProtocolBundleMaxFiles = 512;
+export const nodeProtocolBundleFileBytes = 256 * 1024;
+/** In place of a length: the file is not in the bundle and has to be downloaded on its own. */
+export const nodeProtocolBundleOmitted = 0xffffffff;
 
 export const nodeCapabilities = [
   "node.update",
@@ -38,6 +42,7 @@ export const nodeCapabilities = [
   "files.write",
   "files.upload",
   "files.download",
+  "files.bundle",
   "files.delete",
   "files.rename",
   "files.move",
@@ -269,7 +274,7 @@ export type NodeTransferStartMessage = {
   type: "transferStart";
   id: string;
   direction: NodeTransferDirection;
-  command: "files.upload" | "files.download" | "mods.upload" | "content.upload" | "exports.download";
+  command: "files.upload" | "files.download" | "mods.upload" | "content.upload" | "files.bundle" | "exports.download";
   payload: unknown;
   size?: number;
   sha256?: string;
@@ -287,7 +292,7 @@ type NodeToPanelMessage = NodeResponseMessage | NodeStreamDataMessage | NodeStre
 const nodeCapabilitySet = new Set<string>(nodeCapabilities);
 const nodeFeatureSet = new Set<string>(nodeFeatures);
 const observationSectionSet = new Set<string>(["status", "stats", "players", "logs", "overviewFiles"]);
-const transferCommandSet = new Set<string>(["files.upload", "files.download", "mods.upload", "content.upload", "exports.download"]);
+const transferCommandSet = new Set<string>(["files.upload", "files.download", "mods.upload", "content.upload", "files.bundle", "exports.download"]);
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const wireIdPattern = /^[a-zA-Z0-9-]+$/;
 const sha256Pattern = /^[a-f0-9]{64}$/i;

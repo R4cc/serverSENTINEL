@@ -145,14 +145,16 @@ export async function createExportPlan(input: ExportInput): Promise<ExportPlan> 
     }
     entries.push(...archiveEntriesForFiles(`servers/${item.key}`, item.files));
     if (item.server.nodeId === localNodeId) localPrefixes.add(`servers/${item.key}`);
+    const openFile = item.runtime.fileOpener?.(item.server, item.files)
+      ?? (async (sourcePath: string) => (await item.runtime.downloadFile(item.server, sourcePath)).stream);
     openers.set(`servers/${item.key}`, async (sourcePath) => {
       throwIfExportAborted(input.signal);
-      const downloaded = await item.runtime.downloadFile(item.server, sourcePath);
+      const stream = await openFile(sourcePath);
       if (input.signal?.aborted) {
-        downloaded.stream.destroy(input.signal.reason instanceof Error ? input.signal.reason : undefined);
+        stream.destroy(input.signal.reason instanceof Error ? input.signal.reason : undefined);
         throwIfExportAborted(input.signal);
       }
-      return downloaded.stream;
+      return stream;
     });
     manifestServers.push({
       key: item.key,
