@@ -87,7 +87,7 @@ async function assertRequestRecovery(browser) {
     assert.deepEqual(snapshotRequests, [{ kind: "installed", forced: false }, { kind: "plan", forced: false }], "Overview did not preload both saved snapshots, or opening Mods restarted a scan");
     await openWorkspace(page, "settings");
     await openWorkspace(page, "mods");
-    assert.equal(await page.locator(".modsWorkspaceIdentity strong").innerText(), "Polished Library", "Revisiting Mods discarded its loaded list");
+    assert.equal(await page.locator(".modsWorkspaceIdentity strong").textContent(), "Polished Library", "Revisiting Mods discarded its loaded list");
     assert.equal(snapshotRequests.length, 2, "Revisiting Mods refetched its snapshots");
     mod.displayName = "Background Updated Library";
     await page.evaluate(() => window.pollSavedModSnapshots());
