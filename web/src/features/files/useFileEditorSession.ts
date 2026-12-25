@@ -6,7 +6,7 @@ import { isEditableFile } from "../../utils/files";
 import { hasFileManagerPermission } from "../../utils/permissions";
 import { validateSafePath } from "../../utils/validation";
 import { errorMessage } from "../../utils/appHelpers";
-import { fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, heartbeatFailureEndsEditing, unsupportedEditorMessage } from "./fileEditorSession";
+import { editorDocument, fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, heartbeatFailureEndsEditing, unsupportedEditorMessage } from "./fileEditorSession";
 
 type DiscardEditorRequest = { action: "close" } | { action: "switch"; path: string };
 
@@ -65,6 +65,7 @@ export function useFileEditorSession({
   const [editorText, setEditorText] = useState("");
   const [savedEditorText, setSavedEditorText] = useState("");
   const [fileRevision, setFileRevision] = useState("");
+  const lineEndingRef = useRef<"\n" | "\r\n">("\n");
   const [fileEditLease, updateFileEditLease] = useState<FileEditLease | null>(null);
   const [fileEditMode, setFileEditMode] = useState(false);
   const [fileLeaseBusy, setFileLeaseBusy] = useState(false);
@@ -187,6 +188,7 @@ export function useFileEditorSession({
     setSelectedPath("");
     setEditorText("");
     setSavedEditorText("");
+    lineEndingRef.current = "\n";
     setFileRevision("");
     setFileEditLease(null);
     setFileEditMode(false);
@@ -270,8 +272,10 @@ export function useFileEditorSession({
       );
       if (!ownsRequest(owner)) return;
       setSelectedPath(file.path);
-      setEditorText(file.content);
-      setSavedEditorText(file.content);
+      const { text, lineEnding } = editorDocument(file.content);
+      lineEndingRef.current = lineEnding;
+      setEditorText(text);
+      setSavedEditorText(text);
       setFileRevision(file.revision);
       setSelectedFilePaths([file.path]);
     } catch (error) {
@@ -349,7 +353,8 @@ export function useFileEditorSession({
       setFileSaving(false);
       return;
     }
-    if (new Blob([editorText]).size > 2 * 1024 * 1024) {
+    const content = lineEndingRef.current === "\n" ? editorText : editorText.replace(/\n/g, lineEndingRef.current);
+    if (new Blob([content]).size > 2 * 1024 * 1024) {
       const message = "File content is larger than the 2 MiB editor limit.";
       setNotice(message);
       notify("error", message);
@@ -374,7 +379,7 @@ export function useFileEditorSession({
         method: "PUT",
         body: JSON.stringify({
           path: selectedPath,
-          content: savedText,
+          content,
           leaseId: fileEditLease?.leaseId,
           revision: fileRevision
         })

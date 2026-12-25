@@ -68,6 +68,9 @@ export function usePlayersWorkspace(inputs: {
       }
     }
   }, [serverId, range, inputs.activeServerIsDemo, inputs.demoRunning]);
+  // The range can change while a save or database check is still running.
+  const loadRef = useRef(load);
+  loadRef.current = load;
 
   // Keep this before the load effect: the demo path resolves synchronously.
   useEffect(() => {
@@ -99,7 +102,7 @@ export function usePlayersWorkspace(inputs: {
         method: "PUT",
         body: JSON.stringify({ address })
       });
-      await load({ replace: true });
+      await loadRef.current({ replace: true });
       notifyRef.current("success", address ? "Server location updated" : "Server location cleared");
       return true;
     } catch (requestError) {
@@ -109,14 +112,14 @@ export function usePlayersWorkspace(inputs: {
     } finally {
       setBusy(false);
     }
-  }, [serverId, inputs.canManage, busy, load]);
+  }, [serverId, inputs.canManage, busy]);
 
   const refreshGeoDatabase = useCallback(async () => {
     if (!inputs.canManage || busy) return false;
     setBusy(true);
     try {
       await api("/api/players/geo-database/refresh", { method: "POST" });
-      await load({ replace: true });
+      await loadRef.current({ replace: true });
       notifyRef.current("success", "GeoLite2 database checked");
       return true;
     } catch (requestError) {
@@ -126,7 +129,7 @@ export function usePlayersWorkspace(inputs: {
     } finally {
       setBusy(false);
     }
-  }, [inputs.canManage, busy, load]);
+  }, [inputs.canManage, busy]);
 
   return {
     insights,

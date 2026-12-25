@@ -6,7 +6,7 @@ import { errorMessage } from "../../utils/appHelpers";
 import { sameJsonValue } from "../../utils/deepEqual";
 import { delay } from "../../utils/delay";
 import { getInstallVersionHealth } from "./modHealth";
-import { installedModKey, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
+import { findDetailsMod, installedModKey, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
 import { createDemoUpdatePlan, modFilenameIdentity, renameUpdatePlanEntry, retainNewestUpdatePlan, safeUpdateRequestGroups, updatePlanEntryForMod, type ModUpdateCheckProgress } from "./modUpdatePlan";
 import { demoFixtureFailureMessage, readModsDemoFixture } from "./modsDemoFixtures";
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
@@ -96,7 +96,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   const [modsError, setModsError] = useState("");
   const [modsCachePending, setModsCachePending] = useState(false);
   const [installedQuery, setInstalledQuery] = useState("");
-  const [detailsModKey, setDetailsModKey] = useState("");
+  const [openedMod, setOpenedMod] = useState<InstalledMod | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [updatePlan, setUpdatePlan] = useState<ModUpdatePlan | null>(null);
   const [updatePlanLoading, setUpdatePlanLoading] = useState(false);
@@ -118,7 +118,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     [activeServer?.id, installedMods, installedModsServerId]
   );
   const currentUpdatePlan = updatePlan?.serverId === activeServer?.id ? updatePlan : null;
-  const detailsMod = useMemo(() => currentInstalledMods.find((mod) => installedModKey(mod) === detailsModKey) ?? null, [detailsModKey, currentInstalledMods]);
+  const detailsMod = useMemo(() => findDetailsMod(currentInstalledMods, openedMod), [currentInstalledMods, openedMod]);
   const installReview = useModInstallReview({ activeServer, demo: activeServerIsDemo, installedMods: currentInstalledMods, handleStaleSession });
   const { review, selectedVersion } = installReview;
   const search = useModSearch({
@@ -262,7 +262,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
 
   function resetPageState() {
     closeAdd();
-    setDetailsModKey("");
+    setOpenedMod(null);
     setInstalledQuery("");
   }
 
@@ -644,7 +644,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       else await api(`/api/servers/${activeServer.id}/mods?filename=${encodeURIComponent(mod.filename)}`, { method: "DELETE" });
       notify("success", `Removed ${mod.displayName}`);
       if (!isCurrent()) return;
-      setDetailsModKey("");
+      setOpenedMod(null);
       await refreshModsWorkspace(activeServer.id);
     } catch (error) {
       const message = errorMessage(error, `Could not remove the ${terminology.singular}.`);
@@ -691,8 +691,8 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     refs: { sentinelRef: search.sentinelRef },
     actions: {
       setInstalledQuery,
-      setDetailsMod: (mod: InstalledMod | null) => setDetailsModKey(mod ? installedModKey(mod) : ""),
-      openAdd: () => { setDetailsModKey(""); setAddOpen(true); },
+      setDetailsMod: setOpenedMod,
+      openAdd: () => { setOpenedMod(null); setAddOpen(true); },
       closeAdd,
       refresh: refreshUpdates,
       retry: () => loadInstalledMods(activeServer?.id),
@@ -704,7 +704,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       openInstallReview: installReview.openInstall,
       openSwitchVersionReview(mod: InstalledMod) {
         if (!installReview.openSwitch(mod)) return;
-        setDetailsModKey("");
+        setOpenedMod(null);
         setAddOpen(true);
       },
       selectInstallVersion: installReview.select,

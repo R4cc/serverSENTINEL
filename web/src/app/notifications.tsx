@@ -7,7 +7,7 @@ export function notify(type: NotificationTone, text: string, id?: string) {
   toast[type](text, { id, duration: type === "error" ? 7000 : 5000, closeButton: true, dismissible: true });
 }
 
-/** Mirrors the job list into toasts, and drops jobs whose toast is dismissed or replaced by a final notification. */
+/** Mirrors the job list into toasts, and drops jobs whose toast is dismissed, times out or is replaced by a final notification. */
 export function useJobToasts(jobs: GeneralJob[], setJobs: Dispatch<SetStateAction<GeneralJob[]>>) {
   const shownIdsRef = useRef(new Set<string>());
   useEffect(() => {
@@ -27,6 +27,9 @@ export function useJobToasts(jobs: GeneralJob[], setJobs: Dispatch<SetStateActio
         continue;
       }
       shownIds.add(job.id);
+      const dropFinishedJob = () => {
+        if (job.dismissible) removeJob(job.id);
+      };
       const options = {
         id: job.id,
         description: <ToastProgress key={job.id} progress={job.progress} status={job.status}>
@@ -34,9 +37,9 @@ export function useJobToasts(jobs: GeneralJob[], setJobs: Dispatch<SetStateActio
         </ToastProgress>,
         dismissible: job.dismissible,
         closeButton: job.dismissible,
-        onDismiss: () => {
-          if (job.dismissible) removeJob(job.id);
-        }
+        onDismiss: dropFinishedJob,
+        // A toast that times out reports this instead of a dismissal.
+        onAutoClose: dropFinishedJob
       };
       if (job.status === "queued" || job.status === "running") toast.loading(job.title, { ...options, duration: Infinity });
       else if (job.status === "succeeded") toast.success(job.title, { ...options, duration: job.dismissible ? 5000 : 3000 });

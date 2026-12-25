@@ -1,5 +1,6 @@
 import type { InstalledMod, ModrinthHit, ModrinthInstallVersion, ModrinthInstallVersionsResponse, ReleaseChannel, SafeBatchUpdateResult } from "../../types";
 import { fabricContentTerminology, type ManagedContentTerminology } from "./contentTerminology";
+import { modFilenameIdentity } from "./modUpdatePlan";
 import { validateJarFilename } from "../../utils/validation";
 
 type ModUploadCandidate = Pick<File, "name" | "size">;
@@ -71,6 +72,16 @@ export function safeBatchUpdateFeedback(result: SafeBatchUpdateResult, terminolo
 
 export function installedModKey(mod: InstalledMod) {
   return mod.modrinth?.projectId || mod.filename.replace(/\.disabled$/, "");
+}
+
+export function findDetailsMod(mods: InstalledMod[], opened: InstalledMod | null) {
+  if (!opened) return null;
+  const filename = modFilenameIdentity(opened.filename);
+  const sameFile = mods.find((mod) => modFilenameIdentity(mod.filename) === filename);
+  if (sameFile) return sameFile;
+  // An update renames the jar, so fall back to the project while only one file can be meant.
+  const sameProject = mods.filter((mod) => installedModKey(mod) === installedModKey(opened));
+  return sameProject.length === 1 ? sameProject[0] : null;
 }
 
 export function pendingRequiredDependencies(version: ModrinthInstallVersion | null, installedMods: InstalledMod[]) {

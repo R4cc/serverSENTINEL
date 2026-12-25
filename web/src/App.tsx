@@ -9,6 +9,7 @@ import { hasPermission } from "./utils/permissions";
 import { isNodeRuntimeUsable } from "./utils/nodes";
 import { nodesWithAvailableUpdates } from "./utils/nodeUpdates";
 import { runtimeActionConfirmation } from "./utils/runtimeConfirmation";
+import { useRuntimeActions } from "./app/useRuntimeActions";
 import { appVersion, emptyApp, isServerWorkspacePage, pageTitle, readStoredSignedIn, shouldLoadPlayerSnapshots, shouldShowInitialOverviewLoading } from "./app/appConfig";
 import { usePreferencesState } from "./app/appState";
 import { notify, useJobToasts } from "./app/notifications";
@@ -115,7 +116,6 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [activeJobs, setActiveJobs] = useState<GeneralJob[]>([]);
   const [serverSettingsSaving, setServerSettingsSaving] = useState(false);
-  const [runtimeAction, setRuntimeAction] = useState<"start" | "stop" | "restart" | null>(null);
   const [runtimeFeedback, setRuntimeFeedback] = useState<{ action: "start" | "restart" } | null>(null);
   const runtimeFeedbackAction = runtimeFeedback?.action ?? null;
   const [activePage, setActivePage] = useState<ActivePage>(() => readStoredActivePage());
@@ -275,6 +275,7 @@ export default function App() {
     activeServerUsesInternalNode,
     activeServerDockerSocketMounted
   } = useServerContext({ appState, activeServerId, status, demoMode, demoSchedules });
+  const { runtimeAction, anyRuntimeAction, beginRuntimeAction } = useRuntimeActions(activeServer?.id);
   // Keep mounted: rebuilding the terminal re-parses the whole scrollback.
   if (!isServerWorkspacePage(activePage)) consoleTabServerIdRef.current = "";
   else if (activePage === "console" && activeServer) consoleTabServerIdRef.current = activeServer.id;
@@ -584,7 +585,7 @@ export default function App() {
       || filesWorkspace.state.fileSaving
       || filesWorkspace.state.fileOpening
       || filesWorkspace.state.fileLeaseBusy,
-    runtimeMutation: Boolean(runtimeAction),
+    runtimeMutation: anyRuntimeAction,
     serverSettingsMutation: serverSettingsSaving,
     consoleCommand: commandSending,
     nodeMutation: nodesWorkspace.busy,
@@ -1137,7 +1138,7 @@ export default function App() {
       return;
     }
     setNotice("");
-    setRuntimeAction(action);
+    const finishRuntimeAction = beginRuntimeAction(activeServer.id, action);
     const actionLabel = action === "start" ? "Start" : action === "stop" ? "Stop" : "Restart";
     const completedLabel = action === "start" ? "started" : action === "stop" ? "stopped" : "restarted";
     const runtimeToastId = `runtime-${action}-${activeServer.id}`;
@@ -1177,12 +1178,17 @@ export default function App() {
       if (action !== "stop" && activeServerIdRef.current === activeServer.id) setRuntimeFeedback({ action });
       notify("success", `${activeServer.displayName} ${completedLabel}`, runtimeToastId);
     } catch (error) {
-      setNotice((error as Error).message);
-      notify("error", (error as Error).message, runtimeToastId);
+      const message = (error as Error).message;
+      if (activeServerIdRef.current === activeServer.id) {
+        setNotice(message);
+        notify("error", message, runtimeToastId);
+      } else {
+        notify("error", `${activeServer.displayName}: ${message}`, runtimeToastId);
+      }
       consoleSession.reconnect();
       await refreshStatus(activeServer.id, { replace: true });
     } finally {
-      setRuntimeAction(null);
+      finishRuntimeAction();
     }
   }
 

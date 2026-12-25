@@ -118,6 +118,7 @@ export function useExportWorkspace(
     setEstimate(null);
     setEstimating(false);
     setDeletingExportId("");
+    setCancellingExportId("");
     ++estimateRequestRef.current;
     void refreshServerExportState();
     return () => { scopeRef.current = null; };

@@ -56,6 +56,23 @@ describe("ServerEditForm", () => {
     expect(renderForm()).not.toContain("Switch version");
   });
 
+  it("keeps heap sizes given in megabytes instead of saving them rounded", () => {
+    const javaArgs = "-Xms512M -Xmx1536M -XX:+UseG1GC";
+    const html = renderToStaticMarkup(<ServerEditForm server={{ ...server, javaArgs }} totalMemory={16 * 1024 ** 3} onSubmit={vi.fn()} />);
+
+    expect(html).toContain(`name="javaArgs" value="${javaArgs}"`);
+  });
+
+  it("still fits heap sizes to the host and fills in a missing flag", () => {
+    const argsFor = (javaArgs: string) => renderToStaticMarkup(
+      <ServerEditForm server={{ ...server, javaArgs }} totalMemory={16 * 1024 ** 3} onSubmit={vi.fn()} />
+    ).match(/name="javaArgs" value="([^"]*)"/)?.[1];
+
+    expect(argsFor("-Xms2G -Xmx32G")).toBe("-Xms2G -Xmx16G");
+    expect(argsFor("-Xmx1536M")).toBe("-Xms2G -Xmx2G");
+    expect(argsFor("-Xms2G -Xmx4G -Xmx8G")).toBe("-Xms2G -Xmx4G");
+  });
+
   it("disables the version switch while settings are locked", () => {
     const html = renderForm(true, "Stop the server first.", false, vi.fn());
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Stop the server first."[^>]*>.*?Switch version/);

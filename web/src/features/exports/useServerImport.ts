@@ -154,6 +154,7 @@ export function useServerImport(notify: (tone: "success" | "error" | "info", tex
       }
     } finally {
       setImportBusy(false);
+      setImportTask("");
     }
   }, [importId, importTargetNodeId, notify]);
 
