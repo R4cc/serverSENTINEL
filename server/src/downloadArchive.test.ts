@@ -142,7 +142,7 @@ describe("exportCompression and streaming ZIP writer", () => {
     const stream = createZipArchiveStream(
       [{ sourcePath: "a.txt", archivePath: "a.txt", type: "file", size: 10 }],
       async () => Readable.from([Buffer.from("short")]),
-      { compress: false }
+      {}
     );
 
     await expect(pipeline(stream, createWriteStream(archivePath))).rejects.toThrow("unexpected number of bytes");

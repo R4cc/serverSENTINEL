@@ -17,6 +17,10 @@ let requestWaitersHead = 0;
 type InFlightGet = { promise: Promise<Awaited<ReturnType<typeof fetch>>>; waiters: number };
 const inFlightGetRequests = new Map<string, InFlightGet>();
 
+export async function modrinthApiKey() {
+  return apiKeyProvider();
+}
+
 export function configureModrinthApiKeyProvider(provider: () => Promise<string>) {
   apiKeyProvider = provider;
 }
@@ -213,7 +217,7 @@ type ModrinthFetchOptions = {
 
 async function executeModrinthFetch(url: string, options: ModrinthFetchOptions = {}) {
   const apiUrl = isModrinthApiUrl(url);
-  const apiKey = apiUrl ? await apiKeyProvider() : "";
+  const apiKey = apiUrl ? await modrinthApiKey() : "";
   let headers = modrinthRequestHeaders(url, apiKey);
   if (options.json !== undefined) headers["Content-Type"] = "application/json";
   const timeoutMs = options.timeoutMs ?? defaultModrinthTimeoutMs;

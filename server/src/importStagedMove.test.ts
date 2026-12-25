@@ -41,7 +41,7 @@ async function stagedServer() {
 
 describe("moving a staged import across devices", () => {
   it("removes the half-copied server folder when the copy fails", async () => {
-    const { moveStagedServer } = await import("./importExport.js");
+    const { moveStagedServer } = await import("./importArchive.js");
     const { root, source, destination } = await stagedServer();
     fsControl.crossDevice = true;
     fsControl.failCopy = true;
@@ -53,7 +53,7 @@ describe("moving a staged import across devices", () => {
   });
 
   it("copies the folder and removes the staging copy when the copy succeeds", async () => {
-    const { moveStagedServer } = await import("./importExport.js");
+    const { moveStagedServer } = await import("./importArchive.js");
     const { source, destination } = await stagedServer();
     fsControl.crossDevice = true;
 

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type Database from "better-sqlite3";
 import type { OperationRecord, OperationStatus, OperationType } from "../types.js";
 import type { StorageDatabase } from "./database.js";
 
@@ -77,30 +76,6 @@ function resultJson(value: unknown) {
 }
 
 export class OperationsRepository {
-  private createStmt?: Database.Statement<[string, string, string | null, string | null, string | null, number, string | null, string, string | null]>;
-  private findStmt?: Database.Statement<[string], OperationRow>;
-  private listByServerAndStatusStmt?: Database.Statement<[string, string, number], OperationRow>;
-  private listByServerStmt?: Database.Statement<[string, number], OperationRow>;
-  private listByStatusStmt?: Database.Statement<[string, number], OperationRow>;
-  private listAllStmt?: Database.Statement<[number], OperationRow>;
-  private listActiveStmt?: Database.Statement<[string, number], OperationRow>;
-  private listRecentRuntimeActionsStmt?: Database.Statement<[string, string, number], OperationRow>;
-  private listActiveByTypeStmt?: Database.Statement<[string], OperationRow>;
-  private countActiveStmt?: Database.Statement<[], number>;
-  private startStmt?: Database.Statement<[string, string | null, string | null, number | null, string | null, string]>;
-  private updateStmt?: Database.Statement<[string | null, string | null, number | null, string | null, string | null, string | null, string]>;
-  private succeedStmt?: Database.Statement<[string | null, string | null, number, string | null, string, string | null, string | null, string]>;
-  private failStmt?: Database.Statement<[string | null, string | null, number | null, string | null, string, string, string | null, string | null, string]>;
-  private cancelStmt?: Database.Statement<[string, string, string, string]>;
-  private listIncompleteIdsStmt?: Database.Statement<[], string>;
-  private failOneIncompleteStmt?: Database.Statement<[string, string, string, string]>;
-  private failAllIncompleteStmt?: Database.Statement<[string, string, string]>;
-  private listExportStmt?: Database.Statement<[], OperationRow>;
-  private listFinishedBeforeStmt?: Database.Statement<[string], OperationRow>;
-  private listFinishedBeyondLimitStmt?: Database.Statement<[number], OperationRow>;
-  private replaceResultStmt?: Database.Statement<[string | null, string]>;
-  private deleteFinishedStmt?: Database.Statement<[string]>;
-
   constructor(private readonly storage: StorageDatabase) {}
 
   create(input: OperationCreateInput): OperationRecord {
@@ -108,13 +83,12 @@ export class OperationsRepository {
     const now = input.createdAt ?? new Date().toISOString();
     const progress = clampProgress(input.progress ?? 0);
     const serializedResult = resultJson(input.result);
-    this.createStmt ??= this.storage.connection.prepare<[string, string, string | null, string | null, string | null, number, string | null, string, string | null]>(`
+    this.storage.sql<[string, string, string | null, string | null, string | null, number, string | null, string, string | null]>`
       INSERT INTO operations (
         id, type, status, server_id, node_id, created_by, progress,
         task, created_at, started_at, finished_at, error_message, result_json, log_summary
       ) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL)
-    `);
-    this.createStmt.run(
+    `.run(
       id,
       input.type,
       input.serverId ?? null,
@@ -144,88 +118,77 @@ export class OperationsRepository {
   }
 
   find(id: string) {
-    this.findStmt ??= this.storage.connection.prepare<[string], OperationRow>("SELECT * FROM operations WHERE id = ?");
-    const row = this.findStmt.get(id);
+    const row = this.storage.sql<[string], OperationRow>`SELECT * FROM operations WHERE id = ?`.get(id);
     return row ? operationFromRow(row) : undefined;
   }
 
   list(filters: OperationListFilters = {}) {
     const limit = Math.max(1, Math.min(filters.limit ?? 100, 250));
     if (filters.serverId && filters.status) {
-      this.listByServerAndStatusStmt ??= this.storage.connection.prepare<[string, string, number], OperationRow>(`
+      return this.storage.sql<[string, string, number], OperationRow>`
         SELECT * FROM operations
         WHERE server_id = ? AND status = ?
         ORDER BY created_at DESC, id DESC
         LIMIT ?
-      `);
-      return this.listByServerAndStatusStmt.all(filters.serverId, filters.status, limit).map(operationFromRow);
+      `.all(filters.serverId, filters.status, limit).map(operationFromRow);
     }
     if (filters.serverId) {
-      this.listByServerStmt ??= this.storage.connection.prepare<[string, number], OperationRow>(`
+      return this.storage.sql<[string, number], OperationRow>`
         SELECT * FROM operations
         WHERE server_id = ?
         ORDER BY created_at DESC, id DESC
         LIMIT ?
-      `);
-      return this.listByServerStmt.all(filters.serverId, limit).map(operationFromRow);
+      `.all(filters.serverId, limit).map(operationFromRow);
     }
     if (filters.status) {
-      this.listByStatusStmt ??= this.storage.connection.prepare<[string, number], OperationRow>(`
+      return this.storage.sql<[string, number], OperationRow>`
         SELECT * FROM operations
         WHERE status = ?
         ORDER BY created_at DESC, id DESC
         LIMIT ?
-      `);
-      return this.listByStatusStmt.all(filters.status, limit).map(operationFromRow);
+      `.all(filters.status, limit).map(operationFromRow);
     }
-    this.listAllStmt ??= this.storage.connection.prepare<[number], OperationRow>(
-      "SELECT * FROM operations ORDER BY created_at DESC, id DESC LIMIT ?"
-    );
-    return this.listAllStmt.all(limit).map(operationFromRow);
+    return this.storage.sql<[number], OperationRow>`SELECT * FROM operations ORDER BY created_at DESC, id DESC LIMIT ?`.all(limit).map(operationFromRow);
   }
 
   listActive(serverId: string, limit = 50) {
     const safeLimit = Math.max(1, Math.min(limit, 250));
-    this.listActiveStmt ??= this.storage.connection.prepare<[string, number], OperationRow>(`
+    return this.storage.sql<[string, number], OperationRow>`
       SELECT * FROM operations
       WHERE server_id = ? AND status IN ('queued', 'running')
       ORDER BY created_at DESC, id DESC
       LIMIT ?
-    `);
-    return this.listActiveStmt.all(serverId, safeLimit).map(operationFromRow);
+    `.all(serverId, safeLimit).map(operationFromRow);
   }
 
   listRecentRuntimeActions(serverId: string, since: string, limit = 250) {
     const safeLimit = Math.max(1, Math.min(limit, 1_000));
-    this.listRecentRuntimeActionsStmt ??= this.storage.connection.prepare<[string, string, number], OperationRow>(`
+    return this.storage.sql<[string, string, number], OperationRow>`
       SELECT * FROM operations
       WHERE server_id = ? AND type IN ('server.stop', 'server.restart') AND created_at >= ?
       ORDER BY created_at DESC, id DESC
       LIMIT ?
-    `);
-    return this.listRecentRuntimeActionsStmt.all(serverId, since, safeLimit).map(operationFromRow);
+    `.all(serverId, since, safeLimit).map(operationFromRow);
   }
 
   listActiveByType(type: OperationType) {
-    this.listActiveByTypeStmt ??= this.storage.connection.prepare<[string], OperationRow>(`
+    return this.storage.sql<[string], OperationRow>`
       SELECT * FROM operations
       WHERE type = ? AND status IN ('queued', 'running')
       ORDER BY created_at ASC, rowid ASC
-    `);
-    return this.listActiveByTypeStmt.all(type).map(operationFromRow);
+    `.all(type).map(operationFromRow);
   }
 
   countActive() {
-    this.countActiveStmt ??= this.storage.connection.prepare<[], number>(`
+    return this.storage.sql<[], number>`
       SELECT COUNT(*) AS count
       FROM operations
       WHERE status IN ('queued', 'running')
-    `).pluck(true);
-    return this.countActiveStmt.get() ?? 0;
+    `.pluck(true).get() ?? 0;
   }
 
   start(id: string, patch: OperationPatch = {}, now = new Date().toISOString()) {
-    this.startStmt ??= this.storage.connection.prepare<[string, string | null, string | null, number | null, string | null, string]>(`
+    this.storage.sql<[string, string | null, string | null, number | null, string | null, string]>`
       UPDATE operations
       SET status = 'running',
           started_at = COALESCE(started_at, ?),
@@ -235,8 +198,7 @@ export class OperationsRepository {
           task = COALESCE(?, task),
           error_message = NULL
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
-    this.startStmt.run(
+    `.run(
       now,
       patch.serverId ?? null,
       patch.nodeId ?? null,
@@ -248,7 +210,7 @@ export class OperationsRepository {
   }
 
   update(id: string, patch: OperationPatch) {
-    this.updateStmt ??= this.storage.connection.prepare<[string | null, string | null, number | null, string | null, string | null, string | null, string]>(`
+    this.storage.sql<[string | null, string | null, number | null, string | null, string | null, string | null, string]>`
       UPDATE operations
       SET server_id = COALESCE(?, server_id),
           node_id = COALESCE(?, node_id),
@@ -257,8 +219,7 @@ export class OperationsRepository {
           result_json = COALESCE(?, result_json),
           log_summary = COALESCE(?, log_summary)
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
-    this.updateStmt.run(
+    `.run(
       patch.serverId ?? null,
       patch.nodeId ?? null,
       patch.progress === undefined ? null : clampProgress(patch.progress),
@@ -270,7 +231,7 @@ export class OperationsRepository {
   }
 
   succeed(id: string, patch: OperationPatch = {}, now = new Date().toISOString()) {
-    this.succeedStmt ??= this.storage.connection.prepare<[string | null, string | null, number, string | null, string, string | null, string | null, string]>(`
+    this.storage.sql<[string | null, string | null, number, string | null, string, string | null, string | null, string]>`
       UPDATE operations
       SET status = 'succeeded',
           server_id = COALESCE(?, server_id),
@@ -282,8 +243,7 @@ export class OperationsRepository {
           result_json = ?,
           log_summary = COALESCE(?, log_summary)
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
-    this.succeedStmt.run(
+    `.run(
       patch.serverId ?? null,
       patch.nodeId ?? null,
       clampProgress(patch.progress ?? 100),
@@ -297,7 +257,7 @@ export class OperationsRepository {
   }
 
   fail(id: string, errorMessage: string, patch: OperationPatch = {}, now = new Date().toISOString()) {
-    this.failStmt ??= this.storage.connection.prepare<[string | null, string | null, number | null, string | null, string, string, string | null, string | null, string]>(`
+    this.storage.sql<[string | null, string | null, number | null, string | null, string, string, string | null, string | null, string]>`
       UPDATE operations
       SET status = 'failed',
           server_id = COALESCE(?, server_id),
@@ -309,8 +269,7 @@ export class OperationsRepository {
           result_json = COALESCE(?, result_json),
           log_summary = COALESCE(?, log_summary)
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
-    this.failStmt.run(
+    `.run(
       patch.serverId ?? null,
       patch.nodeId ?? null,
       patch.progress === undefined ? null : clampProgress(patch.progress),
@@ -325,15 +284,14 @@ export class OperationsRepository {
   }
 
   cancel(id: string, message = "Operation cancelled", now = new Date().toISOString()) {
-    this.cancelStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
+    this.storage.sql<[string, string, string, string]>`
       UPDATE operations
       SET status = 'cancelled',
           finished_at = ?,
           error_message = ?,
           task = ?
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
-    this.cancelStmt.run(now, message, message, id);
+    `.run(now, message, message, id);
     return this.find(id);
   }
 
@@ -343,30 +301,27 @@ export class OperationsRepository {
     preserveIds: readonly string[] = []
   ) {
     if (preserveIds.length === 0) {
-      this.failAllIncompleteStmt ??= this.storage.connection.prepare<[string, string, string]>(`
+      return this.storage.sql<[string, string, string]>`
         UPDATE operations
         SET status = 'failed',
             finished_at = ?,
             error_message = ?,
             task = COALESCE(task, ?)
         WHERE status IN ('queued', 'running')
-      `);
-      return this.failAllIncompleteStmt.run(now, message, message).changes;
+      `.run(now, message, message).changes;
     }
     const preserved = new Set(preserveIds);
-    this.listIncompleteIdsStmt ??= this.storage.connection.prepare<[], string>(`
+    const listIncomplete = this.storage.sql<[], string>`
       SELECT id FROM operations WHERE status IN ('queued', 'running')
-    `).pluck(true);
-    this.failOneIncompleteStmt ??= this.storage.connection.prepare<[string, string, string, string]>(`
+    `.pluck(true);
+    const fail = this.storage.sql<[string, string, string, string]>`
       UPDATE operations
       SET status = 'failed',
           finished_at = ?,
           error_message = ?,
           task = COALESCE(task, ?)
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
-    const listIncomplete = this.listIncompleteIdsStmt;
-    const fail = this.failOneIncompleteStmt;
+    `;
     return this.storage.transaction(() => {
       let changed = 0;
       for (const id of listIncomplete.all()) {
@@ -377,51 +332,46 @@ export class OperationsRepository {
   }
 
   listExportOperations() {
-    this.listExportStmt ??= this.storage.connection.prepare<[], OperationRow>(`
+    return this.storage.sql<[], OperationRow>`
       SELECT * FROM operations
       WHERE type = 'export.run'
       ORDER BY created_at DESC, rowid DESC
-    `);
-    return this.listExportStmt.all().map(operationFromRow);
+    `.all().map(operationFromRow);
   }
 
   listFinishedBefore(cutoffIso: string) {
-    this.listFinishedBeforeStmt ??= this.storage.connection.prepare<[string], OperationRow>(`
+    return this.storage.sql<[string], OperationRow>`
       SELECT * FROM operations
       WHERE finished_at IS NOT NULL AND finished_at < ?
       ORDER BY finished_at ASC, created_at ASC, id ASC
-    `);
-    return this.listFinishedBeforeStmt.all(cutoffIso).map(operationFromRow);
+    `.all(cutoffIso).map(operationFromRow);
   }
 
   listFinishedBeyondLimit(maxRows: number) {
     const limit = Math.max(1, Math.floor(maxRows));
-    this.listFinishedBeyondLimitStmt ??= this.storage.connection.prepare<[number], OperationRow>(`
+    return this.storage.sql<[number], OperationRow>`
       SELECT * FROM operations
       WHERE finished_at IS NOT NULL
       ORDER BY finished_at DESC, created_at DESC, id DESC
       LIMIT -1 OFFSET ?
-    `);
-    return this.listFinishedBeyondLimitStmt.all(limit).map(operationFromRow);
+    `.all(limit).map(operationFromRow);
   }
 
   replaceResult(id: string, result: unknown) {
-    this.replaceResultStmt ??= this.storage.connection.prepare<[string | null, string]>(`
+    this.storage.sql<[string | null, string]>`
       UPDATE operations
       SET result_json = ?
       WHERE id = ?
-    `);
-    this.replaceResultStmt.run(resultJson(result), id);
+    `.run(resultJson(result), id);
     return this.find(id);
   }
 
   deleteFinished(ids: string[]) {
     if (ids.length === 0) return 0;
-    this.deleteFinishedStmt ??= this.storage.connection.prepare<[string]>(`
+    const statement = this.storage.sql<[string]>`
       DELETE FROM operations
       WHERE finished_at IS NOT NULL AND id = ?
-    `);
-    const statement = this.deleteFinishedStmt;
+    `;
     return this.storage.transaction(() => {
       let deleted = 0;
       for (const id of ids) deleted += statement.run(id).changes;

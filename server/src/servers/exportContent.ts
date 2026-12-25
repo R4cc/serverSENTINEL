@@ -1,8 +1,8 @@
 import type { ExportLockfileEntry } from "@serversentinel/contracts";
 import { errorLogFields, logWarn } from "../logging.js";
-import { batchVersionsFromSha1, listModsWithPanelMetadata } from "../mods/modService.js";
+import { fetchVersionsByHash, normalizeReleaseChannel, versionChannel } from "../modrinth/compatibility.js";
+import { listModsWithPanelMetadata } from "../mods/installedMods.js";
 import { modsFromListResult, remoteModMetadata } from "../installedModMetadata.js";
-import { normalizeReleaseChannel, versionChannel } from "../modrinth/compatibility.js";
 import { serverLogFields } from "./serverLogFields.js";
 import type { ManagedServer, ModPreference, ModrinthVersion } from "../types.js";
 
@@ -73,7 +73,7 @@ export async function planServerContent(server: ManagedServer, strategy: "lockfi
   if (unresolved.length) {
     let resolved = new Map<string, ModrinthVersion>();
     try {
-      resolved = await batchVersionsFromSha1(unresolved.map((entry) => entry.sha1));
+      resolved = await fetchVersionsByHash(unresolved.map((entry) => entry.sha1));
     } catch (error) {
       logWarn({ ...serverLogFields(server), action: "export_content_hash_lookup", ...errorLogFields(error) }, "Modrinth hash lookup failed during export; unmatched jars will be included in full");
     }

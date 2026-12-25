@@ -61,6 +61,12 @@ async function createNode(request: FastifyRequest<CreateNodeRoute>): Promise<Cre
   };
 }
 
+async function requireNode(nodeId: string) {
+  const node = (await readNodes()).find((candidate) => candidate.id === nodeId);
+  if (!node) nodeNotFound(nodeId);
+  return node;
+}
+
 async function markNodeOfflineIfConnectionUnchanged(node: ManagedNode) {
   const connectedAt = node.connectedAt;
   const now = new Date().toISOString();
@@ -110,8 +116,7 @@ app.get<{ Params: { nodeId: string }; Querystring: { panelUrl?: string; dataMoun
   await requireRequestPermission(request, "servers.view");
   const panelUrl = optionalNodePanelUrl(request.query.panelUrl);
   const dataMount = optionalNodeDataMount(request.query.dataMount);
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   return {
     node: publicNodeWithSettings(node),
     install: nodeInstallInstructions({ panelUrl, dataMount, nodeName: node.name })
@@ -120,8 +125,7 @@ app.get<{ Params: { nodeId: string }; Querystring: { panelUrl?: string; dataMoun
 
 app.put<{ Params: { nodeId: string }; Body: { enabled?: boolean } }>("/api/nodes/:nodeId/update-notifications", async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   const enabled = requireStrictBoolean(request.body?.enabled, "enabled");
   setNodeUpdateNotificationsEnabled(services.storageDatabase, node.id, enabled);
   logInfo({ action: "configure_node_update_notifications", nodeId: node.id, enabled, status: "succeeded" }, "Node update notification setting changed");
@@ -132,8 +136,7 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
   await requireRequestPermission(request, "users.manage");
   const body = request.body ?? {};
   optionalString(body.image, "image");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   if (node.isInternal) {
     badRequest("Internal node cannot be updated from the Nodes page.", { code: "VALIDATION_ERROR" });
   }
@@ -212,16 +215,14 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
 
 app.delete<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/update-failure", async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   clearNodeUpdateFailure(services.storageDatabase, node.id);
   return { ok: true, node: publicNodeWithSettings(node) };
 });
 
 app.post<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/restart", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   if (node.isInternal) {
     if (!dockerAvailable()) {
       throwHttp(409, "Docker socket is not mounted on the panel container. Mount the Docker socket to restart the panel container.", { code: "DOCKER_UNAVAILABLE" });
@@ -253,8 +254,7 @@ app.post<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/restart", destructi
 
 app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/api/nodes/:nodeId", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   if (node.isInternal) {
     badRequest("Internal node cannot be deleted", { code: "VALIDATION_ERROR" });
   }
@@ -350,28 +350,29 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
       return;
     }
     const now = new Date().toISOString();
+    const withReportedState = (node: ManagedNode): ManagedNode => ({
+      ...node,
+      name: hello.nodeName,
+      status: "online",
+      updatedAt: now,
+      lastSeenAt: now,
+      connectedAt: now,
+      agentVersion: hello.agentVersion,
+      buildId: hello.buildId,
+      protocolVersion: hello.protocolVersion,
+      capabilities: hello.capabilities,
+      features: hello.features,
+      dockerStatus: hello.dockerStatus,
+      dataPathStatus: hello.dataPathStatus,
+      totalMemory: optionalNodeTotalMemory(hello.totalMemory) ?? node.totalMemory
+    });
     let acceptedNode: ManagedNode | undefined;
     let issuedSecret: string | undefined;
     await updateNodes((nodes) => {
       if (hello.nodeId && hello.nodeSecret) {
         const node = nodes.find((candidate) => candidate.id === hello.nodeId);
         if (!node || !verifyNodeSecret(hello.nodeSecret, node.secretHash)) return;
-        acceptedNode = {
-          ...node,
-          name: hello.nodeName,
-          status: "online",
-          updatedAt: now,
-          lastSeenAt: now,
-          connectedAt: now,
-          agentVersion: hello.agentVersion,
-          buildId: hello.buildId,
-          protocolVersion: hello.protocolVersion,
-          capabilities: hello.capabilities,
-          features: hello.features,
-          dockerStatus: hello.dockerStatus,
-          dataPathStatus: hello.dataPathStatus,
-          totalMemory: optionalNodeTotalMemory(hello.totalMemory) ?? node.totalMemory
-        };
+        acceptedNode = withReportedState(node);
         nodes[nodes.indexOf(node)] = acceptedNode;
         return;
       }
@@ -383,22 +384,9 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
         if (!node) return;
         issuedSecret = newNodeSecret();
         acceptedNode = {
-          ...node,
-          name: hello.nodeName,
+          ...withReportedState(node),
           type: "remote",
-          status: "online",
           isInternal: false,
-          updatedAt: now,
-          lastSeenAt: now,
-          connectedAt: now,
-          agentVersion: hello.agentVersion,
-          buildId: hello.buildId,
-          protocolVersion: hello.protocolVersion,
-          capabilities: hello.capabilities,
-          features: hello.features,
-          dockerStatus: hello.dockerStatus,
-          dataPathStatus: hello.dataPathStatus,
-          totalMemory: optionalNodeTotalMemory(hello.totalMemory) ?? node.totalMemory,
           secretHash: hashNodeSecret(issuedSecret),
           joinTokenHash: undefined,
           joinTokenExpiresAt: undefined

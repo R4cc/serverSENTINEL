@@ -541,9 +541,7 @@ export class StorageDatabase {
   readonly connection: Database.Database;
   readonly path: string;
   private readonly runImmediateTransaction: (operation: (database: Database.Database) => unknown) => unknown;
-  private readMetadataStmt?: Database.Statement<[string], string>;
-  private deleteMetadataStmt?: Database.Statement<[string]>;
-  private writeMetadataStmt?: Database.Statement<[string, string]>;
+  private readonly statements = new WeakMap<TemplateStringsArray, Database.Statement>();
 
   constructor(path = config.databasePath) {
     this.path = path;
@@ -588,22 +586,29 @@ export class StorageDatabase {
     return this.connection.pragma("wal_checkpoint(PASSIVE)");
   }
 
+  /** Prepared once per call site. Taking a tagged template without values keeps runtime data out of SQL text. */
+  sql<Parameters extends unknown[], Row = unknown>(text: TemplateStringsArray) {
+    let statement = this.statements.get(text);
+    if (!statement) {
+      statement = this.connection.prepare(text[0]);
+      this.statements.set(text, statement);
+    }
+    return statement as Database.Statement<Parameters, Row>;
+  }
+
   metadata(key: string) {
-    this.readMetadataStmt ??= this.connection.prepare<[string], string>("SELECT value FROM storage_metadata WHERE key = ?").pluck(true);
-    return this.readMetadataStmt.get(key);
+    return this.sql<[string], string>`SELECT value FROM storage_metadata WHERE key = ?`.pluck(true).get(key);
   }
 
   deleteMetadata(key: string) {
-    this.deleteMetadataStmt ??= this.connection.prepare<[string]>("DELETE FROM storage_metadata WHERE key = ?");
-    this.deleteMetadataStmt.run(key);
+    this.sql<[string]>`DELETE FROM storage_metadata WHERE key = ?`.run(key);
   }
 
   setMetadata(key: string, value: string) {
-    this.writeMetadataStmt ??= this.connection.prepare<[string, string]>(`
+    this.sql<[string, string]>`
       INSERT INTO storage_metadata (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `);
-    this.writeMetadataStmt.run(key, value);
+    `.run(key, value);
   }
 
   shrinkMemory() {

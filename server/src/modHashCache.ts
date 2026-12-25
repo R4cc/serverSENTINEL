@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LruCache } from "./lruCache.js";
 
 type ModHashCacheEntry = {
   size: number;
@@ -8,10 +9,12 @@ type ModHashCacheEntry = {
 };
 
 export class ModHashCache {
-  private readonly entries = new Map<string, ModHashCacheEntry>();
+  private readonly entries: LruCache<string, ModHashCacheEntry>;
   private readonly inFlight = new Map<string, Promise<string>>();
 
-  constructor(private readonly maxEntries = 5_000) {}
+  constructor(maxEntries = 5_000) {
+    this.entries = new LruCache(maxEntries);
+  }
 
   async sha1(
     key: string,
@@ -22,8 +25,6 @@ export class ModHashCache {
   ) {
     const cached = this.entries.get(key);
     if (cached && cached.size === size && cached.modifiedAt === modifiedAt && cached.inode === inode) {
-      this.entries.delete(key);
-      this.entries.set(key, cached);
       return cached.sha1;
     }
 
@@ -65,13 +66,7 @@ export class ModHashCache {
       if (received !== size) throw new Error("Mod file changed while hashing");
     }
     const sha1 = hash.digest("hex");
-    this.entries.delete(key);
     this.entries.set(key, { size, modifiedAt, inode, sha1 });
-    while (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next().value as string | undefined;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
     return sha1;
   }
 }

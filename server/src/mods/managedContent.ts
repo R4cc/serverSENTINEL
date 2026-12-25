@@ -1,13 +1,16 @@
 import { Readable, Transform } from "node:stream";
-import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { operationInProgress } from "../http/errors.js";
 import { badRequest } from "../http/validation.js";
 import type { NodeRuntime, RuntimeUploadSource } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
 import { services } from "../appServices.js";
 import { serverMutations } from "../servers/mutationCoordinator.js";
+
 export const activeModMutations = new Set<string>();
-export const modFileSizeLimit = managedContentFileSizeLimit;
+
+export function requireNoActiveModMutation(serverId: string) {
+  if (activeModMutations.has(serverId)) operationInProgress("A mod change is already running for this server", "MOD_OPERATION_IN_PROGRESS");
+}
 
 export async function withModMutationLock<T>(serverId: string, operation: () => Promise<T>) {
   return serverMutations.run(serverId, () => services.exportCoordinator.withMutation(serverId, async () => {
@@ -52,4 +55,3 @@ export function sizeLimitTransform(maxBytes: number) {
     }
   });
 }
-

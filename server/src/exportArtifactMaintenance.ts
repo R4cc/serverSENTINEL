@@ -3,7 +3,7 @@ import { readdir, rm } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { mapWithConcurrency } from "./core.js";
 import type { OperationRecord } from "./types.js";
-import { exportArtifactFilename } from "./importExport.js";
+import { exportArtifactFilename } from "./exportArchive.js";
 import type { OperationsRepository } from "./storage/operationsRepository.js";
 
 const artifactCleanupConcurrency = 16;

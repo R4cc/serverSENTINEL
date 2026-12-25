@@ -9,7 +9,7 @@ import { consoleLogLineLimit } from "../consoleLogs.js";
 import { optionalString } from "../storage/valueValidation.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { activeScheduledRunsFor } from "../schedules/activeRuns.js";
-import { requireNoActiveModMutation } from "../mods/modService.js";
+import { requireNoActiveModMutation } from "../mods/managedContent.js";
 import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { assertNodePortsAvailable, normalizeCreateServerPorts } from "../servers/ports.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";

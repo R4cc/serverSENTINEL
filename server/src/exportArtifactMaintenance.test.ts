@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ExportArtifactMaintenance } from "./exportArtifactMaintenance.js";
-import { exportArtifactFilename } from "./importExport.js";
+import { exportArtifactFilename } from "./exportArchive.js";
 import { openStorageDatabase, type StorageDatabase } from "./storage/database.js";
 import { OperationsRepository } from "./storage/operationsRepository.js";
 

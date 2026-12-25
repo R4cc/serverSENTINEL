@@ -1,8 +1,12 @@
 import { ensureWritableResolvedInsideServer } from "../core.js";
-import { isModsPath, isServerSettingsFile, localResolveExistingPath, localResolveWritablePath, toPublicPath } from "../files/fileService.js";
-import { localInstallMod, localListMods, localModIcon, localRemoveMod, localToggleMod, localUploadMod } from "../mods/modService.js";
+import { isModsPath, isServerSettingsFile, localResolveExistingPath, localResolveWritablePath } from "../files/fileService.js";
+import { localModIcon } from "../mods/icons.js";
+import { localListMods } from "../mods/installedMods.js";
+import { localRemoveMod, localToggleMod, localUploadMod } from "../mods/localMods.js";
+import { localInstallMod } from "../mods/modInstall.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
 import { dockerAction, dockerResourceStats } from "../runtime/local/dockerContainers.js";
+import { toPublicServerPath } from "../runtime/local/fileService.js";
 import * as adapter from "../servers/localRuntimeAdapter.js";
 import { readLocalPlayerObservation, serverOverviewData } from "../servers/overview.js";
 import { createManagedServer } from "../servers/provisioning.js";
@@ -28,7 +32,7 @@ export const localNodeRuntime: NodeRuntime = {
   resolveExistingPath: localResolveExistingPath,
   resolveWritablePath: localResolveWritablePath,
   resolveWritableResolvedPath: ensureWritableResolvedInsideServer,
-  publicPath: toPublicPath,
+  publicPath: toPublicServerPath,
   isModsPath,
   isServerSettingsFile,
   listFiles: adapter.localListFiles,

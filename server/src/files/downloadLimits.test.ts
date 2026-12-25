@@ -70,37 +70,38 @@ function wideRuntime(width: number) {
 }
 
 describe("archive download limits", () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     permissionChecks.mockClear();
-    const { archiveDownloadTokens } = await import("./fileService.js");
-    archiveDownloadTokens.clear();
   });
 
-  it("keeps the token map at its ceiling as tokens accumulate", async () => {
-    const { archiveDownloadTokenMaxCount, archiveDownloadTokens, createArchiveDownloadToken } = await import("./fileService.js");
+  it("keeps the newest archive downloads and drops the oldest beyond the ceiling", async () => {
+    const { archiveDownloadMaxCount, createArchiveDownload, findArchiveDownload } = await import("./downloads.js");
 
-    for (let index = 0; index < archiveDownloadTokenMaxCount + 10; index += 1) {
-      createArchiveDownloadToken("server-1", preparedDownload(1));
-    }
+    const tokens = Array.from({ length: archiveDownloadMaxCount + 10 }, () => createArchiveDownload("server-1", preparedDownload(1)).token);
 
-    expect(archiveDownloadTokens.size).toBe(archiveDownloadTokenMaxCount);
+    expect(tokens.map((token) => findArchiveDownload("server-1", token) !== undefined))
+      .toEqual(tokens.map((_, index) => index >= 10));
   });
 
-  it("evicts the oldest token rather than the newest", async () => {
-    const { archiveDownloadTokenMaxCount, archiveDownloadTokens, createArchiveDownloadToken } = await import("./fileService.js");
+  it("only finds an archive download for its own server and until it expires", async () => {
+    vi.useFakeTimers();
+    try {
+      const { createArchiveDownload, findArchiveDownload } = await import("./downloads.js");
+      const { token, expiresAt } = createArchiveDownload("server-1", preparedDownload(1));
 
-    const first = createArchiveDownloadToken("server-1", preparedDownload(1));
-    archiveDownloadTokens.get(first)!.expiresAt = 1;
-    for (let index = 0; index < archiveDownloadTokenMaxCount; index += 1) {
-      createArchiveDownloadToken("server-1", preparedDownload(1));
+      expect(expiresAt).toBe(Date.now() + 5 * 60 * 1000);
+      expect(findArchiveDownload("server-2", token)).toBeUndefined();
+      vi.setSystemTime(expiresAt - 1);
+      expect(findArchiveDownload("server-1", token)).toBeDefined();
+      vi.setSystemTime(expiresAt);
+      expect(findArchiveDownload("server-1", token)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
     }
-
-    expect(archiveDownloadTokens.has(first)).toBe(false);
-    expect(archiveDownloadTokens.size).toBe(archiveDownloadTokenMaxCount);
   });
 
   it("stops a self-referential node listing instead of recursing forever", async () => {
-    const { collectArchiveEntries, fileDownloadMaxDepth } = await import("./fileService.js");
+    const { collectArchiveEntries, fileDownloadMaxDepth } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await expect(collectArchiveEntries(
@@ -117,7 +118,7 @@ describe("archive download limits", () => {
   });
 
   it("rejects a plan with more entries than the ceiling allows", async () => {
-    const { collectArchiveEntries, fileDownloadMaxEntries } = await import("./fileService.js");
+    const { collectArchiveEntries, fileDownloadMaxEntries } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await expect(collectArchiveEntries(
@@ -132,7 +133,7 @@ describe("archive download limits", () => {
   });
 
   it("accepts a plan that stays under the entry ceiling", async () => {
-    const { collectArchiveEntries } = await import("./fileService.js");
+    const { collectArchiveEntries } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await collectArchiveEntries(
@@ -149,7 +150,7 @@ describe("archive download limits", () => {
   });
 
   it("gives every sibling its own archive member even when names sanitize alike", async () => {
-    const { collectArchiveEntries } = await import("./fileService.js");
+    const { collectArchiveEntries } = await import("./downloads.js");
     const names = ["日本.txt", "中文.txt", "Notes.txt", "notes.txt", "a?b.txt", "a*b.txt"];
     const runtime = {
       isModsPath: () => false,
@@ -185,7 +186,7 @@ describe("archive download limits", () => {
   });
 
   it("caches per-permission checks across large directories instead of re-authorizing every file", async () => {
-    const { collectArchiveEntries } = await import("./fileService.js");
+    const { collectArchiveEntries } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await collectArchiveEntries(

@@ -1,4 +1,3 @@
-import type Database from "better-sqlite3";
 import type { ManagedNode } from "../types.js";
 import { asArray, asObject, optionalString, requiredString } from "./valueValidation.js";
 import { conflict, throwHttp } from "../http/errors.js";
@@ -80,18 +79,6 @@ function nodeFromRow(row: NodeRow) {
 
 export class NodesRepository {
   private cached: ManagedNode[] | undefined;
-  private readAllStmt?: Database.Statement<[], NodeRow>;
-  private findByIdStmt?: Database.Statement<[string], NodeRow>;
-  private saveStmt?: Database.Statement<[
-    string, string, string, string, number, string, string, string | null,
-    string | null, string | null, string | null, string | null, string | null,
-    string | null, string | null, number | null, string | null, string | null, string | null
-  ]>;
-  private countServersForNodeStmt?: Database.Statement<[string], { count: number }>;
-  private listServerIdsForNodeStmt?: Database.Statement<[string], string>;
-  private deleteServersForNodeStmt?: Database.Statement<[string]>;
-  private deleteNodeStmt?: Database.Statement<[string]>;
-  private listNodeIdsStmt?: Database.Statement<[], string>;
 
   constructor(private readonly storage: StorageDatabase) {}
 
@@ -120,28 +107,18 @@ export class NodesRepository {
   }
 
   deleteWithServers(id: string, deleteServers: boolean) {
-    return this.mutate(() => this.storage.transaction((database) => {
+    return this.mutate(() => this.storage.transaction(() => {
       const node = this.findById(id);
       if (!node) this.notFound(id);
       if (node.isInternal) throw new Error("Internal node cannot be deleted");
-      this.countServersForNodeStmt ??= this.storage.connection.prepare<[string], { count: number }>(
-        "SELECT COUNT(*) AS count FROM servers WHERE node_id = ?"
-      );
-      const serverCount = this.countServersForNodeStmt.get(id)?.count ?? 0;
+      const serverCount = this.storage.sql<[string], { count: number }>`SELECT COUNT(*) AS count FROM servers WHERE node_id = ?`.get(id)?.count ?? 0;
       if (serverCount > 0 && !deleteServers) conflict("Cannot delete a node while servers are assigned to it");
       if (deleteServers) {
-        this.listServerIdsForNodeStmt ??= this.storage.connection.prepare<[string], string>(
-          "SELECT id FROM servers WHERE node_id = ?"
-        ).pluck(true);
-        const serverIds = this.listServerIdsForNodeStmt.all(id);
-        this.deleteServersForNodeStmt ??= this.storage.connection.prepare<[string]>(
-          "DELETE FROM servers WHERE node_id = ?"
-        );
-        this.deleteServersForNodeStmt.run(id);
-        for (const serverId of serverIds) deleteServerScopedMetadata(database, serverId);
+        const serverIds = this.storage.sql<[string], string>`SELECT id FROM servers WHERE node_id = ?`.pluck(true).all(id);
+        this.storage.sql<[string]>`DELETE FROM servers WHERE node_id = ?`.run(id);
+        for (const serverId of serverIds) deleteServerScopedMetadata(this.storage, serverId);
       }
-      this.deleteNodeStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM nodes WHERE id = ?");
-      this.deleteNodeStmt.run(id);
+      this.storage.sql<[string]>`DELETE FROM nodes WHERE id = ?`.run(id);
       for (const prefix of ["node-update-failure:", "node-update-notifications:", "node.startup."]) this.storage.deleteMetadata(`${prefix}${id}`);
       return { node, deletedServers: deleteServers ? serverCount : 0 };
     }));
@@ -153,20 +130,18 @@ export class NodesRepository {
       const nodes = this.readAll();
       updater(nodes);
       const normalized = nodes.map(normalizeNode);
-      this.listNodeIdsStmt ??= this.storage.connection.prepare<[], string>("SELECT id FROM nodes").pluck(true);
-      const existingIds = new Set(this.listNodeIdsStmt.all());
+      const existingIds = new Set(this.storage.sql<[], string>`SELECT id FROM nodes`.pluck(true).all());
       for (const node of normalized) {
         this.save(node);
         existingIds.delete(node.id);
       }
-      this.deleteNodeStmt ??= this.storage.connection.prepare<[string]>("DELETE FROM nodes WHERE id = ?");
-      for (const id of existingIds) this.deleteNodeStmt.run(id);
+      const deleteNode = this.storage.sql<[string]>`DELETE FROM nodes WHERE id = ?`;
+      for (const id of existingIds) deleteNode.run(id);
     }));
   }
 
   private readAll(): ManagedNode[] {
-    this.readAllStmt ??= this.storage.connection.prepare<[], NodeRow>("SELECT * FROM nodes ORDER BY created_at, id");
-    return this.readAllStmt.all().map(nodeFromRow);
+    return this.storage.sql<[], NodeRow>`SELECT * FROM nodes ORDER BY created_at, id`.all().map(nodeFromRow);
   }
 
   private mutate<T>(run: () => T): T {
@@ -178,13 +153,12 @@ export class NodesRepository {
   }
 
   private findById(id: string) {
-    this.findByIdStmt ??= this.storage.connection.prepare<[string], NodeRow>("SELECT * FROM nodes WHERE id = ?");
-    const row = this.findByIdStmt.get(id);
+    const row = this.storage.sql<[string], NodeRow>`SELECT * FROM nodes WHERE id = ?`.get(id);
     return row ? nodeFromRow(row) : undefined;
   }
 
   private save(node: ManagedNode) {
-    this.saveStmt ??= this.storage.connection.prepare(`
+    this.storage.sql<[string, string, string, string, number, string, string, string | null, string | null, string | null, string | null, string | null, string | null, string | null, string | null, number | null, string | null, string | null, string | null]>`
       INSERT INTO nodes (
         id, name, type, status, is_internal, created_at, updated_at, last_seen_at,
         connected_at, agent_version, build_id, protocol_version, capabilities_json, docker_status,
@@ -202,8 +176,7 @@ export class NodesRepository {
         total_memory=excluded.total_memory,
         secret_hash=excluded.secret_hash, join_token_hash=excluded.join_token_hash,
         join_token_expires_at=excluded.join_token_expires_at
-    `);
-    this.saveStmt.run(
+    `.run(
       node.id, node.name, node.type, node.status, node.isInternal ? 1 : 0,
       node.createdAt, node.updatedAt, node.lastSeenAt ?? null, node.connectedAt ?? null,
       node.agentVersion ?? null, node.buildId ?? null, node.protocolVersion ?? null,

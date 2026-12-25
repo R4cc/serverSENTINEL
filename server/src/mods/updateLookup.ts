@@ -1,0 +1,73 @@
+import { fetchLatestVersionsByHash, fetchProjectVersions, fetchVersions, installableFor, latestCompatibleProjectVersion, modrinthJarFile, modrinthVersionIsNewer, resolveSelectedProjectVersion, versionChannel } from "../modrinth/compatibility.js";
+import { managedContentRuntime } from "../servers/versions.js";
+import type { InstalledModMetadata, ManagedServer, ModrinthVersion, ReleaseChannel } from "../types.js";
+
+type InstalledModVersion = { sha1: string; projectId: string; versionId: string; channel: ReleaseChannel };
+
+/** The versions an update check compares, by channel and file hash, without a request per mod. */
+async function fetchUpdateCandidates(server: ManagedServer, installed: InstalledModVersion[]) {
+  const candidates = new Map<string, ModrinthVersion[]>();
+  const { loaders, target: { minecraftVersion } } = managedContentRuntime(server);
+  if (!minecraftVersion) return candidates;
+  for (const channel of new Set(installed.map((mod) => mod.channel))) {
+    const mods = installed.filter((mod) => mod.channel === channel);
+    const latest = await fetchLatestVersionsByHash(mods.map((mod) => mod.sha1), { loaders, minecraftVersion, channel });
+    for (const { sha1, projectId } of mods) {
+      const version = latest.get(sha1);
+      if (version?.project_id === projectId) candidates.set(`${channel}:${sha1}`, [version]);
+    }
+  }
+  const outdated = installed.filter((mod) => candidates.get(`${mod.channel}:${mod.sha1}`)?.every((version) => version.id !== mod.versionId));
+  const current = await fetchVersions(outdated.map((mod) => mod.versionId)).catch(() => new Map<string, ModrinthVersion>());
+  for (const { channel, sha1, projectId, versionId } of outdated) {
+    const version = current.get(versionId);
+    if (version?.project_id === projectId) candidates.get(`${channel}:${sha1}`)!.push(version);
+  }
+  return candidates;
+}
+
+async function lookupModUpdate(
+  server: ManagedServer,
+  metadata: InstalledModMetadata,
+  channel: ReleaseChannel,
+  options: { forceRefresh?: boolean; candidates?: ModrinthVersion[] }
+) {
+  const { loaders, target: { minecraftVersion } } = managedContentRuntime(server);
+  if (!minecraftVersion) return null;
+  const { projectId, versionId } = metadata;
+  const target = { loaders, minecraftVersion, channel };
+  let versions = options.candidates ?? await fetchProjectVersions(projectId, target, options);
+  let latest = latestCompatibleProjectVersion(versions, target);
+  if (!latest) {
+    versions = await fetchProjectVersions(projectId, undefined, options);
+    latest = latestCompatibleProjectVersion(versions, target);
+  }
+  if (versionId !== latest?.id) {
+    const installed = await resolveSelectedProjectVersion({ projectId, versionId, versions }).catch(() => undefined);
+    if (installed && installableFor(installed, target) && modrinthVersionIsNewer(installed, latest)) latest = installed;
+  }
+  return {
+    projectId,
+    currentVersion: metadata.versionNumber,
+    currentChannel: versionChannel(metadata.versionType),
+    latestVersion: latest?.version_number,
+    latestVersionId: latest?.id,
+    latestFilename: modrinthJarFile(latest)?.filename,
+    latestChannel: latest && versionChannel(latest.version_type),
+    upToDate: versionId === latest?.id
+  };
+}
+
+/** One bulk request answers for most mods; the returned lookup asks per project for the rest. */
+export async function prepareUpdateLookup(
+  server: ManagedServer,
+  installed: ReadonlyArray<{ sha1: string; channel: ReleaseChannel; metadata?: InstalledModMetadata | null }>,
+  { forceRefresh }: { forceRefresh?: boolean }
+) {
+  const candidates = await fetchUpdateCandidates(server, installed.flatMap(({ sha1, channel, metadata }) => (
+    sha1 && metadata ? [{ sha1, channel, projectId: metadata.projectId, versionId: metadata.versionId }] : []
+  )));
+  return (metadata: InstalledModMetadata, sha1: string, channel: ReleaseChannel) => (
+    lookupModUpdate(server, metadata, channel, { forceRefresh, candidates: candidates.get(`${channel}:${sha1}`) })
+  );
+}

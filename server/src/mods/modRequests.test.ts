@@ -4,7 +4,9 @@ import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
 import { resetModrinthMetadataCachesForTests } from "../modrinth/compatibility.js";
 import { configureModrinthApiKeyProvider, resetModrinthClientStateForTests } from "../modrinth/modrinthClient.js";
-import { listModsWithPanelMetadata, updateModrinthMod, withTrackedModMutation } from "./modService.js";
+import { listModsWithPanelMetadata } from "./installedMods.js";
+import { updateModrinthMod } from "./modInstall.js";
+import { withTrackedModMutation } from "./modMutations.js";
 
 vi.mock("../appServices.js", () => ({ services: {}, runtimeForServer: vi.fn() }));
 
