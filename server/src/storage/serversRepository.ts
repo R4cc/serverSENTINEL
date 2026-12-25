@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { ManagedServer, ManagedServerPort, RestartRequiredChange, RestartRequiredModSnapshot, ScheduleStep, ScheduledExecution, ScheduledRun } from "../types.js";
 import type { StorageDatabase } from "./database.js";
+import { timelineLogPositionKey } from "./timelineEventsRepository.js";
 
 type ServerRow = {
   id: string;
@@ -72,7 +73,7 @@ type RunRow = {
 };
 
 export function deleteServerScopedMetadata(storage: StorageDatabase, serverId: string) {
-  for (const prefix of ["mod-update-plan:", "mod-preferences-revision:", "mod-installed-snapshot:", "server-configuration-revision:"]) {
+  for (const prefix of ["mod-update-plan:", "mod-preferences-revision:", "mod-installed-snapshot:", "server-configuration-revision:", timelineLogPositionKey]) {
     storage.deleteMetadata(`${prefix}${serverId}`);
   }
 }

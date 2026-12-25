@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ManagedServer, ServerEvent } from "./types.js";
 import { forEachLogLine } from "./servers/logEvents.js";
-import type { TimelineEventsRepository } from "./storage/timelineEventsRepository.js";
+import type { TimelineEventsRepository, TimelineLogPosition } from "./storage/timelineEventsRepository.js";
 
 type RecentLogs = { text?: string; source?: ServerEvent["source"] };
 
@@ -36,16 +36,17 @@ function eventKey(identity: string, occurrence: number) {
   return `${identity}:${occurrence}`;
 }
 
-type ProcessedLogSnapshot = {
-  source: ServerEvent["source"];
-  text: string;
-};
+const anchorChars = 2_048;
+
+function completeLines(text: string) {
+  return text.slice(0, text.lastIndexOf("\n") + 1);
+}
 
 function unseenOffset(previous: string, text: string) {
-  const seen = previous.slice(0, previous.lastIndexOf("\n") + 1);
+  const seen = completeLines(previous);
   if (!seen) return 0;
   if (text.startsWith(seen)) return seen.length;
-  const anchor = seen.slice(-2_048);
+  const anchor = seen.slice(-anchorChars);
   const index = text.indexOf(anchor);
   return index === -1 ? 0 : index + anchor.length;
 }
@@ -53,7 +54,7 @@ function unseenOffset(previous: string, text: string) {
 export class TimelineEventCollector {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly logObservers = new Set<ServerLogObserver>();
-  private readonly lastProcessed = new Map<string, ProcessedLogSnapshot>();
+  private readonly lastProcessed = new Map<string, TimelineLogPosition>();
   private interval: NodeJS.Timeout | undefined;
   private closed = false;
 
@@ -128,7 +129,7 @@ export class TimelineEventCollector {
         }
       }
       if (!this.current(server.id)) return;
-      const lastProcessed = this.lastProcessed.get(server.id);
+      const lastProcessed = this.lastProcessed.get(server.id) ?? this.options.repository.logPosition(server.id);
       const previous = lastProcessed?.source === source ? lastProcessed.text : undefined;
       if (previous === text) return;
       // Time-only lines are dated to their latest occurrence, so recording a line again a day later would invent an event.
@@ -151,7 +152,9 @@ export class TimelineEventCollector {
       });
 
       if (events.length > 0) this.options.repository.appendMany(server.id, events);
-      if (this.current(server.id)) this.lastProcessed.set(server.id, { source, text });
+      if (!this.current(server.id)) return;
+      this.options.repository.setLogPosition(server.id, { source, text: completeLines(text).slice(-anchorChars) });
+      this.lastProcessed.set(server.id, { source, text });
     } catch (error) {
       this.options.onError?.(error, server);
     }
