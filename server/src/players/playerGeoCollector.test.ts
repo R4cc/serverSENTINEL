@@ -92,6 +92,21 @@ describe("player geography collection", () => {
     expect(JSON.stringify(records[0])).not.toContain("203.0.113.5");
   });
 
+  it("does not move a login to the next day while its line stays in a quiet server's log", async () => {
+    const source = fakeLogSource();
+    const { records, repository } = recordingRepository();
+    let now = new Date(2026, 7, 16, 12).getTime();
+    collectorFor(source, { repository, reader, now: () => now }).start();
+    await source.emit(`${logs}\n`);
+    now += 24 * 60 * 60 * 1000;
+    await source.emit(`${logs}\n`);
+    await source.emit(`${logs}\n[11:59:30] [Server thread/INFO]: SullyTheSnak left the game\n`);
+    expect(records.map(({ at }) => at)).toEqual([new Date(2026, 7, 16, 11, 59).getTime()]);
+
+    await source.emit(`${logs}\n[11:59:30] [Server thread/INFO]: SullyTheSnak left the game\n[11:59:40] [Server thread/INFO]: SullyTheSnak[/203.0.113.5:51235] logged in with entity id 43\n`);
+    expect(records.map(({ at }) => at)).toEqual([new Date(2026, 7, 16, 11, 59).getTime(), new Date(2026, 7, 17, 11, 59, 40).getTime()]);
+  });
+
   it("looks at nothing while there is no database to resolve against", async () => {
     const source = fakeLogSource();
     const { records, repository } = recordingRepository();

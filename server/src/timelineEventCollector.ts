@@ -41,7 +41,8 @@ type ProcessedLogSnapshot = {
   text: string;
 };
 
-function unseenOffset(previous: string, text: string) {
+/** Where the text after the already processed `previous` starts. */
+export function unseenOffset(previous: string, text: string) {
   const seen = previous.slice(0, previous.lastIndexOf("\n") + 1);
   if (!seen) return 0;
   if (text.startsWith(seen)) return seen.length;
