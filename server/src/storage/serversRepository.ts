@@ -398,9 +398,10 @@ export class ServersRepository {
     });
   }
 
-  scheduledRunsInRange(serverId: string, from: number, to: number) {
+  /** Without the step details: captured logs can make a day of runs megabytes large. */
+  scheduledRunsInRange(serverId: string, from: number, to: number): Array<Omit<ScheduledRun, "details">> {
     return this.storage.sql<[string, string, string], RunRow>`
-      SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at, details_json
+      SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at, NULL AS details_json
       FROM scheduled_runs
       WHERE server_id = ? AND ran_at >= ? AND ran_at <= ?
       ORDER BY ran_at, id

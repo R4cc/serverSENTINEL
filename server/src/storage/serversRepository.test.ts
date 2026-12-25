@@ -447,11 +447,14 @@ describe("ServersRepository", () => {
         scheduleId: "schedule-id",
         scheduleName: "Backup notice",
         status: "success",
-        ranAt: new Date(start + index * 60_000).toISOString()
+        ranAt: new Date(start + index * 60_000).toISOString(),
+        details: { stepCount: 1, completedStepCount: 1 }
       });
     }
     expect(storage.connection.prepare("SELECT COUNT(*) AS count FROM scheduled_runs").get()).toEqual({ count: 30 });
-    expect(servers.scheduledRunsInRange(server.id, start, start + 60 * 60_000)).toHaveLength(30);
+    const runs = servers.scheduledRunsInRange(server.id, start, start + 60 * 60_000);
+    expect(runs).toHaveLength(30);
+    expect(runs[0]).toEqual({ id: "dense-0", scheduleId: "schedule-id", scheduleName: "Backup notice", status: "success", ranAt: new Date(start).toISOString() });
 
     servers.recordScheduledRun(server.id, "schedule-id", {
       id: "two-days-later",
@@ -475,7 +478,7 @@ describe("ServersRepository", () => {
       memoryLimitBytes: 3,
       readAt: "2026-01-01T00:00:00.000Z",
       sampledAt: 1
-    }, 0);
+    });
     const modPreferences = new ModPreferencesRepository(storage);
     modPreferences.replaceAll(original.id, { "fabric-api.jar": { channel: "release" } });
 
@@ -509,7 +512,7 @@ describe("ServersRepository", () => {
       memoryLimitBytes: 3,
       readAt: "2026-01-01T00:00:00.000Z",
       sampledAt: 1
-    }, 0);
+    });
     const modPreferences = new ModPreferencesRepository(storage);
     modPreferences.replaceAll("server-id", { "fabric-api.jar": { channel: "release" } });
     expect(modPreferences.list("server-id")).toEqual({ "fabric-api.jar": { channel: "release" } });
