@@ -1,7 +1,7 @@
-import { sortVersionSwitchContent, versionSwitchContentCounts, versionSwitchDirection, versionSwitchOutcomeCounts, versionSwitchPlannedStatus, versionSwitchWorldWarning, type VersionSwitchContentEntry, type VersionSwitchOutcome, type VersionSwitchPlan, type VersionSwitchResult } from "@serversentinel/contracts";
 import { demoFleetServerPrefix, demoServerId } from "./demoRuntime";
-import type { ModsDemoFixtureName } from "./features/mods/modsDemoFixtures";
-import type { FileListing, InstalledMod, ManagedNode, ManagedServer, ModrinthHit, PlayerSnapshot, ResourceSample, ScheduledExecution, ServerEvent, ServerOverviewData, ServerStatus, ServerStorageSummary, ServerTimelineEvent, ServerTimelineResponse, ServerTimelineScheduleMarker } from "./types";
+import type { FileListing, InstalledMod, ManagedNode, ManagedServer, PlayerSnapshot, ResourceSample, ScheduledExecution, ServerEvent, ServerOverviewData, ServerStatus, ServerStorageSummary, ServerTimelineEvent, ServerTimelineResponse, ServerTimelineScheduleMarker } from "./types";
+
+export * from "./demoMods";
 
 const demoStartedAt = Date.now();
 const gibibyte = 1024 * 1024 * 1024;
@@ -149,7 +149,7 @@ function createDemoTimelineEvent(
   };
 }
 
-export function createDemoSession(random: () => number = Math.random, startedAt = Date.now()): DemoSession {
+function createDemoSession(random: () => number = Math.random, startedAt = Date.now()): DemoSession {
   const playerCount = randomInteger(10, 40, random);
   const nicknames = createDemoNicknames(playerCount + 8, random);
   const timelineScenarioPlayers = {
@@ -317,7 +317,7 @@ export function demoConsoleMessages(serverId = demoServerId) {
 
 export { demoServerId };
 
-export const initialDemoSchedules: ScheduledExecution[] = [{
+const initialDemoSchedules: ScheduledExecution[] = [{
   id: "demo-schedule-backup",
   name: "Nightly backup",
   cron: "0 4 * * *",
@@ -395,251 +395,6 @@ export function schedulesForDemoFixture(fixture: "default" | "active" = "default
   };
   return schedules;
 }
-
-const initialDemoMods: InstalledMod[] = [
-  {
-    filename: "distanthorizons-3.0.3-b-26.1.2-fabric-neoforge.jar",
-    displayName: "Distant Horizons",
-    description: "Level-of-detail rendering for long distance terrain.",
-    enabled: true,
-    size: 4512000,
-    modifiedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-    compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", matchedGameVersions: ["26.1.2"] },
-    versionInfo: {
-      currentVersion: "3.0.3-b-26.1.2",
-      currentChannel: "release",
-      latestVersion: "3.0.3-b-26.1.2",
-      latestChannel: "release",
-      upToDate: true
-    },
-    modrinth: {
-      projectId: "distant-horizons",
-      versionId: "dh-123",
-      filename: "distanthorizons-3.0.3-b-26.1.2-fabric-neoforge.jar",
-      versionNumber: "3.0.3-b-26.1.2",
-      gameVersions: ["26.1.2"],
-      loaders: ["fabric"],
-      installedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-      installedWithForceIncompatible: false
-    },
-    dependencyHealth: { status: "satisfied", requiredCount: 2, required: [{ projectId: "fabric-api" }, { projectId: "cloth-config" }], missing: [] }
-  },
-  {
-    filename: "fabric-api-0.149.1+26.1.2.jar",
-    displayName: "Fabric API",
-    description: "Core library required for Fabric mods.",
-    enabled: true,
-    size: 2840576,
-    modifiedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-    compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", matchedGameVersions: ["26.1.2"] },
-    versionInfo: {
-      currentVersion: "0.149.1+26.1.2",
-      currentChannel: "release",
-      latestVersion: "0.149.1+26.1.2",
-      latestChannel: "release",
-      upToDate: true
-    },
-    modrinth: {
-      projectId: "fabric-api",
-      versionId: "fapi-123",
-      filename: "fabric-api-0.149.1+26.1.2.jar",
-      versionNumber: "0.149.1+26.1.2",
-      gameVersions: ["26.1.2"],
-      loaders: ["fabric"],
-      installedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-      installedWithForceIncompatible: false
-    }
-  },
-  {
-    filename: "krypton-0.3.0.jar",
-    displayName: "Krypton",
-    description: "Improves networking performance.",
-    enabled: true,
-    size: 98000,
-    modifiedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-    compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", matchedGameVersions: ["26.1.2"] },
-    versionInfo: {
-      currentVersion: "0.3.0",
-      currentChannel: "release",
-      latestVersion: "0.3.0",
-      latestChannel: "release",
-      upToDate: true
-    },
-    modrinth: {
-      projectId: "krypton",
-      versionId: "kry-123",
-      filename: "krypton-0.3.0.jar",
-      versionNumber: "0.3.0",
-      gameVersions: ["26.1.2"],
-      loaders: ["fabric"],
-      installedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-      installedWithForceIncompatible: false
-    },
-    dependencyHealth: { status: "satisfied", requiredCount: 1, required: [{ projectId: "fabric-api" }], missing: [] }
-  },
-  {
-    filename: "sodium-fabric-0.5.8+mc26.1.2.jar",
-    displayName: "Sodium",
-    description: "Graphics optimization mod.",
-    enabled: true,
-    size: 1234567,
-    modifiedAt: new Date(demoStartedAt - 86_400_000).toISOString(),
-    compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", matchedGameVersions: ["26.1.2"] },
-    versionInfo: {
-      currentVersion: "0.5.8",
-      currentChannel: "release",
-      latestVersion: "0.6.0",
-      latestChannel: "release",
-      upToDate: false
-    },
-    modrinth: {
-      projectId: "sodium",
-      versionId: "sod-123",
-      filename: "sodium-fabric-0.5.8+mc26.1.2.jar",
-      versionNumber: "0.5.8",
-      gameVersions: ["26.1.2"],
-      loaders: ["fabric"],
-      installedAt: new Date(demoStartedAt - 86_400_000).toISOString(),
-      installedWithForceIncompatible: false
-    },
-    dependencyHealth: { status: "satisfied", requiredCount: 1, required: [{ projectId: "fabric-api" }], missing: [] }
-  },
-  {
-    filename: "lithium-fabric-0.2.4.2_mc26.1.2.jar",
-    displayName: "Lithium",
-    description: "General server performance improvements.",
-    enabled: true,
-    size: 734208,
-    modifiedAt: new Date(demoStartedAt - 86_400_000).toISOString(),
-    compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", matchedGameVersions: ["26.1.2"] },
-    versionInfo: {
-      currentVersion: "0.2.4.2+mc26.1.2",
-      currentChannel: "release",
-      latestVersion: "0.2.4.2+mc26.1.2",
-      latestChannel: "release",
-      upToDate: true
-    },
-    modrinth: {
-      projectId: "lithium",
-      versionId: "lit-123",
-      filename: "lithium-fabric-0.2.4.2_mc26.1.2.jar",
-      versionNumber: "0.2.4.2+mc26.1.2",
-      gameVersions: ["26.1.2"],
-      loaders: ["fabric"],
-      installedAt: new Date(demoStartedAt - 86_400_000).toISOString(),
-      installedWithForceIncompatible: false
-    }
-  },
-  {
-    filename: "cloth-config-17.0.144-fabric.jar",
-    displayName: "Cloth Config API",
-    description: "Configuration screen library used by other mods.",
-    enabled: true,
-    size: 1048576,
-    modifiedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-    compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", matchedGameVersions: ["26.1.2"] },
-    versionInfo: {
-      currentVersion: "17.0.144",
-      currentChannel: "release",
-      latestVersion: "17.0.144",
-      latestChannel: "release",
-      upToDate: true
-    },
-    modrinth: {
-      projectId: "cloth-config",
-      versionId: "cloth-123",
-      filename: "cloth-config-17.0.144-fabric.jar",
-      versionNumber: "17.0.144",
-      gameVersions: ["26.1.2"],
-      loaders: ["fabric"],
-      installedAt: new Date(demoStartedAt - 172_800_000).toISOString(),
-      installedWithForceIncompatible: false
-    }
-  }
-];
-
-export const demoSearchResults: ModrinthHit[] = [
-  {
-    project_id: "sodium",
-    title: "Sodium",
-    description: "Client and server rendering performance mod shown here as demo data.",
-    downloads: 42_500_000,
-    date_modified: new Date(demoStartedAt - 2 * 86_400_000).toISOString(),
-    compatibility: {
-      status: "compatible",
-      compatible: true,
-      reason: "Compatible server-side Fabric mod",
-      serverSide: "required",
-      clientSide: "optional"
-    },
-    server_side: "required",
-    client_side: "optional"
-  },
-  {
-    project_id: "demo-ferritecore",
-    title: "FerriteCore",
-    description: "Memory optimization mod included in the simulated Modrinth search.",
-    downloads: 18_250_000,
-    date_modified: new Date(demoStartedAt - 7 * 86_400_000).toISOString(),
-    compatibility: {
-      status: "compatible",
-      compatible: true,
-      reason: "Compatible server-side Fabric mod",
-      serverSide: "optional",
-      clientSide: "optional"
-    },
-    server_side: "optional",
-    client_side: "optional"
-  },
-  {
-    project_id: "demo-iris",
-    title: "Iris Shaders",
-    description: "A modern shaders mod for Minecraft. It is a client-only mod and cannot run on a server.",
-    downloads: 25_100_000,
-    date_modified: new Date(demoStartedAt - 3 * 86_400_000).toISOString(),
-    compatibility: {
-      status: "incompatible",
-      compatible: false,
-      reason: "Client-only mod; server-side support is unsupported",
-      serverSide: "unsupported",
-      clientSide: "required"
-    },
-    server_side: "unsupported",
-    client_side: "required"
-  },
-  {
-    project_id: "demo-unknown-side",
-    title: "Mystery Mod",
-    description: "A mod whose server-side compatibility could not be verified.",
-    downloads: 500_000,
-    date_modified: new Date(demoStartedAt - 12 * 86_400_000).toISOString(),
-    compatibility: {
-      status: "unknown",
-      compatible: false,
-      reason: "Server-side support could not be verified",
-      serverSide: "unknown",
-      clientSide: "unknown"
-    },
-    server_side: "unknown",
-    client_side: "unknown"
-  },
-  {
-    project_id: "demo-clumps",
-    title: "Clumps",
-    description: "Groups XP orbs together to reduce server work in busy worlds.",
-    downloads: 31_100_000,
-    date_modified: new Date(demoStartedAt - 14 * 86_400_000).toISOString(),
-    compatibility: {
-      status: "no_minecraft_version",
-      compatible: false,
-      reason: "Not available for Minecraft 1.21.4",
-      serverSide: "required",
-      clientSide: "optional"
-    },
-    server_side: "required",
-    client_side: "optional"
-  }
-];
 
 export const initialDemoFiles: Record<string, string> = {
   "/server.properties": [
@@ -770,7 +525,7 @@ export function demoStatus(server: ManagedServer, running: boolean): ServerStatu
   };
 }
 
-export function demoStats(running: boolean, sampledAt = Date.now(), serverId = demoServerId): ResourceSample {
+function demoStats(running: boolean, sampledAt = Date.now(), serverId = demoServerId): ResourceSample {
   const session = demoSession(serverId);
   const elapsed = (sampledAt - session.startedAt) / 1000;
   const historyElapsed = Math.max(0, (sampledAt - (session.startedAt - 60 * 60 * 1000)) / 1000);
@@ -894,7 +649,7 @@ export function demoTimelineData(running: boolean, schedules: ScheduledExecution
     const markers: ServerTimelineScheduleMarker[] = [];
     for (const run of schedule.recentRuns ?? []) {
       const occurredAt = new Date(run.ranAt).getTime();
-      if (occurredAt >= from && occurredAt <= to) markers.push({ id: `run:${run.id}`, scheduleId: schedule.id, scheduleName: schedule.name, occurredAt, kind: "run", status: "success", runId: run.id, message: run.message });
+      if (occurredAt >= from && occurredAt <= to) markers.push({ id: `run:${run.id}`, scheduleId: schedule.id, scheduleName: schedule.name, occurredAt, kind: "run", status: run.status as ServerTimelineScheduleMarker["status"], runId: run.id, message: run.message });
     }
     for (const run of schedule.activeRuns ?? []) {
       const occurredAt = new Date(run.startedAt).getTime();
@@ -919,10 +674,6 @@ export function demoTimelineData(running: boolean, schedules: ScheduledExecution
     scheduleAnnotationsAvailable: true,
     truncated: { schedules: false }
   };
-}
-
-function demoEvent(event: ServerEvent): ServerEvent {
-  return event;
 }
 
 export function recordDemoRuntimeEvent(serverId: string, action: "stop" | "restart", reason: string) {
@@ -951,8 +702,6 @@ export function demoOverviewData(running: boolean, serverId = demoServerId): Ser
     .slice()
     .sort((left, right) => right.occurredAt - left.occurredAt)
     .map(({ occurredAt: _occurredAt, ...event }) => event);
-  // Uptime counts from the most recent start the demo's own timeline shows. Stamping the
-  // moment the demo loaded read "Uptime 0m" beside a "Server started" marker 30 minutes back.
   const latestStart = sessionEvents
     .filter((event) => event.eventType === "server_started" || event.eventType === "server_restarted")
     .reduce<number | undefined>((latest, event) => latest === undefined || event.occurredAt > latest ? event.occurredAt : latest, undefined);
@@ -968,7 +717,7 @@ export function demoOverviewData(running: boolean, serverId = demoServerId): Ser
       javaRuntime: "Temurin 21",
       autosaveStatus: running ? "Recently saved" : "Unavailable"
     },
-    events: events.map(demoEvent)
+    events
   };
 }
 
@@ -987,6 +736,15 @@ export function demoPlayerSnapshot(running: boolean, serverId = demoServerId): P
     names: [],
     sampledAt: new Date().toISOString()
   };
+}
+
+export function demoCommandReply(command: string, serverId = demoServerId) {
+  const snapshot = demoPlayerSnapshot(true, serverId);
+  if (command === "list") return `[demo] There are ${snapshot.online} of a max of ${snapshot.maxPlayers} players online: ${snapshot.names.join(", ")}`;
+  if (command === "seed") return "[demo] Seed: 8675309";
+  if (command === "help") return "[demo] Available demo commands: help, list, seed, say, stop";
+  if (command.startsWith("say ")) return `[demo] [Server] ${command.slice(4)}`;
+  return `[demo] Executed demo command: ${command}`;
 }
 
 export function demoPlayerSnapshots(running: boolean): Record<string, PlayerSnapshot> {
@@ -1065,173 +823,6 @@ export function demoListing(path: string, files: Record<string, string>, mods: I
   };
 }
 
-function cloneMod(mod: InstalledMod): InstalledMod {
-  return {
-    ...mod,
-    compatibility: mod.compatibility ? { ...mod.compatibility } : undefined,
-    dependencyHealth: mod.dependencyHealth ? {
-      ...mod.dependencyHealth,
-      required: mod.dependencyHealth.required?.map((dependency) => ({ ...dependency })),
-      missing: mod.dependencyHealth.missing.map((dependency) => ({ ...dependency }))
-    } : undefined,
-    versionInfo: mod.versionInfo ? { ...mod.versionInfo } : mod.versionInfo,
-    modrinth: mod.modrinth ? { ...mod.modrinth, gameVersions: [...mod.modrinth.gameVersions], loaders: [...mod.modrinth.loaders] } : undefined
-  };
-}
-
-function largeMods(count = 50): InstalledMod[] {
-  return Array.from({ length: count }, (_, index) => {
-    const number = index + 1;
-    const projectId = `demo-large-${String(number).padStart(2, "0")}`;
-    const filename = `${projectId}-1.0.${number}.jar`;
-    return {
-      filename,
-      displayName: `Demo Utility ${String(number).padStart(2, "0")}`,
-      description: `Deterministic large-list fixture mod ${number}.`,
-      enabled: number % 7 !== 0,
-      size: 180_000 + number * 7_500,
-      modifiedAt: new Date(Date.UTC(2026, 0, 1, 12, number % 60)).toISOString(),
-      compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", serverSide: "optional", clientSide: "optional", matchedGameVersions: ["1.21.4"], matchedLoaders: ["fabric"] },
-      versionInfo: { currentVersion: `1.0.${number}`, latestVersion: `1.0.${number}`, latestChannel: "release", upToDate: true },
-      modrinth: {
-        projectId,
-        versionId: `${projectId}-v1`,
-        filename,
-        versionNumber: `1.0.${number}`,
-        gameVersions: ["1.21.4"],
-        loaders: ["fabric"],
-        installedAt: new Date(Date.UTC(2026, 0, 1, 12, number % 60)).toISOString(),
-        installedWithForceIncompatible: false
-      }
-    };
-  });
-}
-
-function updateAvailableMods(count = 10): InstalledMod[] {
-  return Array.from({ length: count }, (_, index) => {
-    const number = index + 1;
-    const suffix = String(number).padStart(2, "0");
-    const projectId = `demo-update-${suffix}`;
-    const currentVersion = `1.${number}.0`;
-    const latestVersion = `1.${number}.1`;
-    const filename = `${projectId}-${currentVersion}.jar`;
-    return {
-      filename,
-      displayName: `Update Fixture ${suffix}`,
-      description: `Deterministic available-update fixture mod ${number}.`,
-      enabled: true,
-      size: 180_000 + number * 7_500,
-      modifiedAt: new Date(Date.UTC(2026, 0, 1, 12, number)).toISOString(),
-      compatibility: { status: "compatible", compatible: true, reason: "Compatible with this server", serverSide: "optional", clientSide: "optional", matchedGameVersions: ["1.21.4"], matchedLoaders: ["fabric"] },
-      versionInfo: { currentVersion, latestVersion, latestChannel: "release", upToDate: false },
-      modrinth: {
-        projectId,
-        versionId: `${projectId}-v1`,
-        filename,
-        versionNumber: currentVersion,
-        gameVersions: ["1.21.4"],
-        loaders: ["fabric"],
-        installedAt: new Date(Date.UTC(2026, 0, 1, 12, number)).toISOString(),
-        installedWithForceIncompatible: false
-      }
-    };
-  });
-}
-
-function mixedHealthMods(): InstalledMod[] {
-  const [upToDate, dependency, review, safe, manual] = initialDemoMods.map(cloneMod);
-  return [
-    { ...safe, displayName: "Safe Update Fixture" },
-    {
-      ...review,
-      displayName: "Review Update Fixture",
-      compatibility: { status: "unknown", compatible: false, reason: "Server-side support could not be verified", serverSide: "unknown", clientSide: "unknown" },
-      versionInfo: { ...review.versionInfo, currentVersion: "0.3.0", latestVersion: "0.4.0", latestChannel: "release", upToDate: false }
-    },
-    {
-      ...upToDate,
-      displayName: "Blocked Update Fixture",
-      compatibility: { status: "incompatible", compatible: false, reason: "Client-only mod", serverSide: "unsupported", clientSide: "required" },
-      versionInfo: { ...upToDate.versionInfo, currentVersion: "3.0.3", latestVersion: "3.1.0", latestChannel: "release", upToDate: false }
-    },
-    { ...manual, filename: "manual-unknown-fixture.jar", displayName: "Manual Unknown Fixture", compatibility: undefined, dependencyHealth: undefined, versionInfo: null, modrinth: undefined },
-    {
-      ...dependency,
-      displayName: "Missing Dependency Fixture",
-      dependencyHealth: {
-        status: "missing",
-        requiredCount: 1,
-        missing: [{ projectId: "cloth-config", title: "Cloth Config API" }]
-      }
-    }
-  ];
-}
-
-export function modsForDemoFixture(fixture: ModsDemoFixtureName): InstalledMod[] {
-  if (fixture === "empty") return [];
-  if (fixture === "large") return largeMods();
-  if (fixture === "mixed") return mixedHealthMods();
-  if (fixture === "updates") return updateAvailableMods();
-  return initialDemoMods.map(cloneMod);
-}
-
-/**
- * The browser-only demo server cannot reach Modrinth, so a version switch is simulated: every
- * fourth identified mod has no build for the target and unidentified jars cannot be checked, which
- * shows the disabled path next to ordinary updates.
- */
-export function demoVersionSwitchPlan(server: ManagedServer, mods: InstalledMod[], request: { minecraftVersion: string; runtimeVersion?: string }): VersionSwitchPlan {
-  const profile = server.runtimeProfile;
-  const target = request.minecraftVersion;
-  const sameVersion = target === profile.minecraftVersion;
-  const content = mods.map((mod, index): VersionSwitchContentEntry => {
-    const base = {
-      filename: mod.filename,
-      displayName: mod.displayName,
-      iconUrl: mod.iconUrl,
-      projectId: mod.modrinth?.projectId,
-      enabled: mod.enabled,
-      currentVersion: mod.modrinth?.versionNumber
-    };
-    if (!mod.enabled) return { ...base, action: "unchanged", reason: "Already disabled." };
-    if (sameVersion || mod.modrinth?.gameVersions.includes(target)) {
-      return { ...base, action: "keep", targetVersion: base.currentVersion, reason: `The installed version already supports Minecraft ${target}.` };
-    }
-    if (!mod.modrinth) return { ...base, action: "disable", reason: `Not identified on Modrinth, so Minecraft ${target} support cannot be verified.` };
-    if (index % 4 === 3) return { ...base, action: "disable", reason: `No Fabric version for Minecraft ${target} is published on Modrinth.` };
-    const targetVersion = `${(mod.modrinth.versionNumber || "1.0.0").split("+")[0]}+${target}`;
-    return { ...base, action: "update", targetVersion, targetVersionId: `${mod.modrinth.projectId}-${target}`, targetFilename: `${mod.modrinth.projectId}-${targetVersion}.jar`, reason: `Version ${targetVersion} supports Minecraft ${target}.` };
-  });
-  const direction = versionSwitchDirection(profile.minecraftVersion, target);
-  const worldWarning = versionSwitchWorldWarning(direction, profile.minecraftVersion, target);
-  sortVersionSwitchContent(content);
-  return {
-    serverId: server.id,
-    generatedAt: new Date().toISOString(),
-    runtimeType: profile.runtimeType,
-    current: { minecraftVersion: profile.minecraftVersion, runtimeVersion: profile.runtimeVersion, dockerImage: server.dockerImage },
-    target: { minecraftVersion: target, runtimeVersion: request.runtimeVersion || profile.runtimeVersion, dockerImage: server.dockerImage },
-    direction,
-    contentKind: "mods",
-    content,
-    counts: versionSwitchContentCounts(content),
-    warnings: worldWarning ? [worldWarning] : []
-  };
-}
-
-export function demoVersionSwitchResult(plan: VersionSwitchPlan): VersionSwitchResult {
-  const outcomes = plan.content.map((entry): VersionSwitchOutcome => ({
-    filename: entry.filename,
-    displayName: entry.displayName,
-    plannedAction: entry.action,
-    status: versionSwitchPlannedStatus[entry.action],
-    version: entry.action === "update" || entry.action === "install" ? entry.targetVersion : entry.currentVersion,
-    reason: entry.reason
-  }));
-  return { plan, outcomes, counts: versionSwitchOutcomeCounts(outcomes) };
-}
-
-/** The demo server's disk usage: a 7.4 GiB world on a 100 GiB disk with 8 GiB free. */
 export function demoStorageSummary(): ServerStorageSummary {
   return {
     worldSizeBytes: 7_566 * 1024 ** 2,

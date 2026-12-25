@@ -5,14 +5,15 @@ import { dirname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { runtimeForServer, services } from "../appServices.js";
-import { safeInstalledModFilename } from "../core.js";
+import { mapWithConcurrency, safeInstalledModFilename } from "../core.js";
 import { throwHttp } from "../http/errors.js";
+import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { managedContentRuntime } from "../servers/versions.js";
 import { ModHistoryRepository, type ModHistorySnapshot, type StoredModHistoryEntry } from "../storage/modHistoryRepository.js";
 import type { ManagedServer, ModHistoryEntry, Permission } from "../types.js";
-import { modFileSizeLimit, sizeLimitTransform, uploadManagedContentBuffer } from "./managedContent.js";
+import { sizeLimitTransform, uploadManagedContentBuffer } from "./managedContent.js";
 import { modsFromListResult, remoteModMetadata } from "../installedModMetadata.js";
-import { listModsWithPanelMetadata } from "./modService.js";
+import { listModsWithPanelMetadata } from "./installedMods.js";
 
 export type ModHistoryActor = { id: string; username: string };
 export function modHistoryRepository() { return new ModHistoryRepository(services.storageDatabase); }
@@ -26,7 +27,6 @@ export async function removeModHistoryArchives(server: ManagedServer) {
 }
 
 function archiveDirectory(server: ManagedServer) {
-  // Server identifiers never become filesystem paths supplied by a request.
   return join(dirname(services.storageDatabase.path), "mod-history", createHash("sha256").update(server.id).digest("hex"));
 }
 
@@ -49,34 +49,62 @@ export async function readModHistorySnapshot(server: ManagedServer): Promise<Mod
       filename,
       version: metadata?.versionNumber || null,
       enabled: mod.enabled === true,
-      // Only the runtime's actual file hash is suitable for conflict detection, not catalog metadata.
       sha1: typeof mod.sha1 === "string" ? mod.sha1 : "",
       preference: preferences[filename]
     };
   });
 }
 
+const archiveConcurrency = 4;
+const pruneConcurrency = 8;
+
 export async function archiveModSnapshot(server: ManagedServer, snapshots: ModHistorySnapshot[]) {
-  await mkdir(archiveDirectory(server), { recursive: true });
-  for (const snapshot of snapshots) {
-    if (/^[a-f0-9]{40}$/.test(snapshot.sha1) && existsSync(archivePath(server, snapshot.sha1))) continue;
-    const runtime = runtimeForServer(server);
-    const source = await runtime.resolveExistingPath(server, `${managedContentRuntime(server).directory}/${snapshot.filename}`);
-    const download = await runtime.downloadFile(server, source);
-    const temporary = join(archiveDirectory(server), `${randomUUID()}.tmp`);
-    const hash = createHash("sha1");
-    try {
-      await pipeline(download.stream, sizeLimitTransform(modFileSizeLimit), new Transform({
-        transform(chunk: Buffer, _encoding, callback) { hash.update(chunk); callback(null, chunk); }
-      }), createWriteStream(temporary, { flags: "wx" }));
-      const actual = hash.digest("hex");
-      if (snapshot.sha1 && actual !== snapshot.sha1) throw new Error("A mod changed while its history backup was being saved. Retry the action.");
-      snapshot.sha1 = actual;
-      await rename(temporary, archivePath(server, actual));
-    } finally {
-      await rm(temporary, { force: true });
+  if (snapshots.length === 0) return;
+  const dir = archiveDirectory(server);
+  await mkdir(dir, { recursive: true });
+  const contentDir = managedContentRuntime(server).directory;
+  const runtime = runtimeForServer(server);
+  const inFlightBySha1 = new Map<string, Promise<void>>();
+
+  await mapWithConcurrency(snapshots, archiveConcurrency, async (snapshot) => {
+    const hasValidSha1 = /^[a-f0-9]{40}$/.test(snapshot.sha1);
+    if (hasValidSha1 && existsSync(archivePath(server, snapshot.sha1))) return;
+    if (hasValidSha1) {
+      const existing = inFlightBySha1.get(snapshot.sha1);
+      if (existing) {
+        await existing;
+        return;
+      }
     }
-  }
+    const task = (async () => {
+      if (hasValidSha1 && existsSync(archivePath(server, snapshot.sha1))) return;
+      const source = await runtime.resolveExistingPath(server, `${contentDir}/${snapshot.filename}`);
+      const download = await runtime.downloadFile(server, source);
+      const temporary = join(dir, `${randomUUID()}.tmp`);
+      const hash = createHash("sha1");
+      try {
+        await pipeline(download.stream, sizeLimitTransform(managedContentFileSizeLimit), new Transform({
+          transform(chunk: Buffer, _encoding, callback) { hash.update(chunk); callback(null, chunk); }
+        }), createWriteStream(temporary, { flags: "wx" }));
+        const actual = hash.digest("hex");
+        if (snapshot.sha1 && actual !== snapshot.sha1) throw new Error("A mod changed while its history backup was being saved. Retry the action.");
+        snapshot.sha1 = actual;
+        await rename(temporary, archivePath(server, actual));
+      } finally {
+        await rm(temporary, { force: true });
+      }
+    })();
+    if (hasValidSha1) {
+      inFlightBySha1.set(snapshot.sha1, task);
+      try {
+        await task;
+      } finally {
+        if (inFlightBySha1.get(snapshot.sha1) === task) inFlightBySha1.delete(snapshot.sha1);
+      }
+    } else {
+      await task;
+    }
+  });
 }
 
 function sameModState(left: ModHistorySnapshot | null | undefined, right: ModHistorySnapshot | null | undefined) {
@@ -84,13 +112,36 @@ function sameModState(left: ModHistorySnapshot | null | undefined, right: ModHis
 }
 
 export function modHistoryChanges(before: ModHistorySnapshot[], after: ModHistorySnapshot[], user: ModHistoryActor, revertsEntryId: string | null = null): StoredModHistoryEntry[] {
-  const remaining = [...after];
+  const byFilename = new Map<string, number[]>();
+  const byIdentity = new Map<string, number[]>();
+  for (let index = 0; index < after.length; index += 1) {
+    const item = after[index];
+    const filenameList = byFilename.get(item.filename);
+    if (filenameList) filenameList.push(index);
+    else byFilename.set(item.filename, [index]);
+    const identityList = byIdentity.get(item.identity);
+    if (identityList) identityList.push(index);
+    else byIdentity.set(item.identity, [index]);
+  }
+  const claimed = new Uint8Array(after.length);
+  const claimFirst = (indices: number[] | undefined): ModHistorySnapshot | null => {
+    if (!indices) return null;
+    while (indices.length > 0) {
+      const idx = indices.shift()!;
+      if (!claimed[idx]) {
+        claimed[idx] = 1;
+        return after[idx];
+      }
+    }
+    return null;
+  };
   const pairs: Array<[ModHistorySnapshot | null, ModHistorySnapshot | null]> = before.map((previous) => {
-    let index = remaining.findIndex((next) => next.filename === previous.filename);
-    if (index < 0) index = remaining.findIndex((next) => next.identity === previous.identity);
-    return [previous, index < 0 ? null : remaining.splice(index, 1)[0]];
+    const matched = claimFirst(byFilename.get(previous.filename)) ?? claimFirst(byIdentity.get(previous.identity));
+    return [previous, matched];
   });
-  pairs.push(...remaining.map((next): [null, ModHistorySnapshot] => [null, next]));
+  for (let index = 0; index < after.length; index += 1) {
+    if (!claimed[index]) pairs.push([null, after[index]]);
+  }
   return pairs.filter(([previous, next]) => !sameModState(previous, next)).map(([previous, next]) => ({
     id: randomUUID(), modName: (next ?? previous)!.displayName,
     action: !previous ? "installed" : !next ? "removed" : previous.sha1 !== next.sha1 ? "updated" : previous.enabled !== next.enabled ? next.enabled ? "enabled" : "disabled" : "updated",
@@ -125,11 +176,11 @@ export function publicModHistoryEntry(entry: StoredModHistoryEntry, reason: stri
 }
 
 export async function pruneModHistoryArchives(server: ManagedServer, current: ModHistorySnapshot[]) {
+  const dir = archiveDirectory(server);
   const retained = new Set([...current, ...modHistoryRepository().list(server.id).flatMap((entry) => [entry.before, entry.after])]
     .filter((snapshot) => snapshot !== null).map((snapshot) => snapshot.sha1));
-  for (const file of await readdir(archiveDirectory(server))) {
-    if (/^[a-f0-9]{40}\.jar$/.test(file) && !retained.has(file.slice(0, -4))) await rm(join(archiveDirectory(server), file));
-  }
+  const unreferenced = (await readdir(dir)).filter((file) => /^[a-f0-9]{40}\.jar$/.test(file) && !retained.has(file.slice(0, -4)));
+  await mapWithConcurrency(unreferenced, pruneConcurrency, (file) => rm(join(dir, file)));
 }
 
 async function restoreSnapshot(server: ManagedServer, snapshot: ModHistorySnapshot, content: Buffer) {
@@ -149,7 +200,6 @@ async function verifiedBackup(server: ManagedServer, snapshot: ModHistorySnapsho
   return content;
 }
 
-/** Runs inside withTrackedModMutation, sharing the same lock as ordinary changes. */
 export async function revertModHistoryEntry(server: ManagedServer, entry: StoredModHistoryEntry) {
   const current = await readModHistorySnapshot(server);
   const conflict = modRevertConflict(entry, current, managedContentRuntime(server).directory);
@@ -161,7 +211,6 @@ export async function revertModHistoryEntry(server: ManagedServer, entry: Stored
     if (entry.after) await runtime.removeMod(server, entry.after.filename);
     if (entry.before && beforeBytes) await restoreSnapshot(server, entry.before, beforeBytes);
   } catch (error) {
-    // Undo any partially completed upload/toggle before putting the current version back.
     try {
       const current = await readModHistorySnapshot(server);
       if (entry.after && current.some((mod) => sameModState(mod, entry.after))) throw error;

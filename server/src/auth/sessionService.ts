@@ -1,6 +1,6 @@
 import { services } from "../appServices.js";
 import { currentUserForRequest, type AuthenticatedRequest } from "./requestAuthentication.js";
-import { inferRolePreset, permissionsForRolePreset, requirePermission as requireUserPermission, rolePresetFromUnknown, ROLE_PRESETS, normalizePermissions } from "../permissions.js";
+import { hasPermission, inferRolePreset, permissionsForRolePreset, requirePermission as requireUserPermission, rolePresetFromUnknown, ROLE_PRESETS, normalizePermissions } from "../permissions.js";
 import { normalizeStoredUser } from "../storage/usersRepository.js";
 import { config } from "../config.js";
 import { badRequest, unauthorized } from "../http/errors.js";
@@ -27,6 +27,7 @@ export function normalizeRolePreset(rolePreset?: unknown): RolePreset | undefine
 
 export function buildUserPermissions(input: { rolePreset?: RolePreset; permissions?: unknown[] }, fallback?: StoredUser) {
   if (input.permissions !== undefined) {
+    if (!Array.isArray(input.permissions)) badRequest("Permissions must be a list", { code: "VALIDATION_ERROR" });
     const permissions = normalizePermissions(input.permissions);
     return {
       permissions,
@@ -57,8 +58,8 @@ export function buildUserPermissions(input: { rolePreset?: RolePreset; permissio
   };
 }
 
-export function validatePassword(password?: string) {
-  if (!password || password.length < 8 || password.length > 256) {
+export function validatePassword(password?: unknown) {
+  if (typeof password !== "string" || password.length < 8 || password.length > 256) {
     badRequest("Password must be 8-256 characters", { code: "VALIDATION_ERROR" });
   }
   return password;
@@ -68,16 +69,56 @@ export async function readUsers() {
   return services.usersRepository.list();
 }
 
+function decodeCookieValue(raw: string): string | undefined {
+  if (!raw.includes("%")) return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function extractCookieValue(cookieHeader: string | undefined, name: string): string | undefined {
+  if (!cookieHeader) return undefined;
+  let matched: string | undefined;
+  const length = cookieHeader.length;
+  const nameLength = name.length;
+  let index = 0;
+  while (index < length) {
+    let end = cookieHeader.indexOf(";", index);
+    if (end === -1) end = length;
+    let start = index;
+    while (start < end && cookieHeader.charCodeAt(start) <= 32) start += 1;
+    let trimmedEnd = end;
+    while (trimmedEnd > start && cookieHeader.charCodeAt(trimmedEnd - 1) <= 32) trimmedEnd -= 1;
+    const eq = cookieHeader.indexOf("=", start);
+    if (eq > start && eq < trimmedEnd && eq - start === nameLength && cookieHeader.startsWith(name, start)) {
+      const decoded = decodeCookieValue(cookieHeader.slice(eq + 1, trimmedEnd));
+      if (decoded !== undefined) matched = decoded;
+    }
+    index = end + 1;
+  }
+  return matched;
+}
+
 export function parseCookies(cookieHeader?: string) {
   const cookies = new Map<string, string>();
-  for (const part of (cookieHeader ?? "").split(";")) {
-    const [rawName, ...rawValue] = part.trim().split("=");
-    if (!rawName || rawValue.length === 0) continue;
-    try {
-      cookies.set(rawName, decodeURIComponent(rawValue.join("=")));
-    } catch {
-      // Ignore malformed cookie values; callers will treat missing sessions as unauthenticated.
+  if (!cookieHeader) return cookies;
+  const length = cookieHeader.length;
+  let index = 0;
+  while (index < length) {
+    let end = cookieHeader.indexOf(";", index);
+    if (end === -1) end = length;
+    let start = index;
+    while (start < end && cookieHeader.charCodeAt(start) <= 32) start += 1;
+    let trimmedEnd = end;
+    while (trimmedEnd > start && cookieHeader.charCodeAt(trimmedEnd - 1) <= 32) trimmedEnd -= 1;
+    const eq = cookieHeader.indexOf("=", start);
+    if (eq > start && eq < trimmedEnd) {
+      const decoded = decodeCookieValue(cookieHeader.slice(eq + 1, trimmedEnd));
+      if (decoded !== undefined) cookies.set(cookieHeader.slice(start, eq), decoded);
     }
+    index = end + 1;
   }
   return cookies;
 }
@@ -87,12 +128,12 @@ export function sessionCookie(sessionId: string, maxAgeSeconds: number, secure =
 }
 
 export function sessionExpired(session: Pick<Session, "createdAt">, now = Date.now()): boolean {
-  const createdAt = new Date(session.createdAt).getTime();
+  const createdAt = Date.parse(session.createdAt);
   return !Number.isFinite(createdAt) || now - createdAt > sessionMaxAgeSeconds * 1000;
 }
 
 export function currentSessionUser(cookieHeader?: string) {
-  const sessionId = parseCookies(cookieHeader).get(sessionCookieName);
+  const sessionId = extractCookieValue(cookieHeader, sessionCookieName);
   if (!sessionId) return null;
   const session = services.sessionsRepository.find(sessionId);
   if (!session) return null;
@@ -128,9 +169,10 @@ export async function isDemoModeRequest(request: AuthenticatedRequest) {
   return isDemoUser(await currentUserForRequest(request, currentUserFromCookie));
 }
 
-// Upstream runtime/version catalogs back both the create and the edit-properties
-// flows, so they gate on the permission both of those imply rather than on
-// servers.create alone. Demo sessions read the catalogs without a server list.
+export function schedulesVisibleTo(user: Pick<StoredUser, "permissions"> | null) {
+  return services.moduleRegistry.isServing("schedules") && Boolean(user && hasPermission(user, "schedules.view"));
+}
+
 export async function requireVersionCatalogAccess(request: AuthenticatedRequest) {
   if (await isDemoModeRequest(request)) return;
   await requireRequestPermission(request, "servers.view");

@@ -1,6 +1,6 @@
 import type { ActivePage, AppState, PlaceholderNode } from "../types";
 
-export const appVersion = "26.12.9";
+export const appVersion = "26.12.10";
 export const defaultNodeDataPath = "/var/lib/serversentinel";
 const serverWorkspacePages: ActivePage[] = ["overview", "console", "files", "mods", "schedule", "players", "properties"];
 export const demoLocalStorageKey = "serversentinel-demo-mode";
@@ -59,15 +59,7 @@ export function shouldShowInitialOverviewLoading(loading: boolean, eventCount: n
   return loading && eventCount === 0 && activityFieldCount === 0;
 }
 
-export function readStoredDemoMode(storage: Storage = window.localStorage, enabled = true) {
-  if (!enabled) {
-    try {
-      storage.removeItem(demoLocalStorageKey);
-    } catch {
-      // Ignore unavailable browser storage; demo mode should remain off.
-    }
-    return false;
-  }
+export function readStoredDemoMode(storage: Storage = window.localStorage) {
   try {
     return storage.getItem(demoLocalStorageKey) === "true";
   } catch {
@@ -75,24 +67,13 @@ export function readStoredDemoMode(storage: Storage = window.localStorage, enabl
   }
 }
 
-export function writeStoredDemoMode(value: boolean, storage: Storage = window.localStorage, enabled = true) {
+export function writeStoredDemoMode(value: boolean, storage: Storage = window.localStorage) {
   try {
-    if (!enabled) {
-      storage.removeItem(demoLocalStorageKey);
-      return;
-    }
     storage.setItem(demoLocalStorageKey, String(value));
   } catch {
-    // Ignore unavailable browser storage; in-memory state still reflects the toggle.
   }
 }
 
-/**
- * Whether the session that resolved last time was signed in. Confirming the session
- * costs a network round trip, so the first paint has to guess which surface to show.
- * Guessing the sign-in form for a signed-in visitor means the entire shell replaces a
- * centred panel a moment later, which is the layout shift that dominates CLS on reload.
- */
 export function readStoredSignedIn(storage: Storage = window.localStorage) {
   try {
     return storage.getItem(signedInLocalStorageKey) === "true";
@@ -106,14 +87,9 @@ export function writeStoredSignedIn(value: boolean, storage: Storage = window.lo
     if (value) storage.setItem(signedInLocalStorageKey, "true");
     else storage.removeItem(signedInLocalStorageKey);
   } catch {
-    // Ignore unavailable browser storage; the next boot falls back to the sign-in skeleton.
   }
 }
 
-/**
- * The workspace header title for a page. Mods/plugins follow the active
- * server's runtime terminology, so the title is derived rather than fixed.
- */
 export function pageTitle(page: ActivePage, contentPluralTitle: string, applicationReady: boolean) {
   const titles: Record<ActivePage, string> = {
     create: "Create new managed server",

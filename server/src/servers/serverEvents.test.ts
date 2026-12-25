@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OperationRecord, ScheduledRun, ServerEvent, ServerTimelineEvent } from "../types.js";
+import { parseLogEvents } from "./logEvents.js";
 import { persistentServerEvents } from "./serverEvents.js";
 
 function event(id: string, timestamp: string, overrides: Partial<ServerEvent> = {}): ServerTimelineEvent {
@@ -51,10 +52,27 @@ describe("persistent server events", () => {
     const persisted = event("persisted", "2026-08-28T12:00:00.000Z");
     const transient = { ...persisted, id: "transient" };
 
-    const result = persistentServerEvents({ timelineEvents: [persisted], transientEvents: [transient] });
+    const result = persistentServerEvents({ timelineEvents: [persisted], transientEvents: [transient], now: persisted.occurredAt });
 
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("transient");
+  });
+
+  it("does not show a quiet server's old log lines again under today's date", () => {
+    const now = new Date(2026, 7, 28, 12, 0, 10);
+    const stopped = new Date(2026, 7, 25, 10).toISOString();
+    const persisted = event("persisted", stopped, { eventType: "server_stopped", message: "Server stopped" });
+    const transientEvents = parseLogEvents([
+      "[10:00:00] [Server thread/INFO]: Stopping server",
+      "[12:00:05] [Server thread/INFO]: Alex joined the game"
+    ].join("\n"), "logs/latest.log", now);
+
+    const result = persistentServerEvents({ timelineEvents: [persisted], transientEvents, now: now.getTime() });
+
+    expect(result.map(({ message, timestamp }) => [message, timestamp])).toEqual([
+      ["Alex joined", new Date(2026, 7, 28, 12, 0, 5).toISOString()],
+      ["Server stopped", stopped]
+    ]);
   });
 
   it("adds restart and stop purposes from durable operations", () => {

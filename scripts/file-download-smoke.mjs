@@ -10,8 +10,6 @@ const dataDirectory = await mkdtemp(join(tmpdir(), 'serversentinel-download-smok
 let harness;
 let browser;
 try {
-  // Let demo startup provision its fixed account, then restart the isolated fixture without
-  // demo mode's intentional ban on real-server routes. No testing account is created here.
   harness = await startDemoHarness({ dataDirectory });
   await harness.stop();
   harness = await startDemoHarness({ dataDirectory, env: { SERVERSENTINEL_ENABLE_DEMO: 'false' } });

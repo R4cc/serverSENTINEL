@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import {
   ensureInsideServer,
   ensureWritableInsideServer,
+  mapWithConcurrency,
   normalizePublicFilePath,
   parseDockerPorts,
   safeInstalledModFilename,
@@ -64,6 +65,23 @@ describe("path safety", () => {
       await expect(validateExistingInsideServer({ serverDir }, "credentials")).rejects.toThrow("root cannot be a symbolic link");
       await expect(ensureWritableInsideServer({ serverDir }, "credentials")).rejects.toThrow("root cannot be a symbolic link");
     } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("sees a server root replaced by a symlink right after a shared lookup", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "ss-root-swap-"));
+    try {
+      const serverDir = join(parent, "server");
+      const outsideDir = join(parent, "outside");
+      await expect(Promise.all([1, 2].map(() => validateExistingInsideServer({ serverDir })))).rejects.toThrow();
+      await mkdir(serverDir);
+      await mkdir(outsideDir);
+      await expect(Promise.all([1, 2].map(() => validateExistingInsideServer({ serverDir })))).resolves.toEqual([serverDir, serverDir]);
+      await rm(serverDir, { recursive: true });
+      await symlink(outsideDir, serverDir, process.platform === "win32" ? "junction" : "dir");
+      await expect(validateExistingInsideServer({ serverDir })).rejects.toThrow("symbolic link");
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
   });
 
   it("rejects writes through a symlinked parent directory", async () => {
@@ -142,6 +160,30 @@ describe("cron parsing and matching", () => {
     expect(nextCronRun("0 0 31 2 *", new Date(2026, 0, 1))).toBeNull();
   });
 
+  it("predicts runs inside a repeated DST hour from the instant asked about", () => {
+    const runs = (cron: string, from: string, count: number) =>
+      nextCronRunsInTimeZone(cron, "Europe/Vienna", new Date(from), count).map((date) => date.toISOString());
+    expect(runs("*/20 * * * *", "2026-10-25T01:30:00.000Z", 2)).toEqual(["2026-10-25T01:40:00.000Z", "2026-10-25T02:00:00.000Z"]);
+    expect(runs("*/30 * * * *", "2026-10-25T00:30:00.000Z", 3)).toEqual(["2026-10-25T01:00:00.000Z", "2026-10-25T01:30:00.000Z", "2026-10-25T02:00:00.000Z"]);
+    expect(runs("30 2 * * *", "2026-10-24T12:00:00.000Z", 2)).toEqual(["2026-10-25T00:30:00.000Z", "2026-10-26T01:30:00.000Z"]);
+    expect(runs("30 2 * * *", "2026-10-25T00:45:00.000Z", 1)).toEqual(["2026-10-26T01:30:00.000Z"]);
+  });
+
+  it("does not predict a run at a wall time that DST skips", () => {
+    const runs = (cron: string, from: string, count: number) =>
+      nextCronRunsInTimeZone(cron, "Europe/Vienna", new Date(from), count).map((date) => date.toISOString());
+    expect(runs("30 2 * * *", "2026-03-28T12:00:00.000Z", 1)).toEqual(["2026-03-30T00:30:00.000Z"]);
+    expect(runs("0 2,3 * * *", "2026-03-29T00:00:00.000Z", 2)).toEqual(["2026-03-29T01:00:00.000Z", "2026-03-30T00:00:00.000Z"]);
+    expect(nextCronRunsInTimeZone("0 1 24 4 *", "Africa/Cairo", new Date("2026-04-01T00:00:00.000Z"), 1).map((date) => date.toISOString()))
+      .toEqual(["2026-04-23T22:00:00.000Z"]);
+  });
+
+  it("rejects malformed field parts instead of reading a prefix of them", () => {
+    for (const cron of ["-5 * * * *", "1-5-9 * * * *", "*/5/7 * * * *", "0x5 * * * *", "1e1 * * * *", "*/ * * * *"]) {
+      expect(() => validateCron(cron), cron).toThrow("invalid field");
+    }
+  });
+
   it("identifies the same configured wall-clock minute across a DST overlap", () => {
     const firstOccurrence = new Date("2026-10-25T00:30:00.000Z");
     const repeatedOccurrence = new Date("2026-10-25T01:30:00.000Z");
@@ -212,5 +254,48 @@ describe("mod filename safety", () => {
   it("rejects non-jar filenames", () => {
     expect(() => safeInstalledModFilename("fabric-api.zip")).toThrow("valid mod filename");
     expect(() => safeInstalledModFilename("fabric-api.jar.bak")).toThrow("valid mod filename");
+  });
+});
+
+describe("mapWithConcurrency", () => {
+  it("bounds active work and preserves input order", async () => {
+    let active = 0;
+    let peak = 0;
+    const items = Array.from({ length: 40 }, (_, index) => index);
+    const results = await mapWithConcurrency(items, 6, async (item) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, (item % 3) + 1));
+        return item * 2;
+      } finally {
+        active -= 1;
+      }
+    });
+
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(active).toBe(0);
+    expect(results).toEqual(items.map((item) => item * 2));
+  });
+
+  it("stops launching new work and settles in-flight tasks before rethrowing", async () => {
+    let active = 0;
+    let started = 0;
+    const items = Array.from({ length: 30 }, (_, index) => index);
+
+    await expect(mapWithConcurrency(items, 4, async (item) => {
+      started += 1;
+      if (item === 1) throw new Error("boom");
+      active += 1;
+      try {
+        await new Promise<void>((resolvePromise) => setImmediate(resolvePromise));
+        return item;
+      } finally {
+        active -= 1;
+      }
+    })).rejects.toThrow("boom");
+
+    expect(active).toBe(0);
+    expect(started).toBe(4);
   });
 });

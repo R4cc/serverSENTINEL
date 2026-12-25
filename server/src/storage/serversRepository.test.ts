@@ -162,7 +162,7 @@ describe("ServersRepository", () => {
     servers.replaceMetadata({ ...original, displayName: "Renamed" });
     const revision = servers.findForRuntime(original.id)!.configurationRevision;
     expect(revision).toEqual(expect.any(String));
-    servers.setRuntimeIntent(original.id, "running");
+    servers.setRuntimeLifecycle(original.id, { runtimeIntent: "running" });
     servers.markRestartRequired(original.id);
     servers.updateSchedule(original.id, original.schedules![0], "new schedule time");
     expect(servers.findForRuntime(original.id)!.configurationRevision).toBe(revision);
@@ -181,7 +181,7 @@ describe("ServersRepository", () => {
         status: "success", startedAt: server.createdAt, logs: ["captured output"] }]
     };
     servers.create(server);
-    servers.setRuntimeIntent(server.id, "running");
+    servers.setRuntimeLifecycle(server.id, { runtimeIntent: "running" });
 
     const summary = servers.findWithScheduleSummaries(server.id)!;
     const expected = { ...summary, schedules: [] };
@@ -191,7 +191,6 @@ describe("ServersRepository", () => {
     expect(servers.exists(server.id)).toBe(true);
     expect(servers.exists("missing")).toBe(false);
 
-    // A broken historical payload must not prevent health/lifecycle pollers reading this server.
     storage.connection.prepare("UPDATE scheduled_runs SET details_json = ?").run("invalid history JSON");
     expect(servers.listForRuntime()).toEqual([expected]);
     expect(servers.findForRuntime(server.id)).toEqual(expected);
@@ -319,7 +318,7 @@ describe("ServersRepository", () => {
     servers.create(first);
 
     const imported = { ...managedServer("second-id"), portConflictUnresolved: true };
-    imported.schedules![0].recentRuns = []; // Actual imports clear retained run history.
+    imported.schedules![0].recentRuns = [];
     expect(() => servers.create(imported)).not.toThrow();
     expect(servers.listWithScheduleSummaries()).toHaveLength(2);
     expect(servers.listWithScheduleSummaries().find((server) => server.id === first.id)).toEqual(first);
@@ -407,8 +406,7 @@ describe("ServersRepository", () => {
     servers.create(server);
 
     expect(servers.listWithScheduleSummaries()[0].runtimeIntent).toBe("stopped");
-    expect(servers.setRuntimeIntent(server.id, "running", "2026-01-02T00:00:00.000Z")).toBe(true);
-    expect(servers.setRuntimeIntent(server.id, "running", "2026-01-03T00:00:00.000Z")).toBe(false);
+    servers.setRuntimeLifecycle(server.id, { runtimeIntent: "running" });
 
     const running = servers.listWithScheduleSummaries()[0];
     servers.replaceMetadata({ ...running, displayName: "Renamed", runtimeIntent: "stopped" });
@@ -449,11 +447,14 @@ describe("ServersRepository", () => {
         scheduleId: "schedule-id",
         scheduleName: "Backup notice",
         status: "success",
-        ranAt: new Date(start + index * 60_000).toISOString()
+        ranAt: new Date(start + index * 60_000).toISOString(),
+        details: { stepCount: 1, completedStepCount: 1 }
       });
     }
     expect(storage.connection.prepare("SELECT COUNT(*) AS count FROM scheduled_runs").get()).toEqual({ count: 30 });
-    expect(servers.scheduledRunsInRange(server.id, start, start + 60 * 60_000)).toHaveLength(30);
+    const runs = servers.scheduledRunsInRange(server.id, start, start + 60 * 60_000);
+    expect(runs).toHaveLength(30);
+    expect(runs[0]).toEqual({ id: "dense-0", scheduleId: "schedule-id", scheduleName: "Backup notice", status: "success", ranAt: new Date(start).toISOString() });
 
     servers.recordScheduledRun(server.id, "schedule-id", {
       id: "two-days-later",
@@ -477,7 +478,7 @@ describe("ServersRepository", () => {
       memoryLimitBytes: 3,
       readAt: "2026-01-01T00:00:00.000Z",
       sampledAt: 1
-    }, 0);
+    });
     const modPreferences = new ModPreferencesRepository(storage);
     modPreferences.replaceAll(original.id, { "fabric-api.jar": { channel: "release" } });
 
@@ -511,7 +512,7 @@ describe("ServersRepository", () => {
       memoryLimitBytes: 3,
       readAt: "2026-01-01T00:00:00.000Z",
       sampledAt: 1
-    }, 0);
+    });
     const modPreferences = new ModPreferencesRepository(storage);
     modPreferences.replaceAll("server-id", { "fabric-api.jar": { channel: "release" } });
     expect(modPreferences.list("server-id")).toEqual({ "fabric-api.jar": { channel: "release" } });
@@ -530,6 +531,7 @@ describe("ServersRepository", () => {
     servers.create(managedServer());
     storage.setMetadata("mod-installed-snapshot:server-id", "[]");
     storage.setMetadata("server-configuration-revision:server-id", "revision");
+    storage.setMetadata("timeline-log-position:server-id", "{}");
 
     expect(() => nodes.deleteWithServers("node-id", false)).toThrow("Cannot delete a node while servers are assigned to it");
     expect(nodes.list()).toHaveLength(1);
@@ -538,7 +540,6 @@ describe("ServersRepository", () => {
     expect(nodes.deleteWithServers("node-id", true).deletedServers).toBe(1);
     expect(nodes.list()).toEqual([]);
     expect(servers.listWithScheduleSummaries()).toEqual([]);
-    // Bulk deletion used to skip the per-server metadata cleanup that single deletion runs.
     expect(storage.connection.prepare("SELECT COUNT(*) AS count FROM storage_metadata WHERE key LIKE '%:server-id'").get()).toEqual({ count: 0 });
   });
 });

@@ -24,7 +24,6 @@ async function storage() {
   return database;
 }
 
-/** An app whose module route is registered exactly as `app.ts` registers a real one. */
 async function moduleApp(registry: ModuleRegistry) {
   const app = Fastify();
   await registry.registerRoutes(app, "schedules", (scope) => {
@@ -40,7 +39,6 @@ describe("optional module registry", () => {
     const registry = new ModuleRegistry(await storage());
     expect(registry.states().map((module) => module.id).sort()).toEqual([...MODULE_IDS].sort());
     expect(registry.states().every((module) => module.enabled)).toBe(true);
-    // No user, so nothing is reachable: accessibility is a property of a viewer, not the panel.
     expect(registry.states().every((module) => !module.accessible)).toBe(true);
   });
 
@@ -58,7 +56,6 @@ describe("optional module registry", () => {
     expect(schedules(["schedules.view"])).toEqual({ id: "schedules", enabled: true, accessible: true });
     expect(schedules(["servers.view"])).toEqual({ id: "schedules", enabled: true, accessible: false });
 
-    // One module's switch says nothing about another's, for the installation or for the viewer.
     expect(registry.states({ permissions: ["schedules.view", "mods.view"] })
       .find((module) => module.id === "managedContent")).toEqual({ id: "managedContent", enabled: true, accessible: true });
 
@@ -80,8 +77,6 @@ describe("optional module registry", () => {
       expect(refused.json().message).toContain("Schedules module is disabled");
       expect((await app.inject({ method: "GET", url: "/api/app" })).statusCode).toBe(200);
 
-      // Re-enabling has to take effect on the running panel: the guard is consulted per request
-      // rather than at registration, so no restart is involved.
       await registry.setEnabled("schedules", true);
       expect((await app.inject({ method: "GET", url: "/api/servers/abc/schedules" })).statusCode).toBe(200);
     } finally {
@@ -102,7 +97,6 @@ describe("optional module registry", () => {
     await registry.setEnabled("schedules", false);
     expect(stop).toHaveBeenCalledTimes(1);
 
-    // Already off: neither call should run again.
     await registry.setEnabled("schedules", false);
     expect(stop).toHaveBeenCalledTimes(1);
 
@@ -126,9 +120,6 @@ describe("optional module registry", () => {
   });
 
   it("opens a module's endpoints only once its runtime has started, and closes them before it stops", async () => {
-    // A module whose runtime publishes the services its own routes call — managed content builds
-    // its update-plan coordinator this way — would answer a request against a half-built module if
-    // the flag moved first. The observed order is the contract, not an implementation detail.
     const registry = new ModuleRegistry(await storage());
     const order: string[] = [];
     registry.registerRuntime("managedContent", {
@@ -146,9 +137,7 @@ describe("optional module registry", () => {
 
     expect(order).toEqual([
       "start(enabled=true)",
-      // Disabling closes the endpoints first, so nothing can arrive while the runtime is unwinding.
       "stop(enabled=false)",
-      // Enabling starts the runtime first, so nothing can arrive before the services it publishes exist.
       "start(enabled=false)"
     ]);
     expect(registry.isEnabled("managedContent")).toBe(true);
@@ -162,7 +151,6 @@ describe("optional module registry", () => {
 
     await expect(registry.setEnabled("schedules", true)).rejects.toThrow("scheduler unavailable");
 
-    // Nothing was recorded, so a restart does not come back up in a broken state either.
     expect(registry.isEnabled("schedules")).toBe(false);
     expect(new ModuleRegistry(database).isEnabled("schedules")).toBe(false);
   });
@@ -174,12 +162,8 @@ describe("optional module registry", () => {
     try {
       await registry.startEnabled();
 
-      // The operator's setting still says enabled — that is what Settings should show — but the
-      // module cannot answer, so its endpoints refuse instead of running against half a module.
       expect(registry.isEnabled("schedules")).toBe(true);
       expect(registry.isServing("schedules")).toBe(false);
-      // Settings still shows the operator's setting, but nobody is offered a module the panel
-      // cannot serve — the browser hides it instead of loading a workspace that only errors.
       expect(registry.states({ permissions: ["schedules.view"] }).find((module) => module.id === "schedules"))
         .toEqual({ id: "schedules", enabled: true, accessible: false });
       const refused = await app.inject({ method: "GET", url: "/api/servers/abc/schedules" });
@@ -197,8 +181,6 @@ describe("optional module registry", () => {
 
     const start = vi.fn();
     registry.registerRuntime("schedules", { start, stop: vi.fn() });
-    // The start is queued behind whatever else the registry is doing, so settle it the same way a
-    // caller would: any state change awaits the same queue.
     await registry.setEnabled("schedules", true);
 
     expect(start).toHaveBeenCalledTimes(1);
@@ -243,18 +225,13 @@ describe("optional module registry", () => {
 
     await registry.startEnabled();
     expect(failures).toEqual([{ message: "scheduler unavailable", id: "schedules", phase: "start" }]);
-    // A runtime that threw partway through may already hold half of what it built, so the failed
-    // start is unwound immediately rather than left for shutdown to find.
     expect(stop).toHaveBeenCalledTimes(1);
     expect(registry.isServing("schedules")).toBe(false);
 
-    // And it is not unwound twice: shutdown has nothing left to stop.
     await registry.stopAll();
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  // A failed write used to leave the flag disabled in memory over a running runtime; the retry then
-  // saw "disabled" and returned early, so the runtime kept running with nothing left to stop it.
   it("stops the runtime on a retried disable after the first write failed", async () => {
     const database = await storage();
     const registry = new ModuleRegistry(database);

@@ -1,16 +1,7 @@
 import type { PlayerActivityHour, PlayerInsightsEntry, PlayerLocation, PlayerMaintenanceWindow } from "../../types";
 
-/**
- * The presentation decisions Player Insights makes, kept out of the components so they can be
- * tested as the small pure functions they are.
- *
- * An absent measurement stays absent. Nothing in this file invents a fallback number: where the
- * panel could not measure something, these return an em dash.
- */
-
 export const unknownValue = "—";
 
-/** Equirectangular projection, which is the frame the bundled coastline is stored in. */
 export function projectToMap(longitude: number, latitude: number, width: number, height: number) {
   return {
     x: ((longitude + 180) / 360) * width,
@@ -18,13 +9,6 @@ export function projectToMap(longitude: number, latitude: number, width: number,
   };
 }
 
-/**
- * The accuracy radius drawn to the same scale as the map.
- *
- * A degree of longitude is a fixed width in this projection, so the radius is converted through the
- * equator's circumference. That overstates the circle nearer the poles, which is the safe direction
- * for something whose whole purpose is to stop a dot from looking like an address.
- */
 export function accuracyRadiusToMapUnits(accuracyRadiusKm: number, width: number) {
   const kilometresPerDegree = 40_075 / 360;
   return Math.max(0, (accuracyRadiusKm / kilometresPerDegree) * (width / 360));
@@ -41,27 +25,26 @@ export type PlayerMapMark = {
   pingMs?: number;
 };
 
-/** Broad region labels come from geolocation metadata. */
-export function playerMapRegion(location: PlayerLocation | undefined) {
+const southeastAsiaCodes = new Set(["BN", "KH", "ID", "LA", "MY", "MM", "PH", "SG", "TH", "TL", "VN"]);
+const southAsiaCodes = new Set(["AF", "BD", "BT", "IN", "MV", "NP", "PK", "LK"]);
+const centralAsiaCodes = new Set(["KZ", "KG", "TJ", "TM", "UZ"]);
+const westernAsiaCodes = new Set(["AM", "AZ", "BH", "CY", "GE", "IQ", "IR", "IL", "JO", "KW", "LB", "OM", "PS", "QA", "SA", "SY", "TR", "AE", "YE"]);
+const eastAsiaCodes = new Set(["CN", "HK", "JP", "MO", "MN", "KP", "KR", "TW"]);
+const playerMapCollator = new Intl.Collator();
+
+function playerMapRegion(location: PlayerLocation | undefined) {
   if (!location) return "Nearby locations";
   if (location.continentCode !== "AS" && location.continent !== "Asia") return location.continent ?? location.country ?? "Nearby locations";
   const code = location.countryCode ?? "";
-  if ("BN KH ID LA MY MM PH SG TH TL VN".split(" ").includes(code)) return "Southeast Asia";
-  if ("AF BD BT IN MV NP PK LK".split(" ").includes(code)) return "South Asia";
-  if ("KZ KG TJ TM UZ".split(" ").includes(code)) return "Central Asia";
-  if ("AM AZ BH CY GE IQ IR IL JO KW LB OM PS QA SA SY TR AE YE".split(" ").includes(code)) return "Middle East / Western Asia";
+  if (southeastAsiaCodes.has(code)) return "Southeast Asia";
+  if (southAsiaCodes.has(code)) return "South Asia";
+  if (centralAsiaCodes.has(code)) return "Central Asia";
+  if (westernAsiaCodes.has(code)) return "Middle East / Western Asia";
   if (code === "RU") return "Northern Asia";
-  if ("CN HK JP MO MN KP KR TW".split(" ").includes(code)) return "East Asia";
+  if (eastAsiaCodes.has(code)) return "East Asia";
   return "Asia";
 }
 
-/**
- * Players collapsed into markers that would not collide at the current rendered map width.
- *
- * GeoLite2 often returns the same city centroid, but nearby centroids can still overlap once the
- * viewBox is scaled down. Measuring projected screen distance keeps those cases compact and lets
- * clusters change naturally with the responsive map instead of requiring identical coordinates.
- */
 export function playerMapMarks(
   entries: readonly PlayerInsightsEntry[],
   width = 720,
@@ -86,9 +69,6 @@ export function playerMapMarks(
   const scale = renderedWidth > 0 ? renderedWidth * zoomScale / width : 1;
   const collisionDistance = Math.max(collisionDistancePx / scale, Number.EPSILON);
   const collisionDistanceSquared = collisionDistance ** 2;
-  // Only marks in the same or an adjacent collision-sized cell can overlap. Keeping those small
-  // neighbourhoods avoids comparing every historical player with every other player as the map
-  // grows, while the union step retains the exact transitive clustering behaviour.
   const cells = new Map<string, number[]>();
   placed.forEach((candidate, index) => {
     const cellX = Math.floor(candidate.point.x / collisionDistance);
@@ -116,34 +96,43 @@ export function playerMapMarks(
     else groups.set(root, [candidate]);
   });
 
-  // Stacked heads are wider than individual heads. Merge only overlapping footprints,
-  // instead of pushing their badges into a different geographic region.
-  const visibleGroups = [...groups.values()];
-  const footprint = (group: typeof placed) => ({
-    x: group.reduce((sum, item) => sum + item.point.x, 0) / group.length * scale,
-    y: group.reduce((sum, item) => sum + item.point.y, 0) / group.length * scale,
-    halfWidth: group.length > 1 ? 46 : 16
+  const visibleGroups = [...groups.values()].map((items) => {
+    let sumX = 0;
+    let sumY = 0;
+    for (const item of items) {
+      sumX += item.point.x;
+      sumY += item.point.y;
+    }
+    return { items, sumX, sumY };
   });
   for (let left = 0; left < visibleGroups.length; left++) {
+    const leftGroup = visibleGroups[left];
+    const aX = leftGroup.sumX / leftGroup.items.length * scale;
+    const aY = leftGroup.sumY / leftGroup.items.length * scale;
+    const aHalfWidth = leftGroup.items.length > 1 ? 46 : 16;
     for (let right = left + 1; right < visibleGroups.length; right++) {
-      const a = footprint(visibleGroups[left]);
-      const b = footprint(visibleGroups[right]);
-      if (Math.abs(a.x - b.x) < a.halfWidth + b.halfWidth + 2 && Math.abs(a.y - b.y) < 36) {
-        visibleGroups[left].push(...visibleGroups[right]);
+      const rightGroup = visibleGroups[right];
+      const bX = rightGroup.sumX / rightGroup.items.length * scale;
+      const bY = rightGroup.sumY / rightGroup.items.length * scale;
+      const bHalfWidth = rightGroup.items.length > 1 ? 46 : 16;
+      if (Math.abs(aX - bX) < aHalfWidth + bHalfWidth + 2 && Math.abs(aY - bY) < 36) {
+        leftGroup.items.push(...rightGroup.items);
+        leftGroup.sumX += rightGroup.sumX;
+        leftGroup.sumY += rightGroup.sumY;
         visibleGroups.splice(right, 1);
         left = -1;
         break;
       }
     }
   }
-  const marks = visibleGroups.map((group): PlayerMapMark => {
+  const marks = visibleGroups.map(({ items: group }): PlayerMapMark => {
     const centre = group.reduce(
       (total, candidate) => ({ longitude: total.longitude + candidate.longitude, latitude: total.latitude + candidate.latitude }),
       { longitude: 0, latitude: 0 }
     );
     const members = group
       .map(({ entry }) => entry)
-      .sort((left, right) => left.player.localeCompare(right.player));
+      .sort((left, right) => playerMapCollator.compare(left.player, right.player));
     const pings = members.flatMap((entry) => {
       const ping = entry.online ? entry.pingMs : entry.lastSessionAveragePingMs ?? entry.pingMs;
       return ping === undefined ? [] : [ping];
@@ -177,7 +166,6 @@ export type PlayerMapArc = {
   distance: number;
 };
 
-/** Only badges move to make space. Geographic anchors and the server never participate in layout. */
 export function layoutPlayerMapBadges(
   marks: readonly PlayerMapMark[],
   server: { x: number; y: number } | undefined,
@@ -197,11 +185,10 @@ export function layoutPlayerMapBadges(
       const right = projectToMap(b.longitude, b.latitude, width, height);
       return Math.hypot(left.x - server.x, left.y - server.y) - Math.hypot(right.x - server.x, right.y - server.y);
     })[0] : undefined;
-  return [...marks].sort((a, b) => a.id.localeCompare(b.id)).map((mark) => {
+  return [...marks].sort((a, b) => playerMapCollator.compare(a.id, b.id)).map((mark) => {
     const anchor = projectToMap(mark.longitude, mark.latitude, width, height);
     const halfWidth = mark.entries.length > 1 ? 43 : 16;
     const nearServer = server && mark === hub;
-    // The hub stays at the server longitude, with player heads immediately below it.
     const preferred = nearServer ? { x: server.x, y: server.y + 22 / pixelsPerUnit } : anchor;
     const point = clampPlayerMapPoint(preferred, pixelsPerUnit,
       { left: halfWidth + 4, right: halfWidth + 4, top: 22, bottom: 22 }, width, height);
@@ -209,14 +196,12 @@ export function layoutPlayerMapBadges(
   });
 }
 
-/** Nearby locations connect almost directly; longer routes retain a northward arc. */
 export function playerMapArc(
   start: { x: number; y: number },
   end: { x: number; y: number }
 ): PlayerMapArc {
   const delta = { x: end.x - start.x, y: end.y - start.y };
   const distance = Math.hypot(delta.x, delta.y);
-  // Ease out the bow over 80 map units (40 degrees), independently of the zoom level.
   const proximity = Math.min(1, distance / 80);
   const curvature = proximity * proximity * (3 - 2 * proximity);
   const lift = Math.min(72, distance * 0.18) * curvature;
@@ -241,7 +226,7 @@ export function playerMapArc(
   };
 }
 
-export function clampPlayerMapPoint(
+function clampPlayerMapPoint(
   point: { x: number; y: number },
   renderedScale: number,
   extentsPx: { left: number; right: number; top: number; bottom: number },
@@ -289,7 +274,6 @@ export function playerMapPopupPlacement({
   return { placement, left, top, maxWidth, maxHeight };
 }
 
-/** Bands chosen so the colour says something a player would recognise, not merely "higher". */
 export function latencyTone(pingMs: number | undefined) {
   if (pingMs === undefined) return "neutral" as const;
   if (pingMs < 60) return "success" as const;
@@ -307,7 +291,6 @@ export function formatDistance(distanceKm: number | undefined, formatNumber: (va
   return `${formatNumber(Math.round(distanceKm))} km`;
 }
 
-/** The place on one line, at the precision the accuracy radius actually supports. */
 export function formatLocation(location: PlayerLocation | undefined) {
   if (!location) return unknownValue;
   const parts = location.precision === "city"
@@ -319,7 +302,6 @@ export function formatLocation(location: PlayerLocation | undefined) {
   return described.length ? described.join(", ") : location.label;
 }
 
-/** Turn an ISO 3166-1 alpha-2 code into its two regional-indicator characters. */
 export function countryFlag(countryCode: string | undefined) {
   const normalized = countryCode?.trim().toUpperCase() ?? "";
   if (!/^[A-Z]{2}$/.test(normalized)) return "";
@@ -334,7 +316,6 @@ export type LocationAccuracyPresentation = {
   description: string;
 };
 
-/** A compact, honest description of the IP-derived location's useful precision. */
 export function locationAccuracyPresentation(location: PlayerLocation | undefined): LocationAccuracyPresentation | undefined {
   if (!location) return undefined;
   const radius = location.accuracyRadiusKm;
@@ -372,10 +353,6 @@ export function formatMaintenanceWindow(window: PlayerMaintenanceWindow | undefi
   return `${padHour(window.startHour)} – ${padHour(window.endHour)} ${timeZone}`;
 }
 
-/**
- * The busiest hour that has actually been observed, used to scale the activity bars. Zero when
- * nothing has been observed, which the caller renders as an empty state rather than a flat chart.
- */
 export function peakActivity(hours: readonly PlayerActivityHour[]) {
   return hours.reduce((peak, hour) => Math.max(peak, hour.averagePlayers), 0);
 }

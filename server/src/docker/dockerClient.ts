@@ -1,10 +1,20 @@
 import { existsSync } from "node:fs";
 import http from "node:http";
 import { config } from "../config.js";
+import { consoleCommandLine } from "../runtime/terminal.js";
 
 type DockerMethod = "GET" | "POST" | "PUT" | "DELETE";
 
-type DockerStdinOptions = { timeoutMs?: number };
+const emptyBuffer = Buffer.alloc(0);
+const missingDockerNetworkPattern = /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i;
+
+const dockerHttpAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 64,
+  maxFreeSockets: 64,
+  scheduling: "lifo"
+});
 
 export function dockerAvailable() {
   return existsSync(config.dockerSocket);
@@ -35,7 +45,7 @@ export function dockerErrorMessage(body: string, statusCode?: number) {
 
 export function isMissingDockerNetworkError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i.test(message);
+  return missingDockerNetworkPattern.test(message);
 }
 
 export function dockerJsonBody<T>(body: string): T {
@@ -51,12 +61,6 @@ function okStatuses(expectedStatus: number | number[]) {
   return Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
 }
 
-/**
- * Docker responses are fully buffered before they are parsed, and a managed workload controls how much
- * a log or stats read returns: `tail=` bounds the line count, not the length of a line. Without a byte
- * ceiling one container emitting a single enormous log record allocates it all in the panel, and the
- * automatic observation collector repeats the allocation on a timer.
- */
 async function dockerSocketRequest(
   method: DockerMethod,
   path: string,
@@ -70,10 +74,14 @@ async function dockerSocketRequest(
   const payload = options.payload;
   const statuses = okStatuses(expectedStatus);
   const maxBytes = options.maxBytes ?? config.dockerResponseMaxBytes;
-  return new Promise<Buffer>((resolveRequest, rejectRequest) => {
+  // A read that started before a change must not answer a caller that asks after it.
+  if (method !== "GET") pendingReads.clear();
+  // Only reads share the pool: repeating a mutation after a dead socket is unsafe.
+  const send = (agent: http.Agent | false) => new Promise<Buffer>((resolveRequest, rejectRequest) => {
     const request = http.request(
       {
         socketPath: config.dockerSocket,
+        agent,
         path,
         method,
         timeout: options.timeoutMs ?? 15000,
@@ -86,6 +94,7 @@ async function dockerSocketRequest(
       (response) => {
         const chunks: Buffer[] = [];
         let received = 0;
+        response.on("error", rejectRequest);
         response.on("data", (chunk: Buffer) => {
           received += chunk.byteLength;
           if (received > maxBytes) {
@@ -97,7 +106,11 @@ async function dockerSocketRequest(
           chunks.push(chunk);
         });
         response.on("end", () => {
-          const body = Buffer.concat(chunks);
+          const body = chunks.length === 0
+            ? emptyBuffer
+            : chunks.length === 1
+              ? chunks[0]
+              : Buffer.concat(chunks, received);
           if (!statuses.includes(response.statusCode ?? 0)) {
             rejectRequest(new Error(dockerErrorMessage(body.toString("utf8"), response.statusCode)));
             return;
@@ -109,17 +122,30 @@ async function dockerSocketRequest(
     request.on("timeout", () => {
       request.destroy(new Error("Docker socket request timed out"));
     });
-    request.on("error", rejectRequest);
+    request.on("error", (error: NodeJS.ErrnoException) => {
+      const staleSocket = request.reusedSocket && (error.code === "ECONNRESET" || error.code === "EPIPE");
+      if (agent && staleSocket) resolveRequest(send(false));
+      else rejectRequest(error);
+    });
     if (payload !== undefined) request.write(payload);
     request.end();
   });
+  return method === "GET" ? send(dockerHttpAgent) : send(false).finally(() => pendingReads.clear());
 }
 
-/**
- * `timeoutMs` bounds the socket read, not the Docker operation. Endpoints that hold the response
- * open until the container settles - `/stop` and `/restart` wait out the container's stop timeout -
- * need it raised past the default, or the request fails while the operation is still succeeding.
- */
+const pendingReads = new Map<string, Promise<Buffer>>();
+
+function sharedRead(path: string, expectedStatus: number | number[]) {
+  const key = `${expectedStatus} ${path}`;
+  const pending = pendingReads.get(key);
+  if (pending) return pending;
+  const read = dockerSocketRequest("GET", path, expectedStatus).finally(() => {
+    if (pendingReads.get(key) === read) pendingReads.delete(key);
+  });
+  pendingReads.set(key, read);
+  return read;
+}
+
 export async function dockerRequest<T>(
   method: "GET" | "POST" | "DELETE",
   path: string,
@@ -127,14 +153,16 @@ export async function dockerRequest<T>(
   signal?: AbortSignal,
   timeoutMs?: number
 ): Promise<T> {
-  return dockerJsonBody<T>((await dockerSocketRequest(method, path, expectedStatus, { signal, timeoutMs })).toString("utf8"));
+  const body = method === "GET" && !signal && timeoutMs === undefined
+    ? await sharedRead(path, expectedStatus)
+    : await dockerSocketRequest(method, path, expectedStatus, { signal, timeoutMs });
+  return dockerJsonBody<T>(body.toString("utf8"));
 }
 
 export async function dockerBufferRequest(method: "GET" | "POST", path: string, expectedStatus: number | number[] = 200, timeoutMs = 15000, signal?: AbortSignal, maxBytes?: number) {
   return dockerSocketRequest(method, path, expectedStatus, { timeoutMs, signal, maxBytes });
 }
 
-/** Sends a bounded raw request body and returns a bounded raw Docker response. */
 export async function dockerBufferBodyRequest(
   method: "POST" | "PUT",
   path: string,
@@ -145,10 +173,6 @@ export async function dockerBufferBodyRequest(
   return dockerSocketRequest(method, path, expectedStatus, { payload, ...options });
 }
 
-/**
- * Log tails are read on behalf of a console viewer and on the observation timer, so they get a tighter
- * ceiling than the general Docker response limit: `tail=` caps lines, and a workload chooses line length.
- */
 export const dockerLogTailMaxBytes = 16 * 1024 * 1024;
 
 export async function dockerJsonRequest<T>(
@@ -162,17 +186,15 @@ export async function dockerJsonRequest<T>(
   return dockerJsonBody<T>((await dockerSocketRequest(method, path, expectedStatus, { payload, signal })).toString("utf8"));
 }
 
-export async function sendDockerContainerStdinLine(containerName: string, line: string, options: DockerStdinOptions = {}) {
+export async function sendDockerContainerStdinLine(containerName: string, line: string) {
   if (!dockerAvailable()) {
     throw new Error("Docker integration is not configured; mount /var/run/docker.sock to enable it");
   }
   if (!containerName.trim()) throw new Error("Docker container name is required");
-  if (!line.trim()) throw new Error("Command is required");
-  if (/[\r\n]/.test(line)) throw new Error("Only one console command can be sent at a time");
 
-  const payload = Buffer.from(`${line.trim()}\n`, "utf8");
+  const payload = Buffer.from(`${consoleCommandLine(line)}\n`, "utf8");
   const path = `/containers/${encodeURIComponent(containerName)}/attach?stream=1&stdin=1&stdout=0&stderr=0`;
-  const timeoutMs = options.timeoutMs ?? 5000;
+  const timeoutMs = 5000;
 
   await new Promise<void>((resolveAttach, rejectAttach) => {
     let settled = false;
@@ -191,6 +213,7 @@ export async function sendDockerContainerStdinLine(containerName: string, line: 
     request = http.request(
       {
         socketPath: config.dockerSocket,
+        agent: false,
         path,
         method: "POST",
         headers: { Connection: "Upgrade", Upgrade: "tcp" }

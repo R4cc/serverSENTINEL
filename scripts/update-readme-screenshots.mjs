@@ -122,7 +122,7 @@ async function openPage(page, title, heading) {
 
 async function waitForOverviewTimeline(page) {
   const timeline = page.locator('.serverTimelinePanel[aria-busy="false"]');
-  await timeline.getByRole("heading", { name: "Server Timeline", exact: true }).waitFor();
+  await timeline.getByRole("heading", { name: "Server timeline", exact: true }).waitFor();
   await timeline.locator(".serverTimelineEChart").first().waitFor();
   await page.waitForFunction(() => {
     const charts = document.querySelectorAll('.serverTimelinePanel[aria-busy="false"] .serverTimelineEChart');
@@ -131,9 +131,6 @@ async function waitForOverviewTimeline(page) {
 }
 
 async function waitForConsoleTerminal(page) {
-  // The WebGL renderer draws glyphs on canvas, so .xterm-rows has no readable
-  // text. The terminal removes `initializing` only after its queued entries have
-  // been written, making this readiness check work for both renderers.
   await page.locator(".minecraftTerminal:not(.initializing) .xterm-screen").waitFor();
 }
 
@@ -166,9 +163,6 @@ try {
     executablePath: process.env.SERVERSENTINEL_SCREENSHOT_BROWSER || undefined
   });
   const context = await browser.newContext({
-    // The screenshot harness injects repository-pinned fonts as data URLs for
-    // deterministic rendering. Keep that test-only behavior isolated here
-    // instead of weakening the production Content Security Policy.
     bypassCSP: true,
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: 1,

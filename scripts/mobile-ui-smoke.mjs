@@ -95,9 +95,6 @@ async function assertFloatingSurfaces(page, label) {
     assert(tooltip.left >= 0 && tooltip.right <= tooltip.width && tooltip.top >= 0 && tooltip.bottom <= tooltip.height, `${label}: restart tooltip leaves the viewport: ${JSON.stringify(tooltip)}`);
   }
 
-  // The server strip used to hide refresh and duplicate behind a "More server actions"
-  // overflow menu. Both are promoted to the strip itself now, so there is no menu to
-  // open -- assert the promoted control is present and reachable instead.
   assert(await page.locator(".activeServerStrip .refreshStatusButton").count(), `${label}: promoted refresh control is missing from the server strip`);
   assert(await page.getByRole("button", { name: "More server actions" }).count() === 0, `${label}: retired server action menu is back`);
   assert(await page.getByRole("menuitem", { name: "Download log", exact: true }).count() === 0, `${label}: removed console download action is still available`);
@@ -186,7 +183,6 @@ async function assertPlayerMarkerAnchorsAcrossTransforms(page, label, {
 
   const assertAnchored = async (phase) => {
     const measurements = await page.locator(".playerMapMarkerWrap").evaluateAll((wrappers) => {
-      // Marker percentages belong to the map scene, which is inset on phones.
       const scene = document.querySelector(".playerMapScene");
       if (!(scene instanceof HTMLElement)) return [];
       const sceneRect = scene.getBoundingClientRect();
@@ -286,7 +282,6 @@ async function assertPlayerMarkerAnchorsAcrossTransforms(page, label, {
 
   await page.getByRole("button", { name: "Reset map view" }).click();
   await page.waitForFunction(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector(".playerMapTransformContent")).transform).a - 1) < 0.0001);
-  // Re-clustering follows the settled gesture by 140ms; inspect the final marker layout.
   await page.waitForTimeout(160);
 }
 
@@ -351,7 +346,6 @@ async function assertPlayerClusterPopupDismisses(page, label) {
   assert(Math.abs(openHelp.cardHeight - beforeHelp.cardHeight) <= 1 && Math.abs(openHelp.mapOffset - beforeHelp.mapOffset) <= 1, `${label}: opening help shifts the geography card: ${JSON.stringify({ beforeHelp, openHelp })}`);
   assert(openHelp.documentWidth <= openHelp.viewportWidth && beforeHelp.documentWidth <= beforeHelp.viewportWidth, `${label}: player geography help causes horizontal overflow: ${JSON.stringify({ beforeHelp, openHelp })}`);
   const map = page.locator(".playerMap");
-  // The open help overlaps the upper edge on small phones; dismiss from the exposed lower edge.
   await map.tap({ position: { x: 2, y: (await map.boundingBox()).height - 2 } });
   await helpTooltip.waitFor({ state: "hidden" });
 
@@ -439,8 +433,6 @@ async function assertPlayerClusterPopupDismisses(page, label) {
   assert(geometry.avatarIsSquare && geometry.avatarRadius <= 4, `${label}: player head border does not fit the square avatar`);
   assert(geometry.overflowingMarkerSurfaces === 0, `${label}: ${geometry.overflowingMarkerSurfaces} player marker surfaces cross the map frame`);
 
-  // Blank map space is outside the floating panel even though it remains inside the map viewport.
-  // This catches the old map-level boundary that left the popup pinned until navigation changed.
   const mapFrame = await page.locator(".playerMapFrame").boundingBox();
   assert(mapFrame, `${label}: player map frame disappeared`);
   await page.mouse.click(mapFrame.x + 2, mapFrame.y + 2);
@@ -858,15 +850,9 @@ async function assertFilesToolbarGeometry(page, label) {
   assert(result.navWithinViewport && result.crumbsWithinViewport && result.toolbarWithinViewport, `${label}: Files toolbar leaves the viewport: ${JSON.stringify(result)}`);
 }
 
-/**
- * Selecting the first item used to grow the selection bar above the list -- by a whole row of
- * actions between 721px and 900px, and by a few pixels elsewhere -- so the list moved under the
- * pointer and the second click of a double-click opened a different row.
- */
 async function assertFileSelectionKeepsRowsInPlace(page, label) {
   const row = page.locator(".fileTableRow:not(.fileTableSkeletonRow)").first();
   await row.waitFor();
-  // Clicking a row below the fold scrolls it into view, which is a move this check is not about.
   await row.scrollIntoViewIfNeeded();
   const before = await row.boundingBox();
   await row.locator(".fileNameCell").click();
@@ -946,17 +932,6 @@ async function assertConsoleViewportOwnership(page, label) {
   assert(!result.panelHeaderVisible, `${label}: console header consumes space in the compact viewport`);
 }
 
-/**
- * The console is the one page sized to the visible area rather than scrolled, so it is the one page
- * the software keyboard can take apart: opening it shrinks the visible area and, on iOS, slides it
- * down the page to bring the focused field into view. A shell that keeps its position while the
- * page stays full height ends up a band at the top of the screen above a blank half, with the
- * console out of sight above it.
- *
- * The keyboard cannot be summoned in a headless browser. `installViewportStandIn` puts a visual
- * viewport in its place that behaves identically until a test moves it, which is the whole of what
- * the keyboard does to the page.
- */
 async function assertConsoleSurvivesTheKeyboard(page, label) {
   await openPage(page, "console");
   await page.locator(".consolePromptInput").waitFor();
@@ -1124,12 +1099,8 @@ async function runProfile(engine, profile, label) {
     const page = await context.newPage();
     await page.addInitScript(() => {
       localStorage.setItem("serversentinel-theme", "light");
-      // Seed a fresh context without overwriting the page under test on reload.
       if (!localStorage.getItem("serversentinel-active-page")) localStorage.setItem("serversentinel-active-page", "overview");
 
-      // A stand-in for the software keyboard, which a headless browser has no way to raise. It
-      // reports the real viewport, and forwards the real events, until a test gives it an inset or
-      // an offset — so every assertion that is not about the keyboard sees what it always saw.
       const real = window.visualViewport;
       const standIn = new EventTarget();
       Object.defineProperties(standIn, {
@@ -1271,7 +1242,6 @@ async function runTabletProfile() {
     const page = await context.newPage();
     await page.addInitScript(() => {
       localStorage.setItem("serversentinel-theme", "light");
-      // The Overview demo groups two departures for the same player with this seed.
       Math.random = () => 0;
     });
     await signInThroughForm(page, baseUrl);

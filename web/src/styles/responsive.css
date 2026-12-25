@@ -1,19 +1,4 @@
-/* Shared shell and interaction breakpoints.
- *
- * Scope: the application shell — sidebar, server strip, workspace chrome, and
- * the phone scroll model, plus cross-feature interaction primitives. Feature
- * responsive rules belong in their owner's stylesheet next to the base rule;
- * `styles.test.ts` enforces that boundary.
- *
- * Cascade: feature sheets arrive with their lazy pages. Shell geometry uses
- * enough specificity to keep ownership as they arrive. Sections are ordered by
- * intent, not by breakpoint, and
- * some later blocks deliberately re-open an earlier breakpoint. Moving a
- * shared block can therefore change which rule wins.
- *
- * Breakpoints: 1366/1280/1100px desktop reflow, 980/900px tablet, and 720px
- * phone.
- */
+/* Shell breakpoints only; styles.test.ts rejects feature selectors here. */
 
 @media (max-width: 1100px) {
   .appShell,
@@ -47,17 +32,10 @@
     visibility: visible !important;
   }
 
-  /* On the compact shell a collapsed rail is the closed top bar: its pages are
-     hidden, but the brand stays whole. */
   .sidebarCollapsed .brandBlock h1 {
     opacity: 1 !important;
     max-width: none !important;
     visibility: visible !important;
-  }
-
-  .workspaceHeader {
-    align-items: stretch;
-    flex-direction: column;
   }
 
   .activeServerStrip {
@@ -75,9 +53,6 @@
 
 }
 
-/* The compact shell stacks its navigation above the workspace. Tablet feature pages keep their
-   desktop-contained scroll surfaces, so the shell must divide the visual viewport between the
-   navigation and workspace instead of letting a 100vh workspace sit below the navigation. */
 @media (min-width: 721px) and (max-width: 1100px) {
   .appShell,
   .sidebarCollapsed.appShell {
@@ -88,7 +63,6 @@
   }
 
   .appShell > .workspace {
-    /* Keep absolutely positioned workspace content within this scroll container. */
     position: relative;
     height: 100%;
     min-height: 0;
@@ -115,14 +89,13 @@
 }
 
 .fieldError {
-  color: var(--sentinel-danger);
+  color: var(--status-danger-foreground);
   font-size: 12px;
   font-weight: var(--weight-heading);
   line-height: 1.35;
   text-transform: none;
 }
 
-/* Switch styling */
 .switch {
   position: relative;
   display: inline-flex;
@@ -163,8 +136,6 @@
   transition: background-color var(--control-transition), transform var(--control-transition);
 }
 
-/* The 38x20 track is too small to hit with a finger. An invisible extension of the label grows the
-   touch target to 44px without changing the row layout around the switch. */
 @media (pointer: coarse) {
   .switch::after {
     content: "";
@@ -188,8 +159,6 @@
   outline-offset: 2px;
 }
 
-/* A locked switch still shows its state: it keeps its colours and loses only
-   the pointer, so a row of enabled-but-locked mods does not read as switched off. */
 .switch:has(input:disabled) { cursor: not-allowed; }
 .switch input:disabled + .slider {
   opacity: 0.72;
@@ -200,14 +169,11 @@
   border: 0;
 }
 
-/* Responsive application layout */
 .workspace {
   max-width: var(--workspace-max-width);
   justify-self: center;
 }
 
-/* The header keeps its content height: at tablet widths the workspace is a fixed-height grid, and a
-   zero minimum let an overflowing page squeeze the header row until the title overlapped its rule. */
 .workspaceHeader {
   min-height: auto;
 }
@@ -286,7 +252,6 @@ button:disabled {
   line-height: 1.5;
 }
 
-/* Unified interaction primitives */
 .modalFooter {
   display: flex;
   align-items: center;
@@ -413,7 +378,6 @@ button:disabled {
   color: var(--swiss-white);
 }
 
-/* Phone layouts use a single visual viewport and a single active scroll owner. */
 @media (max-width: 720px) {
   html,
   body,
@@ -464,20 +428,11 @@ button:disabled {
     pointer-events: none;
   }
 
-  /* The console prompt is excluded because it has to raise its marker along with its input, which
-     this rule cannot reach. It applies the same 16px floor to the whole row in `files-console.css`
-     instead; the mobile smoke checks every visible editable control, so the floor stays enforced. */
   select,
   textarea,
   [contenteditable="true"] {
     font-size: 16px !important;
   }
-
-  /* The 16px above keeps focusing the terminal from zooming the page, and the reset undoes the
-     rest of what that blanket rule implies for a control the user never sees. Width and height
-     are deliberately left alone: xterm sizes this textarea inline to follow the composing word,
-     and pinning it to zero is the case its own source calls out as breaking IMEs — an Android
-     keyboard with predictive text then drops letters as they are typed. */
 
   .uiButton,
   .iconButton,
@@ -531,10 +486,6 @@ button:disabled {
   }
 }
 
-/* Fill the desktop viewport from the shell instead of approximating the
-   remaining page height with per-feature 100vh offsets. */
-
-/* Mobile workspaces reserve the viewport for the active page rather than the shell. */
 @media (max-width: 720px) {
 
   .sidebar,
@@ -596,11 +547,6 @@ button:disabled {
     font-size: 14px;
   }
 
-  .workspaceServerPage > .activeServerStrip .runtimeBadge {
-    padding: 3px 7px;
-    font-size: var(--type-badge-size);
-  }
-
   .workspaceServerPage > .activeServerStrip .serverStripRight {
     display: none;
     width: 100%;
@@ -628,7 +574,6 @@ button:disabled {
     width: auto;
     min-width: 0;
     padding-inline: 8px;
-    font-size: 10px;
   }
 
   .workspaceServerPage > .activeServerStrip .refreshStatusButton {
@@ -650,7 +595,6 @@ button:disabled {
   border-color: var(--border-row);
 }
 
-/* The page title stands on its own; the panels below it carry the structure. */
 .workspaceHeader {
   border-bottom: 0;
 }
@@ -707,7 +651,6 @@ textarea:hover:not(:disabled),
   background: var(--sentinel-accent-soft);
   border-color: color-mix(in srgb, var(--accent) 44%, var(--border-muted));
   color: var(--sentinel-accent-strong);
-  transform: none;
 }
 
 .runtimeControlButton {
@@ -778,14 +721,6 @@ textarea:hover:not(:disabled),
 }
 
 @media (max-width: 900px) {
-  .workspaceHeader {
-    align-items: stretch;
-  }
-
-  .workspaceActions {
-    justify-content: flex-start;
-  }
-
   .modalFooter {
     flex-wrap: wrap;
   }
@@ -813,7 +748,6 @@ textarea:hover:not(:disabled),
   }
 }
 
-/* Authoritative compact shell: the existing labeled disclosure is used through tablet widths. */
 @media (max-width: 1100px) {
   .sidebar,
   .sidebarCollapsed .sidebar {
@@ -829,8 +763,6 @@ textarea:hover:not(:disabled),
     height: auto;
     padding: var(--space-3) !important;
     overflow: visible;
-    /* On compact screens the rail is a bar that the page scrolls beneath, so it
-       is one of the few surfaces that is glass. */
     border-bottom: var(--border-subtle) solid var(--glass-border);
     background: var(--glass-surface);
     box-shadow: none;
@@ -906,7 +838,6 @@ textarea:hover:not(:disabled),
   }
 }
 
-/* These cascade last because the compact tablet shell is declared after the feature breakpoints. */
 @media (max-width: 720px) {
 
   .sidebar,
@@ -990,8 +921,7 @@ textarea:hover:not(:disabled),
   }
 }
 
-/* Native document scrolling lets mobile Safari collapse its browser chrome.
-   Feature surfaces may still own horizontal or terminal-specific overflow. */
+/* Keep document scrolling: Safari only collapses its toolbar for it. */
 @media (max-width: 720px) {
   html,
   body {
@@ -1045,22 +975,7 @@ textarea:hover:not(:disabled),
     overscroll-behavior-y: auto;
   }
 
-  /* Every other page scrolls the document, which is what lets Safari collapse its chrome. The
-     console cannot: it is sized to the visible area so the terminal and the command line divide it
-     between them. That only holds while the page it sits on is the visible area too. Leaving the
-     document at full screen height while the shell shrinks to clear the keyboard leaves a screen's
-     worth of nothing below the shell, and a page long enough for iOS to scroll the shell up out of
-     sight when it brings the command line into view — the console ends up a band at the top of the
-     screen above a blank half. Pinning the shell to the visible area, and taking the page down to
-     the same size, leaves nowhere to scroll to and nothing to reveal. */
-
-  /* The console is the one page a phone cannot scroll, so every pixel of shell around it
-     is a pixel the conversation never gets back. The composer and the terminal prompt own
-     the bottom edge, where padding would only read as a gap above the browser toolbar. */
 }
-
-/* Responsive shell cohesion */
-/* Responsive shell adjustments -------------------------------------------- */
 
 @media (min-width: 1101px) and (max-width: 1280px) {
   :root {
@@ -1091,17 +1006,4 @@ textarea:hover:not(:disabled),
     align-items: stretch;
   }
 
-}
-
-@media (min-width: 721px) and (max-width: 980px) {
-  .brandLockup,
-  .sidebarCollapsed .brandLockup {
-    width: var(--sidebar-rail-size) !important;
-    max-width: var(--sidebar-rail-size);
-  }
-
-  .brandLockup > div,
-  .sidebarCollapsed .brandLockup > div {
-    display: none !important;
-  }
 }

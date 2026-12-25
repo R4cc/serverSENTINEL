@@ -1,17 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-overview-mods-" });
-
-async function openPage(page, name) {
-  const nav = page.locator(`[data-nav-page="${name}"]`);
-  await nav.waitFor({ state: "attached" });
-  if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-  await nav.click();
-  await page.locator(`.workspacePage-${name}`).waitFor();
-}
 
 async function assertFocused(locator, message) {
   await locator.page().waitForFunction(() => document.activeElement !== document.body);
@@ -31,21 +24,15 @@ async function capture(page, name) {
 }
 
 async function assertRequestRecovery(browser) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-  await signInThroughApi(context, harness.baseUrl);
-  const headers = { "X-Requested-With": "XMLHttpRequest" };
-  const session = await (await context.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-  const base = await (await context.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
+  const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width: 1440, height: 1000 });
   const now = new Date().toISOString();
-  const server = { id: "polish-server", displayName: "Polish fixture", nodeId: "local", nodeName: "Panel Host", directoryLabel: "/test/polish", storageName: "polish", schedules: [], runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", javaMajorVersion: 21 }, dockerContainer: "polish", dockerImage: "test", hasDockerContainer: true, javaArgs: "-Xmx2G", createdAt: now, updatedAt: now };
-  const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready" }];
+  const server = serverFixture({ id: "polish-server", displayName: "Polish fixture", storageName: "polish" });
+  const { session, app, nodes } = await panelFixture(context, harness.baseUrl, [server], { modrinthApiConfigured: true });
   const mod = { filename: "polished-library.jar", displayName: "Polished Library", enabled: true, size: 1, modifiedAt: now, compatibility: { status: "compatible", compatible: true, reason: "Compatible", serverSide: "required" }, modrinth: { projectId: "polished-library", versionId: "v1", filename: "polished-library.jar", versionNumber: "1.0.0", gameVersions: ["1.21.4"], loaders: ["fabric"], installedAt: now, installedWithForceIncompatible: false } };
   const plan = { serverId: server.id, generatedAt: now, counts: { totalInstalled: 1, safeUpdates: 0, reviewUpdates: 0, blockedUpdates: 0, unknown: 1, upToDate: 0 }, updates: [] };
   let checked = false, failing = false, cold = false, installedDelay = 0;
   const snapshotRequests = [];
-  const page = await context.newPage();
   await page.addInitScript(() => {
-    // Drive a saved-snapshot polling tick without making this regression wait a full minute.
     const minutePolls = new Map();
     const setInterval = window.setInterval.bind(window);
     const clearInterval = window.clearInterval.bind(window);
@@ -57,14 +44,12 @@ async function assertRequestRecovery(browser) {
     window.clearInterval = (timer) => { minutePolls.delete(timer); clearInterval(timer); };
     window.pollSavedModSnapshots = () => { for (const poll of minutePolls.values()) poll(); };
   });
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const json = (body, status = 200) => route.fulfill({ status, json: body });
-    if (path === "/api/auth/session") return json({ ...session, demo: false });
-    if (path === "/api/app") return json({ ...base, servers: [server], nodes, currentUser: session.user, dockerSocketMounted: true, modrinthApiConfigured: true });
+    if (path === "/api/auth/session") return json(session);
+    if (path === "/api/app") return json(app);
     if (path === "/api/nodes") return json({ nodes });
     if (path.endsWith("/status")) return json({ server, docker: { configured: true, available: true, controllable: true, running: false, state: "exited" }, lifecycle: { state: "stopped", intent: "stopped" }, fileLogsAvailable: true });
     if (path.endsWith("/mods/update-plan/progress")) return json({ active: false, checked: 1, total: 1 });
@@ -94,15 +79,15 @@ async function assertRequestRecovery(browser) {
   try {
     await page.goto(harness.baseUrl);
     await page.locator(".appShell").waitFor();
-    await openPage(page, "overview");
+    await openWorkspace(page, "overview");
     const overviewUpdates = page.locator(".modUpdatesCard");
     await overviewUpdates.getByText("No updates found", { exact: true }).waitFor();
-    await openPage(page, "mods");
+    await openWorkspace(page, "mods");
     await page.locator(".modsWorkspaceIdentity strong").waitFor();
     assert.deepEqual(snapshotRequests, [{ kind: "installed", forced: false }, { kind: "plan", forced: false }], "Overview did not preload both saved snapshots, or opening Mods restarted a scan");
-    await openPage(page, "settings");
-    await openPage(page, "mods");
-    assert.equal(await page.locator(".modsWorkspaceIdentity strong").innerText(), "Polished Library", "Revisiting Mods discarded its loaded list");
+    await openWorkspace(page, "settings");
+    await openWorkspace(page, "mods");
+    assert.equal(await page.locator(".modsWorkspaceIdentity strong").textContent(), "Polished Library", "Revisiting Mods discarded its loaded list");
     assert.equal(snapshotRequests.length, 2, "Revisiting Mods refetched its snapshots");
     mod.displayName = "Background Updated Library";
     await page.evaluate(() => window.pollSavedModSnapshots());
@@ -111,7 +96,7 @@ async function assertRequestRecovery(browser) {
     mod.displayName = "Polished Library";
     installedDelay = 500;
     await page.evaluate(() => window.pollSavedModSnapshots());
-    await openPage(page, "overview");
+    await openWorkspace(page, "overview");
     const manualList = page.waitForResponse(response => response.url().endsWith("/mods") && response.request().method() === "GET");
     const checkedPlan = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/mods/update-plan") && new URL(response.url()).searchParams.get("forceRefresh") === "true");
     await page.getByRole("button", { name: "Recheck mods for updates", exact: true }).click();
@@ -124,7 +109,7 @@ async function assertRequestRecovery(browser) {
     assert.equal(await page.getByText("Everything is up to date", { exact: true }).count(), 0);
     assert.equal(await page.getByText("Some versions could not be checked", { exact: true }).count(), 0, "Overview still shows unchecked-version details");
     assert.equal(await overviewUpdates.getByText("Open Mods to review unchecked versions.", { exact: true }).count(), 0);
-    await openPage(page, "mods");
+    await openWorkspace(page, "mods");
     const identity = page.locator(".modsWorkspaceIdentity strong");
     await page.waitForFunction(() => document.querySelector(".modsWorkspaceIdentity strong")?.textContent === "Polished Library");
     installedDelay = 1000;
@@ -132,7 +117,7 @@ async function assertRequestRecovery(browser) {
     await page.locator(".modsWorkspaceSwitch").click();
     await patched;
     await page.waitForTimeout(100);
-    assert.equal(await identity.innerText(), "Polished Library", "Toggle response replaced the display name with a filename");
+    assert.equal(await identity.textContent(), "Polished Library", "Toggle response replaced the display name with a filename");
     assert.equal(snapshotRequests.filter(request => request.forced).length, 1, "A mutation triggered another browser update scan");
     installedDelay = 0;
     await page.locator(".modsWorkspaceSwitch").click();
@@ -141,7 +126,7 @@ async function assertRequestRecovery(browser) {
     await page.getByRole("button", { name: "Check updates", exact: true }).click();
     await page.getByText("Could not check updates", { exact: true }).waitFor();
     await page.getByText("Could not load installed mods", { exact: true }).waitFor();
-    assert.equal(await identity.innerText(), "Polished Library", "Failed refresh discarded the installed list");
+    assert.equal(await identity.textContent(), "Polished Library", "Failed refresh discarded the installed list");
     failing = false;
     const updateError = page.locator(".inlineState").filter({ has: page.getByText("Could not check updates", { exact: true }) });
     await updateError.getByRole("button", { name: "Retry", exact: true }).click();
@@ -154,7 +139,7 @@ async function assertRequestRecovery(browser) {
     const scansBeforeCold = snapshotRequests.filter(request => request.forced).length;
     await page.reload();
     await page.locator(".appShell").waitFor();
-    await openPage(page, "mods");
+    await openWorkspace(page, "mods");
     const pendingCache = page.getByText("The first background check has not completed yet. Use Check updates to refresh now.", { exact: true });
     await pendingCache.waitFor();
     assert.equal(await page.getByText("No mods installed yet", { exact: true }).count(), 0, "A cold cache claimed that no mods were installed");
@@ -168,7 +153,7 @@ async function assertRequestRecovery(browser) {
     const offlineStart = snapshotRequests.length;
     await page.reload();
     await page.locator(".appShell").waitFor();
-    await openPage(page, "mods");
+    await openWorkspace(page, "mods");
     await page.waitForFunction(() => document.querySelector(".modsWorkspaceIdentity strong")?.textContent === "Polished Library");
     assert.equal(await page.locator(".modsWorkspaceSwitch input").isDisabled(), true, "Offline cache reads enabled mutations");
     assert(snapshotRequests.slice(offlineStart).every(request => !request.forced), "Offline preloading triggered an upstream scan");
@@ -178,10 +163,10 @@ async function assertRequestRecovery(browser) {
     const offlineLoaded = snapshotRequests.length;
     nodes[0].status = "unknown";
     const appRefreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/app");
-    await openPage(page, "settings");
+    await openWorkspace(page, "settings");
     await appRefreshed;
-    await openPage(page, "mods");
-    assert.equal(await identity.innerText(), "Offline Saved Library", "A changed node block reason discarded saved mods");
+    await openWorkspace(page, "mods");
+    assert.equal(await identity.textContent(), "Offline Saved Library", "A changed node block reason discarded saved mods");
     assert.equal(snapshotRequests.length, offlineLoaded, "A changed node block reason or page revisit refetched saved snapshots");
     assert(snapshotRequests.slice(offlineStart).every(request => !request.forced), "Offline synchronization triggered an upstream scan");
     assert.deepEqual(errors, []);
@@ -196,14 +181,9 @@ try {
   for (const [engine, widths] of [[chromium, [1440, 1024, 768, 390, 320]], [webkit, [320]]]) {
     browser = await launchBrowser(engine);
     for (const width of widths) {
-      const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: width === 1440 ? "no-preference" : "reduce" });
-      await signInThroughApi(context, harness.baseUrl);
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
-      await page.goto(`${harness.baseUrl}/?mods-fixture=mixed`);
-      await page.locator(".appShell").waitFor();
-      await openPage(page, "overview");
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height: 1000, reducedMotion: width === 1440 ? "no-preference" : "reduce" });
+      await openAppShell(page, `${harness.baseUrl}/?mods-fixture=mixed`);
+      await openWorkspace(page, "overview");
       await page.locator(".modUpdatesListItem").first().waitFor();
       const events = page.locator(".eventsPanel");
       await events.getByRole("button", { name: /Automation runs/ }).click();
@@ -212,7 +192,6 @@ try {
       if (width >= 1024) {
         await page.locator('.serverTimelinePanel[aria-busy="false"]').waitFor();
         const metrics = page.getByRole("group", { name: "Metric layers" });
-        // Toggle a metric without resetting the range or rebuilding the player chart.
         const cpu = metrics.getByRole("button", { name: "CPU", exact: true });
         const chart = await page.locator(".serverTimelinePlayerChart .serverTimelineEChart").elementHandle();
         await cpu.click();
@@ -302,8 +281,8 @@ try {
 
       await page.getByRole("button", { name: "Update all safe (1)", exact: true }).click();
       await page.locator(".modsWorkspaceBatchAction").waitFor({ state: "hidden" });
-      assert.equal(await safeRow.locator(".modsWorkspaceVersion").innerText(), "0.6.0");
-      await openPage(page, "overview");
+      assert.equal(await safeRow.locator(".modsWorkspaceVersion").textContent(), "0.6.0");
+      await openWorkspace(page, "overview");
       await page.waitForFunction(() => document.querySelectorAll(".modUpdatesListItem").length === 1);
       assert.equal(await page.locator(".modUpdatesListItem").count(), 1, "Overview retained a completed safe update");
       assert.deepEqual(errors, []);

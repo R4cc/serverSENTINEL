@@ -17,24 +17,11 @@ type PlayerInsightsRoutesContext = {
   logInfo(fields: Record<string, unknown>, message: string): void;
 };
 
-/**
- * The Player Insights API.
- *
- * Registered inside the module's Fastify scope, so every route here already answers 403 while the
- * installation has the module switched off and 503 while its runtime is not up — the guard is the
- * scope's, not each handler's. What is left for the handlers is the user gate: reading needs
- * `players.view`, and the two settings that change what the panel does need `players.manage`.
- *
- * Nothing in this API accepts or returns a player address. The only address it takes is the
- * server's own public one, which is configuration rather than personal data.
- */
 export function registerPlayerInsightsRoutes(app: FastifyInstance, context: PlayerInsightsRoutesContext) {
   app.get<{ Querystring: { serverId?: string; windowMs?: string } }>("/api/players/insights", async (request) => {
     await context.requireRequestPermission(request, "players.view");
     const serverId = request.query.serverId ? validateServerId(request.query.serverId) : undefined;
     const requestedWindow = Number(request.query.windowMs);
-    // Clamped rather than rejected: the browser offers three ranges, and a request outside them is
-    // answered with the nearest one the panel actually retains history for.
     const windowMs = Number.isFinite(requestedWindow) && requestedWindow > 0
       ? Math.min(maxHistoryWindowMs, Math.max(minHistoryWindowMs, Math.round(requestedWindow)))
       : undefined;

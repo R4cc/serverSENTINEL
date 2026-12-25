@@ -28,10 +28,6 @@ import { describeCronExpression } from '../features/schedules/cronDescription';
 import { scheduleTemplateById, scheduleTemplates } from '../features/schedules/scheduleTemplates';
 import { scheduleHealth } from '../features/schedules/scheduleHealth';
 
-/**
- * Duplicate carries a source schedule the way edit does, but creates the way create does: the copy
- * exists only once the editor is submitted, so its name and anything else can be changed first.
- */
 type ScheduleFormMode =
   | { type: "create" }
   | { type: "edit"; schedule: ScheduledExecution }
@@ -58,7 +54,6 @@ const scheduleProcedureOptions: { value: ScheduleProcedure; label: string }[] = 
   { value: "start", label: "Start" }
 ];
 
-/** Older runs were recorded before the procedure was stored, and all of those were restarts. */
 function scheduleProcedureName(procedure: ScheduleProcedure | undefined) {
   return scheduleProcedureOptions.find((option) => option.value === (procedure ?? "restart"))?.label ?? "Restart";
 }
@@ -89,10 +84,6 @@ function padClock(value: number) {
   return String(value).padStart(2, "0");
 }
 
-/**
- * Carries the time of day across a mode change wherever the new shape has somewhere to put it, so
- * switching between Every day and On chosen weekdays does not silently reset a time already chosen.
- */
 function defaultSchedulePlan(mode: CronScheduleMode, current: CronSchedulePlan): CronSchedulePlan {
   const hour = current.mode === "daily" || current.mode === "weekly" ? current.hour : 4;
   const minute = current.mode === "daily" || current.mode === "weekly" ? current.minute : 0;
@@ -213,9 +204,8 @@ export function SchedulePage({
   const [cronValue, setCronValue] = useState("");
   const [cronMode, setCronMode] = useState<CronScheduleMode>("daily");
   const [nameValue, setNameValue] = useState("");
-  // Applying a template has to move the player policy too, and those radios are uncontrolled; this
-  // seeds them and remounts the group so the choice a template makes is the one shown.
   const [policySeed, setPolicySeed] = useState<Pick<ScheduledExecution, "onlyWhenNoPlayers" | "waitForPlayersToLeave"> | null>(null);
+  const [policySeedRevision, setPolicySeedRevision] = useState(0);
   const [appliedTemplateId, setAppliedTemplateId] = useState("");
   const [stepReorderMessage, setStepReorderMessage] = useState("");
   const [selectedRun, setSelectedRun] = useState<ScheduledRun | null>(null);
@@ -245,8 +235,6 @@ export function SchedulePage({
     const steps = formMode.type === "create" ? [] : formMode.schedule.steps;
     setStepDrafts(steps.length ? steps.map(stepDraftFromStep) : [emptyStepDraft()]);
     setFormError("");
-    // A new schedule opens on the shape most of them have; an existing one opens on whichever shape
-    // its expression already is, so editing starts from what the author wrote rather than raw cron.
     const initialCron = formMode.type === "create" ? defaultDailyCron : formMode.schedule.cron;
     setCronValue(initialCron);
     setCronMode(schedulePlanFromCron(initialCron).mode);
@@ -306,15 +294,10 @@ export function SchedulePage({
   });
   const scheduleRows = scheduleTable.getRowModel().rows;
 
-  // Keyed on the run contents alone. The page refetches app state every 15 seconds, so depending on
-  // the `schedules` array identity scrolled the feed back to the top on every poll, whether or not
-  // a run had changed, and pulled whatever the reader was looking at out from under them.
   useEffect(() => {
     runsFeedRef.current?.scrollTo({ top: 0 });
   }, [recentRunsKey]);
 
-  // Checked against every retained run rather than the eight the feed shows, because the history
-  // dialog can open a run far older than the feed reaches and this would close it again at once.
   useEffect(() => {
     if (selectedRun && !schedules.some((schedule) => schedule.recentRuns?.some((run) => run.id === selectedRun.id))) {
       if (!runItems.some((run) => run.kind === "completed" && run.id === selectedRun.id)) setSelectedRun(null);
@@ -357,8 +340,6 @@ export function SchedulePage({
       : { type: "action", procedure: draft.procedure, delaySeconds: scheduleDelayToSeconds(draft.delayValue, draft.delayUnit) });
     return {
       name: String(form.get("name") ?? "").trim(),
-      // Read from state rather than the form: outside Advanced the expression is assembled by the
-      // builder and never exists as a field.
       cron: cronValue.trim(),
       steps,
       onlyWhenNoPlayers: playerOnlinePolicy !== "run",
@@ -402,14 +383,10 @@ export function SchedulePage({
   function moveStep(movedId: string, targetId: string) {
     const targetIndex = stepDrafts.findIndex((step) => step.id === targetId);
     if (targetIndex < 0 || movedId === targetId) return;
-    setStepDrafts((steps) => {
-      const reordered = reorderScheduleSteps(steps, movedId, targetId);
-      return reordered;
-    });
+    setStepDrafts((steps) => reorderScheduleSteps(steps, movedId, targetId));
     setStepReorderMessage(`Step moved to position ${targetIndex + 1}.`);
   }
 
-  /** Explicit controls keep step reordering predictable for pointer, touch, and keyboard users. */
   function nudgeStep(stepId: string, direction: -1 | 1) {
     const index = stepDrafts.findIndex((step) => step.id === stepId);
     const target = stepDrafts[index + direction];
@@ -419,9 +396,6 @@ export function SchedulePage({
   const modalSchedule = formMode && formMode.type !== "create" ? formMode.schedule : null;
   const modalTitle = formMode?.type === "edit" ? "Edit schedule" : formMode?.type === "duplicate" ? "Duplicate schedule" : "Create schedule";
   const modalBusyTitle = saveRunning ? disabledReason || "Schedule save is still running." : "Close schedule editor";
-  // The expression stays the single source of truth: the builder reads the plan back out of it on
-  // every render and writes a new expression on every change, so the two can never disagree and an
-  // expression the builder cannot express survives editing untouched in Advanced.
   const schedulePlan = useMemo<CronSchedulePlan>(
     () => cronMode === "advanced" ? { mode: "advanced", cron: cronValue } : schedulePlanFromCron(cronValue),
     [cronMode, cronValue]
@@ -429,8 +403,6 @@ export function SchedulePage({
 
   const stepOffsets = scheduleStepOffsets(stepDrafts.map((draft) => scheduleDelayToSeconds(draft.delayValue, draft.delayUnit)));
   const totalStepSeconds = stepOffsets.at(-1) ?? 0;
-  // Followed through the polled list rather than held as a snapshot, so a run finishing while the
-  // dialog is open appears in it. Falls back to the captured schedule if it has been deleted.
   const liveHistorySchedule = historySchedule ? schedules.find((candidate) => candidate.id === historySchedule.id) : undefined;
 
   function applyScheduleTemplate(templateId: string) {
@@ -441,6 +413,7 @@ export function SchedulePage({
     setCronMode(schedulePlanFromCron(template.cron).mode);
     setStepDrafts(template.steps.map(stepDraftFromStep));
     setPolicySeed({ onlyWhenNoPlayers: template.onlyWhenNoPlayers, waitForPlayersToLeave: template.waitForPlayersToLeave });
+    setPolicySeedRevision((revision) => revision + 1);
     setAppliedTemplateId(templateId);
     setFormError("");
   }
@@ -557,8 +530,6 @@ export function SchedulePage({
                     <div className="scheduleCellValue scheduleNameValue">
                       <strong title={schedule.name}>{schedule.name}</strong>
                       <small title={scheduleDescription(schedule)}>{scheduleDescription(schedule)}</small>
-                      {/* A schedule that has failed or skipped its way through several occurrences
-                          in a row reads exactly like a working one everywhere else. */}
                       {health && (
                         <span className={`scheduleHealthBadge ${health.tone}`} title={health.detail}>
                           <AppIcon name={health.tone === "failed" ? "x" : "minus"} />
@@ -668,8 +639,6 @@ export function SchedulePage({
                             id: "duplicate",
                             label: "Duplicate",
                             icon: <AppIcon name="copy" />,
-                            // Opens a filled editor rather than saving a copy outright, so the name
-                            // and whatever else differs can be changed before it exists.
                             onSelect: () => setFormMode({ type: "duplicate", schedule }),
                             disabled
                           },
@@ -768,8 +737,6 @@ export function SchedulePage({
               <fieldset disabled={disabled} className="scheduleEditFieldset">
               {formError && <InlineState tone="error" title="Check schedule details" message={formError} />}
 
-              {/* Only offered for a new schedule, and only as a first draft: a template fills the
-                  fields below and saves nothing, so everything it chose stays visible and editable. */}
               {formMode.type === "create" && (
                 <section className="scheduleEditorSection scheduleTemplateSection" aria-labelledby="schedule-templates-heading">
                   <div className="scheduleEditorSectionHeader">
@@ -797,14 +764,14 @@ export function SchedulePage({
               <section className="scheduleEditorSection scheduleDetailsSection" aria-labelledby="schedule-details-heading">
                 <div className="scheduleEditorSectionHeader">
                   <div className="scheduleEditorSectionTitle"><span className="scheduleEditorSectionIndex" aria-hidden="true"><Clock3 /></span><div><h3 id="schedule-details-heading">Timing</h3></div></div>
-                  <span className="scheduleEditorMeta">Timezone: {scheduleTimeZone}</span>
+                  <span className="scheduleEditorMeta">Time zone: {scheduleTimeZone}</span>
                 </div>
                 <div className="userModalFields scheduleEditFields">
-                  <label>
+                  <label className="scheduleField">
                     Name
                     <input name="name" value={nameValue} onChange={(event) => setNameValue(event.target.value)} placeholder="Nightly maintenance" required maxLength={80} />
                   </label>
-                  <label className="scheduleRepeatField">
+                  <label className="scheduleField">
                     Repeat
                     <select
                       value={schedulePlan.mode}
@@ -822,7 +789,7 @@ export function SchedulePage({
 
                 <div className="scheduleRepeatControls">
                   {schedulePlan.mode === "minutes" || schedulePlan.mode === "hours" ? (
-                    <label className="scheduleRepeatInterval">
+                    <label className="scheduleField scheduleRepeatInterval">
                       <span>{schedulePlan.mode === "minutes" ? "Minutes between runs" : "Hours between runs"}</span>
                       <input
                         type="number"
@@ -836,7 +803,7 @@ export function SchedulePage({
                   ) : null}
 
                   {schedulePlan.mode === "daily" || schedulePlan.mode === "weekly" ? (
-                    <label className="scheduleRepeatTime">
+                    <label className="scheduleField scheduleRepeatTime">
                       <span>Time of day</span>
                       <input
                         type="time"
@@ -851,13 +818,11 @@ export function SchedulePage({
                   ) : null}
 
                   {schedulePlan.mode === "weekly" && (
-                    <fieldset className="scheduleWeekdayPicker">
+                    <fieldset className="scheduleField scheduleWeekdayPicker">
                       <legend>Days</legend>
                       <div className="scheduleWeekdayChoices">
                         {weekdayChoices.map((choice) => {
                           const selected = schedulePlan.weekdays.includes(choice.value);
-                          // No weekdays would be written as "*" and read back as Every day, so the last
-                          // chosen day cannot be cleared.
                           const lastSelected = selected && schedulePlan.weekdays.length === 1;
                           return (
                             <label key={choice.value} className={`scheduleWeekdayChoice ${selected ? "selected" : ""}`.trim()} title={lastSelected ? "Choose another day before clearing this one" : undefined}>
@@ -882,7 +847,7 @@ export function SchedulePage({
                   )}
 
                   {schedulePlan.mode === "advanced" && (
-                    <label className="scheduleCronField">
+                    <label className="scheduleField scheduleCronField">
                       <span className="scheduleFieldLabelWithHelp">Cron expression <HelpTooltip label="cron expression">Use five fields in {scheduleTimeZone}: minute, hour, day, month, and weekday.</HelpTooltip></span>
                       <input
                         value={cronValue}
@@ -897,10 +862,8 @@ export function SchedulePage({
                   )}
                 </div>
 
-                {/* One feedback line in every state: the format hint holds the slot until the
-                    expression parses, so the section never changes height as it is edited. */}
                 {cronError
-                  ? <span id="schedule-cron-error" className="fieldErrorBubble scheduleCronFeedback" role="tooltip">{cronError}</span>
+                  ? <span id="schedule-cron-error" className="fieldError scheduleCronFeedback">{cronError}</span>
                   : <span id="schedule-cron-description" className="scheduleCronFeedback valid">{cronDescription}</span>}
               </section>
 
@@ -953,7 +916,7 @@ export function SchedulePage({
                           </div>
                         </div>
                         <div className="scheduleStepFields">
-                          <label className="scheduleStepType">
+                          <label className="scheduleField scheduleStepType">
                             <span>Type</span>
                             <select
                               value={draft.type === "command" ? "command" : draft.procedure}
@@ -971,19 +934,19 @@ export function SchedulePage({
                             </select>
                           </label>
                           {draft.type === "command" ? (
-                            <label className="scheduleStepValue">
+                            <label className="scheduleField">
                               <span>Command</span>
                               <input value={draft.command} onChange={(event) => setStepDrafts((steps) => steps.map((step) => step.id === draft.id ? { ...step, command: event.target.value } : step))} placeholder={index === 0 ? "say Restarting in 5 minutes" : "save-all"} required title="Use one console command per step." />
                             </label>
                           ) : (
-                            <div className="scheduleStepValue scheduleStepProcedure">
+                            <div className="scheduleStepProcedure">
                               <AppIcon name="server" />
                               <strong>{draft.procedure === "stop"
                                 ? stepDrafts[index + 1]?.type === "action" && stepDrafts[index + 1].procedure === "start" ? "Continues with Start" : "Leaves server stopped"
                                 : index < stepDrafts.length - 1 ? "Waits for startup" : "Lifecycle action"}</strong>
                             </div>
                           )}
-                          <label className="scheduleCommandDelay">
+                          <label className="scheduleField scheduleCommandDelay">
                             <span>Delay before step</span>
                             <span className="scheduleDelayControls">
                               <input type="number" min="0" max="604800" step="1" value={draft.delayValue} onChange={(event) => setStepDrafts((steps) => steps.map((step) => step.id === draft.id ? { ...step, delayValue: Number(event.target.value) } : step))} required aria-label={`Delay before step ${index + 1}`} />
@@ -1007,7 +970,7 @@ export function SchedulePage({
                   </small>
                   {totalStepSeconds > 0 && (
                     <small className="scheduleStepTotal">
-                      The last step runs {formatScheduleOffset(totalStepSeconds)} after the scheduled time.
+                      The last step runs {formatScheduleOffset(totalStepSeconds).slice(1)} after the scheduled time.
                     </small>
                   )}
                 </div>
@@ -1023,7 +986,7 @@ export function SchedulePage({
                     <input name="enabled" type="checkbox" defaultChecked={modalSchedule?.enabled ?? true} />
                     <span className="scheduleOptionCopy"><strong>Enabled</strong></span>
                   </label>
-                  <SchedulePlayerPolicyOptions key={appliedTemplateId} schedule={policySeed ?? modalSchedule ?? undefined} />
+                  <SchedulePlayerPolicyOptions key={policySeedRevision} schedule={policySeed ?? modalSchedule ?? undefined} />
                 </div>
               </section>
               </div>
@@ -1062,22 +1025,12 @@ export function SchedulePage({
   );
 }
 
-/**
- * Whether this run still needs its captured console output fetched. Run lists carry every field
- * except `logs`, so a command step that reported captured output but arrived without it is the
- * signal — which also means a run whose steps captured nothing never triggers a request.
- */
 export function scheduleRunLogsPending(run: ScheduledRun) {
   return (run.details?.steps ?? []).some((step) => (
     step.type === "command" && step.logCaptureStatus === "captured" && step.logs === undefined
   ));
 }
 
-/**
- * Every run the panel still holds for one schedule. The feed beside the table mixes all schedules
- * and stops at eight, so most of the retained history had nowhere to be read; the runs are already
- * in the payload the page polls, so this only has to render them.
- */
 export function ScheduleRunHistoryDialog({
   schedule,
   formatDate,
@@ -1147,14 +1100,8 @@ export function ScheduleRunDetailsDialog({
   onClose: () => void;
 }) {
   const [resolved, setResolved] = useState(run);
-  // Seeded rather than defaulted to false so the first paint already reads as loading; otherwise
-  // the dialog would flash "unavailable" for the frame before the effect starts the request.
   const [logsLoading, setLogsLoading] = useState(() => Boolean(onLoadRunLogs) && scheduleRunLogsPending(run));
   const [logsError, setLogsError] = useState("");
-  // Held in a ref because the workspace rebuilds its action callbacks on every app render, and
-  // the status and schedule polls force one every few seconds. Depending on the callback identity
-  // would refetch the logs on each of those and blank the dialog back to its loading state; the
-  // selected run object, by contrast, is stable for as long as the dialog stays open.
   const loadRunLogsRef = useRef(onLoadRunLogs);
   loadRunLogsRef.current = onLoadRunLogs;
 
@@ -1228,8 +1175,6 @@ export function ScheduleRunDetailsDialog({
 function ScheduleRunStep({ step, logsLoading, logsError }: { step: ScheduledRunStepDetails; logsLoading?: boolean; logsError?: string }) {
   const isCommand = step.type === "command";
   const logs = step.logs ?? [];
-  // `logs` arriving undefined for a captured step means the payload is the trimmed list shape and
-  // the fetch is still in flight, which is a different state from a step that captured nothing.
   const pending = step.logCaptureStatus === "captured" && step.logs === undefined;
   const logMessage = pending
     ? logsError || (logsLoading ? "Loading console output…" : "Console output is unavailable.")
@@ -1296,11 +1241,6 @@ export function scheduleRunItems(schedules: ScheduledExecution[]): ScheduledRunP
   return [...active, ...completed.slice(0, Math.max(8 - active.length, 0))];
 }
 
-/**
- * Identifies the runs feed by its contents rather than by the array holding them. The page refetches
- * app state on a timer and gets a fresh `schedules` array every time, so anything keyed on identity
- * fires on every poll; this key only changes when a run is added, removed, or advances.
- */
 export function scheduleRunFeedKey(runItems: ScheduledRunPanelItem[]) {
   return runItems
     .map((run) => `${run.kind}:${run.id}:${run.kind === "active" ? run.waitingUntil ?? run.message ?? "" : run.ranAt}`)
@@ -1327,10 +1267,10 @@ export function scheduleDescription(schedule: ScheduledExecution) {
     ? "waits until no players are online"
     : schedule.onlyWhenNoPlayers ? "skips while players are online" : "";
   if (schedule.steps.length > 1 || actions.length) {
-    const action = actions[0];
+    const actionNames = actions.map((step) => step.type === "action" ? scheduleProcedureName(step.procedure) : "");
     const parts = [
       commands.length ? `${commands.length} command${commands.length === 1 ? "" : "s"}` : "",
-      action?.type === "action" ? `${scheduleProcedureName(action.procedure)} action` : ""
+      actionNames.length ? `${actionNames.join(" + ")} action${actionNames.length === 1 ? "" : "s"}` : ""
     ].filter(Boolean);
     const steps = `${parts.join(", ")}${delayed ? `, ${delayed} delayed` : ""}`;
     return playerPolicy ? `${steps} · ${playerPolicy}` : steps;
@@ -1339,11 +1279,6 @@ export function scheduleDescription(schedule: ScheduledExecution) {
   return playerPolicy || "Console command automation";
 }
 
-/**
- * The row and the editor have to read the same expression the same way. A private summariser here
- * drifted from the editor's describer and printed raw cron fields back at the user, so the table
- * now shares the describer and only supplies the wording for an expression it cannot parse.
- */
 function cronSummary(cron: string) {
   return describeCronExpression(cron) ?? "Invalid cron expression";
 }
@@ -1358,11 +1293,6 @@ function statusLabel(status?: string) {
   return "Not run";
 }
 
-/**
- * Skipping is the expected outcome of two of the three player policies, so a skipped run must not
- * borrow the failure mark. Cancelled keeps the cross because the run really was stopped, and the
- * tone class separates it from a failure.
- */
 function statusIcon(status?: string): "check" | "x" | "minus" {
   const tone = statusTone(status);
   if (tone === "success") return "check";

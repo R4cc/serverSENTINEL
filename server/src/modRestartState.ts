@@ -37,18 +37,18 @@ export function snapshotMods(result: unknown): RestartRequiredModSnapshot[] {
   }).filter((mod) => mod.identity !== "file:");
 }
 
-/**
- * Only mods the running server actually loaded can make a restart necessary. A mod that is
- * disabled before and after the change never reached the classpath, so adding, updating, or
- * removing it leaves the running process exactly as it was.
- */
 function affectsLoadedMods(before: RestartRequiredModSnapshot | undefined, after: RestartRequiredModSnapshot | undefined) {
   return before?.enabled === true || after?.enabled === true;
 }
 
+/** A project can be present both enabled and disabled; only the enabled copy is loaded. */
+function byIdentity(mods: RestartRequiredModSnapshot[]) {
+  return new Map([...mods].sort((left, right) => Number(left.enabled) - Number(right.enabled)).map((mod) => [mod.identity, mod]));
+}
+
 export function diffModSnapshots(baseline: RestartRequiredModSnapshot[], current: RestartRequiredModSnapshot[]): RestartRequiredChange[] {
-  const before = new Map(baseline.map((mod) => [mod.identity, mod]));
-  const after = new Map(current.map((mod) => [mod.identity, mod]));
+  const before = byIdentity(baseline);
+  const after = byIdentity(current);
   const changes: RestartRequiredChange[] = [];
 
   for (const [identity, original] of before) {

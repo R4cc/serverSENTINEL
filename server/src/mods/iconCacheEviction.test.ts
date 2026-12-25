@@ -3,11 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Every distinct proxied URL hashes to its own cache file and nothing removed them, so an authenticated
- * mods.view caller could grow the data directory without bound by varying the URL.
- */
-
 const maxEntries = 5;
 let dataDir: string;
 
@@ -42,7 +37,6 @@ describe("Modrinth icon cache eviction", () => {
   it("keeps the cache at its entry ceiling as distinct URLs accumulate", async () => {
     for (let index = 0; index < maxEntries + 8; index += 1) {
       await writeIcon(`https://cdn.modrinth.com/icon-${index}.png`);
-      // Space the mtimes so eviction order is deterministic on coarse filesystem clocks.
       const written = join(cacheDir(), (await readdir(cacheDir())).sort()[0]);
       await utimes(written, new Date(), new Date(Date.now() - (maxEntries + 8 - index) * 1000));
     }

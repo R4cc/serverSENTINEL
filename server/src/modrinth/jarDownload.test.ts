@@ -61,7 +61,7 @@ describe("streamed Modrinth JAR downloads", () => {
       pull(stream) { chunks++; stream.enqueue(new Uint8Array(jar)); }, cancel
     })));
     const stream = await downloadModrinthJarStream(file, { maximumBytes: jar.length });
-    await expect((async () => { for await (const _chunk of stream) { /* consume */ } })()).rejects.toThrow("larger than");
+    await expect((async () => { for await (const _chunk of stream) { } })()).rejects.toThrow("larger than");
     expect(cancel).toHaveBeenCalledOnce();
     expect(chunks).toBeLessThanOrEqual(4);
   });

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MODULE_IDS } from "@serversentinel/contracts";
+import { modsPageChunk } from "../features/mods/modsPageChunk";
 import type { ModuleAccessState } from "../types";
 import { pageTitle } from "./appConfig";
 import { readStoredActivePage, writeStoredActivePage } from "./navigationStorage";
@@ -70,6 +71,13 @@ describe("web module registry", () => {
     }
   });
 
+  it("preloads the page along with the module that hosts it, so opening Mods does not wait for a second download", async () => {
+    const preloadPage = vi.spyOn(modsPageChunk, "preload").mockResolvedValue();
+    await moduleForPage("mods")!.preload();
+    expect(preloadPage).toHaveBeenCalledOnce();
+    preloadPage.mockRestore();
+  });
+
   it("gives the same signature to catalogs that mean the same thing, and different ones otherwise", () => {
     expect(moduleAccessSignature(enabledForEveryone)).toBe(moduleAccessSignature([...enabledForEveryone]));
     expect(moduleAccessSignature(enabledForEveryone)).not.toBe(moduleAccessSignature(enabledWithoutPermission));
@@ -80,8 +88,6 @@ describe("web module registry", () => {
   it("sends an unreachable module page to the overview, however it was reached", () => {
     expect(resolveAvailablePage("mods", switchedOff)).toBe("overview");
     expect(resolveAvailablePage("schedule", enabledWithoutPermission)).toBe("overview");
-    // Not yet known is treated the same, so a restored page cannot flash a module in before the
-    // panel has said whether this account may have it.
     expect(resolveAvailablePage("mods", undefined)).toBe("overview");
 
     expect(resolveAvailablePage("mods", enabledForEveryone)).toBe("mods");
@@ -91,12 +97,6 @@ describe("web module registry", () => {
   });
 });
 
-/**
- * A module has to be wired into a handful of core lists that cannot be derived from the registry —
- * the page union, the stored-navigation allowlist, the prefetch queue, the workspace title. These
- * fail loudly when a module is added without one of them, which is cheaper than machinery that
- * makes each list module-aware and easier to trust than a checklist in a document.
- */
 describe("core wiring every module page depends on", () => {
   it("declares each module id in the shared catalog", () => {
     for (const module of webModules) expect(MODULE_IDS).toContain(module.id);

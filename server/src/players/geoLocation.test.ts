@@ -31,7 +31,6 @@ describe("GeoLite2 city answers", () => {
     const location = playerLocationFromCityResponse(cityResponse({ location: { latitude: 55.6, longitude: 12.5, accuracyRadius: 500 } }));
     expect(location?.precision).toBe("region");
     expect(location?.label).toBe("Capital Region");
-    // The city is still recorded — it is the name GeoLite2 gave — but it is not what is presented.
     expect(location?.city).toBe("Copenhagen");
   });
 
@@ -40,8 +39,6 @@ describe("GeoLite2 city answers", () => {
       playerLocationFromCityResponse(cityResponse({ location: { latitude: 55.6, longitude: 12.5, accuracyRadius } }))?.precision;
     expect(at(1)).toBe("city");
     expect(at(50)).toBe("city");
-    // A hundred kilometres covers several cities, so naming one of them overstates the answer —
-    // and GeoLite2 returns radii like this for a great many ordinary allocations.
     expect(at(51)).toBe("region");
     expect(at(100)).toBe("region");
   });

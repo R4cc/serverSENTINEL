@@ -1,7 +1,3 @@
-/**
- * Structural equality for JSON-shaped API payloads so periodic polls that return identical data
- * keep the existing object reference and avoid unnecessary React re-renders.
- */
 export function sameJsonValue(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (typeof left !== typeof right || left === null || right === null || typeof left !== "object") {
@@ -20,12 +16,16 @@ export function sameJsonValue(left: unknown, right: unknown): boolean {
   }
   const a = left as Record<string, unknown>;
   const b = right as Record<string, unknown>;
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  for (let index = 0; index < keys.length; index += 1) {
-    const key = keys[index];
+  let leftCount = 0;
+  for (const key in a) {
+    if (!Object.prototype.hasOwnProperty.call(a, key)) continue;
+    leftCount += 1;
     if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
     if (!sameJsonValue(a[key], b[key])) return false;
   }
-  return true;
+  let rightCount = 0;
+  for (const key in b) {
+    if (Object.prototype.hasOwnProperty.call(b, key)) rightCount += 1;
+  }
+  return leftCount === rightCount;
 }

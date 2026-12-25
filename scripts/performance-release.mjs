@@ -56,7 +56,6 @@ async function browserTrials() {
         await page.goto(demo.baseUrl, { waitUntil: "domcontentloaded" });
         await page.locator('.serverTimelinePanel[aria-busy="false"] .serverTimelineEChart svg').first().waitFor();
         const overviewMs = round(performance.now() - started);
-        // Allow initial rendering to settle while starting well before the old 10s preload.
         await delay(2_000);
         const startTime = await page.evaluate(() => performance.now());
         const readMetrics = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map(({ name, value }) => [name, value]));
@@ -236,7 +235,6 @@ async function runtimeTrial(trial, ticksPerSecond) {
     const initial = await processMetrics(child.pid);
     let idle;
     if (idleSeconds > 0) {
-      // Exclude immediate startup polls. A 30s window covers six lifecycle polls.
       await delay(2_000);
       const before = await processMetrics(child.pid);
       const inspections = mockDocker?.inspections();

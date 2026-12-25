@@ -8,11 +8,6 @@ function normalizedCompletedVersion(value: string | undefined) {
   return Math.min(Number(value), onboardingCurrentVersion);
 }
 
-/**
- * A missing marker belongs either to a pre-onboarding installation or to a new
- * empty data root. Existing installations are grandfathered so an upgrade does
- * not interrupt an operator; a fresh root remains pending across restarts.
- */
 export function initializeOnboarding(storage: StorageDatabase, existingUserCount: number) {
   if (storage.metadata(onboardingCompletedVersionKey) !== undefined) return;
   storage.setMetadata(onboardingCompletedVersionKey, String(existingUserCount > 0 ? onboardingCurrentVersion : 0));

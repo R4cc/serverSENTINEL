@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { appBuildId, appVersion } from "../buildInfo.js";
 import { destructiveRateLimit, nodeJoinRateLimit } from "../http/rateLimits.js";
 import { optionalNodeDataMount, optionalNodePanelUrl, requireStrictBoolean, validateDockerImageName, validateNodeName } from "../http/validation.js";
-import { apiErrorResponse, operationInProgress, throwHttp } from "../http/errors.js";
+import { apiErrorResponse, badRequest, operationInProgress, throwHttp } from "../http/errors.js";
 import { dockerAvailable, dockerRequest } from "../docker/dockerClient.js";
 import { compareVersionStrings } from "@serversentinel/contracts";
 import { requireRequestPermission } from "../auth/sessionService.js";
@@ -15,7 +15,11 @@ import { activeNodeUpdates, cleanupNodeServerContainers, createJoinToken, hashNo
 import { setNodeUpdateNotificationsEnabled } from "../nodes/nodeUpdateNotifications.js";
 import { clearNodeUpdateFailure, setNodeUpdateFailure } from "../nodes/nodeUpdateStatus.js";
 
+import { optionalString } from "../storage/valueValidation.js";
 import { listManagedServers } from "../servers/store.js";
+import { consoleHub } from "../servers/consoleService.js";
+import { serverLogFields } from "../servers/serverLogFields.js";
+import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { CreateNodeResponse } from "@serversentinel/contracts";
 
@@ -23,7 +27,6 @@ import { nodeAdvertisesCapability, nodeFeatures, nodeProtocolVersion, normalizeN
 import type { NodeHello, PanelWelcome } from "../nodes/protocol.js";
 import type { ManagedNode } from "../types.js";
 
-/** How long a node may stay away after an update before the panel calls the attempt failed. Matches the Nodes page grace. */
 const nodeUpdateReconnectGraceMs = 5 * 60 * 1000;
 
 type CreateNodeRoute = {
@@ -58,6 +61,12 @@ async function createNode(request: FastifyRequest<CreateNodeRoute>): Promise<Cre
   };
 }
 
+async function requireNode(nodeId: string) {
+  const node = (await readNodes()).find((candidate) => candidate.id === nodeId);
+  if (!node) nodeNotFound(nodeId);
+  return node;
+}
+
 async function markNodeOfflineIfConnectionUnchanged(node: ManagedNode) {
   const connectedAt = node.connectedAt;
   const now = new Date().toISOString();
@@ -86,7 +95,7 @@ app.post<{ Params: { nodeId: string }; Body: { tokenTtlMinutes?: number; dataMou
   const dataMount = optionalNodeDataMount(request.body.dataMount);
   const updatedNode = services.nodesRepository.updateById(request.params.nodeId, (node) => {
     if (node.isInternal) {
-      throw new Error("Internal node tokens cannot be rotated");
+      badRequest("Internal node tokens cannot be rotated", { code: "VALIDATION_ERROR" });
     }
     return {
       ...node,
@@ -107,8 +116,7 @@ app.get<{ Params: { nodeId: string }; Querystring: { panelUrl?: string; dataMoun
   await requireRequestPermission(request, "servers.view");
   const panelUrl = optionalNodePanelUrl(request.query.panelUrl);
   const dataMount = optionalNodeDataMount(request.query.dataMount);
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   return {
     node: publicNodeWithSettings(node),
     install: nodeInstallInstructions({ panelUrl, dataMount, nodeName: node.name })
@@ -117,8 +125,7 @@ app.get<{ Params: { nodeId: string }; Querystring: { panelUrl?: string; dataMoun
 
 app.put<{ Params: { nodeId: string }; Body: { enabled?: boolean } }>("/api/nodes/:nodeId/update-notifications", async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   const enabled = requireStrictBoolean(request.body?.enabled, "enabled");
   setNodeUpdateNotificationsEnabled(services.storageDatabase, node.id, enabled);
   logInfo({ action: "configure_node_update_notifications", nodeId: node.id, enabled, status: "succeeded" }, "Node update notification setting changed");
@@ -128,23 +135,20 @@ app.put<{ Params: { nodeId: string }; Body: { enabled?: boolean } }>("/api/nodes
 app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:nodeId/update", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
   const body = request.body ?? {};
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  optionalString(body.image, "image");
+  const node = await requireNode(request.params.nodeId);
   if (node.isInternal) {
-    throw new Error("Internal node cannot be updated from the Nodes page.");
+    badRequest("Internal node cannot be updated from the Nodes page.", { code: "VALIDATION_ERROR" });
   }
   const nodePanelVersionComparison = compareVersionStrings(node.agentVersion, appVersion);
   if (nodePanelVersionComparison === 1) {
-    throw new Error(`Node agent ${node.agentVersion} is newer than this panel (${appVersion}). Update the panel before updating this node image.`);
+    throwHttp(409, `Node agent ${node.agentVersion} is newer than this panel (${appVersion}). Update the panel before updating this node image.`, { code: "NODE_VERSION_CONFLICT" });
   }
   if (node.agentVersion && node.agentVersion !== appVersion && nodePanelVersionComparison === null) {
-    throw new Error(`Node agent version ${node.agentVersion} could not be compared with panel version ${appVersion}. Update the panel and node to matching release versions.`);
+    throwHttp(409, `Node agent version ${node.agentVersion} could not be compared with panel version ${appVersion}. Update the panel and node to matching release versions.`, { code: "NODE_VERSION_CONFLICT" });
   }
   const alreadyCurrent = nodeUpdateAlreadyCurrent(node, body.image);
   if (alreadyCurrent) {
-    // The node is demonstrably on the target build, so any recorded failure is resolved — including
-    // one the operator fixed by recreating the container on the node host, which never reaches the
-    // reconnect path below because no update was in flight.
     clearNodeUpdateFailure(services.storageDatabase, node.id);
     return { ok: true, mode: "current", message: `Node ${node.name} is already running the current panel build.` };
   }
@@ -154,8 +158,6 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
     return {
       ok: false,
       mode: "manual",
-      // Deliberately no copyable command: the only correct one repeats this host's own volumes and
-      // environment, and a plain `docker pull` reads like the whole fix while changing nothing.
       message: `Node agent ${node.agentVersion} cannot update itself to ${appVersion}: it builds its replacement container from the image it is running, whose entrypoint the current image no longer has. Pulling ${image} is not enough on its own — the running container keeps the old agent until it is replaced. Recreate the node container once on its host with the same volumes and environment (\`docker compose pull && docker compose up -d\`, or \`docker rm -f\` followed by the command under Install instructions). It rejoins with the identity in its data volume, and panel updates work again from then on.`,
       image
     };
@@ -193,12 +195,7 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
   const updateResult = result as { ok?: boolean; mode?: string };
   if (updateResult.ok && updateResult.mode === "self") {
     await markNodeOfflineIfConnectionUnchanged(node);
-    // A node that reports its own failure clears this entry on its next handshake. One that never
-    // comes back cannot report anything, so the panel records the outcome itself rather than
-    // leaving the Nodes page showing an update that is still "in progress" hours later.
     setTimeout(() => {
-      // Bound to this attempt: once it settled, a later update for the same node may own the entry,
-      // and this timer must neither clear it nor record a failure naming this attempt's image.
       if (activeNodeUpdates.get(node.id) !== attempt) return;
       activeNodeUpdates.delete(node.id);
       setNodeUpdateFailure(services.storageDatabase, node.id, {
@@ -218,23 +215,21 @@ app.post<{ Params: { nodeId: string }; Body: { image?: string } }>("/api/nodes/:
 
 app.delete<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/update-failure", async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   clearNodeUpdateFailure(services.storageDatabase, node.id);
   return { ok: true, node: publicNodeWithSettings(node) };
 });
 
 app.post<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/restart", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   if (node.isInternal) {
     if (!dockerAvailable()) {
-      throw new Error("Docker socket is not mounted on the panel container. Mount the Docker socket to restart the panel container.");
+      throwHttp(409, "Docker socket is not mounted on the panel container. Mount the Docker socket to restart the panel container.", { code: "DOCKER_UNAVAILABLE" });
     }
     const containerId = process.env.HOSTNAME || "";
     if (!containerId) {
-      throw new Error("Could not determine the panel container ID.");
+      throwHttp(409, "Could not determine the panel container ID.", { code: "PANEL_CONTAINER_UNKNOWN" });
     }
     setTimeout(() => {
       void dockerRequest("POST", `/containers/${encodeURIComponent(containerId)}/restart?t=10`, 204).catch((error) => {
@@ -254,18 +249,14 @@ app.post<{ Params: { nodeId: string } }>("/api/nodes/:nodeId/restart", destructi
     throwHttp(409, "Node is not connected to the panel right now.", { code: "NODE_OFFLINE" });
   }
 
-  // The node schedules the container restart after responding. The socket close is the authoritative
-  // offline transition; predicting it here leaves a live node stuck offline if Docker rejects the
-  // delayed restart.
   return panelNodeConnections.request(node, "node.restart", {}, 30_000);
 });
 
 app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/api/nodes/:nodeId", destructiveRateLimit, async (request) => {
   await requireRequestPermission(request, "users.manage");
-  const node = (await readNodes()).find((candidate) => candidate.id === request.params.nodeId);
-  if (!node) nodeNotFound(request.params.nodeId);
+  const node = await requireNode(request.params.nodeId);
   if (node.isInternal) {
-    throw new Error("Internal node cannot be deleted");
+    badRequest("Internal node cannot be deleted", { code: "VALIDATION_ERROR" });
   }
   const servers = await listManagedServers();
   const assignedServers = servers.filter((server) => server.nodeId === request.params.nodeId);
@@ -278,7 +269,7 @@ app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/ap
   });
   const cleanupError = nodeServerCleanupError(serverCleanup);
   if (cleanupError && !force) {
-    throw new Error(`${cleanupError} Use force remove only if the node is stale or you will clean up containers manually.`);
+    throwHttp(409, `${cleanupError} Use force remove only if the node is stale or you will clean up containers manually.`, { code: "NODE_CLEANUP_FAILED" });
   }
   const canAttemptSelfRemoval = !cleanupError && nodeAdvertisesCapability(node, "node.remove") && panelNodeConnections.isConnected(node.id);
   let selfRemoval: { ok: boolean; message: string } = canAttemptSelfRemoval
@@ -299,6 +290,13 @@ app.delete<{ Params: { nodeId: string }; Querystring: { force?: string } }>("/ap
   }
   const { deletedServers } = services.nodesRepository.deleteWithServers(request.params.nodeId, force || assignedServers.length > 0);
   panelNodeConnections.disconnect(request.params.nodeId);
+  activeNodeUpdates.delete(request.params.nodeId);
+  for (const server of assignedServers) {
+    await removeModHistoryArchives(server).catch((error) => {
+      logWarn({ ...serverLogFields(server), action: "remove_mod_history", ...errorLogFields(error) }, "Mod history cleanup failed; continuing");
+    });
+    consoleHub.dispose(server.id);
+  }
   return { ok: true, deletedServers, selfRemoval, serverCleanup: assignedServers.length ? serverCleanup : undefined };
 });
 
@@ -329,8 +327,6 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
     if (helloTimer) clearTimeout(helloTimer);
   });
 
-  // Nothing awaits an event listener, so a rejection inside the handshake (SQLite failing to persist
-  // the enrollment) became an unhandled rejection instead of a refused handshake the node retries.
   ws.once("message", (raw: Buffer) => {
     void acceptHello(raw).catch((error) => {
       logWarn({ action: "node_join", status: "failed", ...errorLogFields(error) }, "Node handshake failed");
@@ -339,6 +335,8 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
   });
 
   const acceptHello = async (raw: Buffer) => {
+    // A hello can still arrive after the timeout closed the socket; accepting it would burn the join token.
+    if (ws.readyState !== ws.OPEN) return;
     if (helloTimer) clearTimeout(helloTimer);
     if (raw.byteLength > 64 * 1024) {
       reject("Node hello is too large");
@@ -352,28 +350,29 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
       return;
     }
     const now = new Date().toISOString();
+    const withReportedState = (node: ManagedNode): ManagedNode => ({
+      ...node,
+      name: hello.nodeName,
+      status: "online",
+      updatedAt: now,
+      lastSeenAt: now,
+      connectedAt: now,
+      agentVersion: hello.agentVersion,
+      buildId: hello.buildId,
+      protocolVersion: hello.protocolVersion,
+      capabilities: hello.capabilities,
+      features: hello.features,
+      dockerStatus: hello.dockerStatus,
+      dataPathStatus: hello.dataPathStatus,
+      totalMemory: optionalNodeTotalMemory(hello.totalMemory) ?? node.totalMemory
+    });
     let acceptedNode: ManagedNode | undefined;
     let issuedSecret: string | undefined;
     await updateNodes((nodes) => {
       if (hello.nodeId && hello.nodeSecret) {
         const node = nodes.find((candidate) => candidate.id === hello.nodeId);
         if (!node || !verifyNodeSecret(hello.nodeSecret, node.secretHash)) return;
-        acceptedNode = {
-          ...node,
-          name: hello.nodeName,
-          status: "online",
-          updatedAt: now,
-          lastSeenAt: now,
-          connectedAt: now,
-          agentVersion: hello.agentVersion,
-          buildId: hello.buildId,
-          protocolVersion: hello.protocolVersion,
-          capabilities: hello.capabilities,
-          features: hello.features,
-          dockerStatus: hello.dockerStatus,
-          dataPathStatus: hello.dataPathStatus,
-          totalMemory: optionalNodeTotalMemory(hello.totalMemory) ?? node.totalMemory
-        };
+        acceptedNode = withReportedState(node);
         nodes[nodes.indexOf(node)] = acceptedNode;
         return;
       }
@@ -385,22 +384,9 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
         if (!node) return;
         issuedSecret = newNodeSecret();
         acceptedNode = {
-          ...node,
-          name: hello.nodeName,
+          ...withReportedState(node),
           type: "remote",
-          status: "online",
           isInternal: false,
-          updatedAt: now,
-          lastSeenAt: now,
-          connectedAt: now,
-          agentVersion: hello.agentVersion,
-          buildId: hello.buildId,
-          protocolVersion: hello.protocolVersion,
-          capabilities: hello.capabilities,
-          features: hello.features,
-          dockerStatus: hello.dockerStatus,
-          dataPathStatus: hello.dataPathStatus,
-          totalMemory: optionalNodeTotalMemory(hello.totalMemory) ?? node.totalMemory,
           secretHash: hashNodeSecret(issuedSecret),
           joinTokenHash: undefined,
           joinTokenExpiresAt: undefined
@@ -481,8 +467,6 @@ app.get("/api/nodes/connect", { websocket: true, ...nodeJoinRateLimit }, async (
       clearNodeUpdateFailure(services.storageDatabase, acceptedNode.id);
     }
     if (hello.updateFailure) {
-      // The node came back on its old release to tell the panel why the update did not take. Recording
-      // it here is what lets the Nodes page name the cause instead of reporting a silent timeout.
       activeNodeUpdates.delete(acceptedNode.id);
       setNodeUpdateFailure(services.storageDatabase, acceptedNode.id, hello.updateFailure);
       logWarn({

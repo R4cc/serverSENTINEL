@@ -43,4 +43,24 @@ describe("player head storage", () => {
     cache.clear();
     expect(cache.stats()).toEqual({ entries: 0, bytes: 0 });
   });
+
+  it("defers access timestamp writes on reads and flushes them before LRU eviction", async () => {
+    const { cache } = await repositories();
+    const database = databases.at(-1)!;
+    cache.set({ key: "player0", playerName: "Player0", bytes: Buffer.alloc(4), fetchedAt: 1, refreshAfter: 100, lastAccessedAt: 1 });
+    cache.set({ key: "player1", playerName: "Player1", bytes: Buffer.alloc(4), fetchedAt: 1, refreshAfter: 100, lastAccessedAt: 2 });
+    cache.set({ key: "player2", playerName: "Player2", bytes: Buffer.alloc(4), fetchedAt: 1, refreshAfter: 100, lastAccessedAt: 3 });
+
+    const changesBefore = database.connection.prepare<[], { changes: number }>("SELECT total_changes() AS changes").get()!.changes;
+    const hit = cache.get("PLAYER0", 50);
+    const changesAfter = database.connection.prepare<[], { changes: number }>("SELECT total_changes() AS changes").get()!.changes;
+
+    expect(hit?.lastAccessedAt).toBe(50);
+    expect(changesAfter).toBe(changesBefore);
+
+    expect(cache.enforceLimits(2, 100)).toEqual({ entries: 2, bytes: 8 });
+    expect(cache.get("player0", 60)).toBeDefined();
+    expect(cache.get("player1", 60)).toBeUndefined();
+    expect(cache.get("player2", 60)).toBeDefined();
+  });
 });

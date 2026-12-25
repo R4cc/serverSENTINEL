@@ -4,14 +4,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { ensureWritableResolvedInsideServer, openContainedFile, type ServerPathScope } from "../../core.js";
+import {
+  bulkStreamHighWaterMark,
+  compareNames,
+  ensureWritableResolvedInsideServer,
+  mapWithConcurrency,
+  openContainedFile,
+  type ServerPathScope
+} from "../../core.js";
 import type { ZipExtractionPlan } from "../../zipArchive.js";
-
-/**
- * Filesystem mechanics for a managed server directory, shared by the panel's
- * local runtime handlers and the node agent's command handler. Callers resolve
- * and authorize paths first, then hand absolute paths to these operations.
- */
 
 export const editorFileSizeLimit = 2 * 1024 * 1024;
 export const fileUploadSizeLimit = 256 * 1024 * 1024;
@@ -72,64 +73,96 @@ export async function listServerDirectory(
   target: string,
   options: { status?: (entryStat: Awaited<ReturnType<typeof lstat>>, name: string) => string } = {}
 ) {
-  const targetStat = await stat(target);
-  if (!targetStat.isDirectory()) {
-    throw new Error("Path is not a directory");
+  let entries;
+  try {
+    entries = await readdir(target, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") {
+      throw new Error("Path is not a directory");
+    }
+    throw error;
   }
-  const entries = await readdir(target, { withFileTypes: true });
-  const listed = [];
-  // Bound filesystem work in large world/region folders. A rotating log or removed
-  // file should disappear from the listing rather than fail the entire folder.
-  for (let offset = 0; offset < entries.length; offset += 32) {
-    const batch = await Promise.all(entries.slice(offset, offset + 32).map(async (entry) => {
-      const absolutePath = join(target, entry.name);
-      try {
-        const entryStat = await lstat(absolutePath);
-        return {
-          name: entry.name,
-          path: toPublicServerPath(scope, absolutePath),
-          type: entryStat.isDirectory() ? "directory" : "file",
-          size: entryStat.size,
-          modifiedAt: entryStat.mtime.toISOString(),
-          status: options.status ? options.status(entryStat, entry.name) : fileManagerStatus(entryStat, entry.name)
-        };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-      }
-    }));
-    listed.push(...batch.filter((entry) => entry !== null));
-  }
+  const targetPublicPath = toPublicServerPath(scope, target);
+  const childPathPrefix = targetPublicPath === "/" ? "/" : `${targetPublicPath}/`;
+  const settled = await mapWithConcurrency(entries, 32, async (entry) => {
+    const absolutePath = join(target, entry.name);
+    try {
+      const entryStat = await lstat(absolutePath);
+      return {
+        name: entry.name,
+        path: `${childPathPrefix}${entry.name}`,
+        type: entryStat.isDirectory() ? "directory" : "file",
+        size: entryStat.size,
+        modifiedAt: entryStat.mtime.toISOString(),
+        status: options.status ? options.status(entryStat, entry.name) : fileManagerStatus(entryStat, entry.name)
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  });
+  const listed = settled.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   return {
-    path: toPublicServerPath(scope, target),
-    entries: listed.sort((a, b) => Number(b.type === "directory") - Number(a.type === "directory") || a.name.localeCompare(b.name))
+    path: targetPublicPath,
+    entries: listed.sort((a, b) => Number(b.type === "directory") - Number(a.type === "directory") || compareNames(a.name, b.name))
   };
 }
 
-async function readBoundedFile(handle: FileHandle, maximumBytes: number) {
-  const buffer = Buffer.alloc(maximumBytes + 1);
-  let size = 0;
-  while (size < buffer.length) {
-    const { bytesRead } = await handle.read(buffer, size, buffer.length - size, null);
-    if (bytesRead === 0) break;
-    size += bytesRead;
+/** Total file size below a directory, without following links. Anything deleted meanwhile counts as nothing. */
+export async function directoryBytes(root: string) {
+  const ifPresent = <T>(fallback: T) => (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return fallback;
+    throw error;
+  };
+  let total = 0;
+  let directories = [root];
+  while (directories.length) {
+    const children = await mapWithConcurrency(directories, 4, async (directory) => {
+      const entries = await readdir(directory, { withFileTypes: true }).catch(ifPresent([]));
+      const files = entries.filter((entry) => !entry.isDirectory());
+      await mapWithConcurrency(files, 16, async (entry) => {
+        const size = await lstat(join(directory, entry.name)).then((stats) => stats.size, ifPresent(0));
+        total += size;
+      });
+      return entries.filter((entry) => entry.isDirectory()).map((entry) => join(directory, entry.name));
+    });
+    directories = children.flat();
   }
-  return buffer.subarray(0, size);
+  return total;
 }
 
-/**
- * Preview semantics differ between callers: the panel previews only small
- * text-like files, while the node agent previews anything under the editor
- * limit. Both share the same response envelope.
- */
+async function readBoundedFile(handle: FileHandle, maximumBytes: number, sizeHint?: number) {
+  const limit = maximumBytes + 1;
+  const initialSize = sizeHint !== undefined && sizeHint >= 0
+    ? Math.min(limit, Math.max(sizeHint + 1, 4096))
+    : Math.min(limit, 64 * 1024);
+  const first = Buffer.allocUnsafe(initialSize);
+  let firstSize = 0;
+  while (firstSize < first.length) {
+    const { bytesRead } = await handle.read(first, firstSize, first.length - firstSize, null);
+    if (bytesRead === 0) return first.subarray(0, firstSize);
+    firstSize += bytesRead;
+  }
+  if (firstSize >= limit) return first.subarray(0, limit);
+  const chunks: Buffer[] = [first];
+  let total = firstSize;
+  while (total < limit) {
+    const chunk = Buffer.allocUnsafe(Math.min(bulkStreamHighWaterMark, limit - total));
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+    if (bytesRead === 0) break;
+    total += bytesRead;
+    chunks.push(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+  }
+  return Buffer.concat(chunks, total);
+}
+
 export async function previewServerFile(
   scope: ServerPathScope,
   target: string,
   options: { sizeLimit: number; requireTextLike: boolean }
 ) {
   const path = toPublicServerPath(scope, target);
-  // One resolution: the size check and the read both refer to the inode this handle opened, so a
-  // workload cannot swap the file for a symlink after the check and have the read follow it.
+  // Check and read through the same handle.
   const handle = await openContainedFile(target);
   try {
     const targetStat = await handle.stat();
@@ -139,7 +172,7 @@ export async function previewServerFile(
     if (targetStat.size > options.sizeLimit) {
       return { path, preview: "too_large", message: "File too large to preview" };
     }
-    const buffer = await readBoundedFile(handle, options.sizeLimit);
+    const buffer = await readBoundedFile(handle, options.sizeLimit, targetStat.size);
     if (buffer.length > options.sizeLimit) {
       return { path, preview: "too_large", message: "File too large to preview" };
     }
@@ -173,7 +206,7 @@ export async function readServerTextFile(
       options.onRejected?.("editor_size_limit", path, targetStat.size);
       throw new Error("File is larger than the 2 MiB editor limit");
     }
-    const buffer = await readBoundedFile(handle, editorFileSizeLimit);
+    const buffer = await readBoundedFile(handle, editorFileSizeLimit, targetStat.size);
     if (buffer.length > editorFileSizeLimit) {
       options.onRejected?.("editor_size_limit", path, buffer.length);
       throw new Error("File is larger than the 2 MiB editor limit");
@@ -238,10 +271,6 @@ export async function renameServerEntry(scope: ServerPathScope, source: string, 
   return { ok: true, path: toPublicServerPath(scope, target) };
 }
 
-/**
- * `beforeApply` runs after every path check but before the rename, so callers
- * that gate on runtime state report path errors ahead of state errors.
- */
 export async function moveServerEntry(
   scope: ServerPathScope,
   source: string,
@@ -285,7 +314,10 @@ export async function copyServerFile(scope: ServerPathScope, source: string, par
     const sourceStat = await handle.stat();
     if (!sourceStat.isFile()) throw new Error("Only files can be duplicated from the browser file manager");
     await replaceFileAtomically(target, async (temporary) => {
-      await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(temporary, { flags: "wx", mode: sourceStat.mode }));
+      await pipeline(
+        handle.createReadStream({ autoClose: false, highWaterMark: bulkStreamHighWaterMark }),
+        createWriteStream(temporary, { flags: "wx", mode: sourceStat.mode, highWaterMark: bulkStreamHighWaterMark })
+      );
       await chmod(temporary, sourceStat.mode);
       await ensureWritableResolvedInsideServer(scope, target);
     }, true);
@@ -326,7 +358,6 @@ export async function deleteServerEntry(scope: ServerPathScope, target: string, 
   return { ok: true, path };
 }
 
-/** Resolves the destination for an upload into an existing directory. */
 export async function resolveUploadTarget(scope: ServerPathScope, parent: string, filename: unknown) {
   const parentStat = await stat(parent);
   if (!parentStat.isDirectory()) {
@@ -343,10 +374,6 @@ function isUploadSource(value: unknown): value is UploadSource {
   return Boolean(value && typeof value === "object" && "stream" in value && (value as UploadSource).stream);
 }
 
-/**
- * Writes an upload to a sibling temporary file and publishes it exclusively, so a
- * failed or oversized transfer never leaves a partial file at the target path.
- */
 export async function writeRuntimeUpload(
   target: string,
   input: UploadSource,
@@ -366,12 +393,13 @@ export async function writeRuntimeUpload(
       throw new Error(sizeRange);
     }
     const counter = new Transform({
+      highWaterMark: bulkStreamHighWaterMark,
       transform(chunk, _encoding, callback) {
         size += Buffer.byteLength(chunk);
         callback(size > maximumBytes ? new Error(`${label} is larger than ${Math.floor(maximumBytes / 1024 / 1024)} MiB`) : undefined, chunk);
       }
     });
-    await pipeline(input.stream, counter, createWriteStream(temporary, { flags: "wx" }));
+    await pipeline(input.stream, counter, createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }));
     if (input.size !== undefined && input.size !== size) throw new Error(`${label} declared ${input.size} bytes but streamed ${size}`);
     if (!allowEmpty && size === 0) throw new Error(`${label} cannot be empty`);
     await options.validateTemporary?.(temporary);
@@ -379,7 +407,6 @@ export async function writeRuntimeUpload(
   }, true);
 }
 
-/** Atomically publishes complete bytes without clobbering a concurrent upload or runtime-created file. */
 export async function publishRuntimeUpload(temporary: string, target: string) {
   try {
     await link(temporary, target);

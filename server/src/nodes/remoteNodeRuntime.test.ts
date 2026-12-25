@@ -1,8 +1,13 @@
+import { config } from "../config.js";
+import { missingPathMessage } from "../core.js";
 import { describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
+import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
+import { nodeCapabilities, nodeFeatures, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolMaxActiveRequests, nodeProtocolVersion } from "./protocol.js";
+import { collectServerCategories } from "../servers/exportSelection.js";
 import { parseLogEvent } from "../servers/logEvents.js";
 import { RemoteNodeRuntime } from "./remoteNodeRuntime.js";
 import { serverConfigurationFingerprint } from "./serverUpdateRecovery.js";
@@ -23,23 +28,18 @@ function testRuntimeProfile(): ServerRuntimeProfile {
   };
 }
 
-/** Stands in for the console buffer a node's forwarded output is written into. */
 function testUpstream() {
   const written: string[] = [];
   const failures: Array<{ message: string; code?: string; retryable?: boolean }> = [];
-  const ends: number[] = [];
   return {
     written,
     failures,
-    ends,
     upstream: {
       write: (chunk: string) => { written.push(chunk); },
       notice: (message: string) => { written.push(`${message}\n`); },
       unavailable: (message: string, options?: { code?: string; retryable?: boolean }) => {
         failures.push({ message, ...options });
-      },
-      empty: () => {},
-      ended: () => { ends.push(failures.length); }
+      }
     }
   };
 }
@@ -52,7 +52,7 @@ function testNode(): ManagedNode {
     status: "online",
     isInternal: false,
     protocolVersion: nodeProtocolVersion,
-    capabilities: [...nodeCapabilities],
+    capabilities: nodeCapabilities.filter((capability) => capability !== "server.observe"),
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z"
   };
@@ -60,8 +60,6 @@ function testNode(): ManagedNode {
 
 function testServer(): ManagedServer {
   return {
-    // Server ids are UUIDs in practice (newServerId is randomUUID) and the panel validates that shape
-    // on anything a node returns, so the fixture uses a realistic one.
     id: "33333333-3333-4333-8333-333333333333",
     nodeId: "node-1",
     displayName: "Survival",
@@ -91,7 +89,30 @@ function paperServer(): ManagedServer {
   };
 }
 
-function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}) {
+function remoteRuntime(node: ManagedNode, connections: PanelNodeConnections, records: {
+  stored?: ManagedServer;
+  persist?: (server: ManagedServer) => unknown;
+  observations?: Pick<RemoteObservationCoordinator, "read" | "readMany" | "invalidate">;
+} = {}) {
+  let stored = records.stored;
+  return new RemoteNodeRuntime(node.id, {
+    lookupNode: async () => node,
+    connections: Object.assign({ connectedNode: () => undefined }, connections),
+    observations: records.observations ?? { read: vi.fn(), readMany: vi.fn(), invalidate: vi.fn() },
+    servers: {
+      create: vi.fn(),
+      delete: vi.fn(),
+      findForRuntime: () => stored,
+      listForRuntime: () => stored ? [stored] : [],
+      replaceMetadata: (server) => {
+        records.persist?.(server);
+        stored = server;
+      }
+    }
+  });
+}
+
+function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}, records: Parameters<typeof remoteRuntime>[2] = {}) {
   const calls: Array<{ command: string; timeoutMs?: number; requireSize?: boolean }> = [];
   const node = { ...testNode(), ...nodeOverrides };
   const connections = {
@@ -110,21 +131,12 @@ function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Part
       return result;
     },
   } as unknown as PanelNodeConnections;
-  const runtime = new RemoteNodeRuntime(
-    node.id,
-    async () => node,
-    connections,
-    async (server) => server as never,
-    async () => undefined,
-    async () => undefined,
-    async () => undefined
-  );
+  const runtime = remoteRuntime(node, connections, records);
   return { runtime, calls };
 }
 
 async function drain(stream: Readable) {
   for await (const _chunk of stream) {
-    // Drain the stream so lazy archive entries open their remote transfers.
   }
 }
 
@@ -173,6 +185,148 @@ describe("RemoteNodeRuntime export streaming", () => {
     const { runtime, calls } = runtimeWithRecorder();
     await expect(runtime.downloadExportArchive(testServer(), { padding: "x".repeat(8 * 1024 * 1024) }, "export.zip", 4096)).resolves.toBeUndefined();
     expect(calls).toEqual([]);
+  });
+});
+
+describe("RemoteNodeRuntime folder walks", () => {
+  it("keeps a bushy folder tree within the node's command limit", async () => {
+    let active = 0;
+    let peak = 0;
+    const connections = {
+      request: async (_node: ManagedNode, _command: string, payload: { path: string }) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        active -= 1;
+        const depth = payload.path.split("/").length;
+        return { path: `/${payload.path}`, entries: depth > 3 ? [] : Array.from({ length: 8 }, (_, index) => (
+          { name: `d${index}`, path: `/${payload.path}/d${index}`, type: "directory", size: 0 }
+        )) };
+      }
+    } as unknown as PanelNodeConnections;
+
+    await collectServerCategories(remoteRuntime(testNode(), connections), testServer(), ["modConfig"]);
+
+    expect(peak).toBeGreaterThan(8);
+    expect(peak).toBeLessThan(nodeProtocolMaxActiveRequests);
+  });
+});
+
+describe("RemoteNodeRuntime folder trees", () => {
+  const listings: Record<string, unknown> = {
+    config: { path: "/config", entries: [{ name: "a", path: "/config/a", type: "directory", size: 0 }, { name: "b", path: "/config/b", type: "directory", size: 0 }] },
+    "config/a": { path: "/config/a", entries: [{ name: "a.toml", path: "/config/a/a.toml", type: "file", size: 3 }] },
+    "config/b": { path: "/config/b", entries: [{ name: "b.toml", path: "/config/b/b.toml", type: "file", size: 4 }] }
+  };
+
+  async function collect(tree: () => unknown, overrides: Partial<ManagedNode> = {}) {
+    const node = { ...testNode(), ...overrides };
+    const commands: string[] = [];
+    const connections = {
+      connectedNode: () => node,
+      request: async (_node: ManagedNode, command: string, payload: { path: string }) => {
+        if (!listings[payload.path]) throw new Error(missingPathMessage);
+        commands.push(`${command} ${payload.path}`);
+        return command === "files.tree" ? tree() : listings[payload.path];
+      }
+    } as unknown as PanelNodeConnections;
+    const [config] = await collectServerCategories(remoteRuntime(node, connections), testServer(), ["modConfig"]);
+    expect(config.files.map((file) => [file.relativePath, file.size])).toEqual([["config/a/a.toml", 3], ["config/b/b.toml", 4]]);
+    return commands;
+  }
+
+  it("collects a folder from one reply", async () => {
+    expect(await collect(() => ({ listings: Object.values(listings) }))).toEqual(["files.tree config"]);
+  });
+
+  it("asks for the folders a reply left out", async () => {
+    expect(await collect(() => ({ listings: [listings.config, listings["config/a"]] }))).toEqual(["files.tree config", "files.list config/b"]);
+  });
+
+  it("walks folder by folder on an older node, and when the tree cannot be read", async () => {
+    const walk = ["files.list config", "files.list config/a", "files.list config/b"];
+    expect(await collect(() => undefined, { capabilities: nodeCapabilities.filter((capability) => capability !== "files.tree") })).toEqual(walk);
+    expect(await collect(() => { throw new Error("The node's reply exceeded the protocol message limit"); })).toEqual(["files.tree config", ...walk]);
+  });
+});
+
+describe("RemoteNodeRuntime file bundles", () => {
+  const omitted = Symbol("omitted");
+
+  function bundlingRuntime(contents: Record<string, string | typeof omitted>, options: { capabilities?: string[]; bundleError?: Error } = {}) {
+    const node = { ...testNode(), features: [...nodeFeatures], ...(options.capabilities ? { capabilities: options.capabilities } : {}) };
+    const transfers: string[] = [];
+    const connections = {
+      connectedNode: () => node,
+      download: async (_node: ManagedNode, command: string, payload: { path: string; paths: string[] }) => {
+        transfers.push(`${command} ${payload.paths ?? payload.path}`);
+        if (command === "files.download") return { filename: payload.path, size: 1, stream: Readable.from([Buffer.from(`own:${payload.path}`)]) };
+        if (options.bundleError) throw options.bundleError;
+        const parts = payload.paths.flatMap((path) => {
+          const content = contents[path];
+          const length = Buffer.alloc(4);
+          length.writeUInt32LE(typeof content === "string" ? content.length : nodeProtocolBundleOmitted);
+          return typeof content === "string" ? [length, Buffer.from(content)] : [length];
+        });
+        return { filename: "files.bundle", stream: Readable.from([Buffer.concat(parts)]) };
+      }
+    } as unknown as PanelNodeConnections;
+    return { runtime: remoteRuntime(node, connections), transfers };
+  }
+
+  async function openAll(runtime: RemoteNodeRuntime, files: Array<{ sourcePath: string; size: number }>) {
+    const open = runtime.fileOpener(testServer(), files);
+    const read: string[] = [];
+    for (const { sourcePath } of files) read.push(await text(await open(sourcePath)));
+    return read;
+  }
+
+  const small = (...paths: string[]) => paths.map((sourcePath) => ({ sourcePath, size: 10 }));
+
+  it("fetches runs of small files together and large ones on their own", async () => {
+    const { runtime, transfers } = bundlingRuntime({ a: "one", b: "", c: "three", d: "four" });
+    const files = [...small("a", "b"), { sourcePath: "region", size: nodeProtocolBundleFileBytes + 1 }, ...small("c", "d")];
+
+    expect(await openAll(runtime, files)).toEqual(["one", "", "own:region", "three", "four"]);
+    expect(transfers).toEqual(["files.bundle a,b", "files.download region", "files.bundle c,d"]);
+  });
+
+  it("limits the files and bytes of one bundle", async () => {
+    const names = Array.from({ length: nodeProtocolBundleMaxFiles + 2 }, (_, index) => `f${index}`);
+    const many = bundlingRuntime(Object.fromEntries(names.map((name) => [name, name])));
+    expect(await openAll(many.runtime, small(...names))).toEqual(names);
+    expect(many.transfers).toHaveLength(2);
+
+    const heavy = bundlingRuntime(Object.fromEntries(names.slice(0, 40).map((name) => [name, name])));
+    await openAll(heavy.runtime, names.slice(0, 40).map((sourcePath) => ({ sourcePath, size: nodeProtocolBundleFileBytes })));
+    expect(heavy.transfers.map((transfer) => transfer.split(",").length)).toEqual([16, 16, 8]);
+  });
+
+  it("downloads files a bundle left out one by one, asking for them only once", async () => {
+    const { runtime, transfers } = bundlingRuntime({ a: "one", b: omitted, c: omitted, d: "four" });
+    expect(await openAll(runtime, small("a", "b", "c", "d"))).toEqual(["one", "own:b", "own:c", "four"]);
+    expect(transfers).toEqual(["files.bundle a,b,c,d", "files.download b", "files.download c"]);
+  });
+
+  it("falls back to single downloads on an older node and after a failed bundle", async () => {
+    const own = ["own:a", "own:b"];
+    const older = bundlingRuntime({}, { capabilities: nodeCapabilities.filter((capability) => capability !== "files.bundle") });
+    expect(await openAll(older.runtime, small("a", "b"))).toEqual(own);
+    expect(older.transfers).toEqual(["files.download a", "files.download b"]);
+    const failing = bundlingRuntime({}, { bundleError: new Error("Transfer size or SHA-256 did not match") });
+    expect(await openAll(failing.runtime, small("a", "b"))).toEqual(own);
+  });
+
+  it("asks for nothing more once the archive is closed", async () => {
+    const names = Array.from({ length: 200 }, (_, index) => `f${index}`);
+    const { runtime, transfers } = bundlingRuntime(Object.fromEntries(names.map((name) => [name, "x".repeat(1000)])));
+    const entries = names.map((name) => ({ sourcePath: name, archivePath: name, type: "file" as const, size: nodeProtocolBundleFileBytes }));
+    const { stream } = await runtime.downloadArchive(testServer(), entries, "files.zip");
+    stream.on("error", () => undefined);
+    await vi.waitFor(() => expect(transfers.length).toBeGreaterThan(0));
+    stream.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(transfers.length).toBeLessThan(200 / 16);
   });
 });
 
@@ -228,15 +382,7 @@ describe("RemoteNodeRuntime payload projection", () => {
         return { filename: "world.zip", size: 0, stream: Readable.from([]) };
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
     return { runtime, payloads };
   }
 
@@ -260,7 +406,9 @@ describe("RemoteNodeRuntime payload projection", () => {
     const server = bookkeepingServer();
     const { runtime, payloads } = payloadRecorder();
 
-    await runtime.streamConsole(server, testUpstream().upstream);
+    const follower = runtime.streamConsole(server, testUpstream().upstream);
+    await vi.waitFor(() => expect(payloads).toHaveLength(1));
+    follower.stop();
     await runtime.downloadFile(server, "world.zip");
     await runtime.uploadFile(server, "config", "ops.json", { stream: Readable.from([Buffer.from("[]")]), size: 2 });
 
@@ -269,6 +417,31 @@ describe("RemoteNodeRuntime payload projection", () => {
       expect(payload.server).not.toHaveProperty("schedules");
       expect(payload.server).not.toHaveProperty("restartRequiredModBaseline");
     }
+  });
+});
+
+describe("RemoteNodeRuntime batched observations", () => {
+  it("reads polled sections from the coordinator when the connected node supports it", async () => {
+    const node = { ...testNode(), capabilities: [...nodeCapabilities] };
+    const request = vi.fn(async () => ({ ok: true }));
+    const observations = {
+      read: vi.fn(async (_server: ManagedServer, section: string) => ({ section })),
+      readMany: vi.fn(),
+      invalidate: vi.fn()
+    };
+    const runtime = remoteRuntime(node, { connectedNode: () => node, request } as unknown as PanelNodeConnections, { observations });
+    const server = testServer();
+
+    expect(await runtime.serverStatus(server)).toEqual({ section: "status" });
+    expect(await runtime.serverStats(server)).toEqual({ section: "stats" });
+    expect(await runtime.readPlayerObservation(server)).toEqual({ section: "players" });
+    expect(await runtime.serverLogs(server)).toEqual({ section: "logs" });
+    expect(request).not.toHaveBeenCalled();
+
+    await runtime.serverLogs(server, 500);
+    await runtime.writeFile(server, "server.properties", "motd=hi");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(observations.invalidate).toHaveBeenCalledWith(server.id, ["overviewFiles", "logs"]);
   });
 });
 
@@ -284,15 +457,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
           throw Object.assign(new Error("Node disconnected"), { code: "node_offline" });
         }
       } as unknown as PanelNodeConnections;
-      const runtime = new RemoteNodeRuntime(
-        node.id,
-        async () => node,
-        connections,
-        async (value) => value as never,
-        async () => undefined,
-        async () => undefined,
-        async () => undefined
-      );
+      const runtime = remoteRuntime(node, connections);
 
       const started = runtime.lifecycle(server, "start");
       const result = expect(started).resolves.toEqual({ docker: { running: true } });
@@ -317,15 +482,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
       },
       request: async () => { throw new Error("streamed upload fell back to a control message"); }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      storedNode.id,
-      async () => storedNode,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(storedNode, connections);
     const content = Buffer.alloc(17 * 1024 * 1024);
     Buffer.from("PK\x03\x04").copy(content);
 
@@ -359,15 +516,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return { text: "", source: "logs/latest.log" };
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     await runtime.serverLogs(testServer(), 5_000);
 
@@ -386,15 +535,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return { ok: true };
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     await runtime.moveFile(testServer(), "/config/app.yml", "/archive");
 
@@ -420,15 +561,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     await expect(runtime.readPlayerObservation(testServer())).resolves.toEqual(observation);
   });
@@ -443,15 +576,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     const overview = await runtime.serverOverview(testServer());
 
@@ -475,15 +600,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     const overview = await runtime.serverOverview(testServer());
 
@@ -491,9 +608,6 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(overview.events[0].details).toContain("tick task failed");
   });
 
-  // The remote overview once carried its own log parser, so the events shown on the
-  // overview disagreed with the ones the timeline collector persisted for the same
-  // server. Both sides now share parseLogEvent; this pins them together.
   it("derives remote overview events with the same parser the timeline collector uses", async () => {
     const logLines = [
       "[12:00:00] [Server thread/INFO]: Starting minecraft server version 1.21.4",
@@ -512,15 +626,7 @@ describe("RemoteNodeRuntime command timeouts", () => {
         return {};
       }
     } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
+    const runtime = remoteRuntime(node, connections);
 
     const overview = await runtime.serverOverview(testServer());
     const collectorEvents = logLines
@@ -529,74 +635,10 @@ describe("RemoteNodeRuntime command timeouts", () => {
 
     expect(overview.events.map((event) => event.signature).sort())
       .toEqual(collectorEvents.map((event) => event.signature).sort());
-    // "Starting minecraft server" is a starting line, not a started one; only the
-    // "Done (...)" line may raise server_started.
     expect(overview.events.filter((event) => event.eventType === "server_started")).toHaveLength(1);
-    // Time-only log stamps are canonicalized to an instant before crossing the API
-    // boundary so clients in another zone do not reinterpret the wall clock.
     for (const event of overview.events) {
       expect(event.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
-  });
-
-  it("reports a structured retryable failure when console streaming finds the node offline", async () => {
-    const node = testNode();
-    const sink = testUpstream();
-    const connections = { isConnected: () => false } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
-
-    await runtime.streamConsole(testServer(), sink.upstream);
-
-    expect(sink.failures[0]).toMatchObject({
-      message: expect.stringContaining("offline"),
-      code: "NODE_OFFLINE",
-      retryable: true
-    });
-    // Nothing was attached, so the console must not be held as live. Recording it is what left a
-    // recovered node still reading as offline to every viewer that came afterwards.
-    expect(sink.ends).toHaveLength(1);
-  });
-
-  it("reports the console as ended when the node stops sending", async () => {
-    const node = testNode();
-    const sink = testUpstream();
-    let close: (error?: Error) => void = () => {};
-    const connections = {
-      isConnected: () => true,
-      stream: async (
-        _node: ManagedNode,
-        _command: string,
-        _payload: unknown,
-        _onData: (event: unknown) => void,
-        onClose?: (error?: Error) => void
-      ) => {
-        close = onClose ?? (() => {});
-        return () => {};
-      }
-    } as unknown as PanelNodeConnections;
-    const runtime = new RemoteNodeRuntime(
-      node.id,
-      async () => node,
-      connections,
-      async (server) => server as never,
-      async () => undefined,
-      async () => undefined,
-      async () => undefined
-    );
-
-    await runtime.streamConsole(testServer(), sink.upstream);
-    expect(sink.ends).toHaveLength(0);
-    close();
-
-    expect(sink.ends).toHaveLength(1);
   });
 
   it("allows slow remote server provisioning commands to outlive the default request timeout", async () => {
@@ -625,6 +667,41 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(created).not.toHaveProperty("portConflictUnresolved");
   });
 
+  it("rejects a display name another server already uses before the node creates anything", async () => {
+    const { runtime, calls } = runtimeWithRecorder(testServer(), {}, { stored: testServer() });
+
+    await expect(runtime.createServer({ displayName: " survival " })).rejects.toThrow("A managed server with this display name already exists");
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    [{ deleteFiles: true }, 'Type "Survival" to confirm deletion'],
+    [{ confirmName: "Creative", deleteFiles: true }, 'Type "Survival" to confirm deletion'],
+    [undefined, 'Type "Survival" to confirm deletion'],
+    [{ confirmName: "Survival", deleteFiles: "false" }, "deleteFiles must be a boolean"]
+  ])("does not ask the node to delete a server for the unconfirmed input %j", async (input, message) => {
+    const { runtime, calls } = runtimeWithRecorder();
+
+    await expect(runtime.deleteServer(testServer(), input)).rejects.toThrow(message);
+    expect(calls).toEqual([]);
+  });
+
+  it("lets commands that may pull an image or walk a large world outlive the default request timeout", async () => {
+    const { runtime, calls } = runtimeWithRecorder({ docker: { running: true } });
+    const imagePullMs = 600_000;
+
+    await runtime.lifecycle(testServer(), "start");
+    await runtime.lifecycle(testServer(), "restart");
+    await runtime.deleteServer(testServer(), { confirmName: "Survival", deleteFiles: true });
+    await runtime.duplicateFile(testServer(), "world.zip", "copy.zip");
+    await runtime.deleteFile(testServer(), "world", true);
+
+    const timeout = (command: string) => calls.find((call) => call.command === command)?.timeoutMs;
+    expect(timeout("server.start")).toBe(imagePullMs);
+    expect(timeout("server.restart")).toBeGreaterThan(config.minecraftStopTimeoutSeconds * 1_000 + imagePullMs);
+    expect(["server.delete", "files.copy", "files.delete"].map(timeout)).toEqual([imagePullMs, imagePullMs, imagePullMs]);
+  });
+
   it("uses longer timeouts for remote transfers and Modrinth-backed commands", async () => {
     const server = testServer();
     const { runtime, calls } = runtimeWithRecorder({ filename: "mods.zip", size: 0, stream: Readable.from([]) });
@@ -637,8 +714,8 @@ describe("RemoteNodeRuntime command timeouts", () => {
 
     expect(calls).toEqual([
       { command: "files.download", timeoutMs: 6 * 60 * 60 * 1000 },
-      { command: "files.upload", timeoutMs: 120_000 },
-      { command: "mods.upload", timeoutMs: 120_000 },
+      { command: "files.upload", timeoutMs: 6 * 60 * 60 * 1000 },
+      { command: "mods.upload", timeoutMs: 6 * 60 * 60 * 1000 },
       { command: "mods.list", timeoutMs: 30_000 },
       { command: "mods.install", timeoutMs: 300_000 }
     ]);
@@ -670,7 +747,7 @@ describe("remote update reconciliation", () => {
       return { previousFingerprint: serverConfigurationFingerprint(server), server: applied };
     });
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     await expect(runtime.updateServer(server, {})).rejects.toBe(failure);
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ id: server.id, nodeId: server.nodeId, dockerImage: "new:image", createdAt: server.createdAt }));
   });
@@ -680,7 +757,7 @@ describe("remote update reconciliation", () => {
     const applied = { ...server, dockerImage: "new:image", updatedAt: "2026-10-03T20:00:00.000Z" };
     const request = vi.fn(async () => ({ docker: { running: false }, configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: applied } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     expect(await runtime.serverStatus(server)).toEqual({ docker: { running: false } });
     expect(persist).toHaveBeenCalledOnce();
     expect(server.dockerImage).toBe("new:image");
@@ -691,7 +768,7 @@ describe("remote update reconciliation", () => {
     const newer = { ...server, updatedAt: "newer", dockerImage: "newer:image" };
     const request = vi.fn(async () => ({ docker: { running: false }, configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "stale:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {}, undefined, () => newer);
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: newer, persist });
     await runtime.serverStatus(server);
     expect(persist).not.toHaveBeenCalled();
   });
@@ -700,7 +777,7 @@ describe("remote update reconciliation", () => {
     const server = testServer();
     const request = vi.fn(async () => ({ docker: { running: false }, configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "applied:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     expect(await runtime.lifecycle(server, "stop")).toEqual({ docker: { running: false } });
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ dockerImage: "applied:image" }));
   });
@@ -710,7 +787,7 @@ describe("remote update reconciliation", () => {
     const newer = { ...server, configurationRevision: "explicit-revert" };
     const request = vi.fn(async () => ({ configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "stale:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {}, undefined, () => newer);
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: newer, persist });
     await runtime.serverStatus(server);
     expect(persist).not.toHaveBeenCalled();
   });
@@ -720,7 +797,7 @@ describe("remote update reconciliation", () => {
     const stored = { ...server, updatedAt: "bookkeeping timestamp", runtimeIntent: "running" as const };
     const request = vi.fn(async () => ({ configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, dockerImage: "applied:image" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {}, undefined, () => stored);
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: stored, persist });
     await runtime.serverStatus(server);
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({ dockerImage: "applied:image", runtimeIntent: "running" }));
   });
@@ -729,7 +806,7 @@ describe("remote update reconciliation", () => {
     const server = testServer();
     const request = vi.fn(async () => ({ configurationUpdate: { previousFingerprint: serverConfigurationFingerprint(server), server: { ...server, id: "44444444-4444-4444-8444-444444444444" } } }));
     const persist = vi.fn(async () => {});
-    const runtime = new RemoteNodeRuntime(server.nodeId, async () => testNode(), { request } as unknown as PanelNodeConnections, async value => value as never, async () => {}, persist, async () => {});
+    const runtime = remoteRuntime(testNode(), { request } as unknown as PanelNodeConnections, { stored: server, persist });
     await expect(runtime.serverStatus(server)).rejects.toThrow("for a request about server");
     expect(persist).not.toHaveBeenCalled();
   });

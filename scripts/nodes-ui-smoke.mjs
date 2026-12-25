@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { build } from "esbuild";
-import { launchBrowser, repositoryRoot, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
+import { bundleFixture, bundleStyles } from "./lib/fixture-page.mjs";
 
-// Demo intentionally disables node management. Exercise setup with the real modal
-// and synthetic callback results, never a node mutation or a real join token.
-const setup = await build({
-  stdin: { resolveDir: repositoryRoot, loader: "tsx", contents: `
+const setup = await bundleFixture({ source: `
     import React, { useState } from 'react';
     import { createRoot } from 'react-dom/client';
     import { AddNodeModal } from './web/src/pages/NodesPage';
@@ -39,15 +36,9 @@ const setup = await build({
         onCopy={value => { window.copied = value; }} formatDate={value => new Date(value).toLocaleString('en-GB')} /> : null;
     }
     createRoot(document.getElementById('root')).render(<Setup />);
-  ` },
-  bundle: true, write: false, platform: "browser", format: "iife",
-  define: { "process.env.NODE_ENV": '"production"' }
-});
-const styles = await build({ entryPoints: ["web/src/styles.css"], absWorkingDir: repositoryRoot,
-  bundle: true, write: false, loader: { ".woff2": "dataurl" }, external: ["*.woff", "*.ttf", "*.svg", "*.png"] });
-const notifications = await build({ entryPoints: ["scripts/fixtures/node-update-notifications.tsx"],
-  absWorkingDir: repositoryRoot, bundle: true, write: false, platform: "browser", format: "iife",
-  define: { "process.env.NODE_ENV": '"production"' } });
+` });
+const styles = await bundleStyles({ inlineFonts: true });
+const notifications = await bundleFixture({ entry: "scripts/fixtures/node-update-notifications.tsx" });
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-nodes-ui-" });
 const screenshots = process.env.NODES_SCREENSHOTS;
@@ -82,15 +73,7 @@ try {
     const browser = await launchBrowser(engine);
     try {
       const height = width === 320 ? 568 : width === 390 ? 844 : 900;
-      const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
-      await context.addInitScript(theme => {
-        localStorage.setItem("serversentinel-theme", theme);
-        localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "nodes", savedAt: Date.now() }));
-      }, theme);
-      await signInThroughApi(context, harness.baseUrl);
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height, theme, activePage: "nodes" });
       await page.goto(harness.baseUrl);
       await page.locator(".nodeListItem").first().waitFor();
       await page.evaluate(() => document.fonts.ready);
@@ -129,8 +112,8 @@ try {
       await page.route("http://nodes.test/", route => route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }));
       await page.goto("http://nodes.test/");
       await page.evaluate(theme => document.documentElement.className = theme === "dark" ? "themeDark" : "themeLight", theme);
-      await page.addStyleTag({ content: styles.outputFiles[0].text });
-      await page.addScriptTag({ content: setup.outputFiles[0].text });
+      await page.addStyleTag({ content: styles });
+      await page.addScriptTag({ content: setup.js });
       await page.locator(".nodeModalPanel").waitFor();
       await page.evaluate(() => document.fonts.ready);
       await capture(page, `${width}-${theme}-add`);
@@ -172,8 +155,8 @@ try {
           document.documentElement.className = theme === "dark" ? "themeDark" : "themeLight";
           window.nodeUpdateInitialMultiple = multiple;
         }, { theme, multiple });
-        await page.addStyleTag({ content: styles.outputFiles[0].text });
-        await page.addScriptTag({ content: notifications.outputFiles[0].text });
+        await page.addStyleTag({ content: styles });
+        await page.addScriptTag({ content: notifications.js });
       };
       await mountNotifications();
       const updateToast = page.locator(".nodeUpdateToast");
@@ -184,13 +167,11 @@ try {
       await nodesButton.focus();
       const descriptionId = await nodesButton.getAttribute("aria-describedby");
       assert.equal(await page.locator(`[id="${descriptionId}"]`).innerText(), "Update available for node: Alpha");
-      // The dot marks the update without pulsing; motion would be decoration.
       assert(await dot.evaluate(element => [element, "::after"].every(pseudo => {
         const style = pseudo === element ? getComputedStyle(element) : getComputedStyle(element, pseudo);
         return style.animationName === "none";
       })), "Node update dot animates");
       const assertToastFits = async () => {
-        // Sonner mounts the toast before its entrance transition has settled.
         await page.waitForFunction(() => [...document.querySelectorAll('.nodeUpdateToast button')].every(element => {
           const box = element.getBoundingClientRect();
           return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;

@@ -1,5 +1,6 @@
 import { maxServerPort, minServerPort } from "../config.js";
 
+import { conflict } from "../http/errors.js";
 import { dockerHostPortBindings, parseDockerPorts, type DockerHostPortBinding } from "../core.js";
 import { localNodeId } from "../nodes/localNodeId.js";
 import type { ManagedServer, ManagedServerPort, ServerRuntimeIssue } from "../types.js";
@@ -260,11 +261,11 @@ export function findProvisionPortConflict(nodeId: string, dockerPorts: string, i
 export function assertNodePortsAvailable(servers: ManagedServer[], nodeId: string, dockerPorts: string, options: { ignoreServerId?: string; ignoreJobId?: string } = {}) {
   const existingConflict = findExistingServerPortConflict(servers, nodeId, dockerPorts, options.ignoreServerId);
   if (existingConflict) {
-    throw new Error(portConflictMessage(existingConflict.port, existingConflict.ownerName));
+    conflict(portConflictMessage(existingConflict.port, existingConflict.ownerName), { code: "PORT_CONFLICT" });
   }
   const provisionConflict = findProvisionPortConflict(nodeId, dockerPorts, options.ignoreJobId);
   if (provisionConflict) {
-    throw new Error(portConflictMessage(provisionConflict.port, provisionConflict.ownerName));
+    conflict(portConflictMessage(provisionConflict.port, provisionConflict.ownerName), { code: "PORT_CONFLICT" });
   }
 }
 

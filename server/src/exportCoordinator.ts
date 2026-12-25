@@ -17,10 +17,6 @@ type ActiveExport = {
   cancellable: boolean;
 };
 
-/**
- * Coordinates the short-lived in-process work behind durable export operation rows.
- * Incomplete rows are failed during startup, so the in-memory locks never need reconstruction.
- */
 export class ExportCoordinator {
   private readonly activeByOperation = new Map<string, ActiveExport>();
   private readonly activeByServer = new Map<string, string>();
@@ -54,8 +50,6 @@ export class ExportCoordinator {
     try {
       return await action();
     } finally {
-      // Invalidate inventories measured before or during the mutation. Failed mutations still count
-      // because they may have changed files before reporting their failure.
       this.mutationVersions.set(serverId, this.mutationVersion(serverId) + 1);
       const remaining = (this.mutationCounts.get(serverId) ?? 1) - 1;
       if (remaining > 0) this.mutationCounts.set(serverId, remaining);

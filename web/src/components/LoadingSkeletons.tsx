@@ -2,8 +2,6 @@ import { LoadingLabel, SkeletonBlock } from "./UiPrimitives";
 import { BrandLogo } from "./BrandLogo";
 import type { ActivePage } from "../types";
 
-/* Skeletons must claim the same width contract as the page they stand in for,
-   otherwise the workspace snaps sideways when the lazy chunk resolves. */
 function pageWidthClass(page: ActivePage) {
   return page === "create" ? "layoutReadable" : "layoutWide";
 }
@@ -194,8 +192,8 @@ export function ActiveServerStripLoadingSkeleton() {
         </div>
         <div className="serverStripRight">
           <div className="runtimeControls runtimeControlsCompact">
-            <SkeletonBlock className="runtimeControlButton serverStripLoadingButton" />
-            <SkeletonBlock className="runtimeControlButton serverStripLoadingButton" />
+            <SkeletonBlock className="serverStripLoadingButton" />
+            <SkeletonBlock className="serverStripLoadingButton" />
           </div>
           <SkeletonBlock className="refreshStatusButton serverStripLoadingIconButton" />
         </div>

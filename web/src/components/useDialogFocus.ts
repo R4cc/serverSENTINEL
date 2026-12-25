@@ -60,11 +60,6 @@ export function useDialogFocus<T extends HTMLElement>({
     dialogStack.push(dialogId);
 
     const lockDocumentScroll = !(allowDocumentScrollOnPhone && window.matchMedia("(max-width: 720px)").matches);
-    // Only the root element is locked. The root's overflow propagates to the viewport, so this
-    // alone stops wheel, keyboard, and scrollbar scrolling. Locking `body` as well makes it a
-    // scrollport of its own, which leaves viewport-sticky elements -- the sidebar, the settings
-    // category rail -- stuck to the top of the document instead of the top of the screen, so they
-    // jump up by the scroll offset for as long as a dialog is open.
     if (lockDocumentScroll && bodyLockCount === 0) {
       previousDocumentOverflow = document.documentElement.style.overflow;
       document.documentElement.style.overflow = "hidden";

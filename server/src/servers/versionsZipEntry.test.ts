@@ -2,11 +2,6 @@ import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { launcherJarEntryMaxBytes, readZipEntry } from "./versions.js";
 
-/**
- * A managed workload can rewrite its own launcher JAR, and `/api/app` reads it synchronously, so a
- * highly compressible entry must not be allowed to expand without bound on the panel event loop.
- */
-
 function localFileHeader(name: string, data: Buffer, compressionMethod: number) {
   const header = Buffer.alloc(30);
   header.writeUInt32LE(0x04034b50, 0);

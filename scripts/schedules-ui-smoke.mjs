@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-schedules-ui-" });
 const screenshots = process.env.SCHEDULES_SCREENSHOTS;
@@ -29,8 +29,6 @@ async function action(page, name, command) {
   await trigger.scrollIntoViewIfNeeded();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await trigger.click();
-  // Trigger focus can scroll the workspace before the menu mounts. Allow that
-  // scroll event to arrive and verify it doesn't dismiss the newly placed menu.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert(await page.getByRole("menu", { name: `Actions for ${name}`, exact: true }).isVisible(), "Action menu closed during trigger focus scrolling");
   await page.getByRole("menuitem", { name: command, exact: true }).click();
@@ -87,16 +85,7 @@ try {
   ]) {
     const browser = await launchBrowser(engine);
     try {
-      const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      await context.addInitScript(theme => {
-        localStorage.setItem("serversentinel-theme", theme);
-        localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "schedule", savedAt: Date.now() }));
-      }, theme);
-      await signInThroughApi(context, harness.baseUrl);
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
-      // Every mutation below is handled by the app's browser-only demo schedules.
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, activePage: "schedule" });
       await page.route("**/api/servers/**/schedules**", route => {
         assert.equal(route.request().method(), "GET", "Demo made a schedule mutation request");
         return route.continue();
@@ -223,8 +212,6 @@ try {
         await page.locator(".scheduleHistoryPanel").waitFor();
         await page.keyboard.press("Escape");
         await action(page, "Hourly world save", "Edit");
-        // The editor seeds its controlled fields in an effect, just as duplication
-        // above does. Wait for that seed before typing, especially in mobile WebKit.
         await page.waitForFunction(() => document.querySelector('.scheduleModalPanel input[name="name"]')?.value === "Hourly world save");
         await modal.getByLabel("Name", { exact: true }).fill("Paused hourly save");
         await modal.getByRole("combobox", { name: "How often this schedule repeats" }).selectOption("advanced");

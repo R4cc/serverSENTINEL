@@ -11,11 +11,6 @@ export type ManagedContentTerminology = {
   iconFallback: "MOD" | "PLG";
 };
 
-/**
- * The terminology is a pure function of the runtime type over a small closed set, but it is read on
- * every render of the mods workspace, the sidebar, and the overview. Returning a fresh object each
- * time made it useless as a memo or prop identity, so each runtime type is built once and shared.
- */
 const terminologyByRuntimeType = new Map<ServerRuntimeType, ManagedContentTerminology>();
 
 export function managedContentTerminology(runtimeType: ServerRuntimeType = "fabric"): ManagedContentTerminology {

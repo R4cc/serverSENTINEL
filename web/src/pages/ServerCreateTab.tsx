@@ -11,10 +11,6 @@ const { Component: ManagedServerForm, preload: loadServerCreatePage } = lazyPage
 );
 export { loadServerCreatePage };
 
-/**
- * The create-server page: live provisioning progress, the failure report from a
- * previous attempt, and the form itself.
- */
 export function ServerCreateTab({
   provisionOperation,
   provisioningError,
@@ -38,14 +34,11 @@ export function ServerCreateTab({
   totalMemory?: number;
   provisioning: boolean;
   disabledReason: string;
-  /** Why the final Create Server action is unavailable while the steps stay explorable. */
   createDisabledReason?: string;
   onRefreshNodes: () => Promise<void> | void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const provisioningRunning = provisionOperation?.status === "queued" || provisionOperation?.status === "running";
-  // The form disables itself when servers cannot be created here; say why up front instead of
-  // only in the tooltip of a greyed-out button.
   const blockedReason = createDisabledReason || (!provisioningRunning ? disabledReason : "");
   return (
     <section className="createServerPanel">

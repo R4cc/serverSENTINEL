@@ -54,7 +54,6 @@ export function useNodeUpdateVisitNotification({
     try {
       if (nodeUpdateVisitNotificationMuted(window.localStorage)) return;
     } catch {
-      // Storage can be blocked by browser privacy settings; the notification still works.
     }
 
     const updateNodes = nodesWithAvailableUpdates(nodes, panelVersion, panelBuildId)
@@ -74,7 +73,6 @@ export function useNodeUpdateVisitNotification({
           try {
             muteNodeUpdateVisitNotification(window.localStorage);
           } catch {
-            // The toast action remains safe when persistent browser storage is unavailable.
           }
         }
       }

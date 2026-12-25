@@ -38,7 +38,6 @@ export const AppSidebar = memo(function AppSidebar({
   activePage: ActivePage;
   onNavigate: (page: ActivePage) => void;
   onPrefetch: (page: ActivePage) => void;
-  /** False for a page whose optional module this installation, or this account, cannot reach. */
   isPageAvailable: (page: ActivePage) => boolean;
   servers: ManagedServer[];
   activeServer: ManagedServer | undefined;
@@ -58,9 +57,6 @@ export const AppSidebar = memo(function AppSidebar({
   const nodeUpdatesDescriptionId = useId();
   const nodeUpdatesDescription = nodeUpdateNames.length
     ? `Update available for ${nodeUpdateNames.length === 1 ? "node" : "nodes"}: ${nodeUpdateNames.join(", ")}` : "";
-  // The switcher menu only mounts its items once it is open, but the array below — one JSX label
-  // per managed server — was being rebuilt on every render of the shell, which includes every
-  // console log flush. Held through a ref so the callback identity cannot invalidate the memo.
   const selectServerRef = useRef(onSelectServer);
   selectServerRef.current = onSelectServer;
   const serverSwitcherItems = useMemo(() => servers.map((server) => {
@@ -87,17 +83,8 @@ export const AppSidebar = memo(function AppSidebar({
     };
   }), [servers, activeServer?.id, serverCommandTone, demoMode]);
 
-  // Pointing at or tabbing to a navigation item is a reliable signal that the page is about to
-  // open, and the chunk behind it takes longer to arrive than the pause before the click. Starting
-  // it here is what turns a first visit into the same instant switch a repeat visit already is.
-  //
-  // Every navigation entry goes through this so the active page is announced (`aria-current`) and
-  // not only tinted, and so no entry can drift away from the others as items are added.
   const navItem = (page: ActivePage, disabled: boolean, disabledReason: string, label: string) => ({
     type: "button" as const,
-    // Names the destination independently of its wording, which changes with the runtime for
-    // managed content. Tests use it to assert that no module-owned entry survives its module
-    // being unavailable — the check that would otherwise be forgotten when a module is added.
     "data-nav-page": page,
     className: activePage === page ? "active" : "",
     "aria-current": activePage === page ? ("page" as const) : undefined,
@@ -109,8 +96,6 @@ export const AppSidebar = memo(function AppSidebar({
   });
 
   const displayedAccountName = demoMode ? "Demo" : accountName ?? "Account";
-  // The avatar is the account's initial: it identifies the account at a glance in the
-  // collapsed rail, where the name itself is hidden.
   const accountInitial = displayedAccountName.trim().charAt(0).toUpperCase() || "?";
 
   const shellNavItem = (page: ActivePage, label: string) => navItem(page, isProvisioning, provisioningNavigationReason, label);

@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// Only known documentation locations qualify. New/unknown paths require coverage.
+// Unknown paths count as code.
 export function isDocumentation(path) {
   return ["README.md", "CHANGELOG.md", "AGENTS.md", "server/AGENTS.md", "web/AGENTS.md"].includes(path)
     || /^docs\/.+\.md$/.test(path)
@@ -22,8 +22,7 @@ export function browserCoverage({ eventName, event, ref, cwd = process.cwd() }) 
     return { required: true, reason: "No reliable comparison base; running browser coverage." };
   }
   try {
-    // For PRs HEAD is GitHub's test merge; otherwise it is the checked-out branch tip.
-    // Disable rename detection so moving application code into docs cannot hide its removal.
+    // No renames: moving code into docs must still count as a code change.
     const paths = execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"], {
       cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
     }).split("\0").filter(Boolean);
@@ -37,7 +36,7 @@ export function browserCoverage({ eventName, event, ref, cwd = process.cwd() }) 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   let event = {};
-  try { event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")); } catch { /* Fail closed below. */ }
+  try { event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")); } catch { }
   const result = browserCoverage({ eventName: process.env.GITHUB_EVENT_NAME, event, ref: process.env.GITHUB_REF });
   console.log(result.reason);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `required=${result.required}\n`);

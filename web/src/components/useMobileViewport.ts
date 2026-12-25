@@ -1,18 +1,13 @@
 import { useEffect, useState } from "react";
 
 const phoneLayoutQuery = "(max-width: 720px)";
-export const overviewTimelineQuery = "(min-width: 981px), (orientation: landscape)";
+const overviewTimelineQuery = "(min-width: 981px), (orientation: landscape)";
 
 function viewportHeight() {
   return Math.round(window.visualViewport?.height ?? window.innerHeight);
 }
 
-/**
- * How far the visible area has been pushed down the page it sits in. Opening the keyboard shrinks
- * the visual viewport, and iOS may then slide it down the layout viewport to bring the focused
- * field into view. Anything sized to the visible area has to move with it, or it keeps the height
- * of what can be seen while staying where what could be seen used to start.
- */
+/** iOS shifts the visual viewport when the keyboard opens. */
 function viewportOffsetTop() {
   return Math.round(window.visualViewport?.offsetTop ?? 0);
 }
@@ -23,10 +18,6 @@ export function useMobileViewport() {
   useEffect(() => {
     const phoneLayoutMedia = window.matchMedia(phoneLayoutQuery);
     const visualViewport = window.visualViewport;
-    // Writing a custom property on :root invalidates style for everything that inherits it, which
-    // is the whole document. `scroll` fires every frame the visual viewport moves, and most of
-    // those frames resolve to the height and offset already written — so compare first and only
-    // pay for the invalidation when the value genuinely changed.
     let writtenHeight: number | null = null;
     let writtenOffsetTop: number | null = null;
     const synchronizeViewport = () => {
@@ -46,8 +37,6 @@ export function useMobileViewport() {
     synchronizeViewport();
     phoneLayoutMedia.addEventListener("change", synchronizeViewport);
     visualViewport?.addEventListener("resize", synchronizeViewport);
-    // The visual viewport can slide without resizing, which is how it moves once the keyboard has
-    // finished opening. Listening only for `resize` reads the offset it had on the way there.
     visualViewport?.addEventListener("scroll", synchronizeViewport);
     window.addEventListener("resize", synchronizeViewport);
 

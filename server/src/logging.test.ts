@@ -53,12 +53,6 @@ describe("request logging context", () => {
   });
 });
 
-/**
- * Pins the current contract between a plain `Error`'s wording and the HTTP response it produces.
- * The status of an untyped error is inferred from its message, so rewording one can change the
- * status a client sees; this table makes such a change show up as a test failure rather than in
- * production. See docs/architecture-debt.md for the move to typed errors.
- */
 describe("message-inferred error classification", () => {
   it.each([
     ["Display name is required", true],

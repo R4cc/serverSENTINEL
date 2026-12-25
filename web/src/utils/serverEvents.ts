@@ -43,6 +43,8 @@ export function playerEventSubject(event: {
   return "";
 }
 
+const playerNameAccentCollator = new Intl.Collator(undefined, { sensitivity: "accent" });
+
 export function samePlayerName(left: string, right: string) {
-  return Boolean(left && right && left.localeCompare(right, undefined, { sensitivity: "accent" }) === 0);
+  return Boolean(left && right && playerNameAccentCollator.compare(left, right) === 0);
 }

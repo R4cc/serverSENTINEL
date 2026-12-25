@@ -1,30 +1,20 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openAppShell, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-micro-motion-" });
 let browser;
 try {
   browser = await launchBrowser(chromium);
   for (const width of [1440, 390]) for (const theme of ["light", "dark"]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-    await context.addInitScript(theme => localStorage.setItem("serversentinel-theme", theme), theme);
-    await signInThroughApi(context, harness.baseUrl);
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
-    await page.goto(harness.baseUrl);
-    await page.locator(".appShell").waitFor();
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme });
+    await openAppShell(page, harness.baseUrl);
     const nav = page.locator('[data-nav-page="nodes"]');
     if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
 
-    // Render the shared loading/status primitives with production CSS. Keeping
-    // them mounted makes it possible to observe multiple full animation cycles.
     await page.evaluate(() => {
       const fixture = document.createElement("div");
       fixture.id = "micro-motion-fixture";
-      // Real loading labels are flex containers, which makes the spinner a
-      // transformable box rather than an inline span with ignored dimensions.
       fixture.style.cssText = "position:fixed;bottom:8px;right:8px;pointer-events:none;display:flex;align-items:center;gap:8px";
       fixture.innerHTML = '<span class="uiSpinner"></span><span class="uiSkeleton uiSkeleton--text"></span><span class="serverCommandStatusDot running"></span>';
       document.body.append(fixture);
@@ -44,8 +34,6 @@ try {
         assert(style.duration > 0.1, `${label}: ${name} duration is not collapsed`);
         const transform = () => target.evaluate((element, pseudo) => getComputedStyle(element, pseudo).transform, pseudo);
         const before = await transform();
-        // Observe a changed painted frame rather than assuming CI rendered one
-        // during a fixed sleep. A stopped animation still fails within 3 seconds.
         try {
           await page.waitForFunction(({ selector, pseudo, before }) =>
             getComputedStyle(document.querySelector(`#micro-motion-fixture ${selector}`), pseudo).transform !== before,
@@ -62,7 +50,6 @@ try {
       await nav.evaluate(element => element.blur());
       const beforeHover = await nav.boundingBox();
       await nav.hover();
-      // Hover answers with a neutral fill and a small icon nudge; no decorative sheen sweeps the row.
       assert.equal(await nav.evaluate(element => getComputedStyle(element, "::after").animationName), "none", `${label}: hover adds no sheen`);
       const afterHover = await nav.boundingBox();
       for (const dimension of ["x", "y", "width", "height"]) assert(Math.abs(afterHover[dimension] - beforeHover[dimension]) < 1, `${label}: hover preserves ${dimension}`);

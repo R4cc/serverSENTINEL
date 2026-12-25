@@ -43,6 +43,8 @@ describe("SQLite storage", () => {
     expect(existsSync(path)).toBe(true);
     expect(storage.connection.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(storage.connection.pragma("journal_mode", { simple: true })).toBe("wal");
+    expect(storage.connection.pragma("synchronous", { simple: true })).toBe(1);
+    expect(storage.connection.pragma("temp_store", { simple: true })).toBe(2);
     expect(storage.connection.pragma("busy_timeout", { simple: true })).toBe(5_000);
     expect(storage.connection.prepare("SELECT version, name FROM schema_migrations").get())
       .toEqual({ version: currentSchemaVersion, name: currentSchemaName });
@@ -50,9 +52,25 @@ describe("SQLite storage", () => {
     expect(columnNames(storage.connection, "schedules")).toContain("steps_json");
     expect(columnNames(storage.connection, "app_settings")).toEqual(["id", "modrinth_api_key", "player_heads_enabled", "player_heads_onboarding_completed", "maxmind_account_id", "maxmind_license_key"]);
     expect(columnNames(storage.connection, "player_head_cache")).toEqual(["cache_key", "player_name", "png_bytes", "etag", "fetched_at", "refresh_after", "last_accessed_at"]);
-    // Player Insights stores where a player connected from and never what they connected from.
     expect(columnNames(storage.connection, "player_geo_locations")).toEqual(["server_id", "player_key", "player_name", "location_json", "first_seen_at", "last_seen_at", "observations", "last_ping_average_ms", "last_ping_samples", "last_ping_at"]);
     expect(columnNames(storage.connection, "player_geo_locations").join(" ")).not.toMatch(/address|ip_/);
+  });
+
+  it("closes the connection even while another process holds the write lock", async () => {
+    const path = await temporaryDatabasePath();
+    const storage = openStorageDatabase(path);
+    storage.connection.pragma("busy_timeout = 50");
+    const insert = storage.connection.prepare("INSERT INTO storage_metadata (key, value) VALUES (?, 'x')");
+    storage.transaction(() => { for (let index = 0; index < 2_000; index += 1) insert.run(`key-${index}`); });
+    for (let index = 0; index < 3; index += 1) storage.connection.prepare("SELECT * FROM storage_metadata WHERE key > 'key-5' ORDER BY key").all();
+    const other = new Database(path);
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      expect(() => storage.close()).not.toThrow();
+      expect(storage.connection.open).toBe(false);
+    } finally {
+      other.close();
+    }
   });
 
   it("opens the current schema idempotently", async () => {
@@ -65,13 +83,29 @@ describe("SQLite storage", () => {
       .toEqual([{ version: currentSchemaVersion, name: currentSchemaName }]);
   });
 
-  /**
-   * Undoes what schema 23 changed: the geography table goes back to one row per player, which is
-   * what release 22 wrote before latency history had to be reconstructed from past locations.
-   */
+  const schema26PerformanceIndexes = `
+    DROP INDEX IF EXISTS sessions_created_at_idx;
+    DROP INDEX IF EXISTS scheduled_runs_server_ran_at_idx;
+    DROP INDEX IF EXISTS timeline_events_prune_idx;
+    DROP INDEX IF EXISTS operations_server_status_idx;
+    DROP INDEX IF EXISTS operations_finished_at_idx;
+    DROP INDEX IF EXISTS player_head_cache_last_accessed_idx;
+    DROP INDEX IF EXISTS player_geo_locations_prune_idx;
+  `;
+
+  function revertToSchema25(path: string) {
+    const old = new Database(path);
+    old.exec(`
+      ${schema26PerformanceIndexes}
+      UPDATE schema_migrations SET version = 25;
+    `);
+    old.close();
+  }
+
   function revertToSchema22(path: string) {
     const old = new Database(path);
     old.exec(`
+      ${schema26PerformanceIndexes}
       DROP TABLE mod_history;
       CREATE TABLE player_geo_locations_22 (
         server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -94,10 +128,10 @@ describe("SQLite storage", () => {
     old.close();
   }
 
-  /** Removes the rolling RTT summary so the file matches the schema written by release 23. */
   function revertToSchema23(path: string) {
     const old = new Database(path);
     old.exec(`
+      ${schema26PerformanceIndexes}
       DROP TABLE mod_history;
       ALTER TABLE player_geo_locations DROP COLUMN last_ping_average_ms;
       ALTER TABLE player_geo_locations DROP COLUMN last_ping_samples;
@@ -107,7 +141,6 @@ describe("SQLite storage", () => {
     old.close();
   }
 
-  /** Undoes everything schema 22 added, so the file on disk is what release 21 actually wrote. */
   function revertToSchema21(path: string) {
     revertToSchema22(path);
     const old = new Database(path);
@@ -130,12 +163,36 @@ describe("SQLite storage", () => {
     database.close();
   }
 
+  it("migrates schema 25 to add hot-path pruning and lookup indexes without changing data", async () => {
+    const path = await temporaryDatabasePath();
+    openStorageDatabase(path).close();
+    seedServer(path);
+    revertToSchema25(path);
+
+    const migrated = openStorageDatabase(path);
+    openDatabases.push(migrated);
+    expect(migrated.connection.prepare("SELECT version FROM schema_migrations").get())
+      .toEqual({ version: currentSchemaVersion });
+    expect(migrated.connection.prepare("SELECT id FROM servers").all()).toEqual([{ id: "server-1" }]);
+
+    const planFor = (sql: string) => (
+      migrated.connection.prepare<[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join(" | ")
+    );
+    expect(planFor("DELETE FROM sessions WHERE created_at < '2026-01-01'")).toContain("sessions_created_at_idx");
+    expect(planFor("DELETE FROM timeline_events WHERE occurred_at < 1000")).toContain("timeline_events_prune_idx");
+    expect(planFor("DELETE FROM player_geo_locations WHERE last_seen_at < 1000")).toContain("player_geo_locations_prune_idx");
+    expect(planFor("SELECT cache_key FROM player_head_cache ORDER BY last_accessed_at ASC, cache_key ASC LIMIT 10")).toContain("player_head_cache_last_accessed_idx");
+    expect(planFor("SELECT * FROM operations WHERE server_id = 'server-1' AND status = 'running' ORDER BY created_at DESC LIMIT 10")).toContain("operations_server_status_idx");
+    expect(planFor("SELECT * FROM operations WHERE finished_at IS NOT NULL AND finished_at < '2026-01-01' ORDER BY finished_at ASC")).toContain("operations_finished_at_idx");
+    expect(planFor("SELECT * FROM scheduled_runs WHERE server_id = 'server-1' AND ran_at >= '2026-01-01' AND ran_at <= '2026-01-02' ORDER BY ran_at, id")).toContain("scheduled_runs_server_ran_at_idx");
+  });
+
   it("migrates schema 24 to persistent mod history without changing servers", async () => {
     const path = await temporaryDatabasePath();
     openStorageDatabase(path).close();
     seedServer(path);
     const previous = new Database(path);
-    previous.exec("DROP TABLE mod_history; UPDATE schema_migrations SET version = 24");
+    previous.exec(`${schema26PerformanceIndexes} DROP TABLE mod_history; UPDATE schema_migrations SET version = 24`);
     previous.close();
     const migrated = openStorageDatabase(path);
     openDatabases.push(migrated);
@@ -234,11 +291,9 @@ describe("SQLite storage", () => {
     openDatabases.push(migrated);
     expect(migrated.connection.prepare("SELECT version FROM schema_migrations").get())
       .toEqual({ version: currentSchemaVersion });
-    // The row survives exactly as recorded: the one run it describes, and nothing invented before it.
     expect(migrated.connection.prepare("SELECT player_name, first_seen_at, last_seen_at, observations FROM player_geo_locations").all())
       .toEqual([{ player_name: "SullyTheSnak", first_seen_at: 1000, last_seen_at: 9000, observations: 4 }]);
 
-    // The new key admits a second run for the same player, which the old one silently replaced.
     migrated.connection.prepare(`
       INSERT INTO player_geo_locations (server_id, player_key, player_name, location_json, first_seen_at, last_seen_at, observations)
       VALUES ('server-1', 'sullythesnak', 'SullyTheSnak', '{"label":"Sydney","precision":"city"}', 12000, 12000, 1)
@@ -272,8 +327,6 @@ describe("SQLite storage", () => {
     `);
     old.close();
 
-    // A data root that skipped a release has to pass through every migration between it and the
-    // current baseline, so this one arrives with both the port fix and the Player Insights tables.
     const migrated = openStorageDatabase(path);
     openDatabases.push(migrated);
     expect(columnNames(migrated.connection, "servers")).toContain("port_conflict_unresolved");

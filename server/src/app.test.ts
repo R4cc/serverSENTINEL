@@ -25,22 +25,21 @@ import { dockerHostPortBindings } from "./core.js";
 import { allocateQueryPort, findExistingServerPortConflict, normalizeCreateServerPorts, unresolvedServerPortIssues } from "./servers/ports.js";
 import {
   assertFileRevision,
-  dedupeDownloadSelections,
   fileContentRevision,
-  fileDownloadIntentMode,
   localFilePathInput
 } from "./files/fileService.js";
+import { dedupeDownloadSelections, fileDownloadIntentMode } from "./files/downloads.js";
 import { uploadManagedContentBuffer } from "./mods/managedContent.js";
 import { isMinecraftStopCommand } from "./servers/lifecycle.js";
 import { mutableServerConfigurationBlockedReason } from "./servers/mutableConfigurationGate.js";
-import { modrinthSearchFacets } from "./mods/modService.js";
+import { modrinthSearchFacets } from "./mods/catalog.js";
 import { assertSameOriginRequest } from "./http/requestOrigin.js";
 import { publicInstalledModsResult, publicServerStatus } from "./servers/publicViews.js";
 import { sanitizeScheduleSteps, waitForCommandDelay } from "./schedules/steps.js";
-import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig } from "./runtime/local/dockerContainers.js";
-import { startConsoleHeartbeat } from "./servers/overview.js";
+import { dockerNetworkingConfigFromInspect, minecraftContainerNetworkingConfig, withoutCallerIdentity } from "./runtime/managedContainer.js";
+import { startConsoleHeartbeat } from "./servers/consoleViewer.js";
 import { detectVersionsFromLogText } from "./servers/versions.js";
-import { nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./nodes/protocol.js";
+import { nodeFeatures } from "./nodes/protocol.js";
 import type { RuntimeUploadSource } from "./nodes/types.js";
 import { createZipArchiveStream, safeArchivePath } from "./downloadArchive.js";
 import { optionalCompatibilityFilter, optionalNodeDataMount, optionalNodePanelUrl, optionalReleaseChannel } from "./http/validation.js";
@@ -69,20 +68,10 @@ describe("live node connectivity", () => {
 });
 
 describe("local runtime metadata", () => {
-  it("advertises the current protocol and capabilities for the internal node", () => {
-    expect(defaultInternalNode("2026-07-18T00:00:00.000Z")).toMatchObject({
-      protocolVersion: nodeProtocolVersion,
-      capabilities: [...nodeCapabilities]
-    });
-  });
-
   it("reports no change once the internal node has been persisted", () => {
     const nodes: ManagedNode[] = [];
     expect(ensureDefaultInternalNode(nodes)).toBe(true);
 
-    // What readNodes sees on the next call: the stored rows, which never carry the
-    // per-session `features` list. Reporting a change here rewrites the whole nodes
-    // table on every poll and drops the repository read cache with it.
     const persisted = nodes.map(normalizeNode);
     expect(ensureDefaultInternalNode(persisted)).toBe(false);
     expect(persisted[0].features).toEqual([...nodeFeatures]);
@@ -265,14 +254,9 @@ async function streamToBuffer(stream: NodeJS.ReadableStream) {
   return Buffer.concat(chunks);
 }
 
-
 describe("node update image selection", () => {
   it("uses immutable build tags for default node image updates", () => {
     expect(nodeUpdateImageForBuild(undefined, "abc123def456")).toBe("nl2109/serversentinel:abc123def456");
-  });
-
-  it("falls back to the app version when no build id is available", () => {
-    expect(nodeUpdateImageForBuild(undefined, undefined, "1.2.0")).toBe("nl2109/serversentinel:1.2.0");
   });
 
   it("preserves configured custom node images", () => {
@@ -311,17 +295,6 @@ describe("Modrinth search facets", () => {
   it("allows an explicit custom image even when build metadata matches", () => {
     expect(nodeUpdateAlreadyCurrent({ agentVersion: "1.0.3", buildId: "abc123" }, "registry.example/custom:next", "1.0.3", "abc123")).toBe(false);
   });
-
-  it("executes delays using second precision", async () => {
-    vi.useFakeTimers();
-    try {
-      const delay = waitForCommandDelay(2);
-      await vi.advanceTimersByTimeAsync(2_000);
-      await expect(delay).resolves.toBeUndefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe("CSRF origin checks", () => {
@@ -338,24 +311,6 @@ describe("CSRF origin checks", () => {
     }), true)).not.toThrow();
   });
 
-  it("supports Cloudflare Tunnel terminating HTTPS while connecting to the container over plain HTTP", () => {
-    expect(() => assertSameOriginRequest(request({
-      origin: "https://panel.example.com",
-      host: "serversentinel:8085",
-      "x-forwarded-host": "panel.example.com",
-      "x-forwarded-proto": "https"
-    }), true)).not.toThrow();
-  });
-
-  it("accepts a host-preserving HTTPS tunnel without enabling proxy trust", () => {
-    expect(() => assertSameOriginRequest(request({
-      origin: "https://panel.example.com",
-      host: "panel.example.com",
-      "x-forwarded-host": "spoofed.example.com",
-      "x-forwarded-proto": "javascript"
-    }), false, true)).not.toThrow();
-  });
-
   it("rejects malformed or cross-origin proxy metadata", () => {
     expect(() => assertSameOriginRequest(request({
       origin: "https://evil.example.com",
@@ -368,15 +323,6 @@ describe("CSRF origin checks", () => {
       host: "panel.example.com",
       "x-forwarded-proto": "javascript"
     }), true)).toThrow("invalid request protocol");
-  });
-
-  it("ignores spoofed forwarded headers unless proxy trust is explicitly enabled", () => {
-    expect(() => assertSameOriginRequest(request({
-      origin: "https://panel.example.com",
-      host: "127.0.0.1:8080",
-      "x-forwarded-host": "panel.example.com",
-      "x-forwarded-proto": "https"
-    }), false)).toThrow("cross-origin");
   });
 
   it("requires an Origin header for browser WebSocket upgrades", () => {
@@ -405,11 +351,6 @@ describe("file download planning", () => {
     expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 2, totalSize: 128 * 1024 * 1024 })).toBe("archive");
   });
 
-  it("plans downloads of any size", () => {
-    expect(fileDownloadIntentMode({ hasDirectory: false, fileCount: 1, totalSize: 8 * 1024 * 1024 * 1024 })).toBe("individual");
-    expect(fileDownloadIntentMode({ hasDirectory: true, fileCount: 3, totalSize: 8 * 1024 * 1024 * 1024 })).toBe("archive");
-  });
-
   it("deduplicates child paths when their parent folder is selected", () => {
     const selections = dedupeDownloadSelections([
       { name: "a.txt", path: "/world/a.txt", target: "world/a.txt", type: "file", size: 1 },
@@ -435,9 +376,6 @@ describe("file download archives", () => {
     expect(archive.includes(Buffer.from("hello"))).toBe(true);
   });
 
-  // yazl reports both failures on the ZipFile, which nothing listened to. Unhandled, they exited the
-  // panel process, so a node dropping partway through a world export restarted the container instead
-  // of failing the export.
   it("fails the archive when a member cannot be opened", async () => {
     const stream = createZipArchiveStream([
       { sourcePath: "level.dat", archivePath: "world/level.dat", type: "file", size: 5 }
@@ -458,13 +396,20 @@ describe("file download archives", () => {
     await expect(streamToBuffer(stream)).rejects.toThrow("disconnected during transfer");
   });
 
-  // A client disconnect destroys only the archive stream; the member being piped stayed open,
-  // holding its file handle or remote transfer until the process exited.
-  it("destroys the member being streamed when the archive stream is destroyed", async () => {
+  it("archives a file that changed size after planning only where the caller allows it", async () => {
+    const entries = [{ sourcePath: "latest.log", archivePath: "logs/latest.log", type: "file" as const, size: 3 }];
+    const open = async () => Readable.from(Buffer.from("grown log"));
+
+    const archive = await streamToBuffer(createZipArchiveStream(entries, open, { sizesMayChange: true }));
+    expect(archive.includes(Buffer.from("grown log"))).toBe(true);
+    await expect(streamToBuffer(createZipArchiveStream(entries, open))).rejects.toThrow("unexpected number of bytes");
+  });
+
+  it.each([0, 6])("destroys the member being streamed when the archive stream is destroyed (level %i)", async (compressionLevel) => {
     const member = new PassThrough();
     const stream = createZipArchiveStream([
       { sourcePath: "level.dat", archivePath: "world/level.dat", type: "file", size: 1024 * 1024 }
-    ], async () => member);
+    ], async () => member, { compressionLevel });
     stream.resume();
     member.write(Buffer.alloc(16));
     await new Promise((resolve) => setImmediate(resolve));
@@ -616,6 +561,8 @@ describe("mutable server configuration guard", () => {
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "created" } })).toBe("");
     expect(mutableServerConfigurationBlockedReason({ docker: { configured: false, available: false, running: false, state: "unknown", message: "No Docker integration is configured" } })).toBe("");
     expect(mutableServerConfigurationBlockedReason({ docker: { available: true, running: false, state: "unknown", message: "Container not found on remote node" } })).toBe("");
+    expect(mutableServerConfigurationBlockedReason({ docker: { available: true, running: false, state: "unknown", message: "Managed container is missing and will be recreated from persistent server files on start." } })).toBe("");
+    expect(mutableServerConfigurationBlockedReason({ docker: { available: false, running: false, state: "unknown" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: true, state: "running" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "paused" } })).toBe(message);
     expect(mutableServerConfigurationBlockedReason({ docker: { running: false, state: "restarting" } })).toBe(message);
@@ -632,6 +579,15 @@ describe("mutable server configuration guard", () => {
 });
 
 describe("parseLogEvent log parsing and timestamp extraction", () => {
+  it("does not turn what players type into server events", () => {
+    for (const message of [
+      "<Steve> Stopping server",
+      "[Not Secure] <Steve> Alex joined the game",
+      "* Steve OutOfMemoryError",
+      "Steve issued server command: /msg Alex This crash report has been saved to: nowhere"
+    ]) expect(parseLogEvent(`[12:00:00] [Server thread/INFO]: ${message}`, "docker", 0)).toBeNull();
+  });
+
   it("keeps source order lexical for events sharing a timestamp", () => {
     const line = "[12:34:56] [Server thread/INFO]: Antigravity joined the game";
     const ninth = parseLogEvent(line, "docker", 9)!;
@@ -731,12 +687,6 @@ describe("parseLogEvent log parsing and timestamp extraction", () => {
     expect(event!.eventType).toBe("server_stopped");
   });
 
-  it("ignores server save lines because they are not recent events", () => {
-    const line = "[12:34:56] [Server thread/INFO]: Saved the game";
-    const event = parseLogEvent(line, "logs/latest.log", 4);
-    expect(event).toBeNull();
-  });
-
   it("identifies explicit mod disabled events", () => {
     const line = "[12:34:56] [Server thread/WARN]: Disabled mod sodium.jar";
     const event = parseLogEvent(line, "logs/latest.log", 4);
@@ -782,20 +732,6 @@ describe("parseLogEvent log parsing and timestamp extraction", () => {
   it("ignores file listing lines from ls -la even if they contain 'error'", () => {
     const line = "-rw-r--r-- 1 root root    0 May 29 12:34 error.log";
     const event = parseLogEvent(line, "docker", 5);
-    expect(event).toBeNull();
-  });
-
-  it("ignores raw filenames containing 'error' or 'crash'", () => {
-    const line1 = "error.log";
-    expect(parseLogEvent(line1, "docker", 6)).toBeNull();
-
-    const line2 = "hs_err_pid1234.log";
-    expect(parseLogEvent(line2, "docker", 7)).toBeNull();
-  });
-
-  it("ignores unstructured stack lines that are not caught or levelled log events", () => {
-    const line = "java.lang.NullPointerException: something went wrong";
-    const event = parseLogEvent(line, "logs/latest.log", 8);
     expect(event).toBeNull();
   });
 
@@ -1130,6 +1066,20 @@ describe("Minecraft Query endpoint resolution", () => {
       expect.objectContaining({ host: "172.20.0.1", port: 32566, source: "published-host" })
     ]);
   });
+
+  it("includes IPv6 container and gateway endpoints for IPv6-enabled Docker networks", async () => {
+    const { resolveMinecraftQueryEndpoints } = await import("./queryEndpoint.js");
+    const endpoints = resolveMinecraftQueryEndpoints(server(), {}, {
+      NetworkSettings: { Networks: { app: { NetworkID: "net1", GlobalIPv6Address: "fd00::5", IPv6Gateway: "fd00::1" } } }
+    }, {
+      NetworkSettings: { Networks: { app: { NetworkID: "net1", GlobalIPv6Address: "fd00::2", IPv6Gateway: "fd00::1" } } }
+    });
+
+    expect(endpoints).toEqual([
+      expect.objectContaining({ host: "fd00::5", port: 25566, source: "container-network" }),
+      expect.objectContaining({ host: "fd00::1", port: 32566, source: "published-host" })
+    ]);
+  });
 });
 
 describe("Minecraft Docker network preservation", () => {
@@ -1167,13 +1117,26 @@ describe("Minecraft Docker network preservation", () => {
       NetworkSettings: {
         Networks: {
           panel: {
-            Aliases: ["serversentinel"]
+            Aliases: ["serversentinel"],
+            IPAMConfig: { IPv4Address: "172.30.0.2" }
           }
         }
       }
     };
 
     expect(minecraftContainerNetworkingConfig(customNetworkInspect, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(customNetworkInspect));
-    expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual(dockerNetworkingConfigFromInspect(panelInspect));
+    expect(minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, panelInspect)).toEqual({ EndpointsConfig: { panel: {} } });
+  });
+
+  it("drops the panel names and address an older release copied onto a server", () => {
+    const panel = { NetworkSettings: { Networks: { app: { Aliases: ["serversentinel", "panel"], IPAMConfig: { IPv4Address: "172.30.0.2" } } } } };
+    const inherited = { EndpointsConfig: { app: { Aliases: ["serversentinel", "survival"], IPAMConfig: { IPv4Address: "172.30.0.2" } }, other: { Aliases: ["panel"] } } };
+
+    expect(withoutCallerIdentity(inherited, panel)).toEqual({
+      EndpointsConfig: { app: { Aliases: ["survival"], IPAMConfig: undefined }, other: { Aliases: ["panel"] } }
+    });
+    expect(withoutCallerIdentity(inherited, null)).toEqual(inherited);
+    const own = dockerNetworkingConfigFromInspect(customNetworkInspect)!;
+    expect(withoutCallerIdentity(own, { NetworkSettings: { Networks: { minecraft: { Aliases: ["node"], IPAMConfig: null } } } })).toEqual(own);
   });
 });

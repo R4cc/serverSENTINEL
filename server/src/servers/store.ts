@@ -7,7 +7,7 @@ import { badRequest, optionalStrictBoolean, requireStrictBoolean, validateDocker
 import { throwHttp } from "../http/errors.js";
 import { nextCronRun } from "@serversentinel/contracts";
 import { parseDockerPorts } from "../core.js";
-import { sanitizeScheduleSteps } from "../schedules/steps.js";
+import { isScheduleProcedure, sanitizeScheduleSteps } from "../schedules/steps.js";
 import { activeScheduledRunsFor } from "../schedules/activeRuns.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { normalizeManagedPorts } from "./ports.js";
@@ -64,7 +64,7 @@ function normalizeScheduledRunStep(value: unknown, fallbackIndex: number): Sched
   const status = requiredString(step.status, `run.details.steps[${fallbackIndex}].status`);
   if (status !== "success" && status !== "failed") badRequest("Scheduled run step status must be success or failed");
   const procedure = optionalString(step.procedure, `run.details.steps[${fallbackIndex}].procedure`);
-  if (procedure !== undefined && procedure !== "restart") badRequest("Scheduled run action must use the restart procedure");
+  if (procedure !== undefined && !isScheduleProcedure(procedure)) badRequest("Scheduled run action must use a known procedure");
   const logCaptureStatus = optionalString(step.logCaptureStatus, `run.details.steps[${fallbackIndex}].logCaptureStatus`);
   if (logCaptureStatus !== undefined && !["captured", "empty", "unavailable"].includes(logCaptureStatus)) {
     badRequest("Scheduled run log capture status is invalid");
@@ -105,16 +105,6 @@ function normalizeScheduledActiveRun(value: unknown): ScheduledActiveRun {
   };
 }
 
-/**
- * A run as it appears in a list: everything except the captured console output.
- *
- * Each command step may hold up to 24 KiB of log text and a schedule retains 25 runs, so a
- * server with a few multi-step schedules carried well over a megabyte of logs in every
- * `/api/app` reply -- a payload the Schedules page polls, and which the panel refetches after
- * most mutations. The logs are only ever rendered inside the run details dialog, one run at a
- * time, so that dialog fetches them from the per-run endpoint instead. `logCaptureStatus`
- * stays, because the list needs it to tell "nothing was captured" from "logs are available".
- */
 export function scheduledRunSummary(run: ScheduledRun): ScheduledRun {
   if (!run.details?.steps?.length) return run;
   return {
@@ -259,9 +249,6 @@ export async function getServer(serverId?: string, options: { scheduleSummaries?
     ? options.scheduleSummaries ? services.serversRepository.findWithScheduleSummaries(serverId) : services.serversRepository.find(serverId)
     : (options.scheduleSummaries ? await listScheduleServers() : await listManagedServers())[0];
   if (!server) {
-    // A plain Error here fell through the expected-user-error allowlist and became a 500
-    // INTERNAL_ERROR, which is also what a client polling a server another tab just deleted saw.
-    // Carrying the status makes the NOT_FOUND mapping in http/errors.ts reachable.
     throwHttp(404, "No managed server instance is registered", { code: "NOT_FOUND" });
   }
   return server;

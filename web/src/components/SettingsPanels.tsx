@@ -7,31 +7,28 @@ export function IntegrationControlField({ label, children, ariaHidden = false }:
   );
 }
 
-/**
- * The MaxMind account that lets the panel download the GeoLite2 City database.
- *
- * Shaped like the Modrinth key form because it is the same kind of setting, with one difference
- * worth spelling out on screen: this credential is used to fetch a database, never to look anything
- * up. Every player lookup runs against the local file, so no player address is sent to MaxMind
- * or to any other geolocation service.
- */
 export function MaxmindCredentialsForm({
   onSubmit,
   configured,
   disabled = false,
   loading = false
 }: {
-  /** Resolves true once saved; the replacement editor stays open on failure so the fields can be corrected. */
   onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   configured: boolean;
   disabled?: boolean;
   loading?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const fieldId = useId();
 
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
-    if (await onSubmit(event)) setEditing(false);
+    setSaving(true);
+    try {
+      if (await onSubmit(event)) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (loading) {
@@ -96,7 +93,7 @@ export function MaxmindCredentialsForm({
         </FormField>
         <div className="keyFormActions">
           {configured && <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>}
-          <Button type="submit">{configured ? "Save replacement" : "Save credentials"}</Button>
+          <Button type="submit" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save credentials"}</Button>
         </div>
       </fieldset>
     </form>
@@ -109,17 +106,22 @@ export function ModrinthKeyForm({
   disabled = false,
   loading = false
 }: {
-  /** Resolves true once saved; the replacement editor stays open on failure so the fields can be corrected. */
   onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   configured: boolean;
   disabled?: boolean;
   loading?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const fieldId = useId();
 
   async function submitKey(event: FormEvent<HTMLFormElement>) {
-    if (await onSubmit(event)) setEditing(false);
+    setSaving(true);
+    try {
+      if (await onSubmit(event)) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (loading) {
@@ -167,14 +169,12 @@ export function ModrinthKeyForm({
             spellCheck={false}
             placeholder="Paste API key"
             required
-            // Only ever true after "Replace key" mounted this form, so the page
-            // itself never opens with the caret in a credential field.
             autoFocus={editing}
           />
         </FormField>
         <div className="keyFormActions">
           {configured && <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>}
-          <Button type="submit">{configured ? "Save replacement" : "Save key"}</Button>
+          <Button type="submit" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save key"}</Button>
         </div>
       </fieldset>
     </form>

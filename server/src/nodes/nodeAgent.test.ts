@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import http from "node:http";
 import type WebSocket from "ws";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import type { ManagedServer, ServerRuntimeProfile } from "../types.js";
 import { managedContainerLabels } from "../runtime/containerLabels.js";
 import { config } from "../config.js";
+import { nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted } from "./protocol.js";
 import { readZipEntryBuffer } from "../zipArchive.js";
 
-type NodeAgentTestHooks = typeof import("./nodeAgent.js").__nodeAgentTestHooks;
-
 let tempRoot: string;
-let hooks: NodeAgentTestHooks;
+let hooks: Awaited<ReturnType<typeof loadHooks>>;
 let mockDockerAvailable = false;
 let mockDockerRequest: ReturnType<typeof vi.fn>;
 let mockDockerBufferRequest: ReturnType<typeof vi.fn>;
@@ -44,6 +44,73 @@ describe("node reconnect backoff", () => {
     expect(hooks.nodeReconnectDelayMs(4, () => 1)).toBe(16_000);
     expect(hooks.nodeReconnectDelayMs(20, () => 1)).toBe(30_000);
     expect(hooks.nodeReconnectDelayMs(20, () => 0)).toBe(15_000);
+  });
+});
+
+describe("node folder trees", () => {
+  type Tree = { listings: Array<{ path: string; entries: Array<{ name: string; type: string }> }> };
+
+  it("lists a folder and everything below it without following links", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(join(root, "world", "region"), { recursive: true });
+    await writeFile(join(root, "world", "region", "r.0.0.mca"), "chunk");
+    await writeFile(join(tempRoot, "secret.txt"), "secret");
+    await symlink(tempRoot, join(root, "world", "outside"));
+
+    const tree = await hooks.handleCommand("files.tree", { server, path: "world" }) as Tree;
+
+    expect(tree.listings.map((listing) => [listing.path, listing.entries.map((entry) => `${entry.type}:${entry.name}`)])).toEqual([
+      ["/world", ["directory:region", "file:outside"]],
+      ["/world/region", ["file:r.0.0.mca"]]
+    ]);
+    expect(tree.listings[0]).toEqual(await hooks.handleCommand("files.list", { server, path: "world" }));
+    await expect(hooks.handleCommand("files.tree", { server, path: "world/outside" })).rejects.toThrow("through a symlink");
+    await expect(hooks.handleCommand("files.tree", { server, path: "../other" })).rejects.toThrow("Invalid relative path");
+    await expect(hooks.handleCommand("files.tree", { server, path: "world_nether" })).rejects.toThrow("Path does not exist");
+  });
+});
+
+describe("node file bundles", () => {
+  async function bundle(server: ManagedServer, paths: unknown, maxBytes = 1024 * 1024) {
+    const { stream } = await hooks.prepareBinaryDownload({
+      type: "transferStart", id: "00000000-0000-4000-8000-000000000003", direction: "download", command: "files.bundle", payload: { server, paths }, maxBytes
+    });
+    const body = await buffer(stream);
+    const files: Array<string | undefined> = [];
+    for (let offset = 0; offset < body.byteLength;) {
+      const length = body.readUInt32LE(offset);
+      offset += 4;
+      files.push(length === nodeProtocolBundleOmitted ? undefined : body.toString("utf8", offset, offset += length));
+    }
+    return files;
+  }
+
+  it("returns files in order and leaves out what it must not or cannot read", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(join(root, "folder"), { recursive: true });
+    await writeFile(join(root, "a.txt"), "first");
+    await writeFile(join(root, "empty.txt"), "");
+    await writeFile(join(root, "large.bin"), Buffer.alloc(nodeProtocolBundleFileBytes + 1));
+    await writeFile(join(tempRoot, "secret.txt"), "secret");
+    await symlink(join(tempRoot, "secret.txt"), join(root, "outside.txt"));
+    await symlink(join(root, "a.txt"), join(root, "inside.txt"));
+    await symlink(tempRoot, join(root, "outside"));
+
+    expect(await bundle(server, ["a.txt", "missing.txt", "outside.txt", "inside.txt", "outside/secret.txt", "../../secret.txt", "folder", "large.bin", 7, "empty.txt", "a.txt"]))
+      .toEqual(["first", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "", "first"]);
+  });
+
+  it("stays within the size and file limits of the request", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "a.txt"), "first");
+
+    expect(await bundle(server, ["a.txt", "a.txt"], 4 + 4 + 5)).toEqual(["first", undefined]);
+    await expect(bundle(server, Array.from({ length: nodeProtocolBundleMaxFiles + 1 }, () => "a.txt"))).rejects.toThrow("Bundle paths are invalid");
+    await expect(bundle(server, "a.txt")).rejects.toThrow("Bundle paths are invalid");
   });
 });
 
@@ -266,7 +333,17 @@ async function loadHooks() {
     isMissingDockerNetworkError: (error: unknown) => /\bnetwork\s+[a-f0-9]{12,64}\s+not found\b/i.test(error instanceof Error ? error.message : typeof error === "string" ? error : ""),
     sendDockerContainerStdinLine: mockSendDockerContainerStdinLine
   }));
-  return (await import("./nodeAgent.js")).__nodeAgentTestHooks;
+  return {
+    ...await import("./nodeAgent.js"),
+    ...await import("./agent/commands.js"),
+    ...await import("./agent/consoleStream.js"),
+    ...await import("./agent/containers.js"),
+    ...await import("./agent/selfUpdate.js"),
+    ...await import("./agent/servers.js"),
+    ...await import("./agent/storage.js"),
+    ...await import("./agent/transfers.js"),
+    ...await import("../runtime/minecraftRuntime.js")
+  };
 }
 
 beforeEach(async () => {
@@ -280,7 +357,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  hooks.closeStorage();
+  hooks.closeNodeStorage();
   vi.restoreAllMocks();
   delete process.env.SERVERSENTINEL_DATA_DIR;
   delete process.env.HOSTNAME;
@@ -324,47 +401,6 @@ describe("remote node create and Docker command safety", () => {
     expect(command).toContain("-Dexample=hello world");
     expect(command).toContain("-Xmx4G");
   });
-
-  it("passes the configured time zone to managed Minecraft containers", () => {
-    expect(hooks.minecraftContainerEnvironment()).toContain(`TZ=${process.env.TZ}`);
-  });
-
-  it("preserves custom Minecraft container networks without Docker-assigned endpoint fields", () => {
-    const inspect = {
-      NetworkSettings: {
-        Networks: {
-          minecraft: {
-            IPAMConfig: { IPv4Address: "172.30.0.8" },
-            Aliases: ["survival"],
-            DriverOpts: { "com.example.option": "enabled" },
-            EndpointID: "endpoint-id",
-            NetworkID: "network-id",
-            IPAddress: "172.30.0.12",
-            Gateway: "172.30.0.1",
-            MacAddress: "02:42:ac:1e:00:0c"
-          }
-        }
-      }
-    };
-
-    expect(hooks.minecraftContainerNetworkingConfig(inspect)).toEqual({
-      EndpointsConfig: {
-        minecraft: {
-          IPAMConfig: { IPv4Address: "172.30.0.8" },
-          Aliases: ["survival"],
-          DriverOpts: { "com.example.option": "enabled" }
-        }
-      }
-    });
-  });
-
-  it("prefers the old Minecraft container networks and falls back to node networks", () => {
-    const minecraftInspect = { NetworkSettings: { Networks: { minecraft: { Aliases: ["survival"] } } } };
-    const nodeInspect = { NetworkSettings: { Networks: { panel: { Aliases: ["node"] } } } };
-
-    expect(hooks.minecraftContainerNetworkingConfig(minecraftInspect, nodeInspect)).toEqual(hooks.minecraftContainerNetworkingConfig(minecraftInspect));
-    expect(hooks.minecraftContainerNetworkingConfig({ NetworkSettings: { Networks: {} } }, nodeInspect)).toEqual(hooks.minecraftContainerNetworkingConfig(nodeInspect));
-  });
 });
 
 describe("remote node recent server logs", () => {
@@ -381,6 +417,78 @@ describe("remote node recent server logs", () => {
       type: "streamData", event: expect.objectContaining({ type: "unavailable", message: expect.stringContaining("refusing to access") })
     }));
     stop();
+  });
+
+  it("coalesces rapid Docker console chunks into fewer WebSocket frames and flushes trailing bytes on end", async () => {
+    const server = testServer();
+    mockDockerAvailable = true;
+    mockDockerRequest.mockResolvedValue({ Id: "owned-container-id", Config: { Labels: managedContainerLabels(server.id, "hash") } });
+    const responseHandlers = new Map<string, (...args: any[]) => void>();
+    const fakeResponse = {
+      statusCode: 200,
+      on: (event: string, handler: (...args: any[]) => void) => { responseHandlers.set(event, handler); return fakeResponse; },
+      pause: vi.fn(),
+      resume: vi.fn()
+    };
+    const fakeRequest = {
+      on: vi.fn(),
+      end: vi.fn(),
+      destroy: vi.fn()
+    };
+    const requestSpy = vi.spyOn(http, "request").mockImplementation(((_options: unknown, callback?: (res: any) => void) => {
+      queueMicrotask(() => {
+        callback?.(fakeResponse);
+        const makeFrame = (text: string) => {
+          const payload = Buffer.from(text, "utf8");
+          const header = Buffer.alloc(8);
+          header[0] = 1;
+          header.writeUInt32BE(payload.length, 4);
+          return Buffer.concat([header, payload]);
+        };
+        for (let i = 0; i < 20; i += 1) {
+          responseHandlers.get("data")?.(makeFrame(`line-${i}\n`));
+        }
+        responseHandlers.get("end")?.();
+      });
+      return fakeRequest as unknown as http.ClientRequest;
+    }) as typeof http.request);
+
+    try {
+      const sent: Array<Record<string, any>> = [];
+      const done = vi.fn();
+      const stop = hooks.startConsoleStream(server, "stream-burst", {
+        readyState: 1,
+        bufferedAmount: 0,
+        send: (payload: string) => { sent.push(JSON.parse(payload)); }
+      } as unknown as WebSocket, done);
+
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+      const logFrames = sent.filter((frame) => frame.type === "streamData" && frame.event?.type === "log");
+      expect(logFrames).toHaveLength(1);
+      expect(logFrames[0].event.text).toBe(Array.from({ length: 20 }, (_, i) => `line-${i}\n`).join(""));
+      expect(sent.at(-1)).toEqual({ type: "streamEnd", id: "stream-burst" });
+      stop();
+    } finally {
+      requestSpy.mockRestore();
+    }
+  });
+
+  it("resumes a log delta without breaking a character that was half written at the last read", async () => {
+    const server = testServer();
+    const logsDir = join(server.serverDir, "logs");
+    await mkdir(logsDir, { recursive: true });
+    const logPath = join(logsDir, "latest.log");
+    const line = Buffer.from("[12:00:00] [Server thread/INFO]: J\u00f6rg joined \u{1f389}\n", "utf8");
+    let cursor: unknown;
+    let text = "";
+    for (let length = 1; length <= line.length; length += 1) {
+      await writeFile(logPath, line.subarray(0, length));
+      const response = await hooks.handleCommand("server.observe", { items: [{ server, sections: ["logs"], logCursor: cursor }] }) as { items: Array<{ logs: { text: string; cursor: unknown; reset: boolean } }> };
+      const { logs } = response.items[0];
+      text = logs.reset ? logs.text : text + logs.text;
+      cursor = logs.cursor;
+    }
+    expect(text).toBe(line.toString("utf8"));
   });
 
   it("prefers a bounded tail of logs/latest.log", async () => {
@@ -442,6 +550,21 @@ describe("remote node recent server logs", () => {
   });
 });
 
+describe("remote node server creation", () => {
+  it("removes the files and container of a creation that failed", async () => {
+    mockDockerAvailable = true;
+    vi.doMock("../runtime/serverJarProvider.js", () => ({ defaultServerJarProvider: { resolveServerJar: async () => paperRuntimeProfile() } }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("gone", { status: 404 }));
+
+    await expect(hooks.handleCommand("server.create", { input: { displayName: "Survival", runtime: { runtimeType: "paper", minecraftVersion: "1.21.11" }, acceptEula: true } })).rejects.toThrow("download failed");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(await readdir(join(tempRoot, "servers"))).toEqual([]);
+    vi.doUnmock("../runtime/serverJarProvider.js");
+  });
+});
+
 describe("remote node Docker container recreation", () => {
   function managedStoppedInspect(server: ManagedServer) {
     return {
@@ -487,7 +610,6 @@ describe("remote node Docker container recreation", () => {
     expect(status.docker.controllable).toBe(true);
     expect(status.controlAvailable).toBe(true);
     expect(status.docker.message).toContain("will be recreated");
-    // The panel projects status from its own record, so the response must not echo the spec back.
     expect(status).not.toHaveProperty("server");
   });
 
@@ -524,6 +646,7 @@ describe("remote node Docker container recreation", () => {
           HostConfig: { RestartPolicy: { Name: "no" } }
         };
       }
+      if (method === "GET" && path.startsWith("/images/")) return {};
       if (method === "GET" && path.startsWith("/containers/") && path.endsWith("/json")) {
         throw new Error("No such container");
       }
@@ -545,16 +668,13 @@ describe("remote node Docker container recreation", () => {
       }),
       201
     );
-    // A start carries no abort signal here and no stop grace period, so both trailing arguments of
-    // the Docker request are absent.
     expect(mockDockerRequest).toHaveBeenCalledWith("POST", "/containers/serversentinel-survival/start", [204, 304], undefined, undefined);
-    expect(mockDockerJsonRequest.mock.calls[0][2]).toMatchObject({ StopTimeout: config.minecraftStopTimeoutSeconds });
+    expect(mockDockerJsonRequest.mock.calls[0][2]).toMatchObject({
+      StopTimeout: config.minecraftStopTimeoutSeconds,
+      Env: expect.arrayContaining([`TZ=${process.env.TZ}`])
+    });
   });
 
-  /**
-   * Node-managed containers face the same daemon restart as panel-local ones, so the stop grace
-   * period has to reach them too rather than staying at Docker's ten second default.
-   */
   it("stops a node-managed container with the configured Minecraft grace period", async () => {
     mockDockerAvailable = true;
     const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
@@ -636,6 +756,7 @@ describe("remote node Docker container recreation", () => {
       throw new Error(`Unexpected Docker JSON request ${path}`);
     });
     mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path.startsWith("/images/")) return {};
       if (method === "GET" && path === "/containers/serversentinel-survival/json") return inspect();
       if (method === "DELETE" && path === "/containers/serversentinel-survival?force=1") return {};
       if (method === "POST" && path === "/containers/serversentinel-survival/start") {
@@ -667,6 +788,109 @@ describe("remote node Docker container recreation", () => {
       }),
       201
     );
+  });
+
+  it("recreates the container without host tuning when the host rejects it at start", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    let created = 0;
+    let running = false;
+    let startAttempts = 0;
+    mockDockerJsonRequest.mockImplementation(async () => { created += 1; return {}; });
+    mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/containers/serversentinel-survival/json") {
+        if (!created) throw new Error("No such container");
+        return {
+          Id: `container-${created}`,
+          State: { Status: running ? "running" : "created", Running: running },
+          Config: { Labels: managedContainerLabels(server.id, "hash"), OpenStdin: true, AttachStdin: true },
+          HostConfig: { RestartPolicy: { Name: "no" } }
+        };
+      }
+      if (method === "POST" && path === "/containers/serversentinel-survival/start") {
+        startAttempts += 1;
+        if (startAttempts === 1) throw new Error("OCI runtime create failed: error setting rlimit type 7: operation not permitted");
+        running = true;
+      }
+      return {};
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const status = await hooks.handleCommand("server.start", { server }) as { docker: { running: boolean } };
+
+    expect(status.docker.running).toBe(true);
+    expect(startAttempts).toBe(2);
+    const hostConfigs = mockDockerJsonRequest.mock.calls.map((call: unknown[]) => (call[2] as { HostConfig: Record<string, unknown> }).HostConfig);
+    expect(hostConfigs).toHaveLength(2);
+    expect(hostConfigs[0].Ulimits).toBeDefined();
+    expect(hostConfigs[1].Ulimits).toBeUndefined();
+    expect(hostConfigs[1].Sysctls).toBeUndefined();
+    expect(hostConfigs[1].Binds).toEqual(hostConfigs[0].Binds);
+  });
+
+  function runningStaleContainer(server: ManagedServer) {
+    const calls: string[] = [];
+    const container = { id: "stale", running: true };
+    mockDockerJsonRequest.mockImplementation(async () => { calls.push("create"); container.id = "fresh"; container.running = false; return {}; });
+    mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/containers/serversentinel-survival/json") {
+        return {
+          Id: container.id,
+          State: { Status: container.running ? "running" : "exited", Running: container.running },
+          Config: { Labels: managedContainerLabels(server.id, container.id === "stale" ? "stale" : hooks.runtimeConfigHash(server)), OpenStdin: true, AttachStdin: true },
+          HostConfig: { RestartPolicy: { Name: "no" } }
+        };
+      }
+      if (method === "GET") return {};
+      const action = method === "DELETE" ? "delete" : path.replace(/^.*\/(\w+)(?:\?.*)?$/, "$1");
+      calls.push(action);
+      if (action === "stop") container.running = false;
+      if (action === "start" || action === "restart") container.running = true;
+      return {};
+    });
+    return calls;
+  }
+
+  it("leaves a running server alone when it is started with a stale container configuration", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    const calls = runningStaleContainer(server);
+
+    await expect(hooks.handleCommand("server.start", { server })).resolves.toMatchObject({ docker: { running: true } });
+
+    expect(calls).toEqual(["start"]);
+  });
+
+  it("stops a running server gracefully before a restart replaces its stale container", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    const calls = runningStaleContainer(server);
+
+    await expect(hooks.handleCommand("server.restart", { server })).resolves.toMatchObject({ docker: { running: true } });
+
+    expect(calls).toEqual(["stop", "delete", "create", "restart"]);
+    const stop = mockDockerRequest.mock.calls.find(([method, path]) => method === "POST" && String(path).includes("/stop"));
+    expect(stop?.[1]).toBe(`/containers/serversentinel-survival/stop?t=${config.minecraftStopTimeoutSeconds}`);
+    expect(stop?.[4]).toBeGreaterThan(config.minecraftStopTimeoutSeconds * 1_000);
+  });
+
+  it("recovers from a stale network on a host that also rejects tuning", async () => {
+    mockDockerAvailable = true;
+    const server = { ...testServer(), dockerContainer: "serversentinel-survival" };
+    const calls = runningStaleContainer(server);
+    const respond = mockDockerRequest.getMockImplementation() as (method: string, path: string) => Promise<unknown>;
+    const failures = ["network 9c7a2a2e5e03dca3d89e9bac010850b4658bcfde2e91fd46877cca771984972c not found", "error setting rlimit type 7: operation not permitted"];
+    mockDockerRequest.mockImplementation(async (method: string, path: string) => {
+      if (path.includes("/restart") && failures.length) throw new Error(failures.shift());
+      return respond(method, path);
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await expect(hooks.handleCommand("server.restart", { server })).resolves.toMatchObject({ docker: { running: true } });
+
+    expect(calls.at(-1)).toBe("restart");
+    const hostConfigs = mockDockerJsonRequest.mock.calls.map((call: unknown[]) => (call[2] as { HostConfig: Record<string, unknown> }).HostConfig);
+    expect(hostConfigs.map((hostConfig) => Boolean(hostConfig.Ulimits))).toEqual([true, true, false]);
   });
 
   it("carries custom networks across a stopped port-edit recreate", async () => {
@@ -1007,7 +1231,7 @@ describe("node self-update container cleanup", () => {
     return {
       Id: "old-node-id",
       Name: "/serversentinel-node",
-      State: { Running: true, Status: "running" },
+      State: { Running: true, Status: "running" as const },
       Config: {
         Image: "nl2109/serversentinel:old",
         Env: [
@@ -1027,6 +1251,18 @@ describe("node self-update container cleanup", () => {
       ...overrides
     };
   }
+
+  it("reports a pull the registry refused instead of recreating the node on its old image", async () => {
+    mockDockerAvailable = true;
+    mockDockerBufferRequest.mockResolvedValue(Buffer.from('{"status":"Pulling"}\n{"errorDetail":{"message":"toomanyrequests: rate limit"}}\n'));
+    mockDockerRequest.mockResolvedValue({});
+
+    await expect(hooks.selfUpdateContainer(nodeInspect(), "nl2109/serversentinel:latest", "serversentinel-node", join(tempRoot, "plan.json")))
+      .rejects.toMatchObject({ updateFailure: { stage: "pull", recovered: true, message: expect.stringContaining("rate limit") } });
+
+    expect(mockDockerJsonRequest).not.toHaveBeenCalled();
+    expect(mockDockerRequest.mock.calls.some(([, path]) => String(path).includes("/rename"))).toBe(false);
+  });
 
   it("removes the previous container after the replacement starts successfully", async () => {
     mockDockerAvailable = true;

@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium, webkit } from 'playwright';
-import { startDemoHarness, signInThroughForm, launchBrowser } from './lib/demo-harness.mjs';
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from './lib/demo-harness.mjs';
 
 const output = process.env.SERVERSENTINEL_MAP_SCREENSHOTS ?? join(tmpdir(), 'serversentinel-map-review');
 await mkdir(output, {recursive:true});
@@ -12,20 +12,13 @@ try {
   for (const [engine, width, theme] of [[chromium,1440,'dark'],[chromium,1440,'light'],[chromium,1280,'light'],[chromium,390,'dark'],[webkit,320,'light']]) {
     const browser=await launchBrowser(engine);
     try {
-      const context=await browser.newContext({viewport:{width,height:1000},reducedMotion:theme === 'dark' ? 'no-preference' : 'reduce'});
-      await context.addInitScript(theme=>localStorage.setItem('serversentinel-theme',theme),theme);
-      const page=await context.newPage();
-      await signInThroughForm(page,harness.baseUrl);
-      const nav=page.locator('[data-nav-page="players"]');
-      await nav.waitFor({state:"attached"});
-      if(!await nav.isVisible()) await page.getByRole('button',{name:'Expand navigation'}).click();
-      await nav.click();
+      const {context,page}=await openSignedInContext(browser,harness.baseUrl,{width,height:1000,theme,reducedMotion:theme === 'dark' ? 'no-preference' : 'reduce'});
+      await openAppShell(page,harness.baseUrl);
+      await openWorkspace(page,'players');
       if (width <= 720) await page.getByRole('button', {name:'Player geography', exact:true}).click();
       await page.locator('.playerMapMarker').first().waitFor();
       await page.getByRole('group',{name:'Players shown on map'}).getByRole('button',{name:'All time',exact:true}).click();
       await page.locator('.playerMap').scrollIntoViewIfNeeded();
-      // Fixed-size heads must stay aligned with their wrappers through every animation frame.
-      // Cluster membership may change after a gesture settles.
       await page.evaluate(() => {
         window.mapMotionErrors = [];
         const sample = () => {
@@ -169,7 +162,6 @@ try {
       await popup.waitFor({state:'detached'});
       await page.locator('.playerMapClusterMarker').first().click();
       await popup.waitFor();
-      // WebKit does not focus buttons on a pointer click; exercise dismissal from the dialog.
       await popup.focus();
       await page.keyboard.press('Escape');
       await popup.waitFor({state:'detached'});

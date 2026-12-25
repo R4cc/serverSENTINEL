@@ -2,7 +2,7 @@ import { isDemoServerId } from "../demoRuntime";
 
 const playerHeadCacheWindowMs = 60 * 60 * 1000;
 
-export const demoPlayerHeadNames = [
+const demoPlayerHeadNames = [
   "jeb_", "Dinnerbone", "slicedlime", "kingbdogz", "LadyAgnes", "Xilefian", "Cojomax99", "Grum", "Boq", "peterix", "Mega_Spud", "CornerHard", "Keso", "Gegy",
   "Sapnap", "Ranboo", "Technoblade", "CaptainSparklez", "DanTDM", "stampylonghead", "Ph1LzA", "BadBoyHalo", "Skeppy", "Quackity", "KarlJacobs", "Purpled", "Antfrost", "Punz", "Hannahxxrose", "awesamdude",
   "Grian", "MumboJumbo", "GoodTimeWithScar", "xisumavoid", "EthosLab", "Docm77", "BdoubleO100", "impulseSV", "Tango", "cubfan135", "falsesymmetry", "GeminiTay", "PearlescentMoon", "ZombieCleo", "iJevin", "Keralis", "VintageBeef", "hypnotizd", "Zedaph",
@@ -22,8 +22,7 @@ function demoPlayerHeadIndex(playerName: string) {
   return (hash >>> 0) % demoPlayerHeadNames.length;
 }
 
-/** Stable pseudo-random assignment: varied between demo players, unchanged across refreshes. */
-export function demoPlayerHeadSource(playerName: string) {
+function demoPlayerHeadSource(playerName: string) {
   const sourceName = demoPlayerHeadNames[demoPlayerHeadIndex(playerName)];
   return `/demo-player-heads/${sourceName.toLowerCase()}.png`;
 }
@@ -33,7 +32,6 @@ export function playerHeadSource(serverId: string, playerName: string, version: 
   return `/api/servers/${encodeURIComponent(serverId)}/player-head/${encodeURIComponent(playerName)}?v=${version}`;
 }
 
-/** Cache-busting stamp that only changes once per hour, so heads stay browser-cached in between. */
 export function playerHeadVersion(atMs = Date.now()) {
   return Math.floor(atMs / playerHeadCacheWindowMs);
 }

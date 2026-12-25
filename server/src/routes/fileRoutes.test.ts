@@ -31,7 +31,7 @@ vi.mock("../auth/sessionService.js", () => ({
     return context.user;
   }
 }));
-vi.mock("../mods/modService.js", () => ({ withTrackedModMutation: (_server: unknown, action: () => Promise<unknown>) => action() }));
+vi.mock("../mods/modMutations.js", () => ({ withTrackedModMutation: (_server: unknown, action: () => Promise<unknown>) => action() }));
 vi.mock("../servers/lifecycle.js", () => ({
   operationErrorMessage: (error: Error) => error.message,
   requireServerStoppedForMutableConfiguration: async () => {
@@ -86,8 +86,6 @@ beforeEach(() => {
     publicPath: (_server: ManagedServer, path: string) => `/${path}`,
     isServerSettingsFile: (_server: ManagedServer, path: string) => path === "server.properties",
     isModsPath: () => false,
-    fileRenamePermission: (_server: ManagedServer, source: string, target: string) =>
-      [source, target].some(path => context.runtime!.isServerSettingsFile(_server, path)) ? "servers.editSettings" : "files.edit",
     readFile,
     writeFile,
     duplicateFile,

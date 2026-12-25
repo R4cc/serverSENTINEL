@@ -10,22 +10,14 @@ import { ActivePlayersPanel, ModHealthPanel, OverviewSummary, OverviewCard, Sche
 
 import { LoadingLabel, SkeletonBlock } from "../components/UiPrimitives";
 
-const { Component: RecentEventsPanel } = lazyPage(() => import("./RecentEventsPanel"), (module) => module.RecentEventsPanel);
+const { Component: RecentEventsPanel, preload: loadRecentEventsPanel } = lazyPage(() => import("./RecentEventsPanel"), (module) => module.RecentEventsPanel);
 
-const { Component: ServerTimeline, preload: loadServerTimeline } = lazyPage(
+const { Component: ServerTimeline, preload: loadTimelineChunk } = lazyPage(
   () => import("../components/ServerTimeline"),
   (module) => module.ServerTimeline
 );
-export { loadServerTimeline };
+export const loadServerTimeline = () => Promise.all([loadTimelineChunk(), loadRecentEventsPanel()]);
 
-/**
- * The overview dashboard. It stays mounted while the rest of the server workspace is browsed and
- * hides itself when another page is showing: the timeline builds three chart instances, and doing
- * that again on every visit costs more than everything else the page does put together.
- *
- * It is memoized because it stays mounted under the console: App re-renders once per frame while
- * console output streams in, and none of that output reaches the overview.
- */
 export const ServerOverviewTab = memo(ServerOverviewTabContent);
 
 function ServerOverviewTabContent({

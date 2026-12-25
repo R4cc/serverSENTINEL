@@ -8,7 +8,6 @@ import {
   tableFeatures
 } from "@tanstack/react-table";
 
-// All three tables use automatic sorting; register its string, number, and date comparators.
 export const sortableTableFeatures = tableFeatures({
   rowSortingFeature,
   sortedRowModel: createSortedRowModel(),

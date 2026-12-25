@@ -34,7 +34,6 @@ type Props = {
   onInstallDependencies?: (mod: InstalledMod) => void;
   onRemove: (mod: InstalledMod) => void;
   onAcknowledgeReview: (mod: InstalledMod) => Promise<void> | void;
-  /** Installed mods this one needs and the ones that need it, each opened in place by `onOpenMod`. */
   dependencyLinks?: ModDependencyLinks;
   onOpenMod?: (mod: InstalledMod) => void;
   updatePlanEntry?: ModUpdatePlanEntry | null;
@@ -79,9 +78,6 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
     setAcknowledgingInstalledReview(false);
   }, [mod.filename, mod.modrinth?.versionId]);
 
-  // Following a dependency link swaps the mod in place. The link that had focus is gone with the
-  // old content, so focus moves to the new title and the body starts from the top, as it would
-  // for a freshly opened drawer.
   useEffect(() => {
     if (shownFilenameRef.current === mod.filename) return;
     shownFilenameRef.current = mod.filename;
@@ -146,8 +142,8 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
                 <div><dt>Raw status</dt><dd><span className={technicalTone(mod.compatibility.status)}>{technicalValue(mod.compatibility.status)}</span></dd></div>
                 <div><dt>Server side</dt><dd><span className={technicalTone(mod.compatibility.serverSide)}>{technicalValue(mod.compatibility.serverSide)}</span></dd></div>
                 <div><dt>Client side</dt><dd><span className={technicalTone(mod.compatibility.clientSide)}>{technicalValue(mod.compatibility.clientSide)}</span></dd></div>
-                {mod.compatibility.matchedGameVersions?.length && <div><dt>Game versions</dt><dd>{mod.compatibility.matchedGameVersions.map((version) => <span key={version}>{version}</span>)}</dd></div>}
-                {mod.compatibility.matchedLoaders?.length && <div><dt>Loaders</dt><dd>{mod.compatibility.matchedLoaders.map((loader) => <span key={loader}>{technicalValue(loader)}</span>)}</dd></div>}
+                {Boolean(mod.compatibility.matchedGameVersions?.length) && <div><dt>Game versions</dt><dd>{mod.compatibility.matchedGameVersions?.map((version) => <span key={version}>{version}</span>)}</dd></div>}
+                {Boolean(mod.compatibility.matchedLoaders?.length) && <div><dt>Loaders</dt><dd>{mod.compatibility.matchedLoaders?.map((loader) => <span key={loader}>{technicalValue(loader)}</span>)}</dd></div>}
                 </>
               )}
             </dl>
@@ -157,7 +153,7 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
             <h4 id="review-update-title">Confirm this update</h4>
             <label className="modsRiskAcknowledgement">
               <input type="checkbox" checked={updateAcknowledged} onChange={(event) => setUpdateAcknowledged(event.target.checked)} />
-              <span><strong>Compatibility is not fully verified.</strong>I understand this update may not be safe for this server.</span>
+              <span><strong>Compatibility is not fully verified.</strong> I understand this update may not be safe for this server.</span>
             </label>
             <div className="modsUpdateReviewActions">
               <Button variant="secondary" onClick={() => { setReviewingUpdate(false); setUpdateAcknowledged(false); }}>Cancel</Button>

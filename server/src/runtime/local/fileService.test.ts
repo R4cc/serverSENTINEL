@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import {
   copyServerFile,
   createServerFolder,
   deleteServerEntry,
+  directoryBytes,
   listServerDirectory,
   moveServerEntry,
   previewServerFile,
@@ -57,7 +58,6 @@ describe("fileService", () => {
     });
 
     it("rejects anything that is not a bare name", () => {
-      // basename() strips the directory, so a path never equals its own name.
       expect(() => safeFileManagerName("a/b")).toThrow("A valid file or folder name is required");
       expect(() => safeFileManagerName("..")).toThrow("A valid file or folder name is required");
       expect(() => safeFileManagerName(" spaced ")).toThrow("A valid file or folder name is required");
@@ -351,5 +351,17 @@ describe("fileService", () => {
       expect(existsSync(target)).toBe(false);
       expect((await listServerDirectory(scope, serverDir)).entries).toEqual([]);
     });
+  });
+
+  it("adds up a directory without following links", async () => {
+    await mkdir(join(serverDir, "world", "region"), { recursive: true });
+    await writeFile(join(serverDir, "outside.dat"), Buffer.alloc(5_000));
+    await writeFile(join(serverDir, "world", "level.dat"), Buffer.alloc(100));
+    await writeFile(join(serverDir, "world", "region", "r.0.0.mca"), Buffer.alloc(2_000));
+    expect(await directoryBytes(join(serverDir, "world"))).toBe(2_100);
+    await symlink(join(serverDir, "outside.dat"), join(serverDir, "world", "link.dat"));
+    await symlink(serverDir, join(serverDir, "world", "loop"));
+    expect(await directoryBytes(join(serverDir, "world"))).toBeLessThan(5_000);
+    expect(await directoryBytes(join(serverDir, "missing"))).toBe(0);
   });
 });

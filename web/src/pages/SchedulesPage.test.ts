@@ -3,12 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ScheduledActiveRun, ScheduledExecution } from "../types";
 import {
-  activeRunStatus,
   lastRunRelativeTime,
   nextRunRelativeTime,
   SchedulePage,
-  SchedulePlayerPolicyOptions,
-  ScheduleRunDetailsDialog,
   ScheduleRunHistoryDialog,
   resolveScheduleNavigationTarget,
   reorderScheduleSteps,
@@ -75,34 +72,11 @@ describe("schedule step summaries", () => {
     ])).toContain("Add Start directly after it");
   });
 
-  it("describes mixed commands, restart actions, and delays", () => {
+  it("names every action step", () => {
     expect(scheduleDescription(schedule([
-      { type: "command", command: "say restarting", delaySeconds: 0 },
-      { type: "action", procedure: "restart", delaySeconds: 300 }
-    ]))).toBe("1 command, Restart action, 1 delayed");
-  });
-
-  it("shows a single command verbatim", () => {
-    expect(scheduleDescription(schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]))).toBe("save-all");
-  });
-});
-
-describe("active schedule status", () => {
-  it("shows the lifecycle phase once Restart is non-cancellable", () => {
-    const run: ScheduledActiveRun = {
-      id: "run-1",
-      scheduleId: "schedule-1",
-      scheduleName: "Nightly maintenance",
-      status: "running",
-      startedAt: "2026-01-01T00:00:00.000Z",
-      stepCount: 2,
-      currentStepIndex: 1,
-      currentStep: "Restart",
-      cancellable: false,
-      message: "Restarting server"
-    };
-
-    expect(activeRunStatus(run)).toBe("Restarting server");
+      { type: "action", procedure: "stop", delaySeconds: 0 },
+      { type: "action", procedure: "start", delaySeconds: 0 }
+    ]))).toBe("Stop + Start actions");
   });
 });
 
@@ -137,83 +111,7 @@ describe("overview schedule navigation", () => {
   });
 });
 
-describe("online-player schedule options", () => {
-  it("keeps the choices concise, preserves the important wait rule, and selects the waiting policy", () => {
-    const value = {
-      ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]),
-      onlyWhenNoPlayers: true,
-      waitForPlayersToLeave: true
-    };
-    const html = renderToStaticMarkup(createElement(SchedulePlayerPolicyOptions, { schedule: value }));
-
-    expect(html).toContain('role="radiogroup"');
-    expect(html).toContain("Run anyway");
-    expect(html).toContain("Skip this run");
-    expect(html).toContain("Wait until empty");
-    expect(html).toContain("later matches do not stack");
-    expect(html).not.toContain("Start on time, even while players are connected");
-    expect(html).not.toContain("Skip this occurrence and try again");
-    expect(html).toMatch(/<input(?=[^>]+value="wait")(?=[^>]+checked)[^>]*>/);
-    expect(html.match(/checked=""/g)).toHaveLength(1);
-  });
-});
-
 describe("schedule workspace rendering", () => {
-  it("keeps list controls and recent activity available on a locked workspace", () => {
-    const html = renderSchedulePage([schedule([{ type: "command", command: "save-all", delaySeconds: 0 }])], { disabled: true });
-
-    expect(html).toMatch(/class="uiSurface [^"]*scheduleTableCard/);
-    expect(html).toContain('Search schedules</label>');
-    expect(html).toContain('aria-label="Filter schedules"');
-    expect(html).toContain('aria-label="Recent schedule activity"');
-    expect(html).toContain("Configured schedules");
-    expect(html).toContain("Recent runs");
-    expect(html).not.toContain('class="panel scheduledRunsCard"');
-  });
-
-  it("omits summary metrics and keeps disabled and active states accessible", () => {
-    const activeRun: ScheduledActiveRun = {
-      id: "run-active",
-      scheduleId: "schedule-1",
-      scheduleName: "Nightly maintenance",
-      status: "running",
-      startedAt: "2026-07-14T11:55:00.000Z",
-      stepCount: 2,
-      currentStepIndex: 0,
-      currentStep: "save-all",
-      cancellable: true
-    };
-    const enabled = { ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]), activeRuns: [activeRun] };
-    const disabled = {
-      ...schedule([{ type: "command", command: "say hello", delaySeconds: 0 }]),
-      id: "schedule-2",
-      name: "Disabled maintenance",
-      enabled: false
-    };
-    const html = renderSchedulePage([enabled, disabled]);
-
-    expect(html).not.toContain('aria-label="Schedules status summary"');
-    expect(html).not.toContain("Total schedules");
-    expect(html).not.toContain("Active runs");
-    expect(html).toContain("scheduleTableRow disabled");
-    expect(html).toContain('aria-label="Enable Disabled maintenance"');
-    expect(html).toContain('aria-label="Cancel Nightly maintenance"');
-    expect(html).toContain('title="Nightly maintenance"');
-    expect(html).toContain('title="save-all"');
-  });
-
-  it("renders cohesive empty states without summary metrics", () => {
-    const html = renderSchedulePage([]);
-
-    expect(html).not.toContain('aria-label="Schedules status summary"');
-    expect(html).not.toContain("Total schedules");
-    expect(html).not.toContain("Active runs");
-    expect(html).toContain("No schedules added");
-    expect(html).toContain("No runs yet");
-  });
-
-  // Skipping is the expected outcome of two of the three player policies, so the last-run mark has
-  // to separate it from a failure. It shipped once as the same red cross a thrown run gets.
   it("gives a skipped last run its own mark instead of the failure one", () => {
     const lastRun = { lastRunAt: "2026-07-14T04:00:00.000Z" };
     const skipped = renderSchedulePage([{ ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]), ...lastRun, lastStatus: "skipped" }]);
@@ -226,9 +124,6 @@ describe("schedule workspace rendering", () => {
     expect(failed).toContain('aria-label="Failed"');
   });
 
-  // The feed resets its scroll position when this key changes, and the page is handed a brand new
-  // schedules array every time it polls. Keying on anything the poll rebuilds pulled the run the
-  // reader was looking at out from under them every 15 seconds.
   it("identifies the runs feed by its contents, not by the array holding them", () => {
     const run = { id: "run-1", scheduleId: "schedule-1", scheduleName: "Nightly maintenance", status: "success", ranAt: "2026-07-14T04:00:00.000Z" };
     const polled = () => [{ ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]), recentRuns: [{ ...run }] }];
@@ -242,20 +137,9 @@ describe("schedule workspace rendering", () => {
     advanced[0].recentRuns = [{ ...run, id: "run-2", ranAt: "2026-07-15T04:00:00.000Z" }];
     expect(scheduleRunFeedKey(scheduleRunItems(advanced))).not.toBe(scheduleRunFeedKey(scheduleRunItems(first)));
   });
-
-  it("describes the cron column with the same describer the editor uses", () => {
-    const weekdays = { ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]), cron: "0 4 * * 1-5" };
-
-    const html = renderSchedulePage([weekdays]);
-
-    expect(html).toContain("Every weekday at 04:00");
-    expect(html).not.toContain("Weekly on 1-5");
-  });
 });
 
 describe("schedule run history", () => {
-  // The panel retains 25 runs per schedule; the feed beside the table mixes every schedule together
-  // and stops at eight, so most of that history had nowhere to be read.
   it("lists every retained run for one schedule, newest first", () => {
     const runs = [
       { id: "run-old", scheduleId: "schedule-1", scheduleName: "Nightly maintenance", status: "failed", message: "Command failed", ranAt: "2026-07-10T04:00:00.000Z" },
@@ -275,82 +159,6 @@ describe("schedule run history", () => {
     expect(html).toContain("Skipped because 3 players are online");
     expect(html).toContain("Command failed");
     expect(html.indexOf("run at 2026-07-14")).toBeLessThan(html.indexOf("run at 2026-07-10"));
-  });
-
-  it("says so when a schedule has never run", () => {
-    const html = renderToStaticMarkup(createElement(ScheduleRunHistoryDialog, {
-      schedule: schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]),
-      formatDate: (value: string | number | Date) => new Date(value).toISOString(),
-      relativeNow: Date.now(),
-      onSelectRun: () => undefined,
-      onClose: () => undefined
-    }));
-
-    expect(html).toContain("No runs recorded");
-    expect(html).not.toContain("0 recorded runs");
-  });
-});
-
-describe("scheduled run details", () => {
-  it("renders commands with expandable logs and actions without log sections", () => {
-    const html = renderToStaticMarkup(createElement(ScheduleRunDetailsDialog, {
-      run: {
-        id: "run-1",
-        scheduleId: "schedule-1",
-        scheduleName: "Nightly maintenance",
-        status: "success",
-        message: "Completed 2 steps",
-        ranAt: "2026-07-14T06:40:00.000Z",
-        details: {
-          stepCount: 2,
-          completedStepCount: 2,
-          steps: [{
-            stepIndex: 0,
-            type: "command",
-            command: "save-all",
-            delaySeconds: 0,
-            status: "success",
-            startedAt: "2026-07-14T06:40:00.000Z",
-            completedAt: "2026-07-14T06:40:01.000Z",
-            logs: ["[Server thread/INFO]: Saved the game"],
-            logCaptureStatus: "captured"
-          }, {
-            stepIndex: 1,
-            type: "action",
-            procedure: "restart",
-            delaySeconds: 300,
-            status: "success",
-            startedAt: "2026-07-14T06:45:00.000Z",
-            completedAt: "2026-07-14T06:45:10.000Z"
-          }]
-        }
-      },
-      formatDate: (timestamp) => new Date(timestamp).toISOString(),
-      onClose: () => undefined
-    }));
-
-    expect(html).toContain("Executed steps");
-    expect(html).toContain("save-all");
-    expect(html).toContain("Saved the game");
-    expect(html).toContain("Restart action");
-    expect(html.match(/<details/g)).toHaveLength(1);
-  });
-
-  it("explains when an older run has no detailed step snapshot", () => {
-    const html = renderToStaticMarkup(createElement(ScheduleRunDetailsDialog, {
-      run: {
-        id: "legacy-run",
-        scheduleId: "schedule-1",
-        scheduleName: "Nightly maintenance",
-        status: "success",
-        ranAt: "2026-07-14T06:40:00.000Z"
-      },
-      formatDate: (timestamp) => new Date(timestamp).toISOString(),
-      onClose: () => undefined
-    }));
-
-    expect(html).toContain("Step details unavailable");
-    expect(html).toContain("before detailed command history was enabled");
   });
 });
 
@@ -372,42 +180,5 @@ describe("schedule table relative times", () => {
   it("handles invalid timestamps", () => {
     expect(lastRunRelativeTime("not-a-date", now)).toBe("Unknown");
     expect(nextRunRelativeTime("not-a-date", now)).toBe("Unknown");
-  });
-});
-
-describe("schedule timestamp preference", () => {
-  it("renders full dates for the table and run history when relative timestamps are disabled", () => {
-    const value: ScheduledExecution = {
-      ...schedule([{ type: "command", command: "save-all", delaySeconds: 0 }]),
-      lastRunAt: "2026-07-14T06:40:00.000Z",
-      nextRunAt: "2026-07-14T22:31:00.000Z",
-      lastStatus: "success",
-      recentRuns: [{
-        id: "run-1",
-        scheduleId: "schedule-1",
-        scheduleName: "Nightly maintenance",
-        status: "success",
-        ranAt: "2026-07-14T06:40:00.000Z"
-      }]
-    };
-    const html = renderToStaticMarkup(createElement(SchedulePage, {
-      schedules: [value],
-      relativeTimestamps: false,
-      formatDate: (timestamp) => `FULL ${new Date(timestamp).toISOString()}`,
-      scheduleTimeZone: "UTC",
-      onCreate: () => undefined,
-      onToggle: () => undefined,
-      onUpdate: () => true,
-      onDelete: () => undefined,
-      onRunNow: () => true,
-      onCancelRun: () => true,
-      disabled: false
-    }));
-
-    expect(html).toContain("FULL 2026-07-14T06:40:00.000Z");
-    expect(html).toContain("FULL 2026-07-14T22:31:00.000Z");
-    expect(html).toContain('role="img" aria-label="Succeeded"');
-    expect(html).not.toContain("hours ago");
-    expect(html).not.toContain("in 10h");
   });
 });

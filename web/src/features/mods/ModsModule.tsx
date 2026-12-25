@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { lazyPage } from "../../app/lazyPage";
 import { FeaturePageLoadingSkeleton } from "../../components/LoadingSkeletons";
 import { useDemoModHistory } from "./useDemoModHistory";
@@ -11,35 +11,19 @@ import { errorMessage } from "../../utils/appHelpers";
 import { modUpdateRefreshResultMessage } from "./modUpdatePlan";
 import type { ManagedContentTerminology } from "./contentTerminology";
 import { resolveModGuards } from "./modAccess";
+import { modsPageChunk } from "./modsPageChunk";
 import { useModsWorkspace } from "./useModsWorkspace";
 import { modUpdateCheckProgressLabel, modUpdateCheckProgressPercent } from "./modUpdatePlan";
 
-// Overview needs the update-plan controller, but the editor and history only
-// belong to the Mods workspace. Their CSS follows the same lazy boundaries.
-const { Component: ModsPage } = lazyPage(() => import("../../pages/ModsPage"), (module) => module.ModsPage);
+const { Component: ModsPage } = modsPageChunk;
 const { Component: ModHistoryPage } = lazyPage(() => import("./ModHistoryPage"), (module) => module.ModHistoryPage);
 
-/**
- * The managed-content module's browser surface: the mods workspace and its page, behind one dynamic
- * import. Nothing in the shell references either, so a visitor who cannot reach managed content —
- * because the module is off, or because their account lacks `mods.view` — never downloads it.
- *
- * Unlike the schedules module, this one is mounted for the whole server workspace rather than only
- * while its page is open: the overview's content-health card and the file manager's "refresh after
- * a change under /mods" both read from the same workspace, and giving them a second copy would mean
- * a second update-plan fetch and a list that disagrees with the page. What they need travels up
- * through `onBridgeChange` instead, so the shell holds a view of the module rather than its state.
- */
 export type ModsModuleBridge = {
   updatePlan: ModUpdatePlan | null;
   updatePlanLoading: boolean;
-  /** Why the last update check failed, so the overview does not report "no updates" after a failure. */
   updatePlanError: string;
-  /** A mod mutation the UI cache control must not interrupt. */
   mutating: boolean;
-  /** Re-checks for updates and reports the outcome, for the overview's refresh control. */
   refreshUpdates(): Promise<void>;
-  /** Re-reads the installed list after the file manager changed something under the content folder. */
   refreshAfterFileChange(): Promise<unknown> | unknown;
 };
 
@@ -48,17 +32,13 @@ export type ModsModuleProps = {
   activePage: ActivePage;
   activeServer: ManagedServer | undefined;
   activeServerIsDemo: boolean;
-  activeServerUsesInternalNode: boolean;
   activeNodeRuntimeBlocked: boolean;
-  activeNodeBlockMessage: string;
-  demoMode: boolean;
   demoInstalledMods: InstalledMod[];
   setDemoInstalledMods: Dispatch<SetStateAction<InstalledMod[]>>;
   modrinthConfigured: boolean;
   isProvisioning: boolean;
   canManage: boolean;
   canInstall: boolean;
-  /** Conditions the shell owns for its own reasons; what they mean for mods is decided here. */
   dockerOperationalLock: boolean;
   activeStatus: ServerStatus | null;
   activeJobs: readonly GeneralJob[];
@@ -84,7 +64,7 @@ export type ModsModuleProps = {
   formatNumber(value: number): string;
 };
 
-export function ModsModule(props: ModsModuleProps) {
+export const ModsModule = memo(function ModsModule(props: ModsModuleProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const demoHistory = useDemoModHistory(props.activeServer?.id, props.activeServerIsDemo, props.demoInstalledMods, props.setDemoInstalledMods);
   useEffect(() => { setHistoryOpen(false); }, [props.activeServer?.id, props.active]);
@@ -105,10 +85,7 @@ export function ModsModule(props: ModsModuleProps) {
     activeServer: props.activeServer,
     activePage: props.activePage,
     activeServerIsDemo: props.activeServerIsDemo,
-    activeServerUsesInternalNode: props.activeServerUsesInternalNode,
     activeNodeRuntimeBlocked: props.activeNodeRuntimeBlocked,
-    activeNodeBlockMessage: props.activeNodeBlockMessage,
-    demoMode: props.demoMode,
     demoInstalledMods: props.demoInstalledMods,
     setDemoInstalledMods: props.setDemoInstalledMods,
     modrinthConfigured: props.modrinthConfigured,
@@ -126,8 +103,6 @@ export function ModsModule(props: ModsModuleProps) {
     requestConfirmation: props.requestConfirmation
   });
 
-  // The bridge's callbacks must keep a stable identity or the shell would rebuild its own callbacks
-  // on every mod list change, so they read the live workspace through a ref instead of closing over it.
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const contentRef = useRef(props.managedContent);
@@ -178,8 +153,6 @@ export function ModsModule(props: ModsModuleProps) {
   const updatePlan = workspace.data.updatePlan;
   const updatePlanLoading = workspace.state.updatePlanLoading;
   const updatePlanError = workspace.state.updatePlanError;
-  // Includes the module's own panel jobs, so the shell no longer has to know which job types are
-  // a mod operation in order to decide whether clearing its cache would interrupt one.
   const mutating = guards.modJobRunning || workspace.state.batchUpdateRunning || Boolean(workspace.state.installState?.installing);
   const bridge = useMemo<ModsModuleBridge>(
     () => ({ updatePlan, updatePlanLoading, updatePlanError, mutating, refreshUpdates, refreshAfterFileChange }),
@@ -198,7 +171,6 @@ export function ModsModule(props: ModsModuleProps) {
     terminology={props.managedContent} installedMods={workspace.data.installedMods} locked={guards.modsLocked || mutating}
     requestConfirmation={props.requestConfirmation} onBack={() => setHistoryOpen(false)}
     onChanged={async () => {
-      // Demo changes flow through the fixture prop; an in-flight refresh would replay the old array.
       if (!props.activeServerIsDemo && props.activeServer) await Promise.all([
         workspace.actions.refresh(false, false),
         props.refreshFiles(props.activeServer.id, `/${props.managedContent.directory}`)
@@ -234,4 +206,4 @@ export function ModsModule(props: ModsModuleProps) {
     />
     </Suspense>
   );
-}
+});

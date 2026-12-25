@@ -2,14 +2,6 @@ import type { ModuleRuntime } from "./moduleRegistry.js";
 
 const schedulePollIntervalMs = 30_000;
 
-/**
- * The schedules module's background work: the poll that decides which schedules are due.
- *
- * It reschedules itself only after a tick settles, so a slow tick cannot overlap the next one, and
- * a failing tick keeps polling rather than leaving every schedule stranded. Switching the module
- * off cancels the pending timer; runs already in flight are left to finish, because interrupting a
- * schedule midway through a restart would leave the server in the state the operator least expects.
- */
 export function createScheduleModuleRuntime(deps: {
   tick(): Promise<void>;
   onError(error: unknown): void;

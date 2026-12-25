@@ -1,5 +1,6 @@
 import dgram from "node:dgram";
 import { randomBytes } from "node:crypto";
+import { isIPv6 } from "node:net";
 
 type MinecraftQueryMetrics = {
   responding: true;
@@ -104,9 +105,6 @@ export function parseMinecraftQueryPayload(payload: Buffer): MinecraftQueryMetri
       `Minecraft Query returned ${playersOnline} online players but ${playerNames.length} player names`
     );
   }
-  if (maxPlayers !== null && maxPlayers < playersOnline) {
-    throw new MinecraftQueryError("QUERY_RESPONSE_INVALID", "Minecraft Query returned a maximum below the online player count");
-  }
   return { responding: true, playersOnline, maxPlayers, playerNames };
 }
 
@@ -189,8 +187,6 @@ async function receiveChallenge(socket: dgram.Socket, sessionId: Buffer, deadlin
     if (packet.length < 5 || packet[0] !== 9 || !packet.subarray(1, 5).equals(sessionId)) return undefined;
     return parseMinecraftQueryChallenge(packet, sessionId);
   });
-  // `response` already holds a live rejection timer. Letting a send failure throw past it would
-  // leave that timer to reject into nobody, which Node reports as an unhandled rejection.
   await sendPacket(socket, handshake).catch((error: unknown) => {
     response.catch(() => undefined);
     throw error;
@@ -234,7 +230,6 @@ async function receiveFullStat(socket: dgram.Socket, sessionId: Buffer, deadline
     }
     return Buffer.concat(ordered);
   });
-  // Same ordering hazard as receiveChallenge: the receive timer is already armed.
   await sendPacket(socket, request).catch((error: unknown) => {
     response.catch(() => undefined);
     throw error;
@@ -249,8 +244,15 @@ async function receiveFullStat(socket: dgram.Socket, sessionId: Buffer, deadline
   }
 }
 
+const nonRetryableNetworkErrors = new Set(["ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "EAFNOSUPPORT"]);
+
+function isNonRetryableNetworkError(error: unknown) {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === "string" && nonRetryableNetworkErrors.has(code);
+}
+
 async function queryAttempt(host: string, port: number, timeoutMs: number) {
-  const socket = dgram.createSocket("udp4");
+  const socket = dgram.createSocket(isIPv6(host) ? "udp6" : "udp4");
   const sessionId = randomBytes(4);
   const deadline = Date.now() + timeoutMs;
   try {
@@ -267,13 +269,14 @@ async function queryAttempt(host: string, port: number, timeoutMs: number) {
   }
 }
 
-export async function queryMinecraftServer(host: string, port: number, timeoutMs = 1500, attempts = 3): Promise<MinecraftQueryMetrics> {
+export async function queryMinecraftServer(host: string, port: number, timeoutMs = 1_000, attempts = 2): Promise<MinecraftQueryMetrics> {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       return await queryAttempt(host, port, timeoutMs);
     } catch (error) {
       lastError = error;
+      if (isNonRetryableNetworkError(error)) break;
     }
   }
   if (lastError instanceof MinecraftQueryError) throw lastError;

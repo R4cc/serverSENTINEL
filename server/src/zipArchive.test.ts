@@ -1,11 +1,29 @@
 import { createWriteStream } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZipFile } from "yazl";
-import { extractZipArchive, indexZipArchive, planZipExtraction } from "./zipArchive.js";
+import { extractZipArchive, indexZipArchive, planZipExtraction, readZipEntryBuffer } from "./zipArchive.js";
+
+const renamedPaths = vi.hoisted(() => [] as string[]);
+const removalDelay = vi.hoisted(() => ({ match: "" }));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    rename: async (source: string, target: string) => {
+      renamedPaths.push(String(source));
+      return actual.rename(source, target);
+    },
+    rm: async (...args: Parameters<typeof actual.rm>) => {
+      if (removalDelay.match && String(args[0]).includes(removalDelay.match)) await new Promise((resolve) => setTimeout(resolve, 100));
+      return actual.rm(...args);
+    }
+  };
+});
 
 const roots: string[] = [];
 const limits = { maxEntries: 100, maxExpandedBytes: 1024 * 1024 };
@@ -27,16 +45,11 @@ async function writeZip(path: string, entries: Array<{ name: string; content?: s
 }
 
 afterEach(async () => {
+  removalDelay.match = "";
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 describe("ZIP archive indexing", () => {
-  /**
-   * Indexing synthesizes a record for every ancestor of every entry, so cost grows with the square
-   * of the path depth. A 627 KB archive of 20 empty files nested 8,000 deep measured at 1.28 GB of
-   * heap and 3.5 s of blocked event loop before this was bounded — and neither the entry count nor
-   * the expanded-size limit sees it, because the entries are real and their content is empty.
-   */
   it("refuses an archive whose entries are nested deeply enough to amplify indexing", async () => {
     const root = await temporaryRoot();
     const archive = join(root, "deep.zip");
@@ -113,8 +126,22 @@ describe("ZIP extraction", () => {
     expect(await readFile(join(destination, "config", "server.yml"), "utf8")).toBe("new\n");
   });
 
-  // The count is enforced while walking the central directory, so an over-limit archive is rejected
-  // without every entry being retained first.
+  it("replaces an existing file in one step", async () => {
+    const root = await temporaryRoot();
+    const archive = join(root, "server.zip");
+    const destination = join(root, "destination");
+    await mkdir(destination);
+    await writeFile(join(destination, "level.dat"), "old", "utf8");
+    await writeZip(archive, [{ name: "level.dat", content: "new" }]);
+    renamedPaths.length = 0;
+
+    await extractZipArchive({ archivePath: archive, destinationPath: destination, conflictPolicy: "replace", limits });
+
+    expect(renamedPaths).toHaveLength(1);
+    expect(renamedPaths[0]).not.toBe(join(destination, "level.dat"));
+    expect(await readFile(join(destination, "level.dat"), "utf8")).toBe("new");
+  });
+
   it.each([
     ["the file first", [{ name: "a", content: "file" }, { name: "a/b.txt", content: "child" }]],
     ["the child first", [{ name: "a/b.txt", content: "child" }, { name: "a", content: "file" }]]
@@ -149,12 +176,11 @@ describe("ZIP extraction", () => {
     const index = await indexZipArchive(archive, { maxEntries: 10, maxExpandedBytes: 1024 * 1024 });
     expect(index.entries.filter((entry) => entry.type === "file")).toHaveLength(10);
   });
-  // yauzl never checks the CRC-32, so a byte flipped without changing length extracted cleanly.
-  it("rejects a member whose bytes do not match its CRC-32", async () => {
+  it.each([1, 10_000])("rejects a member whose bytes do not match its CRC-32 (payload x%i)", async (copies) => {
     const root = await temporaryRoot();
     const archivePath = join(root, "corrupt.zip");
     const zip = new ZipFile();
-    zip.addBuffer(Buffer.from("integrity-check-payload"), "data.txt", { compress: false });
+    zip.addBuffer(Buffer.from("integrity-check-payload".repeat(copies)), "data.txt", { compress: false });
     zip.end();
     await pipeline(zip.outputStream, createWriteStream(archivePath));
     const bytes = await readFile(archivePath);
@@ -175,5 +201,90 @@ describe("ZIP extraction", () => {
 
     await expect(extractZipArchive({ archivePath, destinationPath: join(root, "out"), conflictPolicy: "skip", limits }))
       .rejects.toThrow("differ only by letter case");
+  });
+
+  it.skipIf(process.platform === "win32")("blocks extraction through a symlinked ancestor directory", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "symlink-ancestor.zip");
+    const destination = join(root, "destination");
+    const outside = join(root, "outside");
+    await mkdir(destination);
+    await mkdir(outside);
+    await symlink(outside, join(destination, "config"));
+    await writeZip(archivePath, [
+      { name: "config/a.yml", content: "a" },
+      { name: "config/nested/b.yml", content: "b" }
+    ]);
+
+    const plan = await planZipExtraction(archivePath, destination, limits);
+    expect(plan.blocked.some((entry) => entry.kind === "symlink")).toBe(true);
+    await expect(extractZipArchive({ archivePath, destinationPath: destination, conflictPolicy: "replace", limits }))
+      .rejects.toMatchObject({ code: "zip_extraction_blocked" });
+  });
+
+  it("reports the entry that failed, not the siblings it aborted", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "corrupt.zip");
+    const zip = new ZipFile();
+    zip.addBuffer(Buffer.from("integrity-check-payload"), "a.txt", { compress: false });
+    for (let index = 0; index < 7; index += 1) zip.addBuffer(Buffer.alloc(8 * 1024 * 1024, index), `b${index}.bin`);
+    zip.end();
+    await pipeline(zip.outputStream, createWriteStream(archivePath));
+    const bytes = await readFile(archivePath);
+    bytes[bytes.indexOf("integrity-check-payload")] ^= 0xff;
+    await writeFile(archivePath, bytes);
+    removalDelay.match = ".a.txt.";
+
+    await expect(extractZipArchive({
+      archivePath,
+      destinationPath: join(root, "out"),
+      conflictPolicy: "replace",
+      limits: { maxEntries: 100, maxExpandedBytes: 64 * 1024 * 1024 }
+    })).rejects.toThrow("CRC-32");
+  });
+
+  it.each([5000, 500_000])("rejects a member that inflates to more bytes than it declares (%i bytes)", async (length) => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "lying.zip");
+    await writeZip(archivePath, [{ name: "data.txt", content: "x".repeat(length) }]);
+    const bytes = await readFile(archivePath);
+    bytes.writeUInt32LE(length - 100, bytes.indexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
+    await writeFile(archivePath, bytes);
+
+    await expect(extractZipArchive({ archivePath, destinationPath: join(root, "out"), conflictPolicy: "replace", limits }))
+      .rejects.toThrow("size mismatch");
+    await expect(readZipEntryBuffer(archivePath, "data.txt", length, limits)).rejects.toThrow("size mismatch");
+  });
+
+  it("extracts many nested files concurrently and verifies readZipEntryBuffer limits", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "many-nested.zip");
+    const destination = join(root, "out");
+    const fileEntries = Array.from({ length: 120 }, (_, index) => ({
+      name: `world/sub-${index % 6}/file-${index}.txt`,
+      content: `payload-${index}`
+    }));
+    await writeZip(archivePath, fileEntries);
+
+    const extracted = await extractZipArchive({
+      archivePath,
+      destinationPath: destination,
+      conflictPolicy: "replace",
+      limits: { maxEntries: 500, maxExpandedBytes: 1024 * 1024 }
+    });
+    expect(extracted.extractedFiles).toBe(120);
+    expect(extracted.createdDirectories).toBe(7);
+    expect(await readFile(join(destination, "world", "sub-3", "file-99.txt"), "utf8")).toBe("payload-99");
+
+    const single = await readZipEntryBuffer(archivePath, "world/sub-0/file-0.txt", 64, {
+      maxEntries: 500,
+      maxExpandedBytes: 1024 * 1024
+    });
+    expect(single.toString("utf8")).toBe("payload-0");
+
+    await expect(readZipEntryBuffer(archivePath, "world/sub-0/file-0.txt", 3, {
+      maxEntries: 500,
+      maxExpandedBytes: 1024 * 1024
+    })).rejects.toMatchObject({ code: "zip_entry_too_large" });
   });
 });

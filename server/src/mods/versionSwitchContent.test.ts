@@ -59,12 +59,10 @@ describe("planVersionSwitchContent", () => {
     expect(byProject.sodium).toMatchObject({ action: "update", targetVersion: "2.0.0", targetFilename: "sodium-2.0.0.jar", displayName: "Sodium" });
     expect(byProject.lithium).toMatchObject({ action: "disable", displayName: "Lithium" });
     expect(byProject.lithium.reason).toContain("No Fabric version for Minecraft 1.21.4");
-    // Disabled mods lead, so the overview opens on what needs attention.
     expect(plan[0].projectId).toBe("lithium");
   });
 
   it("searches the installed version's channel when it is wider than the stored preference", async () => {
-    // A project that publishes only betas, installed as a beta while the preference defaulted to release.
     const beta = { ...version("voicechat", "2.6.27"), version_type: "beta" };
     const channels: string[] = [];
     const installed = mod("voicechat", { metadata: { ...mod("voicechat").metadata!, versionType: "beta" } });
@@ -168,6 +166,20 @@ describe("planVersionSwitchContent", () => {
     expect(plan.map((entry) => [entry.projectId, entry.action])).toEqual([["iris", "disable"]]);
   });
 
+  it("drops the dependencies of a new dependency that is not installed after all", async () => {
+    const plan = await planVersionSwitchContent(
+      [mod("iris")],
+      context,
+      lookups({
+        iris: version("iris", "1.8.0", ["sodium"]),
+        sodium: version("sodium", "0.6.0", ["cloth", "missing-lib"]),
+        cloth: version("cloth", "15.0.0", ["base"]),
+        base: version("base", "1.0.0")
+      })
+    );
+    expect(plan.map((entry) => [entry.projectId, entry.action])).toEqual([["iris", "disable"]]);
+  });
+
   it("checks a kept mod's dependencies against what the switch disables", async () => {
     const kept = mod("modmenu", { gameVersions: ["1.21.4"] });
     const plan = await planVersionSwitchContent(
@@ -176,5 +188,34 @@ describe("planVersionSwitchContent", () => {
       lookups({}, { "modmenu-old": version("modmenu", "modmenu-old", ["fabric-api"]) })
     );
     expect(plan.find((entry) => entry.projectId === "modmenu")?.action).toBe("disable");
+  });
+
+  it("resolves transitive new dependencies across passes and fetches sibling dependencies concurrently", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const targets: Record<string, ModrinthVersion> = {
+      iris: version("iris", "1.8.0", ["sodium", "cloth-config"]),
+      sodium: version("sodium", "0.6.0", ["fabric-api"]),
+      "cloth-config": version("cloth-config", "15.0.0"),
+      "fabric-api": version("fabric-api", "0.110.0")
+    };
+    const plan = await planVersionSwitchContent([mod("iris")], context, {
+      ...lookups(targets),
+      latestForTarget: async (projectId) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return targets[projectId];
+      }
+    });
+
+    expect(maxActive).toBeGreaterThanOrEqual(2);
+    expect(plan.filter((entry) => entry.action === "install").map((entry) => entry.projectId).sort()).toEqual([
+      "cloth-config",
+      "fabric-api",
+      "sodium"
+    ]);
+    expect(plan.find((entry) => entry.projectId === "fabric-api")?.requiredBy).toEqual(["Sodium"]);
   });
 });

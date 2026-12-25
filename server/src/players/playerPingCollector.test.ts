@@ -97,7 +97,6 @@ describe("player ping collection", () => {
     fixture.collector.stop();
   });
 
-  // The log tail is re-read every poll, so the older login comes back after the newer one.
   it("ignores a replayed older login instead of clearing the current session", async () => {
     const fixture = await collectorFixture();
     const older = { player: "Alex", address: "198.51.100.8", port: 50001, at: "2026-09-02T11:00:00.000Z" };

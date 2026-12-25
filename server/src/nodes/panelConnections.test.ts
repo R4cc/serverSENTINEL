@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
 import { PanelNodeConnections } from "./panelConnections.js";
-import { encodeTransferChunk, nodeCapabilities, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
+import { encodeTransferChunk, nodeCapabilities, nodeFeatures, nodeProtocolVersion, normalizePanelToNodeMessage } from "./protocol.js";
 
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
@@ -83,8 +83,6 @@ describe("PanelNodeConnections", () => {
   });
 
   it("negotiates cancellation from the live session when the stored record has no features", async () => {
-    // Features are negotiated per session and never persisted, so a node resolved through the
-    // repository has none. Cancellation must still be negotiated from the connected session.
     const stored = { ...node(), features: undefined };
     const connections = new PanelNodeConnections();
     const socket = new FakeSocket();
@@ -98,6 +96,17 @@ describe("PanelNodeConnections", () => {
     expect(request.deadlineMs).toBe(5);
     expect(frames).toContainEqual(expect.objectContaining({ type: "cancel", id: request.id }));
     connections.close();
+  });
+
+  it("never sends a deadline the node would reject as a protocol violation", async () => {
+    const connections = new PanelNodeConnections();
+    const socket = new FakeSocket();
+    connections.connect(node(), socket as unknown as WebSocket);
+    const pending = connections.request(node(), "server.stop", {}, 3_630_000);
+    const request = JSON.parse(String(socket.sent.at(-1)));
+    expect(() => normalizePanelToNodeMessage(request)).not.toThrow();
+    connections.close();
+    await expect(pending).rejects.toBeDefined();
   });
 
   it("does not send a request when its caller has already cancelled", async () => {
@@ -366,12 +375,9 @@ describe("PanelNodeConnections", () => {
       const download = await connections.download(node(), "files.download", {}, 8 * 1024 * 1024);
       const transferId = socket.sent.map(String).map((value) => JSON.parse(value)).find((value) => value.type === "transferStart").id;
 
-      // Nobody drains the stream, so the first chunk past its high-water mark pauses the socket.
       socket.emit("message", encodeTransferChunk(transferId, Buffer.alloc(256 * 1024)), true);
       expect(socket.paused).toBe(true);
 
-      // No pong can arrive while the socket is paused, and a large export holds it open for far
-      // longer than the pong timeout. Terminating there kills a healthy transfer.
       vi.advanceTimersByTime(120_000);
       expect(socket.terminated).toBe(false);
       expect(connections.isConnected(node().id)).toBe(true);
@@ -381,7 +387,6 @@ describe("PanelNodeConnections", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(socket.paused).toBe(false);
 
-      // Reads are flowing again, so the pong clock restarts rather than carrying the pause forward.
       vi.advanceTimersByTime(30_000);
       expect(socket.terminated).toBe(false);
       vi.advanceTimersByTime(10_000);
@@ -407,7 +412,6 @@ describe("PanelNodeConnections", () => {
     try {
       const first = await connections.download(node(), "files.download", {}, 1024 * 1024);
       const second = await connections.download(node(), "files.download", {}, 1024 * 1024);
-      // A paused ws receiver can still deliver frames already buffered before the pause.
       for (const id of ids) socket.emit("message", encodeTransferChunk(id, Buffer.alloc(256 * 1024)), true);
       expect(socket.paused).toBe(true);
       if (action === "drain") first.stream.resume();
@@ -434,8 +438,6 @@ describe("PanelNodeConnections", () => {
     connections.connect(node(), socket as unknown as WebSocket);
     const download = await connections.download(node(), "files.download", {}, 1024);
 
-    // No consumer has attached an error handler: yazl pipes archive members without one. An
-    // unhandled 'error' here exits the process, which is what ended a 7 GiB export mid-flight.
     socket.close();
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -459,7 +461,7 @@ describe("PanelNodeConnections", () => {
     };
     connections.connect(node(), socket as unknown as WebSocket);
     const download = await connections.download(node(), "files.download", {}, 1024);
-    const drain = async () => { for await (const _chunk of download.stream) { /* drain */ } };
+    const drain = async () => { for await (const _chunk of download.stream) { } };
     await expect(drain()).rejects.toMatchObject({ code: "transfer_integrity_failed" });
     expect(socket.sent.map(String).map((value) => JSON.parse(value)).some((value) => value.type === "transferResult" && value.ok === false)).toBe(true);
     connections.close();
@@ -480,7 +482,7 @@ describe("PanelNodeConnections", () => {
     connections.connect(node(), socket as unknown as WebSocket);
     const download = await connections.download(node(), "files.download", {}, 1024);
 
-    const drain = async () => { for await (const _chunk of download.stream) { /* drain */ } };
+    const drain = async () => { for await (const _chunk of download.stream) { } };
     await expect(drain()).rejects.toMatchObject({ code: "unexpected_transfer_result" });
     connections.close();
   });

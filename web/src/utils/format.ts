@@ -37,16 +37,11 @@ export function resolveDisplayTimeZone(
   return panelTimeZone;
 }
 
-/**
- * The unit is chosen from the value after rounding, not before: 1,048,575 bytes is 1023.999 KiB,
- * which rounds to "1024.0 KiB" when it should read "1.0 MiB".
- */
 function scaledBytes(value: number, decimals: number, maxUnitIndex: number) {
   const magnitude = Math.abs(value);
   let unitIndex = magnitude < 1024
     ? 0
     : Math.min(Math.floor(Math.log(magnitude) / Math.log(1024)), maxUnitIndex);
-  // `log` can land a hair under an exact power of 1024; correct the estimate in either direction.
   if (unitIndex < maxUnitIndex && magnitude >= 1024 ** (unitIndex + 1)) unitIndex += 1;
   let rounded = Number((value / 1024 ** unitIndex).toFixed(decimals));
   if (unitIndex > 0 && unitIndex < maxUnitIndex && Math.abs(rounded) >= 1024) {

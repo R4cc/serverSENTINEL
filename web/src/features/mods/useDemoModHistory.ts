@@ -48,7 +48,6 @@ export function useDemoModHistory(serverId: string | undefined, enabled: boolean
     scope.current = { serverId, enabled };
   }, [enabled, serverId, mods]);
   if (!enabled) return undefined;
-  // Initialize before the first change, and keep the fixtures scoped to this demo session.
   store();
   function blocked(item: DemoEntry) {
     if (item.entry.revertedAt) return "This action has already been reverted.";

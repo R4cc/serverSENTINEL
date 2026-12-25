@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { __runtimeStateCoordinatorTestHooks, RuntimeStateCoordinator } from "./runtimeStateCoordinator.js";
+import { authoritativeStatus, RuntimeStateCoordinator } from "./runtimeStateCoordinator.js";
 import type { ManagedServer } from "./types.js";
 
 function server(runtimeIntent?: "running" | "stopped"): ManagedServer {
@@ -28,6 +28,25 @@ function status(running: boolean) {
   return { docker: { available: true, configured: true, controllable: true, running, state: running ? "running" : "exited" } };
 }
 
+type CoordinatorOptions = ConstructorParameters<typeof RuntimeStateCoordinator>[0];
+
+function stateCoordinator(options: Omit<CoordinatorOptions, "isServerActive" | "canRestore" | "restartServer" | "stopServer" | "clearRestartRequired"> & Partial<CoordinatorOptions>) {
+  return new RuntimeStateCoordinator({
+    isServerActive: () => true,
+    canRestore: () => true,
+    restartServer: async () => status(true),
+    stopServer: async () => status(false),
+    clearRestartRequired: () => {},
+    ...options
+  });
+}
+
+function onIntent(record: (id: string, state: "running" | "stopped") => unknown): CoordinatorOptions["setLifecycle"] {
+  return (id, { runtimeIntent }) => {
+    if (runtimeIntent && runtimeIntent !== "restarting") record(id, runtimeIntent);
+  };
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -40,10 +59,10 @@ describe("RuntimeStateCoordinator", () => {
     const restoreServer = vi.fn(async () => status(true));
     const setLifecycle = vi.fn();
     let active = true;
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [{ ...managed }], isServerActive: () => active,
       serverStatus: () => pending, connectionEpoch: async () => "local",
-      restoreServer, setLifecycle, setRuntimeIntent: vi.fn()
+      restoreServer, setLifecycle
     });
     const poll = coordinator.poll();
     await Promise.resolve();
@@ -56,6 +75,25 @@ describe("RuntimeStateCoordinator", () => {
     expect(setLifecycle).not.toHaveBeenCalled();
   });
 
+  it("does not recover a server the user stopped while other servers were slow to answer", async () => {
+    const crashed = { ...server("running"), id: "crashed", crashNextRetryAt: new Date(0).toISOString() };
+    const slow = Array.from({ length: 20 }, (_, index) => ({ ...server("running"), id: `slow-${index}` }));
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const restoreServer = vi.fn(async (_server: ManagedServer) => status(true));
+    const coordinator = stateCoordinator({
+      readServers: async () => [...slow, crashed],
+      serverStatus: async () => { await pending; return status(false); },
+      connectionEpoch: async () => "local", restoreServer, setLifecycle: vi.fn()
+    });
+    const poll = coordinator.poll();
+    await Promise.resolve();
+    coordinator.noteStopped(crashed.id);
+    release();
+    await poll;
+    expect(restoreServer.mock.calls.map(([restored]) => restored.id)).not.toContain(crashed.id);
+  });
+
   it("does not persist recovery failure after shutdown", async () => {
     const managed = { ...server("running"), crashNextRetryAt: new Date(0).toISOString() };
     let reject!: (error: Error) => void;
@@ -63,10 +101,10 @@ describe("RuntimeStateCoordinator", () => {
     const started = new Promise<void>((resolve) => { entered = resolve; });
     const recovery = new Promise<never>((_resolve, rejectPromise) => { reject = rejectPromise; });
     const setLifecycle = vi.fn();
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed], serverStatus: async () => status(false),
       connectionEpoch: async () => "local", restoreServer: () => { entered(); return recovery; },
-      setLifecycle, setRuntimeIntent: vi.fn()
+      setLifecycle
     });
     const poll = coordinator.poll();
     await started;
@@ -77,7 +115,7 @@ describe("RuntimeStateCoordinator", () => {
     expect(setLifecycle).not.toHaveBeenCalled();
   });
   it("treats a missing but recreatable container as authoritatively stopped", () => {
-    expect(__runtimeStateCoordinatorTestHooks.authoritativeStatus({
+    expect(authoritativeStatus({
       docker: {
         available: true,
         configured: true,
@@ -93,12 +131,12 @@ describe("RuntimeStateCoordinator", () => {
     const running = server();
     const stopped = { ...server(), id: "server-2" };
     const states: Array<[string, string]> = [];
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [running, stopped],
       serverStatus: async (candidate) => status(candidate.id === running.id),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => status(true),
-      setRuntimeIntent: (id, state) => states.push([id, state])
+      setLifecycle: onIntent((id, state) => states.push([id, state]))
     });
 
     await coordinator.poll();
@@ -109,12 +147,12 @@ describe("RuntimeStateCoordinator", () => {
   it("clears a pending restart once the runtime is confirmed stopped", async () => {
     const managed = { ...server("stopped"), restartRequiredSince: "2026-01-01T00:00:00.000Z" };
     const cleared: string[] = [];
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(false),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => status(true),
-      setRuntimeIntent: () => {},
+      setLifecycle: () => {},
       clearRestartRequired: (id) => cleared.push(id)
     });
 
@@ -128,12 +166,11 @@ describe("RuntimeStateCoordinator", () => {
   it("keeps a pending restart while the runtime is still running", async () => {
     const managed = { ...server("running"), restartRequiredSince: "2026-01-01T00:00:00.000Z" };
     const cleared: string[] = [];
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(true),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => status(true),
-      setRuntimeIntent: () => {},
       setLifecycle: () => {},
       clearRestartRequired: (id) => cleared.push(id)
     });
@@ -148,15 +185,15 @@ describe("RuntimeStateCoordinator", () => {
     const managed = server("running");
     const restoreServer = vi.fn().mockRejectedValue(new Error("mod crashed"));
     const states: string[] = [];
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(false),
       connectionEpoch: async () => "epoch-1",
       restoreServer,
-      setRuntimeIntent: (_id, state) => {
+      setLifecycle: onIntent((_id, state) => {
         states.push(state);
         managed.runtimeIntent = state;
-      }
+      })
     });
 
     await coordinator.poll();
@@ -169,12 +206,12 @@ describe("RuntimeStateCoordinator", () => {
   it("keeps intentionally stopped servers stopped after a new connection epoch", async () => {
     const managed = server("stopped");
     const restoreServer = vi.fn(async () => status(true));
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(false),
       connectionEpoch: async () => "epoch-2",
       restoreServer,
-      setRuntimeIntent: () => undefined
+      setLifecycle: () => {}
     });
 
     await coordinator.poll();
@@ -185,13 +222,12 @@ describe("RuntimeStateCoordinator", () => {
   it("resumes a persisted intentional restart through one lifecycle owner", async () => {
     const managed = { ...server("running"), runtimeIntent: "restarting" as const, restartPhase: "stopping" as const };
     const restartServer = vi.fn(async () => status(true));
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(true),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => status(true),
       restartServer,
-      setRuntimeIntent: () => undefined,
       setLifecycle: (_id, patch) => Object.assign(managed, patch)
     });
 
@@ -207,13 +243,13 @@ describe("RuntimeStateCoordinator", () => {
     const managed = server("stopped");
     const states: string[] = [];
     const stopServer = vi.fn(async () => status(false));
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(true),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => status(true),
       stopServer,
-      setRuntimeIntent: (_id, state) => states.push(state)
+      setLifecycle: onIntent((_id, state) => states.push(state))
     });
 
     await coordinator.poll();
@@ -228,16 +264,16 @@ describe("RuntimeStateCoordinator", () => {
     const managed = server("running");
     let running = true;
     const states: string[] = [];
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       exitConfirmationMs: 5_000,
       readServers: async () => [managed],
       serverStatus: async () => status(running),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => status(true),
-      setRuntimeIntent: (_id, state) => {
+      setLifecycle: onIntent((_id, state) => {
         states.push(state);
         managed.runtimeIntent = state;
-      }
+      })
     });
 
     await coordinator.poll();
@@ -256,13 +292,12 @@ describe("RuntimeStateCoordinator", () => {
     const managed = { ...server("running"), runtimeIntent: "running" as const, crashAttemptTimestamps: [] };
     let running = true;
     const restoreServer = vi.fn(async () => status(true));
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       exitConfirmationMs: 0,
       readServers: async () => [managed],
       serverStatus: async () => status(running),
       connectionEpoch: async () => "epoch-1",
       restoreServer,
-      setRuntimeIntent: () => undefined,
       setLifecycle: (_id, patch) => Object.assign(managed, patch)
     });
 
@@ -287,12 +322,11 @@ describe("RuntimeStateCoordinator", () => {
       crashAttemptTimestamps: ["2026-01-01T00:00:10.000Z", "2026-01-01T00:00:30.000Z"],
       crashNextRetryAt: "2026-01-01T00:01:00.000Z"
     };
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => status(false),
       connectionEpoch: async () => "epoch-1",
       restoreServer: async () => { throw new Error("still crashing"); },
-      setRuntimeIntent: () => undefined,
       setLifecycle: (_id, patch) => Object.assign(managed, patch)
     });
 
@@ -309,13 +343,13 @@ describe("RuntimeStateCoordinator", () => {
     const managed = server("running");
     const restoreServer = vi.fn(async () => status(true));
     const states: string[] = [];
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       exitConfirmationMs: 5_000,
       readServers: async () => [managed],
       serverStatus: async () => status(false),
       connectionEpoch: async () => "epoch-1",
       restoreServer,
-      setRuntimeIntent: (_id, state) => states.push(state)
+      setLifecycle: onIntent((_id, state) => states.push(state))
     });
     coordinator.noteRunning(managed.id);
 
@@ -332,7 +366,7 @@ describe("RuntimeStateCoordinator", () => {
     let mode: "running" | "offline" | "stopped" = "running";
     let epoch = "epoch-1";
     const restoreServer = vi.fn(async () => status(true));
-    const coordinator = new RuntimeStateCoordinator({
+    const coordinator = stateCoordinator({
       readServers: async () => [managed],
       serverStatus: async () => {
         if (mode === "offline") throw new Error("node offline");
@@ -340,9 +374,9 @@ describe("RuntimeStateCoordinator", () => {
       },
       connectionEpoch: async () => epoch,
       restoreServer,
-      setRuntimeIntent: (_id, state) => {
+      setLifecycle: onIntent((_id, state) => {
         managed.runtimeIntent = state;
-      }
+      })
     });
 
     await coordinator.poll();

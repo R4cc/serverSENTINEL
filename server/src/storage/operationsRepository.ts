@@ -78,103 +78,117 @@ function resultJson(value: unknown) {
 export class OperationsRepository {
   constructor(private readonly storage: StorageDatabase) {}
 
-  create(input: OperationCreateInput) {
+  create(input: OperationCreateInput): OperationRecord {
     const id = input.id ?? randomUUID();
     const now = input.createdAt ?? new Date().toISOString();
-    this.storage.connection.prepare(`
+    const progress = clampProgress(input.progress ?? 0);
+    const serializedResult = resultJson(input.result);
+    this.storage.sql<[string, string, string | null, string | null, string | null, number, string | null, string, string | null]>`
       INSERT INTO operations (
         id, type, status, server_id, node_id, created_by, progress,
         task, created_at, started_at, finished_at, error_message, result_json, log_summary
       ) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL)
-    `).run(
+    `.run(
       id,
       input.type,
       input.serverId ?? null,
       input.nodeId ?? null,
       input.createdBy ?? null,
-      clampProgress(input.progress ?? 0),
+      progress,
       input.task ?? null,
       now,
-      resultJson(input.result)
+      serializedResult
     );
-    return this.find(id)!;
+    return {
+      id,
+      type: input.type,
+      status: "queued",
+      serverId: input.serverId,
+      nodeId: input.nodeId,
+      createdBy: input.createdBy,
+      progress,
+      task: input.task,
+      createdAt: now,
+      startedAt: undefined,
+      finishedAt: undefined,
+      errorMessage: undefined,
+      result: serializedResult ? JSON.parse(serializedResult) : undefined,
+      logSummary: undefined
+    };
   }
 
   find(id: string) {
-    const row = this.storage.connection.prepare<[string], OperationRow>("SELECT * FROM operations WHERE id = ?").get(id);
+    const row = this.storage.sql<[string], OperationRow>`SELECT * FROM operations WHERE id = ?`.get(id);
     return row ? operationFromRow(row) : undefined;
   }
 
   list(filters: OperationListFilters = {}) {
     const limit = Math.max(1, Math.min(filters.limit ?? 100, 250));
     if (filters.serverId && filters.status) {
-      return this.storage.connection.prepare<[string, string, number], OperationRow>(`
+      return this.storage.sql<[string, string, number], OperationRow>`
         SELECT * FROM operations
         WHERE server_id = ? AND status = ?
         ORDER BY created_at DESC, id DESC
         LIMIT ?
-      `).all(filters.serverId, filters.status, limit).map(operationFromRow);
+      `.all(filters.serverId, filters.status, limit).map(operationFromRow);
     }
     if (filters.serverId) {
-      return this.storage.connection.prepare<[string, number], OperationRow>(`
+      return this.storage.sql<[string, number], OperationRow>`
         SELECT * FROM operations
         WHERE server_id = ?
         ORDER BY created_at DESC, id DESC
         LIMIT ?
-      `).all(filters.serverId, limit).map(operationFromRow);
+      `.all(filters.serverId, limit).map(operationFromRow);
     }
     if (filters.status) {
-      return this.storage.connection.prepare<[string, number], OperationRow>(`
+      return this.storage.sql<[string, number], OperationRow>`
         SELECT * FROM operations
         WHERE status = ?
         ORDER BY created_at DESC, id DESC
         LIMIT ?
-      `).all(filters.status, limit).map(operationFromRow);
+      `.all(filters.status, limit).map(operationFromRow);
     }
-    return this.storage.connection.prepare<[number], OperationRow>("SELECT * FROM operations ORDER BY created_at DESC, id DESC LIMIT ?")
-      .all(limit)
-      .map(operationFromRow);
+    return this.storage.sql<[number], OperationRow>`SELECT * FROM operations ORDER BY created_at DESC, id DESC LIMIT ?`.all(limit).map(operationFromRow);
   }
 
   listActive(serverId: string, limit = 50) {
     const safeLimit = Math.max(1, Math.min(limit, 250));
-    return this.storage.connection.prepare<[string, number], OperationRow>(`
+    return this.storage.sql<[string, number], OperationRow>`
       SELECT * FROM operations
       WHERE server_id = ? AND status IN ('queued', 'running')
       ORDER BY created_at DESC, id DESC
       LIMIT ?
-    `).all(serverId, safeLimit).map(operationFromRow);
+    `.all(serverId, safeLimit).map(operationFromRow);
   }
 
   listRecentRuntimeActions(serverId: string, since: string, limit = 250) {
     const safeLimit = Math.max(1, Math.min(limit, 1_000));
-    return this.storage.connection.prepare<[string, string, number], OperationRow>(`
+    return this.storage.sql<[string, string, number], OperationRow>`
       SELECT * FROM operations
       WHERE server_id = ? AND type IN ('server.stop', 'server.restart') AND created_at >= ?
       ORDER BY created_at DESC, id DESC
       LIMIT ?
-    `).all(serverId, since, safeLimit).map(operationFromRow);
+    `.all(serverId, since, safeLimit).map(operationFromRow);
   }
 
   listActiveByType(type: OperationType) {
-    return this.storage.connection.prepare<[string], OperationRow>(`
+    return this.storage.sql<[string], OperationRow>`
       SELECT * FROM operations
       WHERE type = ? AND status IN ('queued', 'running')
       ORDER BY created_at ASC, rowid ASC
-    `).all(type).map(operationFromRow);
+    `.all(type).map(operationFromRow);
   }
 
   countActive() {
-    const row = this.storage.connection.prepare<[], { count: number }>(`
+    return this.storage.sql<[], number>`
       SELECT COUNT(*) AS count
       FROM operations
       WHERE status IN ('queued', 'running')
-    `).get();
-    return row?.count ?? 0;
+    `.pluck(true).get() ?? 0;
   }
 
   start(id: string, patch: OperationPatch = {}, now = new Date().toISOString()) {
-    this.storage.connection.prepare(`
+    this.storage.sql<[string, string | null, string | null, number | null, string | null, string]>`
       UPDATE operations
       SET status = 'running',
           started_at = COALESCE(started_at, ?),
@@ -184,7 +198,7 @@ export class OperationsRepository {
           task = COALESCE(?, task),
           error_message = NULL
       WHERE id = ? AND status IN ('queued', 'running')
-    `).run(
+    `.run(
       now,
       patch.serverId ?? null,
       patch.nodeId ?? null,
@@ -195,12 +209,8 @@ export class OperationsRepository {
     return this.find(id);
   }
 
-  /**
-   * Progress reporting calls this on every step of long extractions and
-   * provisioning runs, so it deliberately does not read the row back.
-   */
   update(id: string, patch: OperationPatch) {
-    this.storage.connection.prepare(`
+    this.storage.sql<[string | null, string | null, number | null, string | null, string | null, string | null, string]>`
       UPDATE operations
       SET server_id = COALESCE(?, server_id),
           node_id = COALESCE(?, node_id),
@@ -209,7 +219,7 @@ export class OperationsRepository {
           result_json = COALESCE(?, result_json),
           log_summary = COALESCE(?, log_summary)
       WHERE id = ? AND status IN ('queued', 'running')
-    `).run(
+    `.run(
       patch.serverId ?? null,
       patch.nodeId ?? null,
       patch.progress === undefined ? null : clampProgress(patch.progress),
@@ -221,7 +231,7 @@ export class OperationsRepository {
   }
 
   succeed(id: string, patch: OperationPatch = {}, now = new Date().toISOString()) {
-    this.storage.connection.prepare(`
+    this.storage.sql<[string | null, string | null, number, string | null, string, string | null, string | null, string]>`
       UPDATE operations
       SET status = 'succeeded',
           server_id = COALESCE(?, server_id),
@@ -233,7 +243,7 @@ export class OperationsRepository {
           result_json = ?,
           log_summary = COALESCE(?, log_summary)
       WHERE id = ? AND status IN ('queued', 'running')
-    `).run(
+    `.run(
       patch.serverId ?? null,
       patch.nodeId ?? null,
       clampProgress(patch.progress ?? 100),
@@ -247,7 +257,7 @@ export class OperationsRepository {
   }
 
   fail(id: string, errorMessage: string, patch: OperationPatch = {}, now = new Date().toISOString()) {
-    this.storage.connection.prepare(`
+    this.storage.sql<[string | null, string | null, number | null, string | null, string, string, string | null, string | null, string]>`
       UPDATE operations
       SET status = 'failed',
           server_id = COALESCE(?, server_id),
@@ -259,7 +269,7 @@ export class OperationsRepository {
           result_json = COALESCE(?, result_json),
           log_summary = COALESCE(?, log_summary)
       WHERE id = ? AND status IN ('queued', 'running')
-    `).run(
+    `.run(
       patch.serverId ?? null,
       patch.nodeId ?? null,
       patch.progress === undefined ? null : clampProgress(patch.progress),
@@ -274,14 +284,14 @@ export class OperationsRepository {
   }
 
   cancel(id: string, message = "Operation cancelled", now = new Date().toISOString()) {
-    this.storage.connection.prepare(`
+    this.storage.sql<[string, string, string, string]>`
       UPDATE operations
       SET status = 'cancelled',
           finished_at = ?,
           error_message = ?,
           task = ?
       WHERE id = ? AND status IN ('queued', 'running')
-    `).run(now, message, message, id);
+    `.run(now, message, message, id);
     return this.find(id);
   }
 
@@ -290,72 +300,82 @@ export class OperationsRepository {
     now = new Date().toISOString(),
     preserveIds: readonly string[] = []
   ) {
+    if (preserveIds.length === 0) {
+      return this.storage.sql<[string, string, string]>`
+        UPDATE operations
+        SET status = 'failed',
+            finished_at = ?,
+            error_message = ?,
+            task = COALESCE(task, ?)
+        WHERE status IN ('queued', 'running')
+      `.run(now, message, message).changes;
+    }
     const preserved = new Set(preserveIds);
-    const incomplete = this.storage.connection.prepare<[], { id: string }>(`
+    const listIncomplete = this.storage.sql<[], string>`
       SELECT id FROM operations WHERE status IN ('queued', 'running')
-    `).all();
-    const fail = this.storage.connection.prepare(`
+    `.pluck(true);
+    const fail = this.storage.sql<[string, string, string, string]>`
       UPDATE operations
       SET status = 'failed',
           finished_at = ?,
           error_message = ?,
           task = COALESCE(task, ?)
       WHERE id = ? AND status IN ('queued', 'running')
-    `);
+    `;
     return this.storage.transaction(() => {
       let changed = 0;
-      for (const operation of incomplete) {
-        if (!preserved.has(operation.id)) changed += fail.run(now, message, message, operation.id).changes;
+      for (const id of listIncomplete.all()) {
+        if (!preserved.has(id)) changed += fail.run(now, message, message, id).changes;
       }
       return changed;
     });
   }
 
   listExportOperations() {
-    return this.storage.connection.prepare<[], OperationRow>(`
+    return this.storage.sql<[], OperationRow>`
       SELECT * FROM operations
       WHERE type = 'export.run'
       ORDER BY created_at DESC, rowid DESC
-    `).all().map(operationFromRow);
+    `.all().map(operationFromRow);
   }
 
   listFinishedBefore(cutoffIso: string) {
-    return this.storage.connection.prepare<[string], OperationRow>(`
+    return this.storage.sql<[string], OperationRow>`
       SELECT * FROM operations
       WHERE finished_at IS NOT NULL AND finished_at < ?
       ORDER BY finished_at ASC, created_at ASC, id ASC
-    `).all(cutoffIso).map(operationFromRow);
+    `.all(cutoffIso).map(operationFromRow);
   }
 
   listFinishedBeyondLimit(maxRows: number) {
     const limit = Math.max(1, Math.floor(maxRows));
-    return this.storage.connection.prepare<[number], OperationRow>(`
+    return this.storage.sql<[number], OperationRow>`
       SELECT * FROM operations
       WHERE finished_at IS NOT NULL
       ORDER BY finished_at DESC, created_at DESC, id DESC
       LIMIT -1 OFFSET ?
-    `).all(limit).map(operationFromRow);
+    `.all(limit).map(operationFromRow);
   }
 
   replaceResult(id: string, result: unknown) {
-    this.storage.connection.prepare(`
+    this.storage.sql<[string | null, string]>`
       UPDATE operations
       SET result_json = ?
       WHERE id = ?
-    `).run(resultJson(result), id);
+    `.run(resultJson(result), id);
     return this.find(id);
   }
 
   deleteFinished(ids: string[]) {
-    const statement = this.storage.connection.prepare<[string]>(`
+    if (ids.length === 0) return 0;
+    const statement = this.storage.sql<[string]>`
       DELETE FROM operations
       WHERE finished_at IS NOT NULL AND id = ?
-    `);
-    const deleteOperations = this.storage.connection.transaction((operationIds: string[]) => {
+    `;
+    return this.storage.transaction(() => {
       let deleted = 0;
-      for (const id of operationIds) deleted += statement.run(id).changes;
+      for (const id of ids) deleted += statement.run(id).changes;
       return deleted;
     });
-    return deleteOperations(ids);
   }
 }

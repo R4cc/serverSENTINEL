@@ -50,7 +50,6 @@ export function ManagedServerForm({
   totalMemory?: number;
   provisioning?: boolean;
   disabledReason?: string;
-  /** Blocks only the final Create Server action, so every step can still be reviewed. */
   createDisabledReason?: string;
   onRefreshNodes?: () => Promise<void> | void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -60,10 +59,10 @@ export function ManagedServerForm({
   const [selectedNodeId, setSelectedNodeId] = useState("");
   const nodePickedByUserRef = useRef(false);
   const [displayName, setDisplayName] = useState("");
-  // A field nobody has typed in yet is not wrong; it is only reported once it has been left or
-  // the visitor tries to continue past it.
   const [displayNameTouched, setDisplayNameTouched] = useState(false);
   const displayNameInputRef = useRef<HTMLInputElement>(null);
+  const wizardCardRef = useRef<HTMLElement>(null);
+  const shownWizardStepRef = useRef(1);
   const [dockerContainer, setDockerContainer] = useState("");
   const [dockerImage, setDockerImage] = useState("");
   const [dockerImageCustomized, setDockerImageCustomized] = useState(false);
@@ -88,8 +87,9 @@ export function ManagedServerForm({
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
   const nodeMemoryTotal = selectedNode?.totalMemory || totalMemory;
   const memoryBounds = useMemo(() => memoryBoundsForNode(nodeMemoryTotal), [nodeMemoryTotal]);
+  const defaultHeapGb = Math.min(4, memoryBounds.max);
   const { minimumHeapGb, maximumHeapGb, javaArgs, updateMinimumHeap, updateMaximumHeap, updateJavaArgs } = useJavaMemory(
-    memoryBounds, { min: 2, max: 8, args: wizardJavaArgs(2, 8) }, true
+    memoryBounds, { min: defaultHeapGb, max: defaultHeapGb, args: wizardJavaArgs(defaultHeapGb, defaultHeapGb) }, true
   );
   const placementBlocked = nodes.length === 0 || usableNodes.length === 0 || !selectedNode || !isNodeRuntimeUsable(selectedNode);
   const placementBlockedReason = nodes.length === 0
@@ -105,8 +105,6 @@ export function ManagedServerForm({
   const javaArgsError = validateJavaArgs(javaArgs);
   const identityReady = !displayNameError;
   const displayNameErrorVisible = Boolean(displayNameError) && (displayNameTouched || displayName !== "");
-  // An empty name does not disable Next: pressing it says what is missing instead of leaving a
-  // greyed-out button whose reason only shows in a tooltip.
   const nextDisabled = provisioning || placementBlocked;
   const minecraftOptions = useMemo(
     () => runtimeMinecraftOptions(runtimeMinecraftVersions, showSnapshots),
@@ -121,8 +119,7 @@ export function ManagedServerForm({
     return showSnapshots ? source : source.filter((version) => version.stable !== false);
   }, [compatibleRuntimeVersions, runtimeType, showSnapshots]);
   const recommendedRuntime = runtimeOptions.find((version) => version.recommended) || runtimeOptions.find((version) => version.stable !== false) || runtimeOptions[0];
-  // 21 stands in until a version is picked; it is what every current release resolves to.
-  const summaryJavaVersion = javaMajorVersionForMinecraft(minecraftVersion) ?? 21;
+  const summaryJavaVersion = Number(dockerImage.match(/:(\d+)/)?.[1]) || (javaMajorVersionForMinecraft(minecraftVersion) ?? 21);
   const runtimeCompatible = runtimeDefinition.managedProvisioning
     && !minecraftVersionsLoading
     && !runtimeVersionsLoading
@@ -165,8 +162,6 @@ export function ManagedServerForm({
                 : dockerContainerError || serverJarError || javaArgsError || "";
   const dockerPorts = wizardDockerPorts(serverPort, additionalPortBindings);
 
-  // The preferred node seeds the choice (also when it becomes usable after another node was
-  // pre-selected), but never overrides a node the user picked.
   useEffect(() => {
     const selectionUsable = Boolean(selectedNodeId) && usableNodes.some((node) => node.id === selectedNodeId);
     if (selectionUsable && nodePickedByUserRef.current) return;
@@ -217,6 +212,12 @@ export function ManagedServerForm({
       setWizardError("");
     }
   }, [identityReady, placementBlocked, resourcesReady, runtimeCompatible, wizardError]);
+
+  useEffect(() => {
+    if (shownWizardStepRef.current === activeWizardStep) return;
+    shownWizardStepRef.current = activeWizardStep;
+    wizardCardRef.current?.querySelector("h3")?.focus();
+  }, [activeWizardStep]);
 
   function updateDockerImage(value: string) {
     setDockerImageCustomized(true);
@@ -302,8 +303,6 @@ export function ManagedServerForm({
   }
 
   function submitWizard(event: FormEvent<HTMLFormElement>) {
-    // Enter in a field submits the form from any step. Before the review it moves forward one
-    // step, the same as the Next button, so a server is never created without being reviewed.
     if (activeWizardStep !== 4) {
       event.preventDefault();
       if (activeWizardStep === 1) continueFromPlacement();
@@ -333,12 +332,12 @@ export function ManagedServerForm({
     <form className="createWizardPage" onSubmit={submitWizard}>
       <CreateServerStepper activeStep={activeWizardStep} />
 
-      <section className="createWizardCard">
+      <section className="createWizardCard" ref={wizardCardRef}>
         {wizardError && <Banner tone="error" className="createWizardAlert" title="Check server details" message={wizardError} />}
         {activeWizardStep === 1 ? (
           <>
             <div className="modInstallStepIntro">
-              <h3>Placement & Identity</h3>
+              <h3 tabIndex={-1}>Placement & identity</h3>
             </div>
 
             <div className="createWizardFields">
@@ -370,7 +369,7 @@ export function ManagedServerForm({
                   <Button
                     variant="secondary"
                     iconOnly
-                    className="iconButton nodeRefreshInlineButton"
+                    className="iconButton"
                     onClick={() => void refreshNodeStatus()}
                     disabled={provisioning || refreshingNodes || !onRefreshNodes}
                     aria-label="Refresh node list"
@@ -495,9 +494,6 @@ export function ManagedServerForm({
             onEditStep={setActiveWizardStep}
           />
         )}
-        {/* Each step's actions are keyed apart. Reusing one element for step 3's Next and step 4's
-            Create Server turned it into a submit button during its own click, so the browser
-            submitted the form and the review step was skipped. */}
         <div className="modInstallFooter createWizardFooter" key={`footer-${activeWizardStep}`}>
           {activeWizardStep === 1 ? (
             <>
@@ -518,11 +514,11 @@ export function ManagedServerForm({
                 setActiveWizardStep(1);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Placement & Identity</span>
+                <span>Back: Placement & identity</span>
               </Button>
               <span className="modInstallFooterSpacer" />
               <Button onClick={continueFromRuntime} disabled={!runtimeCompatible}>
-                <span>Next: Resources & Network</span>
+                <span>Next: Resources & network</span>
                 <AppIcon name="chevronRight" />
               </Button>
             </>
@@ -542,7 +538,7 @@ export function ManagedServerForm({
                 disabled={!resourcesReady}
                 title={!resourcesReady ? resourcesBlockedReason || "Complete resources and network settings before continuing." : undefined}
               >
-                <span>Next: Review & Create</span>
+                <span>Next: Review & create</span>
                 <AppIcon name="chevronRight" />
               </Button>
             </>
@@ -553,17 +549,17 @@ export function ManagedServerForm({
                 setActiveWizardStep(3);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Resources & Network</span>
+                <span>Back: Resources & network</span>
               </Button>
               <span className="modInstallFooterSpacer" />
               <Button
                 type="submit"
                 disabled={provisioning || Boolean(createDisabledReason)}
                 title={createDisabledReason || undefined}
-                reserveLabel={<><AppIcon name="server" /><span>Create Server</span></>}
+                reserveLabel={<><AppIcon name="server" /><span>Create server</span></>}
               >
                 <AppIcon name="server" />
-                <span>{provisioning ? "Creating…" : "Create Server"}</span>
+                <span>{provisioning ? "Creating…" : "Create server"}</span>
               </Button>
             </>
           )}
@@ -614,7 +610,7 @@ export function RuntimeWizardStep({
   minecraftVersionsLoading?: boolean;
   runtimeVersionsLoading?: boolean;
   showSnapshots: boolean;
-  javaVersion: 17 | 21 | 25;
+  javaVersion: number;
   runtimeCompatible: boolean;
   onRuntimeTypeChange: (value: ServerRuntimeType) => void;
   onMinecraftVersionChange: (value: string) => void;
@@ -624,7 +620,7 @@ export function RuntimeWizardStep({
   return (
     <>
       <div className="modInstallStepIntro">
-        <h3>Runtime</h3>
+        <h3 tabIndex={-1}>Runtime</h3>
       </div>
 
       <div className="createWizardFields runtimeWizardFields">
@@ -688,9 +684,11 @@ export function RuntimeWizardStep({
                 <span className="runtimeLoaderCopy">
                   <span>
                     <strong>{candidate.displayName}</strong>
-                    <mark className={`settingsStatus ${candidate.managedProvisioning ? "ready" : "neutral"}`}>
-                      {candidate.managedProvisioning ? selected ? "Selected" : "Available" : "Planned"}
-                    </mark>
+                    {!selected && (
+                      <mark className={`settingsStatus ${candidate.managedProvisioning ? "ready" : "neutral"}`}>
+                        {candidate.managedProvisioning ? "Available" : "Planned"}
+                      </mark>
+                    )}
                   </span>
                   <small>{candidate.description}</small>
                 </span>
@@ -754,14 +752,13 @@ function RuntimeSummary({
   runtimeDefinition: ServerRuntimeDefinition;
   minecraftVersion: string;
   runtimeVersion: string;
-  javaVersion: 17 | 21 | 25;
+  javaVersion: number;
   runtimeCompatible: boolean;
 }) {
   return (
     <section className="runtimeSummaryCard" aria-labelledby="runtime-summary-title">
       <div className="runtimeSummaryHeader">
         <strong id="runtime-summary-title">Runtime summary</strong>
-        <span>Review your selected runtime details.</span>
       </div>
       <div className="runtimeSummaryGrid">
         <RuntimeSummaryItem label="Minecraft version" value={minecraftVersion || "Choose version"} icon="grass" />
@@ -891,7 +888,7 @@ function ResourcesNetworkWizardStep({
   return (
     <>
       <div className="modInstallStepIntro">
-        <h3>Resources & Network</h3>
+        <h3 tabIndex={-1}>Resources & network</h3>
       </div>
 
       <div className="createWizardFields resourcesWizardFields">
@@ -916,7 +913,6 @@ function ResourcesNetworkWizardStep({
                 max={maximumHeapGb}
                 onChange={onMinimumHeapChange}
               />
-              <span className="memoryHeapDivider" aria-hidden="true">/</span>
               <MemoryNumberInput
                 id="create-maximum-heap"
                 label="Maximum heap (Xmx)"
@@ -928,7 +924,7 @@ function ResourcesNetworkWizardStep({
             </div>
           </div>
           <div className="memoryRangeMeta">
-            <span>Recommended: {memoryBounds.recommendedMin} GB - {memoryBounds.recommendedMax} GB</span>
+            <span>Recommended: {memoryBounds.recommendedMin}–{memoryBounds.recommendedMax} GB</span>
             <span>Total available: {memoryBounds.max} GB</span>
           </div>
           <input type="hidden" name="javaArgs" value={javaArgs} />
@@ -941,14 +937,14 @@ function ResourcesNetworkWizardStep({
           <div className="networkPortGrid">
             <ProtocolInput
               id="create-server-port"
-            name="serverPort"
-            label="Server port"
-            helper="The port players use to join your server."
-            protocol="TCP"
-            value={serverPort}
+              name="serverPort"
+              label="Server port"
+              helper="The port players use to join your server."
+              protocol="TCP"
+              value={serverPort}
               invalid={!serverPortValid || portConflict || serverPortInUse}
               error={!serverPortValid
-                ? `Use ${minServerPort}-${maxServerPort}.`
+                ? `Use ${minServerPort}–${maxServerPort}.`
                 : serverPortInUse
                   ? `${serverPort}/tcp is already used on this node.`
                   : portConflict
@@ -960,16 +956,16 @@ function ResourcesNetworkWizardStep({
               id="create-query-port"
               name="queryPort"
               label="Query port"
-            helper="Lets Overview show who is online."
-            protocol="UDP"
-            value={queryPort}
+              helper="Lets Overview show who is online."
+              protocol="UDP"
+              value={queryPort}
               invalid={!queryPortValid || portConflict || queryPortInUse}
               error={!queryPortValid
-                ? `Use ${minServerPort}-${maxServerPort}.`
+                ? `Use ${minServerPort}–${maxServerPort}.`
                 : queryPortInUse
                   ? `${queryPort}/udp is already used on this node.`
                   : portConflict
-                    ? "Must differ from server port."
+                    ? "Must differ from Server port."
                     : ""}
               onChange={onQueryPortChange}
             />
@@ -1014,15 +1010,8 @@ function ResourcesNetworkWizardStep({
 
         <details className="resourceDisclosure advancedResourceDisclosure">
           <summary>
-            <span className="advancedResourceIcon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
-                <path d="m19 13.5.1-1.5-.1-1.5 1.8-1.4-1.8-3.1-2.2.9a7.5 7.5 0 0 0-2.2-1.3L14.2 3h-4.4l-.4 2.6A7.5 7.5 0 0 0 7.2 6.9L5 6 3.2 9.1 5 10.5 4.9 12l.1 1.5-1.8 1.4L5 18l2.2-.9c.7.6 1.4 1 2.2 1.3l.4 2.6h4.4l.4-2.6c.8-.3 1.5-.7 2.2-1.3L19 18l1.8-3.1Z" />
-              </svg>
-            </span>
-            <span>
-              <strong>Advanced settings <em>(optional)</em></strong>
-            </span>
+            <strong>Advanced settings <em>(optional)</em></strong>
+            <AppIcon name="chevronDown" />
           </summary>
           <div className="advancedResourceBody">
             <div className="advancedResourceGrid">
@@ -1041,7 +1030,7 @@ function ResourcesNetworkWizardStep({
               </label>
 
               <label className="advancedResourceField" htmlFor="create-docker-image">
-                <span>Docker runtime image</span>
+                <span>Docker image</span>
                 <select
                   id="create-docker-image"
                   value={dockerImage}
@@ -1054,7 +1043,7 @@ function ResourcesNetworkWizardStep({
               </label>
 
               <label className="advancedResourceField" htmlFor="create-server-jar">
-                <span>Server jar filename</span>
+                <span>Server JAR filename</span>
                 <input
                   id="create-server-jar"
                   type="text"
@@ -1122,10 +1111,11 @@ function ProtocolInput({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={invalid}
+          aria-describedby={error ? `${id}-error` : undefined}
         />
         <strong>{protocol}</strong>
       </span>
-      {error && <span className="fieldErrorBubble" role="tooltip">{error}</span>}
+      {error && <span id={`${id}-error`} className="fieldError" role="alert">{error}</span>}
     </div>
   );
 }
@@ -1150,9 +1140,7 @@ function AdditionalPortBindingsPanel({
   return (
     <section className={`resourceDisclosure additionalPortsDisclosure ${open ? "open" : ""}`} aria-labelledby="additional-ports-title">
       <button type="button" className="resourceDisclosureSummary" onClick={() => onOpenChange(!open)} aria-expanded={open}>
-        <span>
-          <strong id="additional-ports-title">Additional port bindings <em>(optional)</em></strong>
-        </span>
+        <strong id="additional-ports-title">Additional port bindings <em>(optional)</em></strong>
         <AppIcon name={open ? "chevronUp" : "chevronDown"} />
       </button>
       {open && (
@@ -1166,8 +1154,6 @@ function AdditionalPortBindingsPanel({
             </div>
             {bindings.map((binding) => (
               <div className="additionalPortRow" key={binding.id}>
-                {/* Each control carries its own label: the column header names them on wide screens and
-                    disappears once the row stacks, where the label becomes visible instead. */}
                 <label className="additionalPortField">
                   <span className="additionalPortFieldLabel">Container port</span>
                   <input
@@ -1219,7 +1205,7 @@ function AdditionalPortBindingsPanel({
               </div>
             ))}
           </div>
-          {bindings.length === 0 && <EmptyState compact title="No additional ports have been added." />}
+          {bindings.length === 0 && <EmptyState compact title="No additional ports" />}
           {!valid && bindings.length > 0 && <span className="fieldError">Each additional binding needs unique, valid host and container ports that do not reuse the server port, Query port, or another port on this node.</span>}
           <Button variant="secondary" className="addPortBindingButton" onClick={onAdd}>
             <AppIcon name="plus" />
@@ -1264,7 +1250,7 @@ function ReviewCreateWizardStep({
   javaArgs: string;
   minecraftVersion: string;
   runtimeVersion: string;
-  javaVersion: 17 | 21 | 25;
+  javaVersion: number;
   minimumHeapGb: number;
   maximumHeapGb: number;
   serverPort: string;
@@ -1278,11 +1264,11 @@ function ReviewCreateWizardStep({
   return (
     <>
       <div className="modInstallStepIntro">
-        <h3>Review & Create</h3>
+        <h3 tabIndex={-1}>Review & create</h3>
       </div>
 
       <div className="createWizardFields reviewWizardFields">
-        <ReviewSummaryCard title="Placement & Identity" onEdit={() => onEditStep(1)}>
+        <ReviewSummaryCard title="Placement & identity" onEdit={() => onEditStep(1)}>
           <ReviewSummaryItem label="Node" value={nodeDisplayName(node)} icon="node" />
           <ReviewSummaryItem label="Node status" value={nodeStatusTextLabel(node)} tone={node?.status === "online" ? "ok" : "warning"} />
           <ReviewSummaryItem label="Display name" value={displayName || "Missing"} />
@@ -1298,7 +1284,7 @@ function ReviewCreateWizardStep({
           <ReviewSummaryItem label="Server JAR filename" value={serverJar || runtimeDefinition.serverJarFilename} />
         </ReviewSummaryCard>
 
-        <ReviewSummaryCard title="Resources & Network" onEdit={() => onEditStep(3)}>
+        <ReviewSummaryCard title="Resources & network" onEdit={() => onEditStep(3)}>
           <ReviewSummaryItem label="Minimum heap" value={`${minimumHeapGb} GB`} sublabel="Xms" />
           <ReviewSummaryItem label="Maximum heap" value={`${maximumHeapGb} GB`} sublabel="Xmx" />
           <ReviewSummaryItem label="Java arguments" value={javaArgs || "Default memory args"} />
@@ -1375,10 +1361,10 @@ function ReviewNodeIcon() {
 }
 
 const createWizardSteps = [
-  { title: "Placement & Identity" },
+  { title: "Placement & identity" },
   { title: "Runtime" },
-  { title: "Resources & Network" },
-  { title: "Review & Create" }
+  { title: "Resources & network" },
+  { title: "Review & create" }
 ];
 
 export function CreateServerStepper({ activeStep }: { activeStep: number }) {

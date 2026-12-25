@@ -1,17 +1,20 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { stat } from "node:fs/promises";
 import { runtimeForServer, services } from "../appServices.js";
+import { mapWithConcurrency } from "../core.js";
 
 import { destructiveRateLimit } from "../http/rateLimits.js";
-import { throwHttp } from "../http/errors.js";
+import { badRequest, operationInProgress, throwHttp } from "../http/errors.js";
+import { attachmentDisposition } from "../http/contentDisposition.js";
 
 import { multipartUpload } from "../http/multipart.js";
 import { requireRequestPermission } from "../auth/sessionService.js";
 import { getServer } from "../servers/store.js";
 import { operationErrorMessage, requireServerStoppedForMutableConfiguration } from "../servers/lifecycle.js";
-import { archiveDownloadTokens, assertFileRevision, cleanupArchiveDownloadTokens, createArchiveDownloadToken, dedupeDownloadSelections, downloadSelection, fileContentRevision, fileDownloadIntentMode, fileEditLockPath, fileLeaseOwner, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission, prepareDownload, type DownloadSelection } from "../files/fileService.js";
-import { withTrackedModMutation } from "../mods/modService.js";
+import { assertFileRevision, fileContentRevision, fileEditLockPath, fileLeaseOwner, fileRenamePermission, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission } from "../files/fileService.js";
+import { createArchiveDownload, dedupeDownloadSelections, downloadSelection, downloadSelections, fileDownloadIntentMode, findArchiveDownload, prepareDownload } from "../files/downloads.js";
+import { withTrackedModMutation } from "../mods/modMutations.js";
 import { fileUploadSizeLimit, safeFileManagerName } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { type ZipExtractionPlan } from "../zipArchive.js";
@@ -29,18 +32,42 @@ const checkedFileMutation = <T>(server: ManagedServer, requiresStopped: boolean,
   if (requiresStopped) await requireServerStoppedForMutableConfiguration(server);
   return action();
 };
+
+async function changeFiles<T>(request: FastifyRequest, runtime: NodeRuntime, server: ManagedServer, paths: string[], action: () => Promise<T>) {
+  const touchesSettings = paths.some((path) => runtime.isServerSettingsFile(server, path));
+  if (touchesSettings) await requireServerStoppedForMutableConfiguration(server);
+  const change = checkedFileMutation(server, touchesSettings, action);
+  return paths.some((path) => runtime.isModsPath(server, path))
+    ? withTrackedModMutation(server, change, await requireRequestPermission(request))
+    : withFileMutation(server, change);
+}
+
+async function openPath(request: FastifyRequest, server: ManagedServer, path: string, permission: Permission) {
+  const runtime = runtimeForServer(server);
+  const target = await runtime.resolveExistingPath(server, path);
+  await requireFilePathPermission(request, runtime, server, target, permission);
+  return { runtime, target };
+}
+
+async function openFileForEditing(request: FastifyRequest, server: ManagedServer, path: string) {
+  const runtime = runtimeForServer(server);
+  const target = await runtime.resolveExistingPath(server, path);
+  const isSettings = runtime.isServerSettingsFile(server, target);
+  const user = await requireFilePathPermission(request, runtime, server, target, isSettings ? "servers.editSettings" : "files.edit");
+  if (isSettings) await requireServerStoppedForMutableConfiguration(server);
+  return { runtime, target, isSettings, user };
+}
+
 app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/servers/:id/files", async (request) => {
   const server = await getServer(request.params.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.query.path ?? ".");
-  await requireFilePathPermission(request, runtime, server, target, "files.view");
+  const { runtime, target } = await openPath(request, server, request.query.path ?? ".", "files.view");
   return runtime.listFiles(server, target);
 });
 
 async function resolveZipArchive(runtime: NodeRuntime, server: ManagedServer, path?: string) {
   const target = await runtime.resolveExistingPath(server, path ?? "");
-  if (!/\.zip$/i.test(basename(target))) throw new Error("Only .zip archives can be opened");
-  if (server.nodeId === localNodeId && !(await stat(target)).isFile()) throw new Error("Archive path is not a file");
+  if (!/\.zip$/i.test(basename(target))) badRequest("Only .zip archives can be opened", { code: "UNSUPPORTED_FILE_TYPE" });
+  if (server.nodeId === localNodeId && !(await stat(target)).isFile()) badRequest("Archive path is not a file", { code: "VALIDATION_ERROR" });
   return target;
 }
 
@@ -56,7 +83,7 @@ async function resolveArchiveDestination(runtime: NodeRuntime, server: ManagedSe
 
 function requireNoRunningFileExtraction(serverId: string) {
   const running = services.operationsRepository.listActive(serverId).some((operation) => operation.type === "file.extract");
-  if (running) throw new Error("File mutations are unavailable while ZIP extraction is running");
+  if (running) operationInProgress("File mutations are unavailable while ZIP extraction is running", "FILE_EXTRACTION_IN_PROGRESS");
 }
 
 async function requireRelocationPermissions(
@@ -64,7 +91,7 @@ async function requireRelocationPermissions(
 ) {
   const sourceIsMod = runtime.isModsPath(server, source), targetIsMod = runtime.isModsPath(server, target);
   if (!sourceIsMod && !targetIsMod) {
-    await requireFilePathPermission(request, runtime, server, source, runtime.fileRenamePermission(server, source, target));
+    await requireFilePathPermission(request, runtime, server, source, fileRenamePermission(runtime, server, source, target));
     return;
   }
   const from = runtime.publicPath(server, source), to = runtime.publicPath(server, target);
@@ -74,8 +101,6 @@ async function requireRelocationPermissions(
     await requireRequestPermission(request, "mods.enableDisable");
     return;
   }
-  // Relocating content can install or remove executable code. The toggle
-  // permission covers only adding/removing .disabled on the same JAR.
   await requireFilePathPermission(request, runtime, server, source,
     runtime.isServerSettingsFile(server, source) ? "servers.editSettings" : sourceIsMod ? "mods.remove" : "files.edit");
   await requireFilePathPermission(request, runtime, server, target,
@@ -118,17 +143,14 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
   await requireFilePathPermission(request, runtime, server, archive, "files.view");
   const destination = await resolveArchiveDestination(runtime, server, request.body.destinationPath);
   const conflictPolicy = request.body.conflictPolicy;
-  if (conflictPolicy !== "replace" && conflictPolicy !== "skip") throw new Error("conflictPolicy must be replace or skip");
+  if (conflictPolicy !== "replace" && conflictPolicy !== "skip") badRequest("conflictPolicy must be replace or skip", { code: "VALIDATION_ERROR" });
   const alreadyRunning = services.operationsRepository.listActive(server.id).some((operation) => operation.type === "file.extract");
-  if (alreadyRunning) throw new Error("Another ZIP extraction is already running for this server");
+  if (alreadyRunning) operationInProgress("Another ZIP extraction is already running for this server", "FILE_EXTRACTION_IN_PROGRESS");
   const user = await requireRequestPermission(request);
   const lease = serverMutations.acquire(server.id);
   try {
     return await lease.run(async () => {
-      // The claim is taken before the archive is read. Planning reads it, the permission decision below
-      // is made from that plan, and extraction opens it a third time — so with the claim taken after
-      // planning the archive could be deleted and re-uploaded in between, and files authorized from one
-      // archive were written from another. Every mutating file route honours this claim.
+      // Claim before reading, so the archive cannot be swapped after the permission check.
       const operation = services.operationsRepository.create({
         type: "file.extract",
         serverId: server.id,
@@ -145,10 +167,9 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
       let touchesServerSettings: boolean;
       try {
         const plan = await runtime.planArchiveExtraction(server, archive, destination);
-        if (plan.blocked.length) throw new Error(`Extraction is blocked by ${plan.blocked[0].path}`);
+        if (plan.blocked.length) throwHttp(409, `Extraction is blocked by ${plan.blocked[0].path}`, { code: "EXTRACTION_BLOCKED" });
         ({ touchesMods, touchesServerSettings } = await requireArchiveExtractionPermissions(request, server, runtime, destination, plan));
       } catch (error) {
-        // The claim must not outlive a refusal, or the server is left unable to accept file mutations.
         services.operationsRepository.fail(operation.id, operationErrorMessage(error, "ZIP extraction failed"), { task: "Extraction failed" });
         throw error;
       }
@@ -170,24 +191,20 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
 
 app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/servers/:id/file/preview", async (request) => {
   const server = await getServer(request.params.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.query.path ?? "");
-  await requireFilePathPermission(request, runtime, server, target, "files.view");
+  const { runtime, target } = await openPath(request, server, request.query.path ?? "", "files.view");
   return runtime.previewFile(server, target);
 });
 
 app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/servers/:id/file/download", { compress: false }, async (request, reply) => {
   const server = await getServer(request.params.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.query.path ?? "");
-  await requireFilePathPermission(request, runtime, server, target, "files.download");
+  const { runtime, target } = await openPath(request, server, request.query.path ?? "", "files.download");
   const selection = await downloadSelection(runtime, server, target);
-  if (selection.type !== "file") throw new Error("Only files can be downloaded");
+  if (selection.type !== "file") badRequest("Only files can be downloaded", { code: "VALIDATION_ERROR" });
   const download = await runtime.downloadFile(server, target);
   return reply
     .header("Content-Type", "application/octet-stream")
     .header("Content-Length", download.size)
-    .header("Content-Disposition", `attachment; filename="${encodeURIComponent(download.filename)}"`)
+    .header("Content-Disposition", attachmentDisposition(download.filename))
     .send(download.stream);
 });
 
@@ -195,17 +212,17 @@ app.post<{ Params: { id: string }; Body: { paths?: unknown } }>("/api/servers/:i
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
   const rawPaths = Array.isArray(request.body.paths) ? request.body.paths : [];
-  if (rawPaths.length < 1) throw new Error("At least one file or folder path is required");
-  if (rawPaths.length > 200) throw new Error("A download selection is limited to 200 items");
+  if (rawPaths.length < 1) badRequest("At least one file or folder path is required", { code: "VALIDATION_ERROR" });
+  if (rawPaths.length > 200) badRequest("A download selection is limited to 200 items", { code: "VALIDATION_ERROR" });
 
-  const selections: DownloadSelection[] = [];
+  const targets: string[] = [];
   for (const rawPath of rawPaths) {
-    if (typeof rawPath !== "string") throw new Error("Download paths must be strings");
+    if (typeof rawPath !== "string") badRequest("Download paths must be strings", { code: "VALIDATION_ERROR" });
     const target = await runtime.resolveExistingPath(server, rawPath);
     await requireFilePathPermission(request, runtime, server, target, "files.download");
-    selections.push(await downloadSelection(runtime, server, target));
+    targets.push(target);
   }
-  const deduped = dedupeDownloadSelections(selections);
+  const deduped = dedupeDownloadSelections(await downloadSelections(runtime, server, targets));
   const fileOnly = deduped.every((entry) => entry.type === "file");
   const selectedFileCount = deduped.filter((entry) => entry.type === "file").length;
   const selectedFileSize = deduped.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0);
@@ -225,47 +242,41 @@ app.post<{ Params: { id: string }; Body: { paths?: unknown } }>("/api/servers/:i
   }
 
   const prepared = await prepareDownload(request, runtime, server, deduped);
-  const token = createArchiveDownloadToken(server.id, prepared);
+  const { token, expiresAt } = createArchiveDownload(server.id, prepared);
   return {
     mode: "archive",
     totalSize: prepared.totalSize,
     filename: prepared.archiveFilename,
     url: `/api/servers/${encodeURIComponent(server.id)}/files/download/archive/${encodeURIComponent(token)}`,
-    expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString()
+    expiresAt: new Date(expiresAt).toISOString()
   };
 });
 
 app.get<{ Params: { id: string; token: string } }>("/api/servers/:id/files/download/archive/:token", { compress: false }, async (request, reply) => {
-  cleanupArchiveDownloadTokens();
-  const token = archiveDownloadTokens.get(request.params.token);
-  if (!token || token.serverId !== request.params.id) throw new Error("Download archive is no longer available");
+  const prepared = findArchiveDownload(request.params.id, request.params.token);
+  if (!prepared) throwHttp(410, "This download has expired. Start it again.", { code: "DOWNLOAD_EXPIRED" });
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
-  for (const entry of token.entries) {
+  await mapWithConcurrency(prepared.entries, 32, async (entry) => {
     const target = await runtime.resolveExistingPath(server, entry.sourcePath);
     await requireFilePathPermission(request, runtime, server, target, "files.download");
-  }
-  const download = await runtime.downloadArchive(server, token.entries, token.filename);
+  });
+  const download = await runtime.downloadArchive(server, prepared.entries, prepared.filename);
   return reply
     .header("Content-Type", "application/zip")
-    .header("Content-Disposition", `attachment; filename="${encodeURIComponent(download.filename)}"`)
+    .header("Content-Disposition", attachmentDisposition(download.filename))
     .send(download.stream);
 });
 
 app.get<{ Params: { id: string }; Querystring: { path?: string } }>("/api/servers/:id/file", async (request) => {
   const server = await getServer(request.params.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.query.path ?? "");
-  await requireFilePathPermission(request, runtime, server, target, "files.view");
+  const { runtime, target } = await openPath(request, server, request.query.path ?? "", "files.view");
   return readFileWithRevision(runtime, server, target);
 });
 
 app.post<{ Params: { id: string }; Body: { path?: string; revision?: string } }>("/api/servers/:id/file/lease", destructiveRateLimit, async (request) => {
   const server = await getServer(request.params.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.body.path ?? "");
-  const user = await requireFilePathPermission(request, runtime, server, target, runtime.isServerSettingsFile(server, target) ? "servers.editSettings" : "files.edit");
-  if (runtime.isServerSettingsFile(server, target)) await requireServerStoppedForMutableConfiguration(server);
+  const { runtime, target, user } = await openFileForEditing(request, server, request.body.path ?? "");
   const path = await fileEditLockPath(runtime, server, target);
   return fileEdits.run(server.id, path, async () => {
     const file = await readFileWithRevision(runtime, server, target);
@@ -305,10 +316,7 @@ app.delete<{ Params: { id: string; leaseId: string }; Querystring: { force?: str
 app.put<{ Params: { id: string }; Body: { path?: string; content?: string; leaseId?: string; revision?: string } }>("/api/servers/:id/file", destructiveRateLimit, async (request) => {
   const server = await getServer(request.params.id);
   requireNoRunningFileExtraction(server.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.body.path ?? "");
-  const user = await requireFilePathPermission(request, runtime, server, target, runtime.isServerSettingsFile(server, target) ? "servers.editSettings" : "files.edit");
-  if (runtime.isServerSettingsFile(server, target)) await requireServerStoppedForMutableConfiguration(server);
+  const { runtime, target, isSettings, user } = await openFileForEditing(request, server, request.body.path ?? "");
   if (!request.body.leaseId) {
     throwHttp(409, "A valid file edit lease is required", { code: "file_edit_lease_lost" });
   }
@@ -319,20 +327,17 @@ app.put<{ Params: { id: string }; Body: { path?: string; content?: string; lease
     const lease = services.fileEditLeasesRepository.requireOwned(leaseId, server.id, path, owner);
     const current = await readFileWithRevision(runtime, server, target);
     assertFileRevision(request.body.revision, lease.fileRevision, current.revision);
-    // A slow remote read may have outlived the lease or its session.
     services.fileEditLeasesRepository.requireOwned(leaseId, server.id, path, owner);
-    const result = await checkedFileMutation(server, runtime.isServerSettingsFile(server, target), () => runtime.writeFile(server, target, request.body.content))() as Record<string, unknown>;
+    const result = await checkedFileMutation(server, isSettings, () => runtime.writeFile(server, target, request.body.content))() as Record<string, unknown>;
     services.fileEditLeasesRepository.release(lease.leaseId, owner);
     return { ...result, revision: fileContentRevision(request.body.content ?? "") };
-  }, !runtime.isServerSettingsFile(server, target)));
+  }, !isSettings));
 });
 
 app.post<{ Params: { id: string }; Body: { path?: string; name?: string } }>("/api/servers/:id/folder", destructiveRateLimit, async (request) => {
   const server = await getServer(request.params.id);
   requireNoRunningFileExtraction(server.id);
-  const runtime = runtimeForServer(server);
-  const parent = await runtime.resolveExistingPath(server, request.body.path ?? ".");
-  await requireFilePathPermission(request, runtime, server, parent, "files.upload");
+  const { runtime, target: parent } = await openPath(request, server, request.body.path ?? ".", "files.upload");
   return withFileMutation(server, () => runtime.createFolder(server, parent, request.body.name));
 });
 
@@ -341,14 +346,12 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/files/upload", destructiv
   services.exportCoordinator.assertMutationAllowed(server.id);
   requireNoRunningFileExtraction(server.id);
   const runtime = runtimeForServer(server);
-  if (!request.isMultipart()) throw new Error("File uploads require multipart form data");
+  if (!request.isMultipart()) throwHttp(415, "File uploads require multipart form data", { code: "UNSUPPORTED_MEDIA_TYPE" });
   const uploadRequest = await multipartUpload(request, fileUploadSizeLimit);
   const parent = await runtime.resolveExistingPath(server, uploadRequest.path ?? ".");
   if (server.nodeId === localNodeId) {
     const parentStat = await stat(parent);
-    if (!parentStat.isDirectory()) {
-      throw new Error("Upload path is not a directory");
-    }
+    if (!parentStat.isDirectory()) badRequest("Upload path is not a directory", { code: "VALIDATION_ERROR" });
   }
   const filename = safeFileManagerName(uploadRequest.filename);
   const target = join(parent, filename);
@@ -358,10 +361,7 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/files/upload", destructiv
       ? "mods.upload"
       : "files.upload";
   await requireFilePathPermission(request, runtime, server, parent, uploadPermission);
-  if (runtime.isServerSettingsFile(server, target)) await requireServerStoppedForMutableConfiguration(server);
-  const touchesMods = runtime.isModsPath(server, target);
-  const upload = checkedFileMutation(server, runtime.isServerSettingsFile(server, target), () => runtime.uploadFile(server, parent, filename, uploadRequest.content));
-  return touchesMods ? withTrackedModMutation(server, upload, await requireRequestPermission(request)) : withFileMutation(server, upload);
+  return changeFiles(request, runtime, server, [target], () => runtime.uploadFile(server, parent, filename, uploadRequest.content));
 });
 
 app.patch<{ Params: { id: string }; Body: { path?: string; name?: string } }>("/api/servers/:id/file", destructiveRateLimit, async (request) => {
@@ -370,16 +370,12 @@ app.patch<{ Params: { id: string }; Body: { path?: string; name?: string } }>("/
   const runtime = runtimeForServer(server);
   const source = await runtime.resolveExistingPath(server, request.body.path ?? "");
   if (resolve(source) === resolve(server.serverDir)) {
-    throw new Error("Refusing to rename the server root directory");
+    badRequest("Refusing to rename the server root directory", { code: "VALIDATION_ERROR" });
   }
   const targetName = safeFileManagerName(request.body.name);
   const target = await runtime.resolveWritableResolvedPath(server, join(dirname(source), targetName));
   await requireRelocationPermissions(request, server, runtime, source, target);
-  const touchesSettings = runtime.isServerSettingsFile(server, source) || runtime.isServerSettingsFile(server, target);
-  const touchesMods = runtime.isModsPath(server, source) || runtime.isModsPath(server, target);
-  if (touchesSettings) await requireServerStoppedForMutableConfiguration(server);
-  const renameEntry = checkedFileMutation(server, touchesSettings, () => runtime.renameFile(server, source, targetName));
-  return touchesMods ? withTrackedModMutation(server, renameEntry, await requireRequestPermission(request)) : withFileMutation(server, renameEntry);
+  return changeFiles(request, runtime, server, [source, target], () => runtime.renameFile(server, source, targetName));
 });
 
 app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: string } }>("/api/servers/:id/file/move", destructiveRateLimit, async (request) => {
@@ -387,16 +383,12 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
   requireNoRunningFileExtraction(server.id);
   const runtime = runtimeForServer(server);
   const source = await runtime.resolveExistingPath(server, request.body.path ?? "");
-  if (resolve(source) === resolve(server.serverDir)) throw new Error("Refusing to move the server root directory");
+  if (resolve(source) === resolve(server.serverDir)) badRequest("Refusing to move the server root directory", { code: "VALIDATION_ERROR" });
   const destination = await runtime.resolveExistingPath(server, request.body.destinationPath ?? ".");
   const targetInput = destination === "." ? basename(source) : `${destination.replace(/[\\/]+$/, "")}/${basename(source)}`;
   const target = await runtime.resolveWritableResolvedPath(server, targetInput);
   await requireRelocationPermissions(request, server, runtime, source, target);
-  const touchesSettings = runtime.isServerSettingsFile(server, source) || runtime.isServerSettingsFile(server, target);
-  const touchesMods = runtime.isModsPath(server, source) || runtime.isModsPath(server, target);
-  if (touchesSettings) await requireServerStoppedForMutableConfiguration(server);
-  const moveEntry = checkedFileMutation(server, touchesSettings, () => runtime.moveFile(server, source, destination));
-  return touchesMods ? withTrackedModMutation(server, moveEntry, await requireRequestPermission(request)) : withFileMutation(server, moveEntry);
+  return changeFiles(request, runtime, server, [source, target], () => runtime.moveFile(server, source, destination));
 });
 
 app.post<{ Params: { id: string }; Body: { path?: string; name?: string } }>("/api/servers/:id/file/duplicate", destructiveRateLimit, async (request) => {
@@ -407,28 +399,17 @@ app.post<{ Params: { id: string }; Body: { path?: string; name?: string } }>("/a
   const targetName = safeFileManagerName(request.body.name);
   const targetInput = server.nodeId === localNodeId ? join(dirname(source), targetName) : posix.join(posix.dirname(source), targetName);
   const target = await runtime.resolveWritableResolvedPath(server, targetInput);
-  const touchesSettings = runtime.isServerSettingsFile(server, source) || runtime.isServerSettingsFile(server, target);
   await requireFilePathPermission(request, runtime, server, source, runtime.isModsPath(server, source) ? "mods.upload" : "files.upload");
   await requireFilePathPermission(request, runtime, server, target, runtime.isServerSettingsFile(server, target) ? "servers.editSettings" : "files.upload");
-  const touchesMods = runtime.isModsPath(server, source) || runtime.isModsPath(server, target);
-  if (touchesSettings) await requireServerStoppedForMutableConfiguration(server);
-  const duplicate = checkedFileMutation(server, touchesSettings, () => runtime.duplicateFile(server, source, targetName));
-  return touchesMods ? withTrackedModMutation(server, duplicate, await requireRequestPermission(request)) : withFileMutation(server, duplicate);
+  return changeFiles(request, runtime, server, [source, target], () => runtime.duplicateFile(server, source, targetName));
 });
 
 app.delete<{ Params: { id: string }; Querystring: { path?: string; recursive?: string } }>("/api/servers/:id/file", destructiveRateLimit, async (request) => {
   const server = await getServer(request.params.id);
   requireNoRunningFileExtraction(server.id);
-  const runtime = runtimeForServer(server);
-  const target = await runtime.resolveExistingPath(server, request.query.path ?? "");
-  await requireFilePathPermission(request, runtime, server, target, runtime.isModsPath(server, target) ? "mods.remove" : "files.delete");
-  const touchesMods = runtime.isModsPath(server, target);
-  if (runtime.isServerSettingsFile(server, target)) {
-    await requireRequestPermission(request, "servers.editSettings");
-    await requireServerStoppedForMutableConfiguration(server);
-  }
-  const deleteEntry = checkedFileMutation(server, runtime.isServerSettingsFile(server, target), () => runtime.deleteFile(server, target, request.query.recursive));
-  return touchesMods ? withTrackedModMutation(server, deleteEntry, await requireRequestPermission(request)) : withFileMutation(server, deleteEntry);
+  const { runtime, target } = await openPath(request, server, request.query.path ?? "", "files.delete");
+  if (runtime.isServerSettingsFile(server, target)) await requireRequestPermission(request, "servers.editSettings");
+  return changeFiles(request, runtime, server, [target], () => runtime.deleteFile(server, target, request.query.recursive));
 });
 
 }

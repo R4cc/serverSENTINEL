@@ -1,10 +1,11 @@
 import type { Readable } from "node:stream";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
-import type { ManagedNode, ManagedServer, Permission, PublicServer } from "../types.js";
+import type { ManagedServer } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
 import type { PlayerConnectionObservation } from "../players/dockerPlayerConnections.js";
 import type { ConsoleUpstream } from "../servers/consoleChannel.js";
+import type { ConsoleFollower } from "../servers/consoleFollower.js";
 
 export type RuntimeProgressReporter = (progress: number, task: string) => void;
 export type RuntimeAction = "start" | "stop" | "restart";
@@ -18,7 +19,6 @@ export type FileDownloadResult = {
 
 export type ExportArchiveDownloadResult = {
   filename: string;
-  /** Streaming ZIPs do not know their compressed size until their final protocol frame. */
   size?: number;
   stream: Readable;
 };
@@ -30,15 +30,13 @@ export type ModIconResult = {
 
 export type NodeRuntime = {
   readonly nodeId: string;
-  publicServer(server: ManagedServer, nodes?: ManagedNode[], servers?: ManagedServer[]): Promise<PublicServer>;
   createServer(input: unknown, report?: RuntimeProgressReporter, jobId?: string): Promise<ManagedServer>;
   updateServer(server: ManagedServer, input: unknown): Promise<ManagedServer>;
   deleteServer(server: ManagedServer, input: unknown): Promise<unknown>;
   serverStatus(server: ManagedServer): Promise<unknown>;
   lifecycle(server: ManagedServer, action: RuntimeAction): Promise<unknown>;
   sendConsoleCommand(server: ManagedServer, command: unknown): Promise<unknown>;
-  /** Attaches this server's output to its console buffer and resolves with the detach. */
-  streamConsole(server: ManagedServer, upstream: ConsoleUpstream): Promise<() => void>;
+  streamConsole(server: ManagedServer, upstream: ConsoleUpstream): ConsoleFollower;
   serverLogs(server: ManagedServer, lineLimit?: number): Promise<unknown>;
   readPlayerObservation(server: ManagedServer): Promise<PlayerObservation>;
   readPlayerConnections(server: ManagedServer): Promise<PlayerConnectionObservation>;
@@ -51,10 +49,14 @@ export type NodeRuntime = {
   publicPath(server: ManagedServer, absolutePath: string): string;
   isModsPath(server: ManagedServer, absolutePath: string): boolean;
   isServerSettingsFile(server: ManagedServer, absolutePath: string): boolean;
-  fileRenamePermission(server: ManagedServer, source: string, target: string): Permission;
   listFiles(server: ManagedServer, target: string): Promise<unknown>;
+  /** Listings of a folder and folders below it, possibly not all of them. */
+  listTree?(server: ManagedServer, target: string): Promise<unknown[]>;
+  directoryBytes?(server: ManagedServer, target: string): Promise<number>;
   previewFile(server: ManagedServer, target: string): Promise<unknown>;
   downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult>;
+  /** Opens files one after the other in the given order, without a round trip for each. */
+  fileOpener?(server: ManagedServer, files: ReadonlyArray<Pick<FileArchiveEntry, "sourcePath" | "size">>): (sourcePath: string) => Promise<Readable>;
   downloadArchive(server: ManagedServer, entries: FileArchiveEntry[], filename: string): Promise<FileDownloadResult>;
   downloadExportArchive?(server: ManagedServer, manifest: unknown, filename: string, maxBytes: number): Promise<ExportArchiveDownloadResult | undefined>;
   planArchiveExtraction(server: ManagedServer, archivePath: string, destinationPath: string): Promise<ZipExtractionPlan>;

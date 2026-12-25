@@ -3,7 +3,6 @@ import { readStoredValue } from "../../utils/browserStorage";
 export const translucencyStorageKey = "serversentinel-glass-translucency";
 export const contrastStorageKey = "serversentinel-contrast";
 
-/** Both settings are whole percentages on a 0-100 slider. */
 export const appearanceSliderStep = 5;
 export const defaultTranslucency = 50;
 export const defaultContrast = 0;
@@ -31,21 +30,6 @@ export function readContrast() {
   return contrastFromStoredValue(readStoredValue(contrastStorageKey));
 }
 
-/**
- * The custom properties the stylesheets derive the glass material and the
- * contrast-adjusted colours from. `tokens.css` declares the same properties
- * with the values this returns for the defaults, so an unset preference and the
- * default preference render identically.
- *
- * Translucency runs from opaque (0: a solid overlay, no blur) through the
- * default (50: 80% tint) to the most see-through setting (100: 60% tint). Blur
- * grows with it, because the less tint a layer has, the more the backdrop has
- * to be diffused for the text on top to stay legible.
- *
- * Contrast moves secondary text and hairlines toward the primary text colour.
- * Lines move half as far as text: a border at full strength would outweigh the
- * content it separates.
- */
 export function appearanceProperties(translucency: number, contrast: number): Record<string, string> {
   return {
     "--glass-opacity": `${100 - translucency * 0.4}%`,

@@ -6,38 +6,36 @@ import { commandRateLimit, destructiveRateLimit, provisionRateLimit, runtimeActi
 import { badRequest, validateRuntimeActionReason } from "../http/validation.js";
 import { apiErrorResponse, throwHttp } from "../http/errors.js";
 import { consoleLogLineLimit } from "../consoleLogs.js";
-import { hasPermission } from "../permissions.js";
+import { optionalString } from "../storage/valueValidation.js";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import { activeScheduledRunsFor } from "../schedules/activeRuns.js";
-import { requireNoActiveModMutation } from "../mods/modService.js";
+import { requireNoActiveModMutation } from "../mods/managedContent.js";
 import { removeModHistoryArchives } from "../mods/modHistory.js";
 import { assertNodePortsAvailable, normalizeCreateServerPorts } from "../servers/ports.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";
-import { currentSessionUser, requireRequestPermission } from "../auth/sessionService.js";
+import { hasPermission } from "../permissions.js";
+import { currentSessionUser, requireRequestPermission, schedulesVisibleTo } from "../auth/sessionService.js";
 import { watchSocketAuthorization } from "../auth/socketAuthorization.js";
 import { getServer, listManagedServers } from "../servers/store.js";
 import { applyServerSettingsUpdate } from "../servers/serverSettingsUpdate.js";
 import { applyMinecraftVersionSwitch, parseVersionSwitchRequest, planMinecraftVersionSwitch } from "../servers/versionSwitch.js";
-import { publicServerStatus } from "../servers/publicViews.js";
+import { publicServer, publicServerStatus } from "../servers/publicViews.js";
 import { serverJarProvider, startProvisionOperation } from "../servers/provisioning.js";
 import { type CreateServerInput } from "../servers/ports.js";
-import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, runtimeResultRunning, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
-import { measureWorldSize } from "../servers/exportSelection.js";
-import { startConsoleHeartbeat, timelineHistoryWindow as timelineHistoryWindowMs, type Client } from "../servers/overview.js";
+import { lifecycleWithIntent, recordOperation, requireServerStoppedForMutableConfiguration, sendConsoleCommandWithIntent } from "../servers/lifecycle.js";
+import { timelineHistoryWindow as timelineHistoryWindowMs } from "../servers/overview.js";
 import { persistentServerEvents } from "../servers/serverEvents.js";
-import { createConsoleSender } from "../servers/consoleBackpressure.js";
-import { consoleHub, type ConsoleCursor } from "../servers/consoleService.js";
+import type { ConsoleCursor } from "../servers/consoleChannel.js";
+import { consoleHub } from "../servers/consoleService.js";
+import { runtimeResultRunning } from "../runtime/runningState.js";
+import { startConsoleHeartbeat, type ConsoleClient } from "../servers/consoleViewer.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
+import { cachedWorldSize } from "../servers/worldSize.js";
 import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineScheduleMarkers } from "../serverTimeline.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { ManagedServer, ServerActivity, ServerEvent, ServerRuntimeProfile } from "../types.js";
 
-/**
- * A viewer's resume point. Both halves have to be present and well formed to be trusted: without a
- * matching epoch a sequence number refers to some other buffer, and honouring it would silently
- * skip the lines the viewer actually needs.
- */
 function consoleCursor(params: URLSearchParams): ConsoleCursor | undefined {
   const epoch = params.get("epoch");
   const since = Number(params.get("since"));
@@ -49,13 +47,20 @@ function storageByteValue(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+function assertCreateServerInput(input: CreateServerInput) {
+  for (const field of ["nodeId", "displayName", "dockerContainer", "dockerImage", "dockerPorts", "queryPort", "javaArgs", "serverPort"] as const) {
+    if (input[field] !== null) optionalString(input[field], field);
+  }
+}
+
 export function registerServerRoutes(app: FastifyInstance) {
 app.post<{
   Body: CreateServerInput;
 }>("/api/servers", provisionRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "servers.create");
+  assertCreateServerInput(request.body);
   const nodeId = request.body.nodeId?.trim() || (config.runtimeMode === "all-in-one" ? localNodeId : "");
-  if (!nodeId) throw new Error("nodeId is required when serverSENTINEL runs in panel mode");
+  if (!nodeId) badRequest("nodeId is required when serverSENTINEL runs in panel mode", { code: "VALIDATION_ERROR" });
   const existingServers = await listManagedServers();
   const { dockerPorts, queryPort } = normalizeCreateServerPorts(request.body, existingServers, nodeId);
   assertNodePortsAvailable(existingServers, nodeId, dockerPorts);
@@ -72,13 +77,14 @@ app.post<{
     result: (createdServer: ManagedServer) => ({ serverId: createdServer.id })
   }, (operation) => runtimeForNodeId(nodeId).createServer({ ...request.body, nodeId }, undefined, operation.id));
   logInfo(serverLogFields(server), "Managed server created");
-  return runtimeForServer(server).publicServer(server);
+  return publicServer(server);
 });
 
 app.post<{ Body: CreateServerInput }>("/api/servers/provision", provisionRateLimit, async (request) => {
   const user = await requireRequestPermission(request, "servers.create");
+  assertCreateServerInput(request.body);
   if (!request.body.nodeId && config.runtimeMode === "panel") {
-    throw new Error("nodeId is required when serverSENTINEL runs in panel mode");
+    badRequest("nodeId is required when serverSENTINEL runs in panel mode", { code: "VALIDATION_ERROR" });
   }
   return startProvisionOperation(request.body, user.id);
 });
@@ -102,7 +108,7 @@ app.put<{
     const server = await getServer(request.params.id);
     await requireServerStoppedForMutableConfiguration(server);
     const updatedServer = await applyServerSettingsUpdate(server, request.body);
-    return runtimeForServer(updatedServer).publicServer(updatedServer);
+    return publicServer(updatedServer);
   });
 });
 
@@ -120,7 +126,7 @@ app.post<{ Params: { id: string }; Body: { minecraftVersion?: string; runtimeVer
     await requireServerStoppedForMutableConfiguration(server);
     requireNoActiveModMutation(server.id);
     const { server: updatedServer, result } = await applyMinecraftVersionSwitch(server, switchRequest, user);
-    return { ...result, server: await runtimeForServer(updatedServer).publicServer(updatedServer) };
+    return { ...result, server: await publicServer(updatedServer) };
   });
 });
 
@@ -143,7 +149,7 @@ app.post<{ Params: { id: string }; Body: { refresh?: boolean } }>("/api/servers/
     const runtimeProfile = runtimeProfileForServer(server);
     const runtimeDefinition = serverRuntimeDefinition(runtimeProfile.runtimeType);
     if (!runtimeDefinition.managedProvisioning) {
-      throw new Error(`${runtimeDefinition.displayName} runtime refresh is not available until its provider is enabled`);
+      throwHttp(409, `${runtimeDefinition.displayName} runtime refresh is not available until its provider is enabled`, { code: "UNSUPPORTED_OPERATION" });
     }
     const refreshed = await serverJarProvider.resolveServerJar({
       runtimeType: runtimeProfile.runtimeType,
@@ -168,7 +174,7 @@ app.post<{ Params: { id: string }; Body: { refresh?: boolean } }>("/api/servers/
   return {
     serverId: server.id,
     runtimeProfile: nextProfile,
-    server: await runtimeForServer(updatedServer).publicServer(updatedServer, undefined, await listManagedServers()),
+    server: await publicServer(updatedServer, undefined, await listManagedServers()),
     warnings: []
   };
   });
@@ -184,10 +190,7 @@ app.delete<{
   await requireRequestPermission(request, "servers.delete");
   return serverMutations.run(request.params.id, async () => {
     const server = await getServer(request.params.id);
-    // `withMutation` only excludes exports. Without this, deleting a server whose files another
-    // operation is still writing — a ZIP extraction runs in the background after returning 202 — races
-    // the recursive remove: the container goes first, the tree is partly removed, and an ENOTEMPTY
-    // from a directory that refilled mid-walk aborts before the database row is deleted.
+    // Also excludes background work still writing this server's files.
     const active = services.operationsRepository.listActive(server.id);
     requireNoActiveModMutation(server.id);
     if (active.length > 0) {
@@ -197,8 +200,6 @@ app.delete<{
     await removeModHistoryArchives(server).catch((error) => {
       logWarn({ serverId: server.id, ...errorLogFields(error) }, "Could not remove deleted server's mod history archives");
   });
-  // The buffer and its upstream follow outlive the container otherwise: `dispose` is only reached
-  // by the idle timer, which never runs while a viewer is still attached.
   consoleHub.dispose(server.id);
   return deleted;
   });
@@ -271,90 +272,36 @@ app.post<{ Params: { id: string }; Body: { reason?: unknown } }>("/api/servers/:
 app.post<{ Params: { id: string }; Body: { command?: string } }>("/api/servers/:id/command", commandRateLimit, async (request) => {
   await requireRequestPermission(request, "console.command");
   const server = await getServer(request.params.id);
-  return sendConsoleCommandWithIntent(server, request.body.command);
+  return sendConsoleCommandWithIntent(server, request.body?.command);
 });
 
 app.get("/ws/console", { websocket: true }, async (socket, request) => {
-  const client = socket as unknown as Client;
+  const client = socket as unknown as ConsoleClient;
   const url = new URL(request.url, "http://localhost");
   const serverId = url.searchParams.get("serverId") ?? undefined;
-  let stopHeartbeat: (() => void) | undefined;
-  let stopAuthorization: (() => void) | undefined;
-  let detachSession: (() => void) | undefined;
-  let closed = false;
-  socket.on("close", () => { closed = true; });
   try {
     await requireRequestPermission(request, "console.view");
     const server = await getServer(serverId);
-    if (closed || socket.readyState !== 1) return;
+    if (socket.readyState !== 1) return;
     const authorization = watchSocketAuthorization(() => {
       const user = currentSessionUser(request.headers.cookie);
       return Boolean(user && hasPermission(user, "console.view"));
-    }, () => {
-      stopHeartbeat?.();
-      detachSession?.();
-      socket.close(1008, "Console access revoked");
-    });
-    stopAuthorization = authorization.stop;
+    }, () => socket.close(1008, "Console access revoked"));
     socket.on("close", authorization.stop);
     if (!authorization.allow()) return;
-    stopHeartbeat = startConsoleHeartbeat(client);
-    socket.on("close", stopHeartbeat);
-    // `attach` below subscribes synchronously and then awaits its upstream, which for a remote node
-    // is a round trip. A viewer that gives up inside that window would otherwise register its close
-    // handler on an already-closed socket, stranding the subscriber and holding the upstream follow
-    // open for the life of the process.
+    socket.on("close", startConsoleHeartbeat(client));
+    socket.on("close", consoleHub.attach(server, client, authorization.allow, consoleCursor(url.searchParams)));
+    client.send(JSON.stringify({ type: "status" }));
     logDebug({ ...serverLogFields(server), source: "console_websocket" }, "Console stream connected");
-
-    // Per viewer, not per buffer: a viewer that cannot keep up drops its own frames and resumes
-    // from its cursor, rather than slowing the output everyone else is reading. Coalescing live
-    // lines over one display frame turns bursty output into a single compressed WebSocket frame.
-    const sender = createConsoleSender(client, undefined, { logBatchMs: 16 });
-    socket.on("close", sender.dispose);
-    const session = await consoleHub.attach(server, {
-      lines: (lines, epoch) => { if (authorization.allow()) sender.sendLog(epoch, lines); },
-      unavailable: (message, options) => { if (authorization.allow()) sender.send({ type: "unavailable", message, ...options }); },
-      empty: (message) => { if (authorization.allow()) sender.send({ type: "empty", message }); }
-    }, consoleCursor(url.searchParams));
-    let detached = false;
-    detachSession = () => {
-      if (detached) return;
-      detached = true;
-      sender.dispose();
-      session.detach();
-    };
-    socket.on("close", detachSession);
-    if (closed || !authorization.allow()) {
-      detachSession();
-      return;
-    }
-
-    sender.send({ type: "backlog", ...session.backlog });
-    session.start();
-    // The viewer refetches status over HTTP; this only tells it that now is the moment to.
-    sender.send({ type: "status" });
   } catch (error) {
-    stopHeartbeat?.();
-    stopAuthorization?.();
-    detachSession?.();
     logWarn({ serverId, source: "console_websocket", ...errorLogFields(error) }, "Console stream unavailable");
     const streamError = error as Error & { code?: string; statusCode?: number };
     if (socket.readyState !== 1) return;
-    client.send(JSON.stringify({
-      type: "unavailable",
-      message: streamError.message,
-      code: streamError.code?.toUpperCase(),
-      retryable: streamError.code === "node_offline" || streamError.code === "command_timeout"
-    }));
+    client.send(JSON.stringify({ type: "unavailable", message: streamError.message, code: streamError.code?.toUpperCase(), retryable: false }));
     if (streamError.statusCode === 401 || streamError.statusCode === 403) socket.close(1008, "Console access unavailable");
   }
 });
 
-/**
- * The polling fallback for viewers whose network blocks websockets. It reads the same buffer as the
- * stream, so a viewer can move between the two transports without its sequence numbers meaning
- * anything different.
- */
 app.get<{ Params: { id: string }; Querystring: { since?: string; epoch?: string } }>("/api/servers/:id/console", async (request) => {
   await requireRequestPermission(request, "console.view");
   const server = await getServer(request.params.id);
@@ -414,22 +361,20 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
   const maxPoints = Math.min(1_200, requestedMaxPoints);
   const contextFrom = generatedAt.getTime() - timelineHistoryWindowMs;
   const timelineEvents = services.timelineEventsRepository.list(server.id, contextFrom, to);
-  const rawSamples = services.resourceStatsRepository.listRange(server.id, from, to, true);
+  // Read with the events: a later snapshot could name a player whose join event is missing here.
+  const playerSnapshot = services.playerSnapshotCoordinator?.latest(server.id);
   const latestRaw = services.resourceStatsRepository.latest(server.id);
-  const samples = timelineResourcePoints(rawSamples, from, to, maxPoints, latestRaw?.cpuCapacityCores);
-  const latestFromRange = latestRaw && rawSamples.at(-1)?.sampledAt === latestRaw.sampledAt
-    ? rawSamples.slice(-2)
-    : undefined;
+  const samples = await services.timelineResourceHistory.points(server.id, from, to, maxPoints, latestRaw?.cpuCapacityCores);
   const latest = latestRaw
     ? timelineResourcePoints(
-        latestFromRange ?? services.resourceStatsRepository.listRange(server.id, latestRaw.sampledAt, latestRaw.sampledAt, true),
+        services.resourceStatsRepository.listRange(server.id, latestRaw.sampledAt, latestRaw.sampledAt, true),
         latestRaw.sampledAt,
         latestRaw.sampledAt,
         2,
         latestRaw.cpuCapacityCores
       ).at(-1)
     : undefined;
-  const scheduleAnnotationsAvailable = hasPermission(user, "schedules.view");
+  const scheduleAnnotationsAvailable = schedulesVisibleTo(user);
   const scheduleResult = scheduleAnnotationsAvailable
     ? timelineScheduleMarkers({
         runs: services.serversRepository.scheduledRunsInRange(server.id, from, to),
@@ -449,7 +394,7 @@ app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string; max
     schedules: scheduleResult.markers,
     playerActivity: timelinePlayerActivity({
       events: timelineEvents,
-      snapshot: services.playerSnapshotCoordinator?.latest(server.id),
+      snapshot: playerSnapshot,
       contextFrom,
       from,
       to,
@@ -474,7 +419,7 @@ app.get<{ Params: { id: string } }>("/api/servers/:id/events", async (request) =
     timelineEvents: services.timelineEventsRepository.list(server.id, from, now),
     transientEvents: overview.events,
     operations: services.operationsRepository.listRecentRuntimeActions(server.id, new Date(from).toISOString()),
-    scheduledRuns: hasPermission(user, "schedules.view")
+    scheduledRuns: schedulesVisibleTo(user)
       ? services.serversRepository.scheduledRunsInRange(server.id, from, now)
       : []
   });
@@ -490,7 +435,7 @@ app.get<{ Params: { id: string } }>("/api/servers/:id/storage", async (request) 
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
   const [worldSize, storage] = await Promise.allSettled([
-    measureWorldSize(runtime, server),
+    cachedWorldSize(server),
     runtime.serverStorage(server) as Promise<{ totalBytes: number; availableBytes: number }>
   ]);
   const storageValue = storage.status === "fulfilled" ? storage.value : undefined;

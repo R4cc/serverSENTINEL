@@ -68,8 +68,6 @@ describe("structured API errors", () => {
     });
   });
 
-  // Module routes return a deliberate 503 with recovery guidance; masking it as INTERNAL_ERROR left
-  // the client with nothing to act on. Unexpected 5xx errors stay generic.
   it("keeps the code and message of an intentional 503", () => {
     expect(publicApiError(httpError(503, "The Schedules module is not running.", { code: "MODULE_UNAVAILABLE" }), 503).error)
       .toMatchObject({ code: "MODULE_UNAVAILABLE", message: "The Schedules module is not running." });

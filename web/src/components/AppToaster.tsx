@@ -8,7 +8,6 @@ function ToastSeverityIcon({ type }: { type: "success" | "info" | "warning" | "e
   return <Icon aria-hidden="true" className="toastSeverityIcon" strokeWidth={2.15} />;
 }
 
-// Below this width the app has a top bar of its own (brand and menu) instead of the sidebar.
 const topBarLayoutQuery = "(max-width: 1100px)";
 
 function useTopBarLayout() {
@@ -37,12 +36,6 @@ export function AppToaster({ darkMode }: { darkMode: boolean }) {
         warning: <ToastSeverityIcon type="warning" />,
         error: <ToastSeverityIcon type="error" />
       }}
-      // Toasts report on the server, so they keep off the things that already show its state. With
-      // a top bar, a toast sits over that bar's brand and menu: at the bottom it covered the newest
-      // console lines, which are the ones the action just produced, and lower down the top it
-      // covered the server's name and status. Wide screens keep the bottom-right corner, raised
-      // clear of the panels' bottom rows. On phones the right gutter leaves the menu toggle (44px
-      // plus its spacing) uncovered, so a toast never swallows the tap meant for navigation.
       mobileOffset={{ top: "calc(6px + env(safe-area-inset-top, 0px))", right: "calc(64px + env(safe-area-inset-right, 0px))", left: "12px" }}
       offset={topBar ? { top: "6px", right: "24px", left: "24px" } : { bottom: "76px", right: "24px" }}
       position={topBar ? "top-center" : "bottom-right"}

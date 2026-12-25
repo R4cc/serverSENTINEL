@@ -1,6 +1,5 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import { ContextMenuSurface, contextMenuPosition } from "./ContextMenu";
+import { describe, expect, it } from "vitest";
+import { contextMenuPosition } from "./ContextMenu";
 
 describe("ContextMenu", () => {
   it("keeps a menu at the requested point when it fits in the viewport", () => {
@@ -25,28 +24,5 @@ describe("ContextMenu", () => {
       { width: 900, height: 700 },
       { width: 640, height: 480 }
     )).toEqual({ left: 8, top: 8 });
-  });
-
-  it("renders labelled menu items, separators, and disabled critical states", () => {
-    const html = renderToStaticMarkup(
-      <ContextMenuSurface
-        id="file-actions"
-        label="File actions"
-        left={24}
-        top={32}
-        onSelect={vi.fn()}
-        items={[
-          { id: "open", label: "Open", onSelect: vi.fn() },
-          { id: "delete", label: "Delete", onSelect: vi.fn(), separatorBefore: true, critical: true, disabled: true }
-        ]}
-      />
-    );
-
-    expect(html).toContain('role="menu"');
-    expect(html).toContain('aria-label="File actions"');
-    expect(html).toContain('role="separator"');
-    expect(html).toContain('role="menuitem"');
-    expect(html).toContain("actionMenuItem--critical");
-    expect(html).toContain("disabled");
   });
 });

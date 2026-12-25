@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api";
 import { demoFixtures } from "../../demoRuntime";
 import type { FileEditLease, FileListing, InstalledMod, ManagedServer, Notify, PublicUser } from "../../types";
@@ -6,7 +6,7 @@ import { isEditableFile } from "../../utils/files";
 import { hasFileManagerPermission } from "../../utils/permissions";
 import { validateSafePath } from "../../utils/validation";
 import { errorMessage } from "../../utils/appHelpers";
-import { fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, unsupportedEditorMessage } from "./fileEditorSession";
+import { editorDocument, fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, heartbeatFailureEndsEditing, unsupportedEditorMessage } from "./fileEditorSession";
 
 type DiscardEditorRequest = { action: "close" } | { action: "switch"; path: string };
 
@@ -65,6 +65,7 @@ export function useFileEditorSession({
   const [editorText, setEditorText] = useState("");
   const [savedEditorText, setSavedEditorText] = useState("");
   const [fileRevision, setFileRevision] = useState("");
+  const lineEndingRef = useRef<"\n" | "\r\n">("\n");
   const [fileEditLease, updateFileEditLease] = useState<FileEditLease | null>(null);
   const [fileEditMode, setFileEditMode] = useState(false);
   const [fileLeaseBusy, setFileLeaseBusy] = useState(false);
@@ -80,7 +81,7 @@ export function useFileEditorSession({
   const requestOwnerRef = useRef(0);
   const pendingLeaseRef = useRef(false);
   const pendingSaveRef = useRef(false);
-  const scope = JSON.stringify([activeServer?.id, activeServerIsDemo, permissionUser]);
+  const scope = useMemo(() => JSON.stringify([activeServer?.id, activeServerIsDemo, permissionUser]), [activeServer?.id, activeServerIsDemo, permissionUser]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
 
@@ -120,6 +121,7 @@ export function useFileEditorSession({
     const owner = requestOwnerRef.current;
     let cancelled = false;
     let pending = false;
+    let renewedAt = Date.now();
     const ownsHeartbeat = () => !cancelled && ownsRequest(owner)
       && !pendingSaveRef.current && fileEditLeaseRef.current?.leaseId === fileEditLease.leaseId;
     const heartbeat = async () => {
@@ -128,12 +130,14 @@ export function useFileEditorSession({
       try {
         const result = await api<{ lease: FileEditLease }>(
           `/api/servers/${encodeURIComponent(fileEditLease.serverId)}/file/lease/${encodeURIComponent(fileEditLease.leaseId)}/heartbeat`,
-          { method: "POST" }
+          { method: "POST", timeoutMs: 15_000 }
         );
         if (!ownsHeartbeat()) return;
+        renewedAt = Date.now();
         setFileEditLease(result.lease);
       } catch (error) {
         if (!ownsHeartbeat() || handleStaleSession(error)) return;
+        if (!heartbeatFailureEndsEditing(error, Date.now() - renewedAt)) return;
         const message = error instanceof ApiError && error.code === "FILE_EDIT_LEASE_LOST"
           ? "Your editing session ended. Your text is kept read-only; reload the file before editing again."
           : "Your editing session could not be kept open. Editing was stopped to protect this file.";
@@ -161,12 +165,19 @@ export function useFileEditorSession({
         keepalive: true
       });
     };
-    window.addEventListener("beforeunload", releaseOnUnload);
+    window.addEventListener("pagehide", releaseOnUnload);
     return () => {
-      window.removeEventListener("beforeunload", releaseOnUnload);
+      window.removeEventListener("pagehide", releaseOnUnload);
       releaseOnUnload();
     };
   }, []);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const askBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", askBeforeLeaving);
+    return () => window.removeEventListener("beforeunload", askBeforeLeaving);
+  }, [dirty]);
 
   function resetEditorState() {
     requestOwnerRef.current++;
@@ -177,6 +188,7 @@ export function useFileEditorSession({
     setSelectedPath("");
     setEditorText("");
     setSavedEditorText("");
+    lineEndingRef.current = "\n";
     setFileRevision("");
     setFileEditLease(null);
     setFileEditMode(false);
@@ -189,29 +201,19 @@ export function useFileEditorSession({
     setFileSaving(false);
   }
 
-  function closeEditor() {
-    resetEditorState();
-    setDiscardEditorRequest(null);
-  }
-
   function requestCloseEditor() {
     if (dirty) {
       setDiscardEditorRequest({ action: "close" });
       return;
     }
-    closeEditor();
+    resetEditorState();
   }
 
   function discardEditorChanges() {
     const request = discardEditorRequest;
-    setDiscardEditorRequest(null);
     if (!request) return;
-    if (request.action === "close") {
-      closeEditor();
-      return;
-    }
     resetEditorState();
-    void openFile(request.path, true);
+    if (request.action === "switch") void openFile(request.path, true);
   }
 
   async function openFile(path: string, discardConfirmed = false) {
@@ -270,8 +272,10 @@ export function useFileEditorSession({
       );
       if (!ownsRequest(owner)) return;
       setSelectedPath(file.path);
-      setEditorText(file.content);
-      setSavedEditorText(file.content);
+      const { text, lineEnding } = editorDocument(file.content);
+      lineEndingRef.current = lineEnding;
+      setEditorText(text);
+      setSavedEditorText(text);
       setFileRevision(file.revision);
       setSelectedFilePaths([file.path]);
     } catch (error) {
@@ -349,7 +353,8 @@ export function useFileEditorSession({
       setFileSaving(false);
       return;
     }
-    if (new Blob([editorText]).size > 2 * 1024 * 1024) {
+    const content = lineEndingRef.current === "\n" ? editorText : editorText.replace(/\n/g, lineEndingRef.current);
+    if (new Blob([content]).size > 2 * 1024 * 1024) {
       const message = "File content is larger than the 2 MiB editor limit.";
       setNotice(message);
       notify("error", message);
@@ -374,7 +379,7 @@ export function useFileEditorSession({
         method: "PUT",
         body: JSON.stringify({
           path: selectedPath,
-          content: savedText,
+          content,
           leaseId: fileEditLease?.leaseId,
           revision: fileRevision
         })
@@ -382,8 +387,6 @@ export function useFileEditorSession({
       if (!ownsRequest(owner)) return;
       setSavedEditorText(savedText);
       setFileRevision(result.revision);
-      // Successful writes consume the backend lease; keep newer text, but
-      // require a fresh lease against this revision before editing again.
       setFileEditLease(null);
       setFileEditMode(false);
       setNotice(`Saved ${selectedPath}`);
@@ -409,10 +412,6 @@ export function useFileEditorSession({
     }
   }
 
-  function cancelFileEdit() {
-    requestCloseEditor();
-  }
-
   return {
     state: {
       selectedPath,
@@ -435,13 +434,11 @@ export function useFileEditorSession({
       openFile,
       saveFile,
       enterFileEditMode,
-      cancelFileEdit,
+      cancelFileEdit: requestCloseEditor,
       requestCloseEditor,
       discardEditorChanges,
       resetEditorState,
-      setSelectedPath: (path: string) => { void openFile(path, true); },
       setEditorText,
-      setFileReadError,
       setDiscardEditorRequest
     }
   };

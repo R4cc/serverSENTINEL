@@ -1,5 +1,6 @@
 const MAX_LOG_ENTRIES = 60;
 const MAX_LOG_CHARACTERS = 24_000;
+const controlCharHint = /[\u0000-\u001f\u007f-\u009f]/;
 
 type ScheduledCommandLogCapture = {
   logs?: string[];
@@ -7,12 +8,18 @@ type ScheduledCommandLogCapture = {
 };
 
 function lines(text: string) {
-  const result = text.replace(/\r\n?/g, "\n").split("\n").map(sanitizeTerminalEntry);
-  if (result.at(-1) === "") result.pop();
+  const normalized = text.indexOf("\r") === -1 ? text : text.replace(/\r\n?/g, "\n");
+  const raw = normalized.split("\n");
+  const result = new Array<string>(raw.length);
+  for (let index = 0; index < raw.length; index += 1) {
+    result[index] = sanitizeTerminalEntry(raw[index]);
+  }
+  if (result.length > 0 && result[result.length - 1] === "") result.pop();
   return result;
 }
 
 function sanitizeTerminalEntry(entry: string) {
+  if (!controlCharHint.test(entry)) return entry.trim();
   return entry
     .replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g, "")
     .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
@@ -22,16 +29,40 @@ function sanitizeTerminalEntry(entry: string) {
 }
 
 function boundedEntries(entries: string[]) {
-  const recent = entries.filter((entry) => entry.length > 0).slice(-MAX_LOG_ENTRIES);
   let characters = 0;
-  const bounded: string[] = [];
-  for (let index = recent.length - 1; index >= 0; index -= 1) {
-    const entry = recent[index];
+  const boundedReversed: string[] = [];
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry.length === 0) continue;
+    if (boundedReversed.length >= MAX_LOG_ENTRIES) break;
     if (characters + entry.length > MAX_LOG_CHARACTERS) break;
-    bounded.unshift(entry);
+    boundedReversed.push(entry);
     characters += entry.length;
   }
-  return bounded;
+  boundedReversed.reverse();
+  return boundedReversed;
+}
+
+function longestLineOverlap(beforeLines: readonly string[], afterLines: readonly string[]) {
+  const m = afterLines.length;
+  const n = beforeLines.length;
+  if (m === 0 || n === 0) return 0;
+
+  const lps = new Int32Array(m);
+  for (let i = 1, j = 0; i < m; i += 1) {
+    while (j > 0 && afterLines[i] !== afterLines[j]) j = lps[j - 1];
+    if (afterLines[i] === afterLines[j]) j += 1;
+    lps[i] = j;
+  }
+
+  let matched = 0;
+  for (let i = Math.max(0, n - m); i < n; i += 1) {
+    while (matched > 0 && (matched === m || beforeLines[i] !== afterLines[matched])) {
+      matched = lps[matched - 1];
+    }
+    if (beforeLines[i] === afterLines[matched]) matched += 1;
+  }
+  return matched;
 }
 
 export function captureScheduledCommandLogs(before: string | undefined, after: string | undefined): ScheduledCommandLogCapture {
@@ -47,14 +78,7 @@ export function captureScheduledCommandLogs(before: string | undefined, after: s
 
   const beforeLines = lines(before);
   const afterLines = lines(after);
-  let overlap = 0;
-  for (let length = Math.min(beforeLines.length, afterLines.length); length > 0; length -= 1) {
-    const beforeStart = beforeLines.length - length;
-    if (beforeLines.slice(beforeStart).every((entry, index) => entry === afterLines[index])) {
-      overlap = length;
-      break;
-    }
-  }
+  const overlap = longestLineOverlap(beforeLines, afterLines);
   if (overlap === 0) return { logCaptureStatus: "unavailable" };
 
   const appended = boundedEntries(afterLines.slice(overlap));

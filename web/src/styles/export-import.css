@@ -2,7 +2,6 @@
   width: min(640px, calc(100vw - 32px));
 }
 
-/* The title carries a server display name, which the user chose and can be long. */
 .exportModalPanel .modalHeader h2 {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -15,6 +14,7 @@
 
 .exportModalBody fieldset {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin: 0;
   border: 0;
@@ -23,31 +23,45 @@
 }
 
 .exportModalBody legend {
+  margin-block-end: var(--space-2);
   padding: 0;
 }
 
+.exportModalBody input[type="file"] {
+  padding: 3px;
+}
+
+.exportModalBody input[type="file"]::file-selector-button {
+  block-size: 100%;
+  margin-inline-end: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--surface-muted);
+  color: var(--text);
+  padding-inline: var(--space-3);
+  font: inherit;
+}
+
 .exportCategoryOption {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: start;
+  display: flex;
+  align-items: center;
   gap: var(--space-3);
   border: var(--border-strong) solid var(--border-panel);
   border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   transition: background var(--control-transition), border-color var(--control-transition);
 }
 
 .exportCategoryChoice {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
+  display: flex;
+  flex: 1 1 auto;
+  align-self: stretch;
+  align-items: center;
   gap: var(--space-3);
   min-width: 0;
   cursor: pointer;
 }
 
-/* Hover, keyboard focus, and the checked state are the same affordance seen
-   three ways, so they read as one row treatment rather than three. */
 .exportCategoryOption:hover,
 .exportCategoryOption:focus-within {
   border-color: var(--border);
@@ -63,7 +77,9 @@
 }
 
 .exportCategoryChoice input {
-  margin-block-start: 3px;
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
 }
 
 .exportCategoryChoice input:disabled {
@@ -101,14 +117,18 @@
 }
 
 .exportEstimate {
-  display: grid;
-  gap: var(--space-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-inline-end: var(--space-2);
 }
 
 .exportEstimateLine {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
 }
 
 .exportEstimate small {
@@ -155,7 +175,6 @@
   padding: var(--space-2) var(--space-3);
 }
 
-/* Server names arrive from an archive, so they can be arbitrarily long. */
 .importPlan li strong {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -167,15 +186,12 @@
 }
 
 @media (max-width: 520px) {
-  .exportModalPanel .modalFooter button {
+  .exportModalPanel .modalFooter button.uiButton {
     flex: 1 1 0;
+    min-width: max-content;
   }
 
   .exportCategoryOption {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .exportCategorySize {
-    grid-column: 1;
+    gap: var(--space-2);
   }
 }

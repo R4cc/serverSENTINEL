@@ -62,7 +62,6 @@ export const PERMISSION_GROUPS: Array<{ title: string; permissions: Array<{ key:
 
 export { isPermission as isPermissionKey };
 
-/** The browser drops anything it does not recognize; the API is what refuses an unknown key. */
 export function normalizePermissions(permissions: readonly string[]) {
   return expandPermissions(permissions.filter(isPermission));
 }
@@ -71,11 +70,6 @@ export function permissionsForPreset(preset: RolePreset) {
   return preset === "custom" ? [] : expandPermissions(ROLE_PRESETS[preset]);
 }
 
-/**
- * Derived permissions are read many times per render (every `can*` flag on every page), so cache the
- * expansion per user object. The entry is invalidated when `user.permissions` is replaced, and the
- * cached array is never handed out directly — callers get a copy so they stay free to mutate it.
- */
 const derivedPermissionsCache = new WeakMap<PublicUser, {
   source: readonly string[];
   ordered: PermissionKey[];
@@ -106,7 +100,7 @@ export function hasPermission(user: PublicUser | null | undefined, permission: P
   return derivedPermissions(user).lookup.has(permission);
 }
 
-type FileManagerPermission = "view" | "download" | "edit" | "rename" | "upload" | "duplicate" | "delete";
+export type FileManagerPermission = "view" | "download" | "edit" | "rename" | "upload" | "duplicate" | "delete";
 
 export function isModsPublicPath(path: string) {
   const normalized = normalizePublicPath(path);

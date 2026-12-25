@@ -1,21 +1,15 @@
 import type { ExportLockfileEntry } from "@serversentinel/contracts";
 import { services } from "../appServices.js";
+import { mapWithConcurrency } from "../core.js";
 import { errorLogFields, logWarn } from "../logging.js";
 import { fetchProjects, fetchVersions, modrinthJarFile, normalizeReleaseChannel, versionChannel } from "../modrinth/compatibility.js";
 import { downloadModrinthJar } from "../modrinth/jarDownload.js";
 import { uploadManagedContentBuffer } from "../mods/managedContent.js";
 import { serverLogFields } from "./serverLogFields.js";
-import type { ContentRestoreReport } from "../importExport.js";
+import type { ContentRestoreReport } from "../importArchive.js";
 import type { InstalledModMetadata, ManagedServer, ModPreference, ModrinthProject, ModrinthVersion } from "../types.js";
 import type { NodeRuntime } from "../nodes/types.js";
 
-/**
- * Re-downloads the content a lockfile describes.
- *
- * Modrinth versions can be deleted long after an export was taken, so every jar is reported
- * individually and a missing one never aborts the import: the operator gets a named list of what did
- * not come back rather than a server that silently starts without half its mods.
- */
 export async function restoreLockfileContent(
   runtime: NodeRuntime,
   server: ManagedServer,
@@ -44,25 +38,33 @@ export async function restoreLockfileContent(
     try {
       projects = await fetchProjects([...projectIds]);
     } catch {
-      // Side metadata only; a missing project entry never blocks the jar itself.
     }
   }
 
-  for (const entry of lockfile) {
+  type IndexedLockfileEntry = { index: number; entry: ExportLockfileEntry };
+  const groups = new Map<string, IndexedLockfileEntry[]>();
+  for (let index = 0; index < lockfile.length; index += 1) {
+    const entry = lockfile[index];
+    const targetFilename = entry.enabled ? entry.filename : entry.filename.replace(/\.disabled$/, "");
+    const group = groups.get(targetFilename);
+    if (group) group.push({ index, entry });
+    else groups.set(targetFilename, [{ index, entry }]);
+  }
+
+  const perEntryFailures = new Array<ContentRestoreReport["failures"][number] | undefined>(lockfile.length);
+  const restoreOne = async ({ index, entry }: IndexedLockfileEntry) => {
     const version = versions.get(entry.versionId);
     if (!version) {
-      failures.push({ filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} is no longer available` });
-      continue;
+      perEntryFailures[index] = { filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} is no longer available` };
+      return;
     }
-    const file = modrinthJarFile(version);
+    const file = version.files.find((candidate) => entry.sha1 && candidate.hashes?.sha1 === entry.sha1 && candidate.filename.endsWith(".jar")) ?? modrinthJarFile(version);
     if (!file) {
-      failures.push({ filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} no longer publishes a .jar` });
-      continue;
+      perEntryFailures[index] = { filename: entry.filename, reason: `Modrinth version ${entry.versionNumber} no longer publishes a .jar` };
+      return;
     }
     try {
       const content = await downloadModrinthJar(file);
-      // The lockfile records the exported filename, including a .disabled suffix, so a mod that was
-      // switched off before the export comes back switched off.
       const targetFilename = entry.enabled ? entry.filename : entry.filename.replace(/\.disabled$/, "");
       await uploadManagedContentBuffer(runtime, server, targetFilename, content);
       if (!entry.enabled) await runtime.toggleMod(server, targetFilename, false);
@@ -84,11 +86,21 @@ export async function restoreLockfileContent(
       preferences[entry.filename] = { channel: normalizeReleaseChannel(entry.channel), modrinth: metadata };
       restored += 1;
     } catch (error) {
-      failures.push({
+      perEntryFailures[index] = {
         filename: entry.filename,
         reason: error instanceof Error ? error.message : "Download failed"
-      });
+      };
     }
+  };
+
+  await mapWithConcurrency([...groups.values()], 6, async (group) => {
+    for (const item of group) {
+      await restoreOne(item);
+    }
+  });
+
+  for (const failure of perEntryFailures) {
+    if (failure) failures.push(failure);
   }
 
   if (Object.keys(preferences).length) {

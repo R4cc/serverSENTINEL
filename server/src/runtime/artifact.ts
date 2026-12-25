@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import { serverRuntimeDefinition } from "@serversentinel/contracts";
+import { appUserAgentFor } from "../buildInfo.js";
+import { config } from "../config.js";
+import { detailedError } from "../logging.js";
 import type { ServerRuntimeProfile } from "../types.js";
 import { assertMcJarsArtifactUrl, assertPaperMcArtifactUrl } from "../http/outboundUrls.js";
 
@@ -33,6 +37,35 @@ export function verifyRuntimeArtifact(profile: ServerRuntimeProfile, content: Bu
       throw new Error("Downloaded runtime artifact failed SHA-1 verification");
     }
   }
+}
+
+export async function downloadRuntimeArtifact(profile: ServerRuntimeProfile, options: {
+  downloader: string;
+  signal?: AbortSignal;
+  onRejected: (response: { status: number; body: string; details: string }) => void;
+}) {
+  const { displayName } = serverRuntimeDefinition(profile.runtimeType);
+  const url = assertRuntimeArtifactUrl(profile, config.mcjarsBaseUrl);
+  const timeout = AbortSignal.timeout(60_000);
+  const response = await fetch(url, {
+    headers: { "User-Agent": appUserAgentFor(options.downloader) },
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+    redirect: "error"
+  });
+  if (!response.ok || !response.body) {
+    const body = !response.ok ? await response.text().catch(() => "") : "";
+    const status = `${response.status} ${response.statusText}`;
+    const details = `${displayName} server runtime download failed\nurl=${profile.jarArtifact.downloadUrl}\nstatus=${status}\nbody=${body || "(empty)"}`;
+    options.onRejected({ status: response.status, body, details });
+    throw detailedError(new Error(`${displayName} server download failed: ${status}`), details);
+  }
+  const declaredSize = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredSize) && declaredSize > maxRuntimeArtifactBytes) {
+    throw new Error(`Downloaded ${displayName} server artifact exceeds ${Math.floor(maxRuntimeArtifactBytes / 1024 / 1024)} MiB`);
+  }
+  const content = await readRuntimeArtifact(response);
+  verifyRuntimeArtifact(profile, content);
+  return content;
 }
 
 type RuntimeArtifactReader = {

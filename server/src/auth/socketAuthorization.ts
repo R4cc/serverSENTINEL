@@ -1,4 +1,4 @@
-/** Long-lived sockets must not retain the user snapshot cached during the HTTP handshake. */
+/** Re-read the session: a socket must not outlive revoked access. */
 export function watchSocketAuthorization(check: () => boolean, revoke: () => void, intervalMs = 5_000) {
   let stopped = false;
   const stop = () => {
@@ -8,7 +8,7 @@ export function watchSocketAuthorization(check: () => boolean, revoke: () => voi
   const allow = () => {
     if (stopped) return false;
     let authorized = false;
-    try { authorized = check(); } catch { /* Fail closed if current session state cannot be read. */ }
+    try { authorized = check(); } catch { /** Fail closed. */ }
     if (!authorized) {
       stop();
       revoke();

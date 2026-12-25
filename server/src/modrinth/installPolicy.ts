@@ -1,16 +1,10 @@
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
 import type { ModCompatibility, ModrinthProject, ModrinthVersion, ReleaseChannel, ServerRuntimeType } from "../types.js";
-import { allowedForChannel, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, versionChannel, type ModrinthJarFile } from "./compatibility.js";
-
-/**
- * Install gates shared by the panel's Modrinth installer and the node agent's
- * mods.install command, so both reject the same versions for the same reasons.
- */
+import { allowedForChannel, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, versionCompatibility, type ModrinthJarFile } from "./compatibility.js";
 
 type ManagedContentNaming = {
   displayName: string;
   singular: "mod" | "plugin";
-  /** The same word at the start of a sentence, which operation titles and error messages need. */
   Singular: "Mod" | "Plugin";
   plural: string;
   directory: string;
@@ -42,17 +36,8 @@ export function compatibilityFromSelectedVersion(input: {
   reason: string;
 }): ModCompatibility {
   return {
-    status: input.compatible ? "compatible" : "incompatible",
-    compatible: input.compatible,
-    reason: input.reason,
-    matchedVersionId: input.version.id,
-    matchedVersionNumber: input.version.version_number,
-    matchedVersionType: versionChannel(input.version.version_type),
-    matchedLoaders: input.version.loaders,
-    matchedGameVersions: input.version.game_versions,
-    file: input.file,
-    serverSide: input.projectSides.server_side,
-    clientSide: input.projectSides.client_side
+    ...versionCompatibility(input.compatible ? "compatible" : "incompatible", input.reason, input.version, input.projectSides),
+    file: input.file
   };
 }
 
@@ -65,12 +50,6 @@ type InstallCandidate = {
   incompatibilityReason?: string;
 };
 
-/**
- * Applies every gate that decides whether a selected Modrinth version may be
- * installed, throwing the first violation. `requireKnownServerSide` gates the
- * two "confirm the risk" prompts; the node agent does not surface them, so it
- * passes false.
- */
 export function assertVersionInstallable(input: {
   version: ModrinthVersion;
   project: Pick<ModrinthProject, "server_side" | "client_side">;
@@ -127,7 +106,6 @@ export function assertVersionInstallable(input: {
   };
 }
 
-/** Guards the transport before any bytes are fetched. */
 export function assertDownloadableModrinthFile(
   file: Pick<ModrinthJarFile, "url" | "size">,
   options: { singular: "mod" | "plugin"; maximumBytes: number }

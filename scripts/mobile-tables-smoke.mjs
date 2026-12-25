@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium, webkit } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const output = process.env.TABLE_SCREENSHOTS || join(tmpdir(), "serversentinel-mobile-tables");
 await mkdir(output, { recursive: true });
@@ -12,24 +12,14 @@ try {
   for (const [engine, name, width] of [[chromium, "chromium", 390], [webkit, "webkit", 320], [chromium, "tablet-light", 720], [chromium, "desktop", 1440]]) {
     const browser = await launchBrowser(engine);
     try {
-      const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      if (name === "tablet-light") await context.addInitScript(() => localStorage.setItem("serversentinel-theme", "light"));
-      await signInThroughApi(context, harness.baseUrl);
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(harness.baseUrl);
-      await page.locator(".appShell").waitFor();
-      for (const [section, surface] of [["mods", ".modsWorkspaceInstalled"], ["schedules", ".scheduleTableCard"], ["files", ".filesPanel"], ["overview", ".eventsPanel"], ["players", ".playerRosterCard"], ["nodes", ".nodesBoard"], ["settings", ".settingsHub"]]) {
-        const nav = page.locator(`[data-nav-page="${section === "schedules" ? "schedule" : section}"]`);
-        if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-        await nav.click();
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme: name === "tablet-light" ? "light" : undefined });
+      await openAppShell(page, harness.baseUrl);
+      for (const [section, surface] of [["mods", ".modsWorkspaceInstalled"], ["schedule", ".scheduleTableCard"], ["files", ".filesPanel"], ["overview", ".eventsPanel"], ["players", ".playerRosterCard"], ["nodes", ".nodesBoard"], ["settings", ".settingsHub"]]) {
+        await openWorkspace(page, section);
         await page.locator(surface).first().waitFor();
         if (section === "mods") await page.locator(".modsWorkspaceRow:not(.modsWorkspaceSkeletonRow)").first().waitFor();
         if (section === "players") await page.locator(".playerRosterTable tbody tr").first().waitFor();
         if (section === "settings") {
-          // Demo hides user administration. Expose the normal read-only view using
-          // the harness's existing admin session; never create a testing account.
           await page.route("**/api/auth/session", async (route) => {
             const response = await route.fetch();
             await route.fulfill({ response, json: { ...await response.json(), demo: false } });
@@ -39,7 +29,8 @@ try {
           assert(session.user, `User fixture requires the authenticated demo user (${sessionResponse.status()})`);
           await page.route("**/api/users", (route) => route.fulfill({ json: { users: [session.user, { ...session.user, id: "layout-fixture", username: "Administrator-with-a-long-display-name" }] } }));
           await page.reload();
-          await page.locator("#settings-tab-users").click();
+          if (width <= 720) await page.getByRole("combobox", { name: "Settings category" }).selectOption("users");
+          else await page.locator("#settings-tab-users").click();
           await page.locator(".usersTable .uiTableRow").first().waitFor();
           await page.getByTitle("Sort by User", { exact: true }).click();
           assert.equal(await page.locator(".usersTable thead th").first().getAttribute("aria-sort"), "descending");
@@ -84,7 +75,6 @@ try {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
         assert(!overflow, `${name} ${section}: document overflow`);
         if (section === "mods" && width <= 720) {
-          // Stress the real row's layout without changing demo or server data.
           const row = page.locator(".modsWorkspaceRow").filter({ has: page.locator(".modsUpdateAction") }).first();
           await row.evaluate((element) => {
             element.querySelector(".modsWorkspaceIdentity strong").textContent = "A very long mod name with compatibility extensions";

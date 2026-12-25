@@ -1,6 +1,3 @@
-/* The console tab outlives the page that shows it so the terminal keeps its buffer while another
-   workspace page is open. `.tabPage` and its console variant both set `display`, so the hidden
-   state has to beat them rather than rely on the user agent's `[hidden]` rule. */
 .tabPage.consoleTabPage[hidden] {
   display: none;
 }
@@ -48,6 +45,21 @@
   visibility: hidden;
 }
 
+.minecraftTerminal > .terminalLoadingSkeleton,
+.consoleEmptyOutput {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+}
+
+.consoleEmptyOutput {
+  margin: 0;
+  padding: 8px 10px;
+  color: color-mix(in srgb, var(--terminal-text) 66%, var(--terminal-bg));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .minecraftTerminal .xterm {
   height: 100%;
   padding: 8px 10px;
@@ -56,8 +68,7 @@
   touch-action: pan-x pinch-zoom;
 }
 
-/* xterm names its own root `.terminal`, which would otherwise inherit the app's
-   framed terminal surface and draw a second rounded border above the prompt. */
+/* xterm's own root class is also `.terminal`. */
 .minecraftTerminalViewport > .terminal.xterm {
   border: 0;
   border-radius: 0;
@@ -94,7 +105,6 @@
   border-radius: 999px;
 }
 
-/* Wheel and touch scrolling remain available without xterm's hover-only scrollbar artifact. */
 .minecraftTerminal .xterm-scrollable-element > .scrollbar {
   opacity: 0 !important;
   pointer-events: none;
@@ -141,20 +151,17 @@
   flex: 0 0 auto;
   border-top: var(--border-strong) solid color-mix(in srgb, var(--terminal-text) 36%, transparent);
   padding: var(--space-2) var(--space-3);
-  /* Drawn on the terminal, which stays dark in the light theme too, so it takes the terminal's text
-     colour rather than the page's: the page's soft grey was meant for a light surface. */
   color: color-mix(in srgb, var(--terminal-text) 74%, var(--terminal-bg));
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: var(--weight-meta);
 }
 
-/* The command line sits inside the terminal's frame and matches its type, so it reads as the
-   console's own prompt row rather than a form control parked underneath it. The size the terminal
-   is drawn at is a user preference rather than a token, so the prompt carries it in as a custom
-   property and the marker and the input both take it from the row. Without that, both fall back to
-   the shared form rules and the command line is set in the UI font at the UI size, a step off the
-   output directly above it. */
+.consolePromptStatus:empty,
+.consolePromptStatus:not(:empty) + .consolePrompt:not(:focus-within):has(.consolePromptInput:placeholder-shown) {
+  display: none;
+}
+
 .consolePrompt {
   flex: 0 0 auto;
   display: flex;
@@ -189,15 +196,11 @@
   caret-color: var(--sentinel-accent-muted);
 }
 
-/* Text inputs are 44px boxes set in the UI font, which is the right shape for a form field and the
-   wrong one for a line of console. Both of those come from a selector that outweighs a lone class,
-   so this one is written to outweigh it in turn and hand the row back its own line box. */
 .consolePrompt input.consolePromptInput {
   height: auto;
   font-size: inherit;
 }
 
-/* Dimmer than typed text, but still readable: at 45% it measured about 3.6:1. */
 .consolePromptInput::placeholder {
   color: color-mix(in srgb, var(--terminal-text) 66%, var(--terminal-bg));
   opacity: 1;
@@ -218,22 +221,13 @@
   box-shadow: none;
 }
 
-/* The input draws no ring of its own, so the row shows where typing will go: the rule above it
-   takes the prompt's accent and the row a faint tint of it while the command line has focus. The
-   terminal stays dark in the light theme too, so this is the marker's accent rather than the
-   theme's, which is too dark to read against it there. */
 .consolePrompt:focus-within {
   border-top-color: color-mix(in srgb, var(--sentinel-accent-muted) 55%, transparent);
   background: color-mix(in srgb, var(--sentinel-accent-muted) 6%, var(--terminal-bg));
 }
 
-/* Focusing an input set below 16px zooms the page on iOS, so every editable control on a phone is
-   raised to that floor. The console prompt takes the floor here rather than through the shared
-   rule in `responsive.css`, because that rule reaches the input and not the marker beside it: the
-   command text would step up to 16px while the `>` stayed at the console's size. Raising the row
-   moves both. Stretching them fills the 44px touch target with the input rather than with padding
-   that does not focus it. */
-@media (max-width: 720px) {
+/* iOS zooms the page for inputs below 16px. */
+@media (max-width: 720px), (pointer: coarse) {
   .consolePrompt {
     align-items: stretch;
     min-height: 44px;
@@ -241,18 +235,27 @@
     font-size: max(var(--console-prompt-font-size, var(--type-code-size)), 16px);
   }
 
-  .consolePromptMarker {
+  .consolePromptMarker,
+  .consolePromptSending {
     display: flex;
     align-items: center;
   }
 
-  /* As tall as the command line it stands in for, so starting or stopping the server does not
-     resize the terminal above it. */
   .consolePromptStatus {
     display: flex;
     align-items: center;
     min-height: 44px;
     padding-block: var(--space-1);
+  }
+
+  .consoleJumpToBottom {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+
+  /* Clears the home indicator; an open keyboard already does. */
+  .minecraftTerminalShell:not(:has(.consolePromptInput:focus)) {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 
@@ -401,8 +404,15 @@
   width: min(620px, calc(100vw - 32px));
 }
 
+.zipDestinationModal .modalHeader p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 .zipDestinationBody {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   max-height: min(480px, 60vh);
   overflow: auto;
@@ -421,12 +431,27 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  justify-content: flex-start;
   width: 100%;
   min-height: 42px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  padding-block: var(--space-1);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
   text-align: left;
+  white-space: normal;
+}
+
+.zipFolderChoice:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .zipFolderChoice .fileTypeIcon {
+  flex: 0 0 auto;
   width: 28px;
   height: 28px;
 }
@@ -528,7 +553,6 @@
   cursor: pointer;
 }
 
-/* Select-all is disabled when no rows are showing; make that visible rather than a live-looking box. */
 .fileCheckboxCell input:disabled {
   cursor: not-allowed;
   opacity: 0.4;
@@ -769,7 +793,6 @@
   min-height: 160px;
   gap: var(--space-1);
   place-items: center;
-  /* Without this the two lines split the box's height between them and drift apart. */
   align-content: center;
   border: var(--border-subtle) solid var(--border-muted);
   border-radius: var(--radius-sm);
@@ -815,20 +838,11 @@
 }
 
 .modInstallStepIntro h3 {
-  margin: 0 0 var(--space-2);
-  font-size: 20px;
-}
-
-.modInstallStepIntro p {
   margin: 0;
-  color: var(--text-muted);
-  font-weight: var(--weight-strong);
+  outline: none;
+  scroll-margin-top: 96px;
 }
 
-/* The install drawer's version step, standing in for itself while Modrinth answers.
-   The blocks are the real ones from `mods.css`, so only the placeholder runs are
-   sized here; the recommended frame drops its success tint because nothing has been
-   recommended yet. */
 .modInstallVersionSkeleton {
   pointer-events: none;
 }
@@ -885,8 +899,6 @@
   color: var(--text);
   margin-bottom: var(--space-1);
 }
-
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 @media (min-width: 721px) and (max-width: 1100px) {
 
@@ -950,9 +962,8 @@
   min-height: 0;
 }
 
-.fileEditorRestrictionReason { margin: 0; padding: var(--space-2) var(--space-4); background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-helper-size); overflow-wrap: anywhere; }
+.fileEditorRestrictionReason { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-helper-size); overflow-wrap: anywhere; }
 
-/* Already inside the body's padding, so the row lines up with the editor's edges without its own. */
 .fileEditorMetaRow {
   min-height: 42px;
   display: flex;
@@ -991,7 +1002,6 @@
   background: var(--border-row);
 }
 
-/* Unsaved work is a warning, not a link: amber, with a dot like the mode's. */
 .fileEditorMetaRow .dirty {
   display: inline-flex;
   align-items: center;
@@ -1006,20 +1016,6 @@
   height: 7px;
   border-radius: 50%;
   background: var(--sentinel-warning);
-}
-
-.fileEditorRestriction {
-  flex: 0 1 auto;
-  max-width: min(240px, 32vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid color-mix(in srgb, var(--sentinel-warning) 38%, var(--border-row));
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: color-mix(in srgb, var(--sentinel-warning) 8%, var(--surface));
-  color: color-mix(in srgb, var(--sentinel-warning) 82%, var(--text));
-  font-weight: var(--weight-strong);
 }
 
 .fileEditorMode.unavailable .fileEditorModeDot {
@@ -1049,6 +1045,8 @@
 
 @media (max-width: 720px) {
   .fileEditorPositionTotal { display: none; }
+
+  .fileEditorMetaRow:has(.dirty) :is(.fileEditorPosition + .fileEditorMetaDivider, .fileEditorLanguage) { display: none; }
 }
 
 .fileCodeEditor {
@@ -1060,8 +1058,6 @@
   background: var(--surface);
 }
 
-/* The ring belongs to the whole frame. Drawn on CodeMirror's own element it sat under the sticky
-   line-number gutter, so the numbers looked as if they were outside the box being edited. */
 .fileCodeEditor:has(.cm-editor.cm-focused) {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -1103,9 +1099,7 @@
   overflow-x: auto;
   overflow-y: scroll;
   scrollbar-gutter: stable;
-  /* Keep these at their initial values in Chromium. Non-auto standardized
-     scrollbar properties override the WebKit pseudo-elements below and can
-     collapse back to the OS auto-hidden overlay scrollbar on Windows. */
+  /* Non-auto values here disable the WebKit scrollbar rules below. */
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
@@ -1220,10 +1214,6 @@
 .consoleTabPage .consolePanel { gap: 0; }
 .consoleTabPage .terminal { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--terminal-text) 4%, transparent); }
 
-/* The editor is a workspace, and wide enough to sit over the sidebar: a translucent tint lets the
-   page show through its header and footer, and even a 98% tint let the page's Stop button and
-   sidebar show through faintly in the light theme. It is the one dialog that is deliberately
-   opaque, so it takes the dialog border and shadow but no backdrop treatment. */
 .fileEditorModal.uiGlassSurface {
   background: var(--surface-raised);
   -webkit-backdrop-filter: none;
@@ -1403,6 +1393,11 @@
     padding: var(--space-3);
   }
 
+  .fileEditorFooter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .fileEditorFooter button,
   .discardEditorActions button {
     width: 100%;
@@ -1410,10 +1405,6 @@
 
   .fileEditorMetaRow {
     align-items: center;
-  }
-
-  .fileEditorRestriction {
-    max-width: min(220px, 58vw);
   }
 
   .fileEditorBody {
@@ -1447,8 +1438,6 @@
   .sidebarCollapsed.appShell:has(.workspacePage-console) {
     position: fixed;
     inset-inline: 0;
-    /* Not `top: 0`: that is the top of the page, and the keyboard can leave the visible area some
-       way down it. */
     top: var(--visual-viewport-offset-top, 0px);
     height: var(--visual-viewport-height, 100dvh);
     min-height: 0;

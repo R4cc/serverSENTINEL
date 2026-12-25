@@ -1,7 +1,3 @@
-/**
- * Which grammar a file gets, from its name alone. This lives apart from the editor so the editor's
- * frame can name the language without pulling the lazily loaded editor into the main bundle.
- */
 export type EditorLanguageKind =
   | "json"
   | "yaml"

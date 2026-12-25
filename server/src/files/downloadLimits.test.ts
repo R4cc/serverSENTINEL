@@ -1,13 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The byte limit does not bound a download plan on its own: empty files cost no bytes but retain an
- * entry each, the finished plan sits in a global token map for five minutes, and a compromised node can
- * list a directory as its own child so the walk never terminates.
- */
+const permissionChecks = vi.hoisted(() => vi.fn(async () => ({ id: "user-1", username: "tester" })));
 
 vi.mock("../auth/sessionService.js", () => ({
-  requireRequestPermission: async () => ({ id: "user-1", username: "tester" })
+  requireRequestPermission: permissionChecks
 }));
 
 const remoteServer = {
@@ -43,7 +39,6 @@ function preparedDownload(entryCount: number) {
   };
 }
 
-/** A node that answers every directory listing with a single child directory, forever. */
 function cyclicRuntime() {
   return {
     isModsPath: () => false,
@@ -55,7 +50,6 @@ function cyclicRuntime() {
   } as never;
 }
 
-/** A node that answers with `width` empty files, then nothing below them. */
 function wideRuntime(width: number) {
   return {
     isModsPath: () => false,
@@ -76,36 +70,38 @@ function wideRuntime(width: number) {
 }
 
 describe("archive download limits", () => {
-  beforeEach(async () => {
-    const { archiveDownloadTokens } = await import("./fileService.js");
-    archiveDownloadTokens.clear();
+  beforeEach(() => {
+    permissionChecks.mockClear();
   });
 
-  it("keeps the token map at its ceiling as tokens accumulate", async () => {
-    const { archiveDownloadTokenMaxCount, archiveDownloadTokens, createArchiveDownloadToken } = await import("./fileService.js");
+  it("keeps the newest archive downloads and drops the oldest beyond the ceiling", async () => {
+    const { archiveDownloadMaxCount, createArchiveDownload, findArchiveDownload } = await import("./downloads.js");
 
-    for (let index = 0; index < archiveDownloadTokenMaxCount + 10; index += 1) {
-      createArchiveDownloadToken("server-1", preparedDownload(1));
-    }
+    const tokens = Array.from({ length: archiveDownloadMaxCount + 10 }, () => createArchiveDownload("server-1", preparedDownload(1)).token);
 
-    expect(archiveDownloadTokens.size).toBe(archiveDownloadTokenMaxCount);
+    expect(tokens.map((token) => findArchiveDownload("server-1", token) !== undefined))
+      .toEqual(tokens.map((_, index) => index >= 10));
   });
 
-  it("evicts the oldest token rather than the newest", async () => {
-    const { archiveDownloadTokenMaxCount, archiveDownloadTokens, createArchiveDownloadToken } = await import("./fileService.js");
+  it("only finds an archive download for its own server and until it expires", async () => {
+    vi.useFakeTimers();
+    try {
+      const { createArchiveDownload, findArchiveDownload } = await import("./downloads.js");
+      const { token, expiresAt } = createArchiveDownload("server-1", preparedDownload(1));
 
-    const first = createArchiveDownloadToken("server-1", preparedDownload(1));
-    archiveDownloadTokens.get(first)!.expiresAt = 1;
-    for (let index = 0; index < archiveDownloadTokenMaxCount; index += 1) {
-      createArchiveDownloadToken("server-1", preparedDownload(1));
+      expect(expiresAt).toBe(Date.now() + 5 * 60 * 1000);
+      expect(findArchiveDownload("server-2", token)).toBeUndefined();
+      vi.setSystemTime(expiresAt - 1);
+      expect(findArchiveDownload("server-1", token)).toBeDefined();
+      vi.setSystemTime(expiresAt);
+      expect(findArchiveDownload("server-1", token)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
     }
-
-    expect(archiveDownloadTokens.has(first)).toBe(false);
-    expect(archiveDownloadTokens.size).toBe(archiveDownloadTokenMaxCount);
   });
 
   it("stops a self-referential node listing instead of recursing forever", async () => {
-    const { collectArchiveEntries, fileDownloadMaxDepth } = await import("./fileService.js");
+    const { collectArchiveEntries, fileDownloadMaxDepth } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await expect(collectArchiveEntries(
@@ -122,7 +118,7 @@ describe("archive download limits", () => {
   });
 
   it("rejects a plan with more entries than the ceiling allows", async () => {
-    const { collectArchiveEntries, fileDownloadMaxEntries } = await import("./fileService.js");
+    const { collectArchiveEntries, fileDownloadMaxEntries } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await expect(collectArchiveEntries(
@@ -137,7 +133,7 @@ describe("archive download limits", () => {
   });
 
   it("accepts a plan that stays under the entry ceiling", async () => {
-    const { collectArchiveEntries } = await import("./fileService.js");
+    const { collectArchiveEntries } = await import("./downloads.js");
     const entries: unknown[] = [];
 
     await collectArchiveEntries(
@@ -154,7 +150,7 @@ describe("archive download limits", () => {
   });
 
   it("gives every sibling its own archive member even when names sanitize alike", async () => {
-    const { collectArchiveEntries } = await import("./fileService.js");
+    const { collectArchiveEntries } = await import("./downloads.js");
     const names = ["日本.txt", "中文.txt", "Notes.txt", "notes.txt", "a?b.txt", "a*b.txt"];
     const runtime = {
       isModsPath: () => false,
@@ -187,6 +183,49 @@ describe("archive download limits", () => {
       "config/a_b.txt",
       "config/a_b (2).txt"
     ]);
+  });
+
+  it("looks up a selection from one remote folder with one listing of that folder", async () => {
+    const { downloadSelections } = await import("./downloads.js");
+    const listed: string[] = [];
+    const names = Array.from({ length: 40 }, (_, index) => `mod-${index}.jar`);
+    const runtime = {
+      publicPath: (_server: unknown, path: string) => `/${path}`,
+      resolveExistingPath: async (_server: unknown, path: string) => path.replace(/^\//, ""),
+      listFiles: async (_server: unknown, target: string) => {
+        listed.push(target);
+        if (target === "mods") return { path: "/mods", entries: names.map((name, size) => ({ name, path: `/mods/${name}`, type: "file", size })) };
+        if (target === "mods/config") return { path: "/mods/config", entries: [] };
+        throw new Error("Path is not a directory");
+      }
+    } as never;
+
+    const selections = await downloadSelections(runtime, remoteServer, [...names.map((name) => `mods/${name}`), "mods/config"]);
+
+    expect(selections.map(({ path, type, size }) => [path, type, size])).toEqual([
+      ...names.map((name, size) => [`/mods/${name}`, "file", size]),
+      ["/mods/config", "directory", 0]
+    ]);
+    expect(listed.filter((path) => path === "mods")).toHaveLength(1);
+    await expect(downloadSelections(runtime, remoteServer, ["mods/mod-1.jar", "mods/gone.jar"])).rejects.toThrow("Only files and folders can be downloaded");
+  });
+
+  it("caches per-permission checks across large directories instead of re-authorizing every file", async () => {
+    const { collectArchiveEntries } = await import("./downloads.js");
+    const entries: unknown[] = [];
+
+    await collectArchiveEntries(
+      request,
+      wideRuntime(200),
+      remoteServer,
+      { type: "directory", path: "/wide", name: "wide", target: "/data/servers/remote/wide", size: 0, modifiedAt: "2026-01-01T00:00:00.000Z" } as never,
+      "wide",
+      entries as never,
+      { size: 0 }
+    );
+
+    expect(entries).toHaveLength(201);
+    expect(permissionChecks).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -7,9 +7,9 @@ export class ModPreferencesRepository {
   constructor(private readonly storage: StorageDatabase) {}
 
   list(serverId: string): Record<string, ModPreference> {
-    return Object.fromEntries(this.storage.connection.prepare<[string], ModPreferenceRow>(`
+    return Object.fromEntries(this.storage.sql<[string], ModPreferenceRow>`
       SELECT filename, channel, metadata_json FROM mod_preferences WHERE server_id = ? ORDER BY filename
-    `).all(serverId).map((row) => [row.filename, {
+    `.all(serverId).map((row) => [row.filename, {
       channel: row.channel,
       modrinth: row.metadata_json ? JSON.parse(row.metadata_json) : undefined
     } as ModPreference]));
@@ -23,11 +23,11 @@ export class ModPreferencesRepository {
     return Number(this.storage.metadata(`mod-preferences-revision:${serverId}`) ?? 0);
   }
 
-  /** Enrichment may span a long upstream scan; never replace an intervening mutation's data. */
+  /** Never overwrite a change made while the scan ran. */
   replaceAllIfUnchanged(serverId: string, preferences: Record<string, ModPreference>, revision: number) {
     if (!this.storage.connection.open) return false;
     return this.storage.transaction(() => {
-      if (!this.storage.connection.prepare("SELECT 1 FROM servers WHERE id = ?").get(serverId)) return false;
+      if (!this.storage.sql<[string]>`SELECT 1 FROM servers WHERE id = ?`.get(serverId)) return false;
       if (this.revision(serverId) !== revision) return false;
       this.replaceAll(serverId, preferences);
       return true;
@@ -35,17 +35,15 @@ export class ModPreferencesRepository {
   }
 
   replaceAll(serverId: string, preferences: Record<string, ModPreference>) {
-    this.storage.transaction((database) => {
+    this.storage.transaction(() => {
       const filenames = new Set(Object.keys(preferences));
-      const existing = database.prepare<[string], { filename: string }>(
-        "SELECT filename FROM mod_preferences WHERE server_id = ?"
-      ).all(serverId);
-      const remove = database.prepare("DELETE FROM mod_preferences WHERE server_id = ? AND filename = ?");
-      for (const row of existing) if (!filenames.has(row.filename)) remove.run(serverId, row.filename);
-      const upsert = database.prepare(`
+      const existing = this.storage.sql<[string], string>`SELECT filename FROM mod_preferences WHERE server_id = ?`.pluck(true).all(serverId);
+      const deleteFilename = this.storage.sql<[string, string]>`DELETE FROM mod_preferences WHERE server_id = ? AND filename = ?`;
+      for (const filename of existing) if (!filenames.has(filename)) deleteFilename.run(serverId, filename);
+      const upsert = this.storage.sql<[string, string, string, string | null]>`
         INSERT INTO mod_preferences (server_id, filename, channel, metadata_json) VALUES (?, ?, ?, ?)
         ON CONFLICT(server_id, filename) DO UPDATE SET channel = excluded.channel, metadata_json = excluded.metadata_json
-      `);
+      `;
       for (const [filename, preference] of Object.entries(preferences)) {
         upsert.run(serverId, filename, preference.channel, preference.modrinth ? JSON.stringify(preference.modrinth) : null);
       }

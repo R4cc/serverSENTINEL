@@ -4,12 +4,17 @@ import { asObject as objectValue } from "../storage/valueValidation.js";
 import type { ManagedNode, ManagedServer } from "../types.js";
 
 export const nodeProtocolVersion = NODE_PROTOCOL_VERSION;
+export const nodeProtocolMaxDeadlineMs = 30 * 60 * 1000;
 export const nodeProtocolControlMessageMaxBytes = 8 * 1024 * 1024;
 export const nodeProtocolMaxActiveRequests = 64;
 export const nodeProtocolMaxActiveStreams = 32;
 export const nodeProtocolMaxActiveTransfers = 4;
 export const nodeProtocolObservationBatchSize = 32;
 export const nodeProtocolTransferChunkBytes = 256 * 1024;
+export const nodeProtocolBundleMaxFiles = 512;
+export const nodeProtocolBundleFileBytes = 256 * 1024;
+/** In place of a length: the file is not in the bundle and has to be downloaded on its own. */
+export const nodeProtocolBundleOmitted = 0xffffffff;
 
 export const nodeCapabilities = [
   "node.update",
@@ -32,10 +37,12 @@ export const nodeCapabilities = [
   "server.console.send",
   "server.console.stream",
   "files.list",
+  "files.tree",
   "files.read",
   "files.write",
   "files.upload",
   "files.download",
+  "files.bundle",
   "files.delete",
   "files.rename",
   "files.move",
@@ -78,11 +85,6 @@ export type NodeHello = {
   dockerStatus: string;
   dataPathStatus: string;
   totalMemory: number;
-  /**
-   * Reported once, on the first handshake after a self-update that did not finish. The field is
-   * optional in both directions on purpose: a panel that predates it ignores the extra key, and a
-   * node that predates it simply never sends one.
-   */
   updateFailure?: NodeUpdateFailure;
 };
 
@@ -126,7 +128,8 @@ export type NodeStreamStopMessage = {
 };
 
 export type NodeStreamEvent =
-  | { type: "log"; source: string; text: string; at: string }
+  /** `container` marks text whose lines still carry Docker timestamps. */
+  | { type: "log"; source: string; text: string; at: string; container?: string }
   | { type: "unavailable"; message: string; code?: string; retryable?: boolean }
   | { type: "empty"; message?: string }
   | { type: "progress"; progress: number; task: string }
@@ -135,7 +138,7 @@ export type NodeStreamEvent =
 export type NodeStreamDataMessage = { type: "streamData"; id: string; event: NodeStreamEvent };
 export type NodeStreamEndMessage = { type: "streamEnd"; id: string; error?: NodeWireError };
 
-type NodeWireError = {
+export type NodeWireError = {
   code: string;
   message: string;
   details?: string;
@@ -182,19 +185,21 @@ export type ServerObservationResultItem = {
 };
 export type ServerObservationResponse = { observedAt: string; items: ServerObservationResultItem[] };
 
-/**
- * Keeps a batched observation reply inside the control-frame limit. Log tails and overview files
- * are individually bounded, but a whole node's worth of them -- every server on a reconnect
- * refresh -- can exceed it, and an oversized frame closes the session, whose reconnect sends the
- * same refresh again. The largest of those sections are swapped for retryable errors instead.
- */
+export function utf8ExceedsBytes(text: string, maxBytes: number) {
+  if (text.length * 3 <= maxBytes) return false;
+  return Buffer.byteLength(text, "utf8") > maxBytes;
+}
+
 export function fitServerObservationResponse(response: ServerObservationResponse, maxBytes: number): ServerObservationResponse {
-  let size = Buffer.byteLength(JSON.stringify(response));
+  if (response.items.length === 0) return response;
+  const serialized = JSON.stringify(response);
+  if (!utf8ExceedsBytes(serialized, maxBytes)) return response;
+  let size = Buffer.byteLength(serialized, "utf8");
   if (size <= maxBytes) return response;
   const candidates = response.items
     .flatMap((item) => (["logs", "overviewFiles"] as const)
       .filter((section) => item[section] !== undefined)
-      .map((section) => ({ item, section, bytes: Buffer.byteLength(JSON.stringify(item[section])) })))
+      .map((section) => ({ item, section, bytes: Buffer.byteLength(JSON.stringify(item[section]), "utf8") })))
     .sort((left, right) => right.bytes - left.bytes);
   for (const candidate of candidates) {
     if (size <= maxBytes) break;
@@ -208,13 +213,7 @@ export function fitServerObservationResponse(response: ServerObservationResponse
   return response;
 }
 
-/**
- * The only server fields a node ever reads. Every panel-to-node payload that carries a server must
- * go through this projection: the stored `ManagedServer` also carries schedules (with their recent
- * and active runs), the restart-required mod baseline, and crash history, none of which the node
- * looks at. Sending the whole record put tens of kilobytes of panel bookkeeping on the wire for
- * requests as small as `files.list`.
- */
+/** Send nodes only this projection, never the stored server record. */
 export function compactNodeServerSpec(server: ManagedServer): NodeServerSpec {
   return {
     id: server.id, nodeId: server.nodeId, displayName: server.displayName, serverDir: server.serverDir, storageName: server.storageName,
@@ -235,14 +234,8 @@ export function normalizeServerObservationRequest(value: unknown): ServerObserva
     requiredString(server.nodeId, `server.observe item ${index}.server.nodeId`);
     requiredString(server.serverDir, `server.observe item ${index}.server.serverDir`);
     const sections = requiredStringArray(item.sections, `server.observe item ${index}.sections`);
-    if (sections.length < 1 || sections.some((section) => !["status", "stats", "players", "logs", "overviewFiles"].includes(section))) throw new Error(`server.observe item ${index} has invalid sections`);
-    let logCursor: ServerLogCursor | undefined;
-    if (item.logCursor !== undefined) {
-      const cursor = objectValue(item.logCursor, `server.observe item ${index}.logCursor`);
-      if (cursor.source !== "logs/latest.log" && cursor.source !== "docker") throw new Error("logCursor.source is invalid");
-      logCursor = { source: cursor.source, identity: optionalString(cursor.identity, "logCursor.identity"), offset: optionalNonNegativeNumber(cursor.offset, "logCursor.offset") };
-    }
-    return { server, sections: [...new Set(sections)] as ServerObservationSection[], logCursor };
+    if (sections.length < 1 || sections.some((section) => !observationSectionSet.has(section))) throw new Error(`server.observe item ${index} has invalid sections`);
+    return { server, sections: [...new Set(sections)] as ServerObservationSection[], logCursor: optionalLogCursor(item.logCursor, "logCursor") };
   }) };
 }
 
@@ -255,19 +248,18 @@ export function normalizeServerObservationResponse(value: unknown): ServerObserv
     const result: ServerObservationResultItem = { serverId: wireId(item.serverId), status: item.status, stats: item.stats, players: item.players, overviewFiles: item.overviewFiles as ServerObservationResultItem["overviewFiles"] };
     if (item.logs !== undefined) {
       const logs = objectValue(item.logs, `server.observe response item ${index}.logs`);
-      if (logs.source !== "logs/latest.log" && logs.source !== "docker") throw new Error("observation logs source is invalid");
-      result.logs = { text: wireText(logs.text, "logs.text"), source: logs.source, reset: logs.reset === undefined ? undefined : requiredBoolean(logs.reset, "logs.reset") };
-      if (logs.cursor !== undefined) {
-        const cursor = objectValue(logs.cursor, "logs.cursor");
-        if (cursor.source !== "logs/latest.log" && cursor.source !== "docker") throw new Error("logs.cursor.source is invalid");
-        result.logs.cursor = { source: cursor.source, identity: optionalString(cursor.identity, "logs.cursor.identity"), offset: optionalNonNegativeNumber(cursor.offset, "logs.cursor.offset") };
-      }
+      result.logs = {
+        text: wireText(logs.text, "logs.text"),
+        source: logSource(logs.source, "logs.source"),
+        reset: optionalBoolean(logs.reset, "logs.reset"),
+        cursor: optionalLogCursor(logs.cursor, "logs.cursor")
+      };
     }
     if (item.errors !== undefined) {
       const errors = objectValue(item.errors, `server.observe response item ${index}.errors`);
       result.errors = {};
       for (const [section, error] of Object.entries(errors)) {
-        if (!["status", "stats", "players", "logs", "overviewFiles"].includes(section)) throw new Error(`Unknown observation error section ${section}`);
+        if (!observationSectionSet.has(section)) throw new Error(`Unknown observation error section ${section}`);
         const normalizedError = optionalWireError(error);
         if (!normalizedError) throw new Error(`Observation error ${section} is invalid`);
         result.errors[section as ServerObservationSection] = normalizedError;
@@ -282,7 +274,7 @@ export type NodeTransferStartMessage = {
   type: "transferStart";
   id: string;
   direction: NodeTransferDirection;
-  command: "files.upload" | "files.download" | "mods.upload" | "content.upload" | "exports.download";
+  command: "files.upload" | "files.download" | "mods.upload" | "content.upload" | "files.bundle" | "exports.download";
   payload: unknown;
   size?: number;
   sha256?: string;
@@ -293,11 +285,17 @@ export type NodeTransferFinishMessage = { type: "transferFinish"; id: string; si
 export type NodeTransferResultMessage = { type: "transferResult"; id: string; ok: boolean; result?: unknown; error?: NodeWireError };
 export type NodeTransferCancelMessage = { type: "transferCancel"; id: string; reason?: string };
 
-type PanelToNodeMessage = PanelWelcome | NodeRequestMessage | NodeCancelMessage | NodeStreamStartMessage | NodeStreamStopMessage | NodeTransferStartMessage | NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
-type NodeToPanelMessage = NodeResponseMessage | NodeStreamDataMessage | NodeStreamEndMessage | NodeTransferReadyMessage | NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
+type TransferOutcomeMessage = NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
+type PanelToNodeMessage = PanelWelcome | NodeRequestMessage | NodeCancelMessage | NodeStreamStartMessage | NodeStreamStopMessage | NodeTransferStartMessage | TransferOutcomeMessage;
+type NodeToPanelMessage = NodeResponseMessage | NodeStreamDataMessage | NodeStreamEndMessage | NodeTransferReadyMessage | TransferOutcomeMessage;
 
 const nodeCapabilitySet = new Set<string>(nodeCapabilities);
 const nodeFeatureSet = new Set<string>(nodeFeatures);
+const observationSectionSet = new Set<string>(["status", "stats", "players", "logs", "overviewFiles"]);
+const transferCommandSet = new Set<string>(["files.upload", "files.download", "mods.upload", "content.upload", "files.bundle", "exports.download"]);
+const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const wireIdPattern = /^[a-zA-Z0-9-]+$/;
+const sha256Pattern = /^[a-f0-9]{64}$/i;
 
 function protocolCompatible(version?: string) {
   return version === nodeProtocolVersion;
@@ -314,15 +312,6 @@ export function requireNodeCapability(value: string): NodeCapability {
   return value;
 }
 
-export function assertNodeSupports(node: ManagedNode, command: NodeCapability) {
-  if (!protocolCompatible(node.protocolVersion)) {
-    throw structuredNodeProtocolError("node_incompatible", `Node ${node.name} uses unsupported protocol ${node.protocolVersion ?? "unknown"}; protocol ${nodeProtocolVersion} is required`);
-  }
-  if (!node.capabilities?.includes(command)) {
-    throw structuredNodeProtocolError("missing_capability", `Node ${node.name} does not advertise ${command}`);
-  }
-}
-
 export function nodeAdvertisesCapability(node: ManagedNode, command: NodeCapability) {
   return protocolCompatible(node.protocolVersion) && node.capabilities?.includes(command) === true;
 }
@@ -337,8 +326,6 @@ export function normalizeNodeHello(value: unknown): NodeHello {
   const protocolVersion = requiredString(hello.protocolVersion, "protocolVersion");
   if (protocolVersion !== nodeProtocolVersion) throw new Error(`Unsupported node protocol ${protocolVersion}; protocol ${nodeProtocolVersion} is required`);
   const nodeId = hello.nodeId === null ? null : optionalString(hello.nodeId, "nodeId") ?? null;
-  // Capabilities are additive command names. A newer node can safely advertise commands this panel
-  // never sends, so intersect them instead of turning an otherwise compatible 3.1 session offline.
   const capabilities = requiredStringArray(hello.capabilities, "capabilities").filter(isNodeCapability);
   const rawFeatures = requiredStringArray(hello.features, "features");
   const unsupportedFeatures = rawFeatures.filter((feature) => !nodeFeatureSet.has(feature));
@@ -367,10 +354,7 @@ export function normalizeNodeHello(value: unknown): NodeHello {
   return normalized;
 }
 
-/**
- * A malformed report must never cost the node its session: the handshake it rides on is how the
- * node comes back after a failed update, so an unparseable field is dropped rather than thrown.
- */
+/** Ignore a malformed report; do not reject the handshake. */
 export function normalizeNodeUpdateFailure(value: unknown): NodeUpdateFailure | undefined {
   if (value === undefined || value === null) return undefined;
   try {
@@ -382,7 +366,7 @@ export function normalizeNodeUpdateFailure(value: unknown): NodeUpdateFailure | 
       stage: stage as NodeUpdateFailureStage,
       message: requiredString(failure.message, "updateFailure.message"),
       image: optionalString(failure.image, "updateFailure.image"),
-      recovered: failure.recovered === undefined ? undefined : requiredBoolean(failure.recovered, "updateFailure.recovered"),
+      recovered: optionalBoolean(failure.recovered, "updateFailure.recovered"),
       containerName: optionalString(failure.containerName, "updateFailure.containerName")
     };
   } catch {
@@ -426,24 +410,30 @@ export function normalizePanelToNodeMessage(value: unknown): PanelToNodeMessage 
   if (message.type === "streamStop") return { type: "streamStop", id };
   if (message.type === "transferStart") {
     const command = requiredString(message.command, "command") as NodeTransferStartMessage["command"];
-    if (!["files.upload", "files.download", "mods.upload", "content.upload", "exports.download"].includes(command)) throw new Error(`Unsupported transfer command ${command}`);
+    if (!transferCommandSet.has(command)) throw new Error(`Unsupported transfer command ${command}`);
     const direction = message.direction;
     if (direction !== "upload" && direction !== "download") throw new Error("transfer direction must be upload or download");
     return { type: "transferStart", id, direction, command, payload: message.payload, size: optionalNonNegativeNumber(message.size, "size"), sha256: optionalSha256(message.sha256), maxBytes: optionalPositiveNumber(message.maxBytes, "maxBytes") };
   }
+  const outcome = transferOutcome(message, id);
+  if (outcome) return outcome;
+  throw new Error(`Unsupported panel message type ${String(message.type)}`);
+}
+
+/** The messages that end a transfer, which either side may send. */
+function transferOutcome(message: Record<string, unknown>, id: string): TransferOutcomeMessage | undefined {
   if (message.type === "transferFinish") return { type: "transferFinish", id, size: nonNegativeNumber(message.size, "size"), sha256: requiredSha256(message.sha256) };
   if (message.type === "transferResult") return { type: "transferResult", id, ok: requiredBoolean(message.ok, "ok"), result: message.result, error: optionalWireError(message.error) };
   if (message.type === "transferCancel") return { type: "transferCancel", id, reason: optionalString(message.reason, "reason") };
-  throw new Error(`Unsupported panel message type ${String(message.type)}`);
+  return undefined;
 }
 
 export function encodeTransferChunk(id: string, payload: Buffer) {
   return createTransferChunkEncoder(id)(payload);
 }
 
-/** Cache the UUID header once per transfer, rather than parsing it for every chunk. */
 export function createTransferChunkEncoder(id: string) {
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) throw new Error("Transfer id must be a UUID");
+  if (!uuidPattern.test(id)) throw new Error("Transfer id must be a UUID");
   const header = Buffer.allocUnsafe(17);
   header[0] = 0x01;
   Buffer.from(id.replaceAll("-", ""), "hex").copy(header, 1);
@@ -472,9 +462,8 @@ export function normalizeNodeToPanelMessage(value: unknown): NodeToPanelMessage 
   if (message.type === "streamData") return { type: "streamData", id, event: normalizeNodeStreamEvent(message.event) };
   if (message.type === "streamEnd") return { type: "streamEnd", id, error: optionalWireError(message.error) };
   if (message.type === "transferReady") return { type: "transferReady", id, size: optionalNonNegativeNumber(message.size, "size"), filename: optionalString(message.filename, "filename") };
-  if (message.type === "transferFinish") return { type: "transferFinish", id, size: nonNegativeNumber(message.size, "size"), sha256: requiredSha256(message.sha256) };
-  if (message.type === "transferResult") return { type: "transferResult", id, ok: requiredBoolean(message.ok, "ok"), result: message.result, error: optionalWireError(message.error) };
-  if (message.type === "transferCancel") return { type: "transferCancel", id, reason: optionalString(message.reason, "reason") };
+  const outcome = transferOutcome(message, id);
+  if (outcome) return outcome;
   throw new Error(`Unsupported node message type ${String(message.type)}`);
 }
 
@@ -487,13 +476,13 @@ export function structuredNodeProtocolError(code: string, message: string, detai
 function optionalWireError(value: unknown): NodeWireError | undefined {
   if (value === undefined || value === null) return undefined;
   const error = objectValue(value, "error");
-  return { code: requiredString(error.code, "error.code"), message: requiredString(error.message, "error.message"), details: optionalString(error.details, "error.details"), retryable: error.retryable === undefined ? undefined : requiredBoolean(error.retryable, "error.retryable") };
+  return { code: requiredString(error.code, "error.code"), message: requiredString(error.message, "error.message"), details: optionalString(error.details, "error.details"), retryable: optionalBoolean(error.retryable, "error.retryable") };
 }
 
 function normalizeNodeStreamEvent(value: unknown): NodeStreamEvent {
   const event = objectValue(value, "stream event");
-  if (event.type === "log") return { type: "log", source: requiredString(event.source, "event.source"), text: wireText(event.text, "event.text"), at: requiredString(event.at, "event.at") };
-  if (event.type === "unavailable") return { type: "unavailable", message: requiredString(event.message, "event.message"), code: optionalString(event.code, "event.code"), retryable: event.retryable === undefined ? undefined : requiredBoolean(event.retryable, "event.retryable") };
+  if (event.type === "log") return { type: "log", source: requiredString(event.source, "event.source"), text: wireText(event.text, "event.text"), at: requiredString(event.at, "event.at"), container: optionalString(event.container, "event.container") };
+  if (event.type === "unavailable") return { type: "unavailable", message: requiredString(event.message, "event.message"), code: optionalString(event.code, "event.code"), retryable: optionalBoolean(event.retryable, "event.retryable") };
   if (event.type === "empty") return { type: "empty", message: optionalString(event.message, "event.message") };
   if (event.type === "progress") {
     if (typeof event.progress !== "number" || !Number.isFinite(event.progress) || event.progress < 0 || event.progress > 100) throw new Error("event.progress must be between 0 and 100");
@@ -531,6 +520,25 @@ function requiredBoolean(value: unknown, field: string) {
   return value;
 }
 
+function optionalBoolean(value: unknown, field: string) {
+  return value === undefined ? undefined : requiredBoolean(value, field);
+}
+
+function logSource(value: unknown, field: string): ServerLogCursor["source"] {
+  if (value !== "logs/latest.log" && value !== "docker") throw new Error(`${field} is invalid`);
+  return value;
+}
+
+function optionalLogCursor(value: unknown, field: string): ServerLogCursor | undefined {
+  if (value === undefined) return undefined;
+  const cursor = objectValue(value, field);
+  return {
+    source: logSource(cursor.source, `${field}.source`),
+    identity: optionalString(cursor.identity, `${field}.identity`),
+    offset: optionalNonNegativeNumber(cursor.offset, `${field}.offset`)
+  };
+}
+
 function positiveNumber(value: unknown, field: string) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new Error(`${field} must be a positive number`);
   return value;
@@ -552,18 +560,18 @@ function optionalPositiveNumber(value: unknown, field: string) {
 function optionalDuration(value: unknown) {
   if (value === undefined) return undefined;
   const duration = nonNegativeNumber(value, "deadlineMs");
-  if (duration > 30 * 60 * 1000) throw new Error("deadlineMs exceeds the protocol limit");
+  if (duration > nodeProtocolMaxDeadlineMs) throw new Error("deadlineMs exceeds the protocol limit");
   return duration;
 }
 
 function wireId(value: unknown) {
   const id = requiredString(value, "id");
-  if (id.length > 80 || !/^[a-zA-Z0-9-]+$/.test(id)) throw new Error("id is invalid");
+  if (id.length > 80 || !wireIdPattern.test(id)) throw new Error("id is invalid");
   return id;
 }
 
 function requiredSha256(value: unknown) {
-  if (typeof value !== "string" || !/^[a-f0-9]{64}$/i.test(value)) throw new Error("sha256 must be a 64-character hexadecimal hash");
+  if (typeof value !== "string" || !sha256Pattern.test(value)) throw new Error("sha256 must be a 64-character hexadecimal hash");
   return value.toLowerCase();
 }
 

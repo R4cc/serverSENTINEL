@@ -20,11 +20,6 @@ export function consoleFontSizeFromStoredValue(value: string | null, fallback: C
   return consoleFontSizes.includes(parsed as ConsoleFontSize) ? parsed as ConsoleFontSize : fallback;
 }
 
-/**
- * A phone starts on the smallest size: at 14px a 390px screen holds about 38 columns, so the log's
- * timestamp and thread prefix leave each line a few words before it breaks mid-word. A size chosen
- * in Settings is kept as chosen.
- */
 function defaultConsoleFontSize(): ConsoleFontSize {
   try {
     return window.matchMedia("(max-width: 480px)").matches ? 12 : 14;
@@ -70,7 +65,6 @@ export function persistCommandHistory(storage: CommandHistoryStorage, history: s
     }
     storage.setItem(commandHistoryStorageKey, JSON.stringify(history.slice(-50)));
   } catch {
-    // Ignore unavailable browser storage; current-session history still works.
   }
 }
 
@@ -78,6 +72,5 @@ export function clearStoredCommandHistory(storage: CommandHistoryStorage = windo
   try {
     storage.removeItem(commandHistoryStorageKey);
   } catch {
-    // Ignore unavailable browser storage; in-memory history is still cleared.
   }
 }

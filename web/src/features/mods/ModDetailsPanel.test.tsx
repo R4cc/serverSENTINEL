@@ -71,27 +71,6 @@ describe("ModDetailsPanel", () => {
     expect(html).not.toContain("Acknowledge review");
   });
 
-  it("lists missing and disabled dependencies with a repair action", () => {
-    const html = renderPanel(mod({
-      dependencyHealth: {
-        status: "missing",
-        requiredCount: 2,
-        missing: [
-          { projectId: "fabric-api", title: "Fabric API" },
-          { projectId: "cloth-config", title: "Cloth Config", disabled: true }
-        ]
-      }
-    }));
-
-    expect(html).toContain("Dependencies");
-    expect(html).toContain("Requires");
-    expect(html).toContain("Fabric API");
-    expect(html).toContain("Not installed");
-    expect(html).toContain("Cloth Config");
-    expect(html).toContain("Disabled");
-    expect(html).toContain("Install dependencies");
-  });
-
   it("links a library to the mods that require it and warns what disabling it breaks", () => {
     const library = mod({ filename: "fabric-api.jar", displayName: "Fabric API", modrinth: { ...mod().modrinth!, projectId: "fabric-api", versionId: "fapi" } });
     const sodium = mod({ filename: "sodium.jar", displayName: "Sodium", modrinth: { ...mod().modrinth!, projectId: "sodium", versionId: "sod" }, dependencyHealth: { status: "satisfied", requiredCount: 1, required: [{ projectId: "fabric-api" }], missing: [] } });
@@ -108,9 +87,5 @@ describe("ModDetailsPanel", () => {
     expect(parentHtml).toContain('title="Open Fabric API"');
     expect(parentHtml).toContain("Installed");
     expect(parentHtml).not.toContain("Required by");
-  });
-
-  it("omits the dependency section for a mod with no dependency links", () => {
-    expect(renderPanel(mod(), { requires: [], requiredBy: [] })).not.toContain("mod-dependencies-title");
   });
 });

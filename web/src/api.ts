@@ -40,7 +40,6 @@ async function apiErrorFromResponse(response: Response, fallback?: string) {
 export type ApiRequestInit = RequestInit & { timeoutMs?: number };
 
 export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
-  // Bound reads by default; long-running mutations retain their explicit deadline policy.
   const { timeoutMs = (!init?.method || init.method.toUpperCase() === "GET") ? 30_000 : undefined, ...requestInit } = init ?? {};
   const multipartBody = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const headers = {

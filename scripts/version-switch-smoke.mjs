@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
-// Drives Settings > Switch version in the real app against browser-local fixtures: the version
-// choice, the review overview with a disabled mod and a new dependency, and the result overview.
-// No server is mutated; the switch endpoints are answered here.
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-version-switch-" });
 const screenshotDirectory = process.env.VERSION_SWITCH_SCREENSHOTS;
 if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
@@ -56,37 +54,22 @@ async function capture(page, name) {
 const browser = await launchBrowser(chromium);
 try {
   for (const [width, theme] of [[1440, "dark"], [1024, "light"], [390, "dark"], [320, "light"]]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-    await context.addInitScript((theme) => {
-      localStorage.setItem("serversentinel-theme", theme);
-      localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "properties", savedAt: Date.now() }));
-      localStorage.setItem("serversentinel-active-server", JSON.stringify({ value: "switch-fixture", savedAt: Date.now() }));
-    }, theme);
-    await signInThroughApi(context, harness.baseUrl);
-    const headers = { "X-Requested-With": "XMLHttpRequest" };
-    const session = await (await context.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-    const base = await (await context.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
-    const now = new Date().toISOString();
-    const server = {
-      id: "switch-fixture", displayName: "Survival", nodeId: "local", nodeName: "Panel Host",
-      directoryLabel: "/test/survival", storageName: "survival", schedules: [],
-      runtimeProfile: { minecraftVersion: "1.21.1", runtimeType: "fabric", runtimeVersion: "0.16.0", javaMajorVersion: 21, jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
-      dockerContainer: "survival", dockerImage: "eclipse-temurin:21-jre", hasDockerContainer: true,
-      dockerPorts: "25565:25565/tcp,25566:25566/udp", javaArgs: "-Xms2G -Xmx4G", startOnNodeStart: false, createdAt: now, updatedAt: now
-    };
-    const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready", totalMemory: 32 * 1024 ** 3 }];
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, activePage: "properties", activeServer: "switch-fixture" });
+    const server = serverFixture({
+      id: "switch-fixture", displayName: "Survival", storageName: "survival",
+      runtimeProfile: { minecraftVersion: "1.21.1", runtimeVersion: "0.16.0", jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
+      dockerImage: "eclipse-temurin:21-jre", dockerPorts: "25565:25565/tcp,25566:25566/udp", javaArgs: "-Xms2G -Xmx4G", startOnNodeStart: false
+    });
+    const { session, app, nodes } = await panelFixture(context, harness.baseUrl, [server]);
     const requests = { plan: [], apply: [] };
     let releaseMinecraftVersions;
     const minecraftVersionsReady = new Promise((resolve) => { releaseMinecraftVersions = resolve; });
     let releaseApply;
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       const json = (body, status = 200) => route.fulfill({ status, json: body });
-      if (path === "/api/auth/session") return json({ ...session, demo: false });
-      if (path === "/api/app") return json({ ...base, servers: [server], nodes, currentUser: session.user, dockerSocketMounted: true });
+      if (path === "/api/auth/session") return json(session);
+      if (path === "/api/app") return json(app);
       if (path === "/api/nodes") return json({ nodes });
       if (path.endsWith("/status")) return json({ server, docker: { configured: true, available: true, controllable: true, running: false, state: "exited" }, lifecycle: { state: "stopped", intent: "stopped" }, fileLogsAvailable: true });
       if (path.endsWith("/exports")) return json({ latest: null, artifact: null });
@@ -120,7 +103,6 @@ try {
       await page.waitForFunction(() => !document.querySelector("#properties-display-name")?.disabled);
       assert.equal(await page.locator("#properties-minecraft-version").getAttribute("readonly"), "", "Minecraft version is editable inline");
 
-      // Unsaved settings would be discarded by the switch, so the button waits for them.
       await page.locator("#properties-display-name").fill("Survival edited");
       assert(await switchButton.isDisabled(), "Switch version is offered over unsaved changes");
       await page.getByRole("button", { name: "Discard", exact: true }).click();
@@ -131,19 +113,15 @@ try {
       const dialog = page.getByRole("dialog", { name: "Switch Minecraft version" });
       await dialog.waitFor();
       const minecraft = dialog.getByLabel("Minecraft version", { exact: true });
-      // Hold the catalogue until the dialog opens to exercise its initial offline fallback.
-      // Existing options do not mean the asynchronous catalogue has reached React yet.
       releaseMinecraftVersions();
       await minecraft.locator('option[value="1.21.4"]:checked').waitFor({ state: "attached" });
       assert.equal(await minecraft.inputValue(), "1.21.4", "The newest other release is not preselected");
       assert.match(await dialog.innerText(), /Currently 1\.21\.1/);
       await capture(page, `${width}-${theme}-choose`);
 
-      // Choosing the current version and loader is not a switch.
       await minecraft.selectOption("1.21.1");
       assert(await dialog.getByRole("button", { name: "Review changes", exact: true }).isDisabled());
 
-      // A downgrade asks for a backup before it can run.
       await minecraft.selectOption("1.20.6");
       await dialog.getByRole("button", { name: "Review changes", exact: true }).click();
       const downgrade = dialog.getByRole("button", { name: "Switch to 1.20.6", exact: true });
@@ -162,7 +140,6 @@ try {
       for (const text of ["Lithium", "No Fabric version for Minecraft 1.21.4", "New dependencies", "Required by Mod Menu.", "Will switch version", "1 mod switches version · 1 dependency added · 1 mod disabled · 1 already compatible."]) {
         assert(review.includes(text), `Review is missing "${text}"`);
       }
-      // Kept mods are tucked away so the overview opens on what changes.
       assert.equal(await dialog.locator("details.versionSwitchGroup").getAttribute("open"), null);
       await capture(page, `${width}-${theme}-review`);
 

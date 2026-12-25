@@ -3,11 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Staging and the servers folder are often different mounts, so the move falls back to copying.
- * A copy that failed partway used to leave a half-written server folder behind: the import only
- * records the destination for cleanup once the move returns, and the move never returned.
- */
 const fsControl = vi.hoisted(() => ({ crossDevice: false, failCopy: false }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -46,7 +41,7 @@ async function stagedServer() {
 
 describe("moving a staged import across devices", () => {
   it("removes the half-copied server folder when the copy fails", async () => {
-    const { moveStagedServer } = await import("./importExport.js");
+    const { moveStagedServer } = await import("./importArchive.js");
     const { root, source, destination } = await stagedServer();
     fsControl.crossDevice = true;
     fsControl.failCopy = true;
@@ -58,7 +53,7 @@ describe("moving a staged import across devices", () => {
   });
 
   it("copies the folder and removes the staging copy when the copy succeeds", async () => {
-    const { moveStagedServer } = await import("./importExport.js");
+    const { moveStagedServer } = await import("./importArchive.js");
     const { source, destination } = await stagedServer();
     fsControl.crossDevice = true;
 

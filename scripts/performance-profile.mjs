@@ -1,4 +1,3 @@
-// Run after npm run build. Fixtures use temporary files and an in-memory database.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -94,7 +93,6 @@ let context;
 try {
   context = await request.newContext({ baseURL: demo.baseUrl, extraHTTPHeaders: { "X-Requested-With": "XMLHttpRequest" } });
   await signInThroughApi({ request: context }, demo.baseUrl);
-  // Demo server/runtime data is simulated in the browser; these are real backend reads.
   for (const path of ["/api/auth/session", "/api/app", "/api/runtime/types"]) {
     await measure(`demo: GET ${path}`, async () => {
       const result = await context.get(path);

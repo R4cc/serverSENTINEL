@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api";
 import type { FileEditLease, FileEntry } from "../../types";
-import { fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, unsupportedEditorMessage } from "./fileEditorSession";
+import { fileEditBlockedReason, fileLeaseConflictMessage, fileSaveError, heartbeatFailureEndsEditing, unsupportedEditorMessage } from "./fileEditorSession";
 
 describe("file editor session helpers", () => {
+  it("keeps editing through a missed heartbeat while the lease is still alive", () => {
+    const offline = new TypeError("Failed to fetch");
+    const badGateway = new ApiError("Bad gateway", 502);
+    const lost = new ApiError("Lease lost", 409, "FILE_EDIT_LEASE_LOST");
+
+    expect(heartbeatFailureEndsEditing(offline, 20_000)).toBe(false);
+    expect(heartbeatFailureEndsEditing(badGateway, 40_000)).toBe(false);
+    expect(heartbeatFailureEndsEditing(offline, 60_000)).toBe(true);
+    expect(heartbeatFailureEndsEditing(lost, 20_000)).toBe(true);
+  });
+
   it("blocks editing server.properties while mutable configuration requires a stopped server", () => {
     const message = "Stop the server before changing mods, plugins, or server properties.";
 

@@ -1,4 +1,3 @@
-/* Canonical application layout */
 :root {
   --workspace-max-width: 1920px;
   --page-max-width: 1600px;
@@ -36,9 +35,6 @@
   min-width: 0;
 }
 
-/* On a server page the server card directly below already separates the title from the
-   content, so the title drops its own rule and padding instead of stacking two dividers
-   (about 30px of chrome) above every page. */
 .workspaceServerPage > .workspaceHeader {
   padding-bottom: 0;
   border-bottom: 0;
@@ -83,7 +79,6 @@
   min-width: 0;
 }
 
-/* Shared page-width contracts for responsive workspace composition. */
 .layoutWide {
   max-width: none;
   margin-inline: 0;
@@ -112,7 +107,6 @@
 .userModalHeader,
 .nodeModalHeader,
 .fileEditorHeader {
-  /* min-height, padding and margin are set by the modal shell block below. */
   border-bottom: 1px solid var(--border-row);
 }
 
@@ -321,8 +315,6 @@
   gap: var(--space-3);
 }
 
-/* A modal shell separates its header, body, and footer with dividers and their own
-   padding; a flex gap only adds dead space against those dividers. */
 .userModalForm {
   gap: 0;
 }
@@ -435,14 +427,8 @@
 }
 
 @media (max-width: 860px) {
-  .workspaceHeader,
   .activeServerStrip {
     align-items: stretch;
-  }
-
-  .workspaceActions {
-    width: 100%;
-    justify-content: flex-start;
   }
 
   .usersSettings {

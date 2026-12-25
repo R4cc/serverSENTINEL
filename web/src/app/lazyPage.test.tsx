@@ -8,8 +8,6 @@ function Page({ label }: { label: string }) {
 }
 
 describe("lazyPage", () => {
-  // A committed fallback is not free: React holds it for its throttle window afterwards, so a
-  // page that flashes a skeleton waits that window out even when its chunk is already in memory.
   it("renders without suspending once the chunk has been preloaded", async () => {
     const { Component, preload } = lazyPage(async () => ({ Page }), (module) => module.Page);
     await preload();
@@ -41,8 +39,6 @@ describe("lazyPage", () => {
     expect(loads).toBe(1);
   });
 
-  // A chunk request that fails because the connection dropped or a deploy replaced the file has
-  // to stay retryable; caching the rejection would strand the page for the rest of the session.
   it("lets a failed chunk be requested again", async () => {
     let attempts = 0;
     const { preload } = lazyPage(

@@ -1,12 +1,7 @@
-/* Canonical typography scale */
-
 body {
   font-size: var(--type-body-size);
   font-weight: var(--weight-body);
   line-height: 1.5;
-  /* Switzer's space is narrow; at meta and badge sizes "18 online" or "Show more players"
-     read as a single word. A small fixed addition keeps words apart without loosening
-     the letters. */
   word-spacing: 0.06em;
 }
 
@@ -65,9 +60,7 @@ textarea {
   font-weight: var(--weight-body);
 }
 
-/* The textarea selector has to carry the same :not() as the `font: inherit`
-   normalisation in tokens.css, otherwise that rule wins on specificity and the
-   Java launch-flag fields render in the UI font instead of monospace. */
+/* Match the specificity of `font: inherit` in tokens.css. */
 textarea:not(.xterm-helper-textarea),
 .terminal,
 .minecraftTerminal,
@@ -114,9 +107,6 @@ textarea:not(.xterm-helper-textarea),
   text-transform: none;
 }
 
-/* Scoped to the meta row rather than every span in the strip: a blanket span
-   rule reached the badges, status dots and button labels too, and each one then
-   needed an `inherit` rule to undo it. */
 .serverStripMeta,
 .serverStripSeparator {
   color: var(--text-muted);

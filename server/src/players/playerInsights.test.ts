@@ -77,6 +77,12 @@ describe("measured ping history", () => {
     expect(points[1]).toEqual({ at: 2_000, players: 1, measuredPlayers: 0 });
   });
 
+  it("slices boundary samples the way the stored history query does", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const points = playerLatencyHistory({ resourceSamples: { "server-1": [sample(0, 1), sample(day / 96, 2)] }, from: 0, to: day, points: 96 });
+    expect(points.slice(0, 2).map((point) => point.players)).toEqual([1, 2]);
+  });
+
   it("leaves gaps when no RTT was measured", () => {
     expect(playerLatencyHistory({ resourceSamples: {}, from: 1_000, to: 2_000, points: 3 })).toEqual([
       { at: 1_000, players: 0, measuredPlayers: 0 },
@@ -104,6 +110,22 @@ describe("activity by hour", () => {
   it("picks the quietest run once every hour has been observed", () => {
     const busy: PlayerActivityHour[] = Array.from({ length: 24 }, (_, hour) => ({ hour, averagePlayers: hour >= 2 && hour < 6 ? 1 : 12, peakPlayers: 20, samples: 10 }));
     expect(quietestWindow(busy)).toEqual({ startHour: 2, endHour: 6, averagePlayers: 1 });
+  });
+
+  it("matches monotonic and out-of-order single-server samples across quarter-hour offset zones", () => {
+    const base = Date.parse("2026-04-04T14:00:00Z");
+    const sorted = [
+      sample(base + 1_000, 2),
+      sample(base + 4_000, 5),
+      sample(base + 12_000, 3),
+      sample(base + 900_000, 8),
+      sample(base + 1_800_000, 1)
+    ];
+    const unsorted = [sorted[3], sorted[1], sorted[4], sorted[0], sorted[2]];
+    for (const timeZone of ["UTC", "Asia/Kathmandu", "Australia/Lord_Howe"]) {
+      expect(playerActivityHours({ resourceSamples: { "server-1": sorted }, timeZone, from: base }))
+        .toEqual(playerActivityHours({ resourceSamples: { "server-1": unsorted }, timeZone, from: base }));
+    }
   });
 });
 

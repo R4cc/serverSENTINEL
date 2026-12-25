@@ -8,11 +8,6 @@ function metadataKey(nodeId: string) {
   return `${metadataKeyPrefix}${nodeId}`;
 }
 
-/**
- * The last unresolved update attempt for a node. It lives in metadata rather than on the node row
- * because it is transient operator-facing state: it is written when an attempt fails, and cleared
- * when the next attempt starts, when the node arrives on the expected release, or on dismissal.
- */
 export function readNodeUpdateFailure(storage: StorageDatabase, nodeId: string): NodeUpdateFailure | undefined {
   const value = storage.metadata(metadataKey(nodeId));
   if (!value) return undefined;

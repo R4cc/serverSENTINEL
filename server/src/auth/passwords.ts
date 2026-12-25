@@ -25,7 +25,6 @@ async function derivePasswordHash(password: string, salt: string) {
       });
     });
   } finally {
-    // Hand the occupied slot directly to the next waiter, so arrivals cannot jump the queue.
     const next = passwordHashWaiters.shift();
     if (next) next();
     else activePasswordHashes -= 1;
@@ -48,12 +47,6 @@ export function hashPassword(password: string, salt = randomBytes(16).toString("
   return { salt, passwordHash: hash };
 }
 
-/**
- * A stand-in for a username that does not exist. Skipping the hash entirely when no user matches
- * answered in microseconds where a real account costs a full scrypt, which tells an unauthenticated
- * caller which usernames exist from response latency alone. Verification still derives and
- * compares a hash on every miss. The digest can be random because no login uses the result.
- */
 const decoyUser = {
   salt: randomBytes(16).toString("hex"),
   passwordHash: randomBytes(passwordHashKeyLength).toString("hex")

@@ -21,16 +21,18 @@ type PlayerPingCollectorOptions = {
   readConnections(server: ManagedServer): Promise<PlayerConnectionObservation>;
   pollMs?: number;
   now?(): number;
-  /** Persists aggregate RTT only; player endpoints never leave this collector. */
+  /** Player addresses never leave this collector. */
   recordAverages?(serverId: string, entries: readonly PlayerPingAverage[]): void;
   onError?(error: unknown, server?: ManagedServer): void;
 };
 
-/** Canonical comparison form only; this value never leaves the module-owned in-memory tracker. */
 export function normalizeConnectionAddress(value: string) {
-  const raw = value.trim().replace(/^\[|\]$/g, "");
-  const address = raw.includes(":") ? raw.split("%", 1)[0] : raw;
-  const parsed = SocketAddress.parse(address.includes(":") ? `[${address}]` : address);
+  let raw = value.trim();
+  if (raw.startsWith("[")) raw = raw.slice(1);
+  if (raw.endsWith("]")) raw = raw.slice(0, -1);
+  const isV6 = raw.includes(":");
+  const address = isV6 ? raw.split("%", 1)[0] : raw;
+  const parsed = SocketAddress.parse(isV6 ? `[${address}]` : address);
   return parsed?.address.startsWith("::ffff:") ? parsed.address.slice(7) : parsed?.address;
 }
 
@@ -92,9 +94,6 @@ export class PlayerPingCollector {
     }
     const parsedLoginAt = login.at ? Date.parse(login.at) : Number.NaN;
     const loginAt = Number.isFinite(parsedLoginAt) ? parsedLoginAt : undefined;
-    // The log tail is re-read every poll, so an older login line for the same player comes back
-    // after the newer one. Letting it through swapped the endpoint back and cleared the current
-    // session's samples twice per poll.
     if (previous?.loginAt !== undefined && loginAt !== undefined && loginAt < previous.loginAt) return;
     if (previous && (previous.address !== address || previous.port !== login.port
       || (loginAt !== undefined && (previous.loginAt === undefined || loginAt > previous.loginAt)))) {
@@ -192,19 +191,21 @@ export class PlayerPingCollector {
         return;
       }
 
-      const connections = new Map<string, number>();
-      for (const connection of safeConnections(observation)) {
-        const address = normalizeConnectionAddress(connection.remoteAddress);
-        if (address) connections.set(connectionKey(address, connection.remotePort), connection.rttUs);
-      }
+      const serverEndpoints = this.endpoints.get(server.id);
       const values = new Map<string, number>();
-      for (const player of online) {
-        const endpoint = this.endpoints.get(server.id)?.get(player);
-        if (!endpoint) continue;
-        const rttUs = connections.get(connectionKey(endpoint.address, endpoint.port));
-        if (rttUs !== undefined) values.set(player, Math.max(1, Math.round(rttUs / 1000)));
+      if (serverEndpoints && serverEndpoints.size > 0) {
+        const connections = new Map<string, number>();
+        for (const connection of safeConnections(observation)) {
+          const address = normalizeConnectionAddress(connection.remoteAddress);
+          if (address) connections.set(connectionKey(address, connection.remotePort), connection.rttUs);
+        }
+        for (const player of online) {
+          const endpoint = serverEndpoints.get(player);
+          if (!endpoint) continue;
+          const rttUs = connections.get(connectionKey(endpoint.address, endpoint.port));
+          if (rttUs !== undefined) values.set(player, Math.max(1, Math.round(rttUs / 1000)));
+        }
       }
-      // Freshness follows the panel's receipt time, not a remote node clock that may be skewed.
       const sampledAt = this.now();
       this.pings.set(server.id, { sampledAt, values });
       const averages = this.updateSessionAverages(server.id, values, sampledAt);
@@ -250,18 +251,31 @@ export class PlayerPingCollector {
   }
 
   private updateSessionAverages(serverId: string, values: ReadonlyMap<string, number>, sampledAt: number) {
-    const session = this.sessionPings.get(serverId) ?? new Map<string, TimedPing[]>();
-    this.sessionPings.set(serverId, session);
+    let session = this.sessionPings.get(serverId);
+    if (!session) {
+      session = new Map<string, TimedPing[]>();
+      this.sessionPings.set(serverId, session);
+    }
+    const cutoff = sampledAt - playerPingAverageWindowMs;
     const averages: PlayerPingAverage[] = [];
     for (const [playerKey, pingMs] of values) {
-      const samples = [
-        ...(session.get(playerKey) ?? []).filter((sample) => sample.at > sampledAt - playerPingAverageWindowMs),
-        { value: pingMs, at: sampledAt }
-      ].slice(-playerPingAverageMaxSamples);
-      session.set(playerKey, samples);
+      let samples = session.get(playerKey);
+      if (!samples) {
+        samples = [];
+        session.set(playerKey, samples);
+      }
+      let keepFrom = 0;
+      while (keepFrom < samples.length && samples[keepFrom].at <= cutoff) keepFrom += 1;
+      if (keepFrom > 0) samples.splice(0, keepFrom);
+      samples.push({ value: pingMs, at: sampledAt });
+      if (samples.length > playerPingAverageMaxSamples) {
+        samples.splice(0, samples.length - playerPingAverageMaxSamples);
+      }
+      let sum = 0;
+      for (let i = 0; i < samples.length; i += 1) sum += samples[i].value;
       averages.push({
         playerKey,
-        averagePingMs: Math.round(samples.reduce((total, sample) => total + sample.value, 0) / samples.length),
+        averagePingMs: Math.round(sum / samples.length),
         samples: samples.length,
         at: sampledAt
       });

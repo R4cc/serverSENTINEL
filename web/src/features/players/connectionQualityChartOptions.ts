@@ -16,24 +16,52 @@ export const defaultConnectionQualityPalette: ConnectionQualityPalette = {
   fontFamily: "\"Switzer\", Inter, \"Helvetica Neue\", Helvetica, Arial, sans-serif"
 };
 
-export function connectionQualityCeiling(points: readonly PlayerLatencyPoint[]) {
-  const values = points.flatMap((point) => [point.medianPingMs, point.p95PingMs]
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value)));
-  if (!values.length) return 50;
-  return Math.max(50, Math.ceil(Math.max(...values) * 1.08 / 25) * 25);
+type CachedTimeZoneFormatters = {
+  date: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+  tooltip: Intl.DateTimeFormat;
+};
+
+const timeZoneFormatterCache = new Map<string, CachedTimeZoneFormatters>();
+
+function getTimeZoneFormatters(timeZone: string): CachedTimeZoneFormatters {
+  const cached = timeZoneFormatterCache.get(timeZone);
+  if (cached) return cached;
+  const created: CachedTimeZoneFormatters = {
+    date: new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }),
+    time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }),
+    tooltip: new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    })
+  };
+  if (timeZoneFormatterCache.size >= 16) timeZoneFormatterCache.clear();
+  timeZoneFormatterCache.set(timeZone, created);
+  return created;
 }
 
-export function connectionQualityTimeFormatters(timeZone: string, from: number, to: number) {
+function connectionQualityLatencyAxis(points: readonly PlayerLatencyPoint[]) {
+  let maxValue = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index];
+    if (typeof point.medianPingMs === "number" && Number.isFinite(point.medianPingMs) && point.medianPingMs > maxValue) {
+      maxValue = point.medianPingMs;
+    }
+    if (typeof point.p95PingMs === "number" && Number.isFinite(point.p95PingMs) && point.p95PingMs > maxValue) {
+      maxValue = point.p95PingMs;
+    }
+  }
+  const target = Math.max(50, Number.isFinite(maxValue) ? maxValue * 1.08 : 0);
+  const interval = [25, 50, 100, 250, 500].find((step) => target <= step * 4) ?? Math.ceil(target / 4000) * 1000;
+  return { max: Math.ceil(target / interval) * interval, interval };
+}
+
+function connectionQualityTimeFormatters(timeZone: string, from: number, to: number) {
   const span = to - from;
-  const date = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" });
-  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
-  const tooltip = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
+  const { date, time, tooltip } = getTimeZoneFormatters(timeZone);
   return {
     axis: (value: string | number | Date) => span >= 3 * 24 * 60 * 60 * 1000
       ? date.format(new Date(value))
@@ -83,7 +111,7 @@ export function buildConnectionQualityChartOption({
 }): EChartsCoreOption {
   const from = points[0].at;
   const to = points.at(-1)!.at;
-  const ceiling = connectionQualityCeiling(points);
+  const latencyAxis = connectionQualityLatencyAxis(points);
   const formatters = connectionQualityTimeFormatters(timeZone, from, to);
   const axisPalette: TimelinePalette = {
     ...palette,
@@ -145,6 +173,7 @@ export function buildConnectionQualityChartOption({
         hideOverlap: true,
         margin: 10,
         fontSize: compact ? 11 : 10,
+        lineHeight: 14,
         formatter: (value: number) => formatters.axis(value)
       }
     },
@@ -152,8 +181,8 @@ export function buildConnectionQualityChartOption({
       id: "connection-quality-latency-axis",
       type: "value",
       min: 0,
-      max: ceiling,
-      splitNumber: compact ? 3 : 4,
+      max: latencyAxis.max,
+      interval: latencyAxis.interval,
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: palette.textMuted, margin: 10, fontSize: compact ? 11 : 10, formatter: (value: number) => `${Math.round(value)} ms` },

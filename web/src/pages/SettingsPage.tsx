@@ -155,10 +155,6 @@ function Toggle({ checked, onChange, label, stateLabel, disabled = false, title 
   );
 }
 
-/**
- * A 0-100% slider with its value beside it. The reset button only appears once
- * the value has moved, so an untouched row stays as quiet as its neighbours.
- */
 function PercentSlider({ label, value, defaultValue, onChange }: { label: string; value: number; defaultValue: number; onChange(value: number): void }) {
   return (
     <div className="settingsHubSlider">
@@ -229,8 +225,6 @@ export function SettingsPage(props: SettingsPageProps) {
     window.requestAnimationFrame(() => document.getElementById(`settings-tab-${next}`)?.focus());
   }
 
-  // Why the module cards cannot be operated, if they cannot. None of this varies by module, so the
-  // card loop reads it rather than re-deriving the same answer for each descriptor.
   const modulesUnavailable = !props.canManageModules || props.modulesBusy || props.loading;
   const moduleBlockedReason = props.systemInfo.demoMode
     ? "Module configuration is read-only in demo mode"
@@ -307,13 +301,11 @@ export function SettingsPage(props: SettingsPageProps) {
       <>
         <CategoryHeader category="integrations" />
         <div className="settingsHubRows">
-          {/* Modrinth exists to serve managed content; with that module off there is nothing to configure. */}
           {isModuleEnabled(props.modules, "managedContent") && (
-            <PreferenceRow title="Modrinth API key" description="Enable mod search, compatibility checks, and installs." className="settingsHubIntegrationRow" descriptionTooltip>
+            <PreferenceRow title="Modrinth" description="Enable mod search, compatibility checks, and installs." className="settingsHubIntegrationRow" descriptionTooltip>
               <ModrinthKeyForm onSubmit={props.onSubmitModrinthKey} configured={props.modrinthConfigured} disabled={!props.canManageIntegrations} loading={props.loading} />
             </PreferenceRow>
           )}
-          {/* GeoLite2 exists to serve Player insights; with that module off there is nothing to configure. */}
           {isModuleEnabled(props.modules, "playerInsights") && (
             <PreferenceRow
               title="MaxMind GeoLite2"

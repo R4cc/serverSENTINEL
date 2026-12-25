@@ -81,13 +81,9 @@
 
 .nodeModalPanel:focus { outline: none; }
 
-.nodeModalHeader,
-.nodeModalBody {
-  padding: var(--space-5);
-}
-
 .nodeModalHeader {
   flex: 0 0 auto;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-row);
 }
 
@@ -98,6 +94,7 @@
   gap: var(--space-5);
   min-height: 0;
   min-width: 0;
+  padding: var(--space-4);
   overflow-y: auto;
 }
 
@@ -109,8 +106,8 @@
 }
 
 .nodeCreateForm > fieldset.nodeModalBody {
-  margin: 0;
-  padding: var(--space-5);
+  gap: var(--space-4);
+  padding: var(--space-4);
 }
 
 .nodeModalTitle {
@@ -142,7 +139,7 @@
   display: grid;
   gap: var(--space-3);
   border-block: 1px solid var(--border-row);
-  padding: var(--space-5) 0;
+  padding: var(--space-4) 0;
 }
 
 .nodeConnectionIntro {
@@ -294,8 +291,6 @@
   color: var(--text);
 }
 
-/* "Recommended" is a qualifier on the option, not part of its name, so it reads
-   as a chip rather than two words in the same weight and size. */
 .installTabBadge {
   border: var(--border-subtle) solid color-mix(in srgb, currentColor 34%, transparent);
   border-radius: 999px;
@@ -320,8 +315,6 @@
   background: var(--terminal-bg);
 }
 
-/* The button floats on the terminal-coloured snippet, so its border and fill are
-   mixed from the terminal foreground rather than a hard-coded white. */
 .installCopyButton.uiButton {
   position: absolute;
   top: var(--space-2);
@@ -421,9 +414,6 @@
 
 .addNodeStepLabel {
   color: var(--text);
-  font-size: 11px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
   line-height: 1.25;
   text-align: center;
 }
@@ -434,9 +424,9 @@
 }
 
 .addNodeStep.active .addNodeStepCircle {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--swiss-white);
+  border-color: var(--control-primary-fill);
+  background: var(--control-primary-fill);
+  color: var(--control-primary-text);
 }
 
 .addNodeStep.active .addNodeStepLabel {
@@ -493,7 +483,6 @@
 .addNodeStatusIcon svg { width: 24px; height: 24px; }
 .addNodeStepCircle svg { width: 18px; height: 18px; }
 
-/* The waiting card is a centred column, so the spinner opts out of stretching. */
 .addNodeSpinner {
   justify-self: center;
 }
@@ -507,10 +496,6 @@
 }
 
 @media (max-width: 720px) {
-  .nodeConnectionSetup {
-    padding: var(--space-4) 0;
-  }
-
   .nodeConnectionIntro,
   .panelAddressSuggestion {
     grid-template-columns: minmax(0, 1fr);
@@ -521,9 +506,6 @@
   }
 }
 
-/* Five steps across a phone-width dialog leave roughly 66px per column, so the
-   circle and its label shrink rather than letting every label wrap to
-   three lines and drag the connectors out of alignment. */
 @media (max-width: 600px) {
   .addNodeStepContent {
     gap: var(--space-1);
@@ -575,17 +557,10 @@
 .nodeSelectRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  align-items: center;
   gap: var(--space-2);
 }
 
-.nodeRefreshInlineButton {
-  width: 44px;
-  min-width: 44px;
-}
-
-/* The wizard spans the workspace like every other page, so its edges line up with the page
-   title and the Cancel action above it. */
 .createServerPanel {
   width: 100%;
   max-width: none;
@@ -613,25 +588,6 @@
   width: 100%;
   display: grid;
   gap: var(--space-4);
-}
-
-.applicationCreateStepper {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.applicationCreateStep {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 38px minmax(0, max-content) minmax(32px, 1fr);
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.applicationCreateStep:last-child {
-  grid-template-columns: 38px minmax(0, max-content);
 }
 
 .applicationCreateStepNumber {
@@ -664,26 +620,28 @@
   min-height: 520px;
 }
 
-.createWizardStepper {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.createWizardStepper,
+.applicationCreateStepper {
+  display: flex;
   align-items: center;
   gap: var(--space-3);
 }
 
-.createWizardStep {
+.createWizardStep,
+.applicationCreateStep {
   min-width: 0;
+  flex: 1 1 auto;
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) minmax(32px, 1fr);
+  grid-template-columns: auto minmax(0, max-content) minmax(16px, 1fr);
   align-items: center;
   gap: var(--space-2);
   color: var(--text-muted);
 }
 
-/* Without a connector line to absorb the spare width, an `auto` circle column grew instead and
-   pushed the last step's title to the far edge, away from its number. */
-.createWizardStep:last-child {
-  grid-template-columns: auto minmax(0, 1fr);
+.createWizardStep:last-child,
+.applicationCreateStep:last-child {
+  flex: 0 1 auto;
+  grid-template-columns: auto minmax(0, max-content);
 }
 
 .createWizardStep > span {
@@ -729,8 +687,6 @@
   color: var(--text);
 }
 
-/* The check takes the surface colour so it reads against the filled circle in both themes;
-   white on the dark theme's light text colour made it all but invisible. */
 .createWizardStep.completed > span {
   background: var(--text);
   border-color: var(--text);
@@ -744,22 +700,25 @@
 
 .createWizardCard {
   display: grid;
-  gap: var(--space-4);
-  border: var(--border-strong) solid var(--border);
+  gap: var(--space-5);
+  border: 1px solid var(--surface-border);
   border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: 0 10px 24px rgb(0 0 0 / 0.05);
+  background: var(--panel-surface);
+  box-shadow: var(--panel-shadow);
   overflow: hidden;
 }
 
-.createWizardCard > .modInstallStepIntro,
+.createWizardCard > .modInstallStepIntro {
+  padding: var(--space-5) var(--space-5) 0;
+}
+
 .createWizardFields {
-  padding: var(--space-4) var(--space-4) 0;
+  padding: 0 var(--space-5);
 }
 
 .createWizardFields {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .createWizardField {
@@ -776,10 +735,6 @@
 .createWizardField input,
 .createWizardField select {
   width: 100%;
-}
-
-.runtimeWizardFields {
-  gap: var(--space-5);
 }
 
 .runtimeLoaderSection {
@@ -883,8 +838,9 @@
 .runtimeLoaderCopy small {
   color: var(--text-muted);
   font-size: 13px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
   line-height: 1.35;
+  white-space: normal;
 }
 
 .runtimeLoaderCheck {
@@ -893,8 +849,8 @@
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--swiss-white);
+  background: var(--control-primary-fill);
+  color: var(--control-primary-text);
 }
 
 .runtimeLoaderCheck .buttonIcon {
@@ -927,7 +883,7 @@
 .runtimeSnapshotToggle small {
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
   line-height: 1.35;
 }
 
@@ -954,18 +910,19 @@
 .runtimeSummaryHeader span {
   color: var(--text-muted);
   font-size: 13px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
 }
 
 .runtimeSummaryGrid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(6, auto);
   gap: 0;
 }
 
 .runtimeSummaryItem {
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: var(--space-2);
   padding: 0 var(--space-3);
   border-left: var(--border-subtle) solid var(--border-muted);
@@ -978,7 +935,7 @@
 
 .runtimeSummaryItem > span:first-child {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
   letter-spacing: var(--tracking-label);
   line-height: 1.2;
@@ -1039,11 +996,7 @@
 }
 
 .createWizardAlert {
-  margin: var(--space-4) var(--space-4) 0;
-}
-
-.resourcesWizardFields {
-  gap: var(--space-5);
+  margin: var(--space-5) var(--space-5) 0;
 }
 
 .resourceStepSection {
@@ -1065,7 +1018,7 @@
 .resourceSectionIntro h4 {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-card-title-size);
   font-weight: var(--weight-title);
   line-height: 1.2;
 }
@@ -1073,7 +1026,7 @@
 .resourceSectionIntro p {
   color: var(--text-muted);
   font-size: 13px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
   line-height: 1.45;
 }
 
@@ -1128,9 +1081,10 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -19px;
+  bottom: calc(3px - var(--control-input-height) / 2);
   width: 100%;
   height: var(--control-input-height);
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1203,8 +1157,6 @@
   white-space: nowrap;
 }
 
-/* Centred on its thumb, but never past the track's ends, where a value near either limit hung
-   outside the card. */
 .memoryValueBubble.xms {
   left: clamp(26px, var(--xms-percent), calc(100% - 26px));
 }
@@ -1221,11 +1173,9 @@
   gap: var(--space-3);
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
 }
 
-/* Each label sits at its value's true position on the track; the end labels are
-   anchored inward so they never overhang the track. */
 .memoryTicks {
   position: relative;
   display: block;
@@ -1248,12 +1198,11 @@
   padding-top: var(--space-2);
   border-top: var(--border-subtle) solid var(--border-muted);
   font-size: 13px;
-  font-weight: var(--weight-heading);
 }
 
 .memoryNumberFields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-3);
 }
@@ -1268,14 +1217,14 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   border: var(--border-strong) solid var(--border-muted);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  border-radius: var(--radius-sm);
+  background: var(--solid-control-surface);
   overflow: hidden;
 }
 
-.memoryNumberInputWrap input,
-.protocolInputWrap input {
-  height: var(--control-input-height);
+.memoryNumberInputWrap input[type="number"],
+.protocolInputWrap input[type="number"] {
+  height: calc(var(--control-input-height) - 2px);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1292,18 +1241,9 @@
   font-weight: var(--weight-title);
 }
 
-.memoryNumberField small,
-.protocolInputField small {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-strong);
-  line-height: 1.35;
-}
-
-.memoryHeapDivider {
-  padding-top: 13px;
+.memoryNumberLabel {
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--type-form-label-size);
   font-weight: var(--weight-title);
 }
 
@@ -1320,13 +1260,14 @@
 .protocolInputField {
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: var(--space-2);
   position: relative;
 }
 
 .protocolInputField > span:first-child {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-form-label-size);
   font-weight: var(--weight-title);
   line-height: 1.2;
 }
@@ -1338,28 +1279,27 @@
   gap: var(--space-2);
 }
 
+.protocolInputLabel .uiHelpTooltip {
+  margin-block: -5px;
+}
+
+@media (max-width: 560px), (pointer: coarse) {
+  .protocolInputLabel .uiHelpTooltip {
+    margin-block: -8px;
+  }
+}
+
 .protocolInputWrap:focus-within,
 .memoryNumberInputWrap:focus-within {
   border-color: var(--accent);
 }
 
-.protocolInputWrap input[aria-invalid="true"] {
-  color: var(--sentinel-danger);
+.protocolInputWrap:has(input[aria-invalid="true"]) {
+  border-color: var(--sentinel-danger);
 }
 
-.fieldErrorBubble {
-  width: fit-content;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  border: var(--border-subtle) solid color-mix(in srgb, var(--sentinel-danger) 62%, var(--border));
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface) 80%, var(--sentinel-danger) 20%);
-  color: var(--sentinel-danger);
-  padding: 5px 8px;
-  font-size: 12px;
-  font-weight: var(--weight-meta);
-  line-height: 1.25;
+.protocolInputWrap input[aria-invalid="true"] {
+  color: var(--status-danger-foreground);
 }
 
 .resourceDisclosure {
@@ -1393,13 +1333,6 @@
   transform: none;
 }
 
-.resourceDisclosureSummary > span,
-.advancedResourceDisclosure summary > span:last-child {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
 .resourceDisclosureSummary strong,
 .advancedResourceDisclosure summary strong {
   color: var(--text);
@@ -1412,14 +1345,14 @@
 .advancedResourceDisclosure summary em {
   color: var(--text-muted);
   font-style: normal;
-  font-weight: var(--weight-heading);
+  font-weight: var(--weight-body);
 }
 
 .resourceDisclosureSummary small,
 .advancedResourceDisclosure summary small {
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
   line-height: 1.35;
 }
 
@@ -1448,7 +1381,6 @@
   min-width: 0;
 }
 
-/* Named by the column header on wide screens; shown once the header is hidden. */
 .additionalPortFieldLabel {
   position: absolute;
   width: 1px;
@@ -1460,24 +1392,18 @@
 
 .additionalPortsHeader {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
   letter-spacing: var(--tracking-label);
-}
-
-.additionalPortRow input,
-.additionalPortRow select {
-  height: var(--control-height-default);
 }
 
 .additionalPortRemoveButton {
   width: 40px;
   min-width: 40px;
-  height: var(--control-height-default);
-  min-height: var(--control-height-default);
+  height: var(--control-input-height);
+  min-height: var(--control-input-height);
   padding: 0;
 }
-
 
 .addPortBindingButton {
   width: 100%;
@@ -1510,7 +1436,7 @@
 .resourceCheckboxLine input {
   width: 18px;
   height: 18px;
-  accent-color: var(--accent);
+  margin: 0;
 }
 
 .resourceInlineLink {
@@ -1542,7 +1468,7 @@
 .advancedResourceDisclosure summary {
   min-height: 62px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -1554,37 +1480,14 @@
   display: none;
 }
 
-/* Sized and coloured like the icon chevron on the additional ports disclosure above it. */
-.advancedResourceDisclosure summary::after {
-  content: "";
-  width: 7px;
-  height: 7px;
-  margin: 0 4px 3px;
-  border-right: 1.75px solid currentColor;
-  border-bottom: 1.75px solid currentColor;
+.resourceDisclosureSummary > .buttonIcon,
+.advancedResourceDisclosure summary > .buttonIcon {
   color: var(--text-muted);
-  transform: rotate(45deg);
-  transition: transform 150ms linear;
+  transition: transform var(--control-transition);
 }
 
-.advancedResourceDisclosure[open] summary::after {
-  transform: rotate(225deg);
-}
-
-.advancedResourceIcon {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-}
-
-.advancedResourceIcon svg {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
+.advancedResourceDisclosure[open] summary > .buttonIcon {
+  transform: rotate(180deg);
 }
 
 .advancedResourceBody {
@@ -1611,7 +1514,7 @@
 
 .advancedResourceField > span {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-form-label-size);
   font-weight: var(--weight-title);
   line-height: 1.2;
 }
@@ -1619,7 +1522,7 @@
 .advancedResourceField > small {
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
   line-height: 1.35;
 }
 
@@ -1628,7 +1531,7 @@
 }
 
 .reviewWizardFields {
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .reviewSummaryCard {
@@ -1677,12 +1580,10 @@
   transform: none;
 }
 
-/* Spacing rather than divider rules separates the values: a divider cannot tell when its item
-   has wrapped to the start of a new row, which left wrapped items indented behind a stray line. */
 .reviewSummaryGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(124px, 100%), 1fr));
-  gap: var(--space-4) var(--space-5);
+  grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr));
+  gap: var(--space-4);
 }
 
 .reviewSummaryItem {
@@ -1694,7 +1595,7 @@
 
 .reviewSummaryItem > span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
   letter-spacing: var(--tracking-label);
   line-height: 1.2;
@@ -1781,7 +1682,7 @@
 
 .createNodeOverviewMetric span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
   letter-spacing: var(--tracking-label);
 }
@@ -1796,11 +1697,13 @@
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
 }
 
-.createWizardFooter {
-  margin-top: var(--space-4);
+.modInstallFooter.createWizardFooter {
+  border-top: 1px solid var(--border-row);
+  background: transparent;
+  padding: var(--space-4) var(--space-5);
 }
 
 .createWizardFooter button {
@@ -1809,22 +1712,17 @@
   gap: var(--space-2);
 }
 
-/* Why Next is unavailable, beside the button rather than only in its tooltip. */
 .createWizardFooterHint {
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-body);
   line-height: 1.35;
   text-align: right;
 }
 
-@media (max-width: 980px) {
-  /* A compact progress row: numbered circles joined by lines. The card heading directly below
-     names the current step, so the titles stay available to assistive technology only. Stacking
-     all four titles pushed the form most of a phone screen down. */
+@media (max-width: 720px) {
   .createWizardStepper,
   .applicationCreateStepper {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
     gap: var(--space-2);
   }
 
@@ -1857,7 +1755,9 @@
     width: 32px;
     height: 32px;
   }
+}
 
+@media (max-width: 980px) {
   .createNodeOverviewGrid {
     grid-template-columns: 48px repeat(3, minmax(0, 1fr));
   }
@@ -1890,32 +1790,6 @@
   .advancedResourceGrid {
     grid-template-columns: 1fr;
   }
-
-  .additionalPortsHeader {
-    display: none;
-  }
-
-  .additionalPortFieldLabel {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-    color: var(--text-muted);
-    font-size: var(--type-meta-size);
-    font-weight: var(--weight-meta);
-  }
-
-  .additionalPortRow {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
-  }
-
-  .additionalPortRemoveButton {
-    grid-column: 3;
-    grid-row: 1 / 3;
-    align-self: stretch;
-    height: auto;
-  }
 }
 
 @media (max-width: 680px) {
@@ -1924,12 +1798,32 @@
   }
 
   .createWizardFooterHint {
-    text-align: center;
+    flex-basis: 100%;
+    text-align: left;
   }
 
-  .createWizardCard > .modInstallStepIntro,
+  .createWizardFooter .modInstallFooterSpacer {
+    display: none;
+  }
+
+  .createWizardCard {
+    gap: var(--space-4);
+  }
+
+  .createWizardCard > .modInstallStepIntro {
+    padding: var(--space-4) var(--space-4) 0;
+  }
+
   .createWizardFields {
-    padding: var(--space-3) var(--space-3) 0;
+    padding-inline: var(--space-4);
+  }
+
+  .createWizardAlert {
+    margin: var(--space-4) var(--space-4) 0;
+  }
+
+  .modInstallFooter.createWizardFooter {
+    padding: var(--space-4);
   }
 
   .createNodeOverview {
@@ -1937,7 +1831,12 @@
   }
 
   .createNodeOverviewGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, auto);
+    gap: var(--space-2);
+  }
+
+  .createNodeOverviewMetric {
+    padding-left: var(--space-3);
   }
 
   .createNodeOverviewIcon {
@@ -1957,17 +1856,23 @@
     grid-template-columns: 36px minmax(0, 1fr) auto;
   }
 
-  .runtimeSummaryGrid {
-    grid-template-columns: 1fr;
-  }
-
-  .memoryNumberFields,
-  .additionalPortRow {
-    grid-template-columns: 1fr;
-  }
-
-  .memoryHeapDivider {
+  .additionalPortsHeader {
     display: none;
+  }
+
+  .additionalPortFieldLabel {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--text-muted);
+    font-size: var(--type-meta-size);
+    font-weight: var(--weight-meta);
+  }
+
+  .additionalPortRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .memoryRangeMeta,
@@ -1982,17 +1887,10 @@
   }
 
   .additionalPortRemoveButton {
-    grid-column: auto;
-    grid-row: auto;
-  }
-
-  .additionalPortRemoveButton {
-    width: 100%;
+    justify-self: end;
   }
 }
 
-/* The summary tiles head the Overview and Nodes pages; they are ordinary flat
-   panels, like the content below them. */
 .summaryTile {
   min-height: 72px;
   border: var(--border-subtle) solid var(--surface-border);
@@ -2015,7 +1913,7 @@
 .summaryTile span,
 .summaryTile small {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
   letter-spacing: var(--tracking-label);
 }
@@ -2078,10 +1976,6 @@
   line-height: 1.45;
 }
 
-/* Every use of this is a compact link inside a panel header's action slot. The
-   sheet used to add a 12px top margin here and cancel it under `.compact` --
-   a class the button primitive never emits -- so the links sat a step below the
-   heading they belong to. */
 .textLinkButton {
   align-self: center;
   border: 0;
@@ -2096,8 +1990,6 @@
 .userNameSkeleton { width: min(180px, 70%); height: 15px; }
 .userActionSkeleton { width: 116px; height: 32px; }
 .userActionSkeleton.short { width: 62px; }
-
-/* Node details drawer ---------------------------------------------------- */
 
 .nodeDrawerBackdrop {
   position: fixed;
@@ -2274,7 +2166,6 @@
   margin-top: var(--space-2);
   color: var(--text-soft);
   font-size: var(--type-meta-size);
-  text-transform: capitalize;
 }
 
 .nodeManualCommand {
@@ -2396,8 +2287,6 @@
   border-bottom: var(--border-subtle) solid var(--border-row);
 }
 
-/* The next section already opens with a rule, so the last fact must not close
-   with one -- otherwise the two stack into a doubled divider. */
 .nodeDrawerFacts > div:last-child {
   border-bottom: 0;
 }
@@ -2417,7 +2306,7 @@
 }
 
 .nodeDrawerFacts dd.ready {
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
 .nodeDrawerFacts dd.limited {
@@ -2461,8 +2350,6 @@
   font-weight: var(--weight-body);
 }
 
-/* Hiding the native marker left the row with nothing to say it opens, so the
-   disclosure draws its own chevron and turns it with the state. */
 .nodeTechnicalDetails summary::after {
   content: "";
   width: 7px;
@@ -2624,13 +2511,6 @@
   }
 }
 
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
-
-.nodeModalHeader,
-.nodeModalBody {
-  padding: var(--space-4);
-}
-
 @media (max-width: 640px) {
 
   .nodeModalPanel {
@@ -2674,7 +2554,7 @@
   margin-top: 0;
   flex: 0 0 auto;
   border-top: 1px solid var(--border-row);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-4);
 }
 
 @media (max-width: 720px) {
@@ -2686,8 +2566,6 @@
     min-height: 44px;
   }
 
-  .nodeCreateForm > fieldset.nodeModalBody { padding: var(--space-4); }
-  .nodeModalFooter.inline { padding: var(--space-3) var(--space-4); }
   .nodeModalFooter .uiButton, .installTabs .uiButton { min-height: 44px; }
   .installCopyButton.uiButton { width: 44px; min-width: 44px; height: 44px; }
   .nodeCreateForm { flex: 1 1 auto; }
@@ -2726,11 +2604,4 @@
 
 .nodeModalBody {
   background: transparent;
-}
-@media (max-width: 720px) {
-
-  .nodeModalHeader,
-  .nodeModalBody {
-    padding: var(--space-3);
-  }
 }

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { config } from "../config.js";
 import { appBuildId, appVersion } from "../buildInfo.js";
 import { panelNodeConnections, services } from "../appServices.js";
-import { detectedTotalMemory } from "../runtime/local/dockerContainers.js";
+import { detectedTotalMemory } from "../docker/dockerDaemon.js";
 import { buildNodeInstallInstructions } from "./installInstructions.js";
 import { compareVersionStrings, type NodeInstallInstructions, type NodeUpdateFailure } from "@serversentinel/contracts";
 import { totalmem } from "node:os";
@@ -31,16 +31,8 @@ export function nodeUpdateAlreadyCurrent(node: Pick<ManagedNode, "agentVersion" 
   return !requestedImage?.trim() && node.agentVersion === version && (buildId ? node.buildId === buildId : true);
 }
 
-/** The release where the node image moved to Distroless and its entrypoint changed. */
 const nodeEntrypointChangeVersion = "26.8.11";
 
-/**
- * Whether a node has to be recreated by hand instead of updating itself. Agents older than the
- * Distroless switch build their replacement container from the config they are running with, which
- * pins the old image's entrypoint; the replacement then cannot start at all. The fix ships in the
- * new agent, so it cannot help the very update that installs it — one manual recreate per node is
- * the only way across, and saying so beats an attempt that always fails.
- */
 export function nodeUpdateNeedsManualRecreate(agentVersion?: string, requestedImage?: string, targetVersion = appVersion) {
   if (requestedImage?.trim()) return false;
   return compareVersionStrings(agentVersion, nodeEntrypointChangeVersion) === -1
@@ -116,10 +108,6 @@ export function ensureDefaultInternalNode(nodes: ManagedNode[]) {
     lastSeenAt: current.lastSeenAt ?? now,
     totalMemory: totalmem()
   };
-  // Compare what the nodes table would actually store. `features` is negotiated per session and
-  // dropped by normalizeNode, so comparing the in-memory records reported a change on every call
-  // and made readNodes write the whole table — on a poll path that runs per server every few
-  // seconds, and which also drops the NodesRepository read cache each time.
   const changed = persistedNodeSnapshot(current) !== persistedNodeSnapshot(normalized);
   nodes[localIndex] = normalized;
   return changed;
@@ -239,19 +227,25 @@ export async function cleanupNodeServerContainers(input: {
     return summary;
   }
 
-  for (const server of input.assignedServers) {
-    summary.attempted += 1;
-    try {
-      const result = await input.deleteServerContainer(input.node, server) as { deletedContainer?: boolean } | undefined;
-      if (result?.deletedContainer !== false) summary.deletedContainers += 1;
-    } catch (error) {
-      summary.failed.push({
-        serverId: server.id,
-        serverName: server.displayName,
-        message: error instanceof Error ? error.message : "Container cleanup failed"
-      });
+  const concurrency = Math.min(4, input.assignedServers.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (nextIndex < input.assignedServers.length) {
+      const server = input.assignedServers[nextIndex];
+      nextIndex += 1;
+      summary.attempted += 1;
+      try {
+        const result = await input.deleteServerContainer(input.node, server) as { deletedContainer?: boolean } | undefined;
+        if (result?.deletedContainer !== false) summary.deletedContainers += 1;
+      } catch (error) {
+        summary.failed.push({
+          serverId: server.id,
+          serverName: server.displayName,
+          message: error instanceof Error ? error.message : "Container cleanup failed"
+        });
+      }
     }
-  }
+  }));
 
   return summary;
 }
@@ -263,12 +257,6 @@ export function nodeServerCleanupError(summary: NodeServerCleanupSummary) {
   return `Could not clean up ${summary.failed.length} managed server container${summary.failed.length === 1 ? "" : "s"} before deleting the node: ${names}.`;
 }
 
-/**
- * Updates the panel is waiting to see land. A panel-built image has a predictable target, so the
- * reconnect must report exactly that version and build. A custom image does not, so the target is
- * recorded as the identity the node had *before* the update and completion means it changed —
- * without that, an empty expectation matched any reconnect at all, including the outgoing agent's.
- */
 export type ActiveNodeUpdate =
   | { version: string; buildId?: string }
   | { fromVersion?: string; fromBuildId?: string };

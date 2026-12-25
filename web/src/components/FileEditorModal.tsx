@@ -74,7 +74,6 @@ function EditorLoadingState() {
   );
 }
 
-/** Show the platform's familiar modifier for the editor dialog's save shortcut. */
 const saveShortcutLabel = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘S" : "Ctrl+S";
 
 export function FileEditorModal({
@@ -110,7 +109,6 @@ export function FileEditorModal({
   const editorLanguage = useMemo(() => editorLanguageLabel(selectedPath), [selectedPath]);
   const [cursor, setCursor] = useState<EditorCursor>({ line: 1, column: 1 });
   useEffect(() => setCursor({ line: 1, column: 1 }), [selectedPath]);
-  // "Read-only" is kept for a file that cannot be edited here; one that can is only being viewed.
   const modeLabel = editing ? "Editing" : editDisabled ? "Read-only" : "Viewing";
   const canCloseEditor = !fileSaving;
   const editingRestriction = !editing ? editMessage || (editDisabled ? editDisabledReason : "") : "";
@@ -159,11 +157,6 @@ export function FileEditorModal({
                 </span>
                 <span className="fileEditorMetaDivider" aria-hidden="true" />
                 <span className="fileEditorLanguage">{editorLanguage}</span>
-                {editingRestriction && (
-                  <span className="fileEditorRestriction" role="status" title={editingRestriction} aria-label={`Editing unavailable: ${editingRestriction}`}>
-                    Editing unavailable
-                  </span>
-                )}
                 <Button iconOnly compact variant="ghost" className="fileEditorCopyButton" onClick={onCopy} disabled={fileOpening || fileOpenFailed} aria-label="Copy entire file" title="Copy entire file">
                   <AppIcon name="copy" />
                 </Button>
@@ -215,8 +208,6 @@ export function FileEditorModal({
               </Button>
             ) : (
               <Button onClick={onEnterEdit} disabled={editDisabled || editBusy || fileOpening || fileOpenFailed} title={editDisabled ? editDisabledReason || "Edit permission is required." : "Lock this file so only you can edit it"} reserveLabel="Requesting…">
-                {/* The button keeps room for its longest label; a long one made "Edit file" much wider
-                    than Close, and wider than the Save that replaces it. */}
                 {editBusy ? "Requesting…" : "Edit file"}
               </Button>
             )}

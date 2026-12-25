@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { managedContainerLabels } from "../containerLabels.js";
-import type { DockerContainerInspect } from "./dockerContainers.js";
+import type { DockerContainerInspect } from "../managedContainer.js";
 import type { ManagedServer } from "../../types.js";
-
-/**
- * `dockerContainer` is an editable per-server setting, so a server can be pointed at a container that
- * another managed server owns. Every local Docker path must check the owning server id stamped on the
- * container, not just the managed marker, or one server drives its neighbour's runtime.
- */
 
 const dockerRequestMock = vi.fn();
 const dockerJsonRequestMock = vi.fn();
@@ -52,7 +46,6 @@ function managedServer(id: string): ManagedServer {
   };
 }
 
-/** An inspect payload for a running container that is managed by, and labelled for, `ownerId`. */
 function neighbourInspect(): DockerContainerInspect {
   return {
     Id: "container-owned-by-neighbour",
@@ -68,7 +61,6 @@ function neighbourInspect(): DockerContainerInspect {
   };
 }
 
-// The attacker's server: a different id, configured with the neighbour's container name.
 const attacker = managedServer(ownerId);
 
 describe("local Docker container ownership", () => {
@@ -102,6 +94,24 @@ describe("local Docker container ownership", () => {
       "belongs to a different managed server"
     );
     expect(sendDockerContainerStdinLineMock).not.toHaveBeenCalled();
+  });
+
+  it("explains why a command could not be sent instead of failing as an internal error", async () => {
+    const { sendDockerStdinCommand } = await import("./dockerContainers.js");
+    const own = { ...neighbourInspect(), Config: { Labels: managedContainerLabels(ownerId, "hash"), OpenStdin: true, AttachStdin: true } };
+
+    dockerRequestMock.mockResolvedValue({ ...own, State: { Running: false } });
+    await expect(sendDockerStdinCommand(attacker, "list")).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("Start the runtime container") });
+
+    dockerRequestMock.mockResolvedValue({ ...own, Config: { ...own.Config, OpenStdin: false } });
+    await expect(sendDockerStdinCommand(attacker, "list")).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("reliable stdin") });
+
+    dockerRequestMock.mockResolvedValue(own);
+    sendDockerContainerStdinLineMock.mockRejectedValueOnce(new Error("Docker attach stdin write timed out"));
+    await expect(sendDockerStdinCommand(attacker, "list")).rejects.toMatchObject({ statusCode: 502, message: expect.stringContaining("timed out") });
+
+    await expect(sendDockerStdinCommand(attacker, " list ")).resolves.toEqual({ ok: true });
+    expect(sendDockerContainerStdinLineMock.mock.lastCall?.[1]).toBe("list");
   });
 
   it("reports console input as unavailable for a container owned by another server", async () => {

@@ -1,17 +1,19 @@
 import { existsSync } from "node:fs";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { defaultDockerImageForMinecraftVersion, serverRuntimeDefinition } from "@serversentinel/contracts";
 import { config } from "../config.js";
-import { runtimeForNodeId, runtimeForServer, services } from "../appServices.js";
-import { appUserAgentFor } from "../buildInfo.js";
+import { runtimeForNodeId, services } from "../appServices.js";
+import { publicServer } from "./publicViews.js";
 import { detailedError, detailedErrorMessage, durationSince, errorLogFields, logError, logInfo, logWarn } from "../logging.js";
 import { validateDockerContainerName, validateDockerImageName, validateJavaArgs } from "../http/validation.js";
 import { dockerReachable } from "../docker/dockerClient.js";
 import { defaultServerJarProvider } from "../runtime/serverJarProvider.js";
-import { assertRuntimeArtifactUrl, maxRuntimeArtifactBytes, readRuntimeArtifact, verifyRuntimeArtifact } from "../runtime/artifact.js";
+import { downloadRuntimeArtifact } from "../runtime/artifact.js";
 import { runtimeProfileForServer, type ServerJarProvider } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
-import { ensureDockerContainer, removeManagedDockerContainer, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { ensureDockerContainer, removeManagedDockerContainer } from "../runtime/local/dockerContainers.js";
+import { updateServerProperties } from "../runtime/local/configurationFiles.js";
+import { DEFAULT_MINECRAFT_JAVA_ARGS, defaultMinecraftServerProperties } from "../runtime/minecraftRuntime.js";
 import { serverLogFields } from "./serverLogFields.js";
 
 import { ensureInsideServer, writeContainedFile } from "../core.js";
@@ -59,37 +61,15 @@ export async function downloadServerJar(server: ManagedServer) {
   if (!downloadUrl) {
     throw new Error(`The runtime profile does not include a ${runtime.displayName} server jar download URL`);
   }
-  const safeDownloadUrl = assertRuntimeArtifactUrl(profile, config.mcjarsBaseUrl);
-
-  const target = ensureInsideServer(server, filename);
+  ensureInsideServer(server, filename);
   const startedAt = Date.now();
   logInfo({ ...serverLogFields(server), runtimeType: profile.runtimeType, minecraftVersion: profile.minecraftVersion, runtimeVersion: profile.runtimeVersion, jarProvider: profile.jarProvider, filename }, `Downloading ${runtime.displayName} server runtime`);
-  const response = await fetch(safeDownloadUrl, {
-    headers: {
-      "User-Agent": appUserAgentFor(`${runtime.displayName} runtime downloader`)
-    },
-    signal: AbortSignal.timeout(60_000),
-    redirect: "error"
+  const content = await downloadRuntimeArtifact(profile, {
+    downloader: `${runtime.displayName} runtime downloader`,
+    onRejected: ({ status, body, details }) => logError({ ...serverLogFields(server), runtimeType: profile.runtimeType, downloadUrl, statusCode: status, responseBody: body || undefined, errorDetails: details, durationMs: durationSince(startedAt) }, `${runtime.displayName} server runtime download failed`)
   });
-  if (!response.ok || !response.body) {
-    const body = !response.ok ? await response.text().catch(() => "") : "";
-    const details = `${runtime.displayName} server runtime download failed\nurl=${downloadUrl}\nstatus=${response.status} ${response.statusText}\nbody=${body || "(empty)"}`;
-    const error = detailedError(new Error(`${runtime.displayName} server download failed: ${response.status} ${response.statusText}`), details);
-    logError({ ...serverLogFields(server), runtimeType: profile.runtimeType, downloadUrl, statusCode: response.status, responseBody: body || undefined, errorDetails: details, durationMs: durationSince(startedAt) }, `${runtime.displayName} server runtime download failed`);
-    throw error;
-  }
-  const declaredSize = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredSize) && declaredSize > maxRuntimeArtifactBytes) {
-    throw new Error(`Downloaded ${runtime.displayName} server artifact exceeds ${Math.floor(maxRuntimeArtifactBytes / 1024 / 1024)} MiB`);
-  }
-  const content = await readRuntimeArtifact(response);
-  verifyRuntimeArtifact(profile, content);
   await writeContainedFile(server, filename, content);
-  const downloaded = await stat(target);
-  if (!downloaded.isFile() || downloaded.size === 0) {
-    throw new Error(`${runtime.displayName} server download did not produce a runnable jar`);
-  }
-  logInfo({ ...serverLogFields(server), runtimeType: profile.runtimeType, filename, size: downloaded.size, durationMs: durationSince(startedAt) }, `${runtime.displayName} server runtime downloaded`);
+  logInfo({ ...serverLogFields(server), runtimeType: profile.runtimeType, filename, size: content.length, durationMs: durationSince(startedAt) }, `${runtime.displayName} server runtime downloaded`);
 }
 
 async function createServerFiles(
@@ -108,11 +88,7 @@ async function createServerFiles(
   report?.(45, `Downloading ${runtime.displayName} server runtime`);
   await downloadServerJar(server);
   report?.(65, "Writing Minecraft configuration");
-  await updateServerProperties(server, {
-    "server-port": serverPort,
-    "enable-query": "true",
-    "query.port": String(queryPort)
-  });
+  await updateServerProperties(server, defaultMinecraftServerProperties(serverPort, queryPort, server.runtimeProfile.minecraftVersion));
   await writeContainedFile(server, "eula.txt", `# Managed by serverSENTINEL\n# Only set true if you accept the Minecraft EULA.\neula=${acceptEula ? "true" : "false"}\n`);
   await writeVersionMetadataFile(server);
   await writeFile(ensureInsideServer(server, "logs/latest.log"), "", { flag: "a" });
@@ -170,7 +146,7 @@ export async function createManagedServer(input: CreateServerInput, report?: (pr
   assertNodePortsAvailable(existingServers, localNodeId, dockerPorts, { ignoreJobId: jobId });
   const dockerContainer = validateDockerContainerName(input.dockerContainer?.trim() || defaultServerContainerName(id));
   const dockerImage = validateDockerImageName(input.dockerImage?.trim() || defaultDockerImageForMinecraftVersion(runtimeProfileForRecord.minecraftVersion));
-  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || "-Xms2G -Xmx4G");
+  const javaArgs = validateJavaArgs(input.javaArgs?.trim() || DEFAULT_MINECRAFT_JAVA_ARGS);
 
   const now = new Date().toISOString();
   const server: ManagedServer = {
@@ -239,7 +215,7 @@ export async function startProvisionOperation(input: CreateServerInput, createdB
     failureTask: "Server setup failed",
     failureFallback: "Server setup failed",
     serverIdFromResult: (server) => server.id,
-    result: async (server) => ({ server: await runtimeForServer(server).publicServer(server) }),
+    result: async (server) => ({ server: await publicServer(server) }),
     onStarted: (operation) => {
       activeProvisionPortReservations.set(operation.id, {
         nodeId,

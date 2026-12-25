@@ -1,6 +1,3 @@
-/* The overview outlives the page that shows it so its charts survive a trip to another workspace
-   page. `.tabPage` and the dashboard layout both set `display`, so the hidden state has to beat
-   them rather than rely on the user agent's `[hidden]` rule. */
 .tabPage.overviewPage[hidden] {
   display: none;
 }
@@ -71,8 +68,6 @@
   margin: 0;
 }
 
-/* Sized to hold a compact header action, so a card without one keeps its title on the
-   same line as its neighbour that has one. */
 .overviewCard > .uiPanelHeader {
   min-height: calc(var(--control-height-compact) + var(--space-3) + var(--border-subtle));
   padding-bottom: var(--space-3);
@@ -98,12 +93,9 @@
   align-content: start;
 }
 
-/* Every list row in the support cards -- card states, mod updates, upcoming
-   schedules -- is an `.overviewCardRow`, so the rule owns their shared shell:
-   one border colour, one radius, one transition. Each family below only states
-   its own grid. */
 .overviewCardRow {
   min-width: 0;
+  margin-inline: calc(-1 * var(--space-2));
   min-height: 52px;
   border: var(--border-subtle) solid transparent;
   border-bottom-color: var(--border-muted);
@@ -123,7 +115,7 @@
   grid-template-columns: 36px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--space-3);
-  padding: 7px 2px;
+  padding: 7px;
 }
 
 .overviewCardStateItem:not(button) {
@@ -184,6 +176,10 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.overviewCardRow:last-child {
+  border-bottom-color: transparent;
 }
 
 button.overviewCardRow {
@@ -291,9 +287,6 @@ button.overviewCardRow:focus-visible {
   white-space: nowrap;
 }
 
-/* The toggle label ("Show 14 more players") and the staleness note are both
-   unwrappable, so on a narrow card they take separate lines instead of pushing
-   the roster into a horizontal scroll. */
 .activePlayerRosterFooter {
   min-width: 0;
   display: flex;
@@ -400,10 +393,8 @@ button.overviewCardRow:focus-visible {
   --timeline-network-out: #159ca6;
   --timeline-players: #667085;
   --timeline-join: #2fa84f;
-  /* Neutral grey: a player who left is not an error, so this must not read as critical. */
   --timeline-leave: #8a909c;
   --timeline-server: #f28b16;
-  /* Magenta, so automation runs never share Memory's violet. */
   --timeline-schedule: #d6409f;
   min-width: 0;
   display: grid;
@@ -458,7 +449,7 @@ button.overviewCardRow:focus-visible {
   background: currentColor;
 }
 
-.serverTimelineMode.tone-live { color: var(--sentinel-success); }
+.serverTimelineMode.tone-live { color: var(--status-success-foreground); }
 
 .serverTimelineRangeControls {
   gap: 2px;
@@ -468,7 +459,6 @@ button.overviewCardRow:focus-visible {
   background: transparent;
 }
 
-/* The selected range is a neutral fill, like the current page in the rail. */
 .serverTimelineRangeControls .uiButton.active {
   color: var(--text);
   background: var(--fill-selected);
@@ -518,11 +508,10 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineLayerHeading {
   min-width: 48px;
-  padding-top: 8px;
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: var(--weight-title);
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  font-weight: var(--weight-meta);
+  line-height: 32px;
 }
 
 .serverTimelineSeries {
@@ -565,12 +554,10 @@ button.overviewCardRow:focus-visible {
   border: 2px solid var(--timeline-toggle-color);
   border-radius: 3px;
   background: transparent;
-  color: var(--surface-raised);
-  font-size: 9px;
-  line-height: 1;
+  color: var(--swiss-white);
 }
 
-.timelineSeriesToggle > span::after { content: "✓"; opacity: 0; }
+.timelineSeriesToggle > span::after { content: ""; width: 4px; height: 7px; margin-top: -2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: 0; transform: rotate(45deg); }
 .timelineSeriesToggle.active { border-color: color-mix(in srgb, var(--timeline-toggle-color) 32%, var(--border-row)); background: color-mix(in srgb, var(--timeline-toggle-color) 8%, var(--surface-raised)); color: var(--text); }
 .timelineSeriesToggle.active > span { background: var(--timeline-toggle-color); }
 .timelineSeriesToggle.active > span::after { opacity: 1; }
@@ -709,8 +696,6 @@ button.overviewCardRow:focus-visible {
   font-size: 12px;
 }
 
-/* Reserve the collapsed roster before its first response and across live joins.
-   The six-lane chart plus header/navigation is the normal collapsed footprint. */
 .serverTimelinePlayers {
   min-height: 347px;
 }
@@ -764,7 +749,7 @@ button.overviewCardRow:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) 18px;
   border-bottom: var(--border-subtle) solid var(--border-row);
   color: var(--text-muted);
   font-size: 12px;
@@ -777,8 +762,6 @@ button.overviewCardRow:focus-visible {
   .serverTimelinePanel .timelineSeriesToggle,
   .serverTimelinePanel .timelineAnnotationCluster { min-height: 44px; min-width: 44px; }
 }
-
-.serverTimelinePlayerToggleGlyph { font-size: 9px; line-height: 1; }
 
 .serverTimelinePlayerChart {
   position: relative;
@@ -827,8 +810,6 @@ button.overviewCardRow:focus-visible {
   pointer-events: none;
 }
 
-/* The latest reading and the window average, in the gutter the band keeps so its
-   time axis lines up with the player lanes above. */
 .serverTimelineMetricBandSummary {
   position: absolute;
   z-index: 2;
@@ -836,7 +817,6 @@ button.overviewCardRow:focus-visible {
   left: 18px;
   display: grid;
   gap: 2px;
-  /* Clear of the y-axis labels drawn at the gutter's right edge. */
   max-width: calc(var(--timeline-label-gutter, 180px) - 76px);
   overflow: hidden;
   white-space: nowrap;
@@ -873,7 +853,6 @@ button.overviewCardRow:focus-visible {
 .serverTimelineMetricBandSeries.series-networkTxBytesPerSecond { --series-swatch: var(--timeline-network-out); }
 .serverTimelineMetricBand.is-compact .serverTimelineMetricBandValue { font-size: var(--type-row-title-size); }
 
-/* The swatch carries the series colour so the name stays in text colour and reads at small size. */
 .serverTimelineMetricBandLabel::before {
   content: "";
   display: inline-block;
@@ -888,7 +867,6 @@ button.overviewCardRow:focus-visible {
 .serverTimelineMetricBandLabel.tone-memory { --band-swatch: var(--timeline-memory); }
 .serverTimelineMetricBandLabel.tone-network { --band-swatch: var(--timeline-network-in); }
 .serverTimelineMetricBandLabel.tone-network-out { --band-swatch: var(--timeline-network-out); }
-/* Both directions: the per-series lines below carry the colors, so the heading has no single swatch. */
 .serverTimelineMetricBandLabel.tone-network-both::before { display: none; }
 .serverTimelineMetricBandLabel.tone-players { --band-swatch: var(--timeline-players); }
 
@@ -1032,13 +1010,13 @@ button.overviewCardRow:focus-visible {
 .timelineActiveScheduleLabel strong {
   flex: 0 1 auto;
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .timelineActiveScheduleLabel small {
   flex: 1 1 auto;
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .timelineActiveScheduleRun:hover:not(:disabled),
@@ -1096,7 +1074,6 @@ button.overviewCardRow:focus-visible {
   pointer-events: auto;
 }
 
-/* The gap clears the icon rings and hover halo so the count never sits under an icon. */
 .timelineAnnotationCluster.is-multiple {
   min-width: max-content;
   gap: 8px;
@@ -1131,7 +1108,6 @@ button.overviewCardRow:focus-visible {
   box-shadow: 0 0 0 2px var(--surface-raised);
 }
 
-/* Overlap is capped at 6px so each icon stays readable; the ring separates neighbours. */
 .timelineAnnotationClusterIcon + .timelineAnnotationClusterIcon { margin-left: -6px; }
 .timelineAnnotationClusterIcon.tone-server { --cluster-icon-color: var(--timeline-server); }
 .timelineAnnotationClusterIcon.tone-automation { --cluster-icon-color: var(--timeline-schedule); }
@@ -1162,15 +1138,10 @@ button.overviewCardRow:focus-visible {
   stroke-width: 2.5;
 }
 
-.timelineAnnotationClusterCount {
-  color: var(--text);
-  font-size: 10px;
-  font-weight: var(--weight-title);
-}
-
+.timelineAnnotationClusterCount,
 .timelineAnnotationClusterLabel {
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: var(--weight-title);
 }
 
@@ -1200,8 +1171,6 @@ button.overviewCardRow:focus-visible {
 .timelineAnnotationCluster.align-end { flex-direction: row-reverse; transform: translateX(calc(-100% + 14px)); }
 .timelineAnnotationCluster.align-end.is-multiple { padding: 1px 4px 1px 8px; }
 
-/* Timeline markers are icon controls, not primary buttons. Neutralize the
-   global blue button hover/lift and keep feedback local to the event icon. */
 .timelineAnnotationCluster:hover:not(:disabled),
 .timelineAnnotationCluster:active:not(:disabled) {
   border-color: transparent;
@@ -1216,7 +1185,6 @@ button.overviewCardRow:focus-visible {
   transform: translateX(calc(-100% + 14px));
 }
 
-/* Keep the surface ring on hover; the tinted halo sits outside it. */
 .timelineAnnotationCluster:hover:not(:disabled) .timelineAnnotationClusterIcon {
   background: color-mix(in srgb, var(--cluster-icon-color) 9%, var(--surface-raised));
   box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px color-mix(in srgb, var(--cluster-icon-color) 13%, transparent);
@@ -1276,7 +1244,6 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineAnnotationPopoverHeader strong { color: var(--text); font-size: 13px; }
 .serverTimelineAnnotationPopoverHeader span { color: var(--text-muted); font-size: 11px; }
-.serverTimelineAnnotationPopoverHeader .uiButton { min-width: 30px; font-size: 18px; line-height: 1; }
 
 .serverTimelineAnnotationPopoverList {
   display: grid;
@@ -1344,14 +1311,14 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineAnnotationPopoverItem small {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .serverTimelineAnnotationPopoverTimestamp {
   flex: 0 0 auto;
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -1379,7 +1346,7 @@ button.overviewCardRow:focus-visible {
 .serverTimelineTooltip > span small {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .serverTimelineTooltip .timelineTooltipEvent {
@@ -1437,17 +1404,13 @@ button.overviewCardRow:focus-visible {
   gap: var(--space-2);
 }
 
-/* The loading skeleton draws its four placeholder rows itself, so the card holds its place while
-   the update plan arrives. Once loaded it is only as tall as its rows; a fixed minimum left one
-   update, or "No updates found", floating over an empty card. */
-
 .overviewSupportListItem {
   min-width: 0;
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--space-3);
-  padding: 7px 2px;
+  padding: 7px;
 }
 
 .overviewSupportListItem > .buttonIcon {
@@ -1710,14 +1673,13 @@ button.overviewCardRow:focus-visible {
   border-radius: 999px;
   padding: 2px 7px;
   color: inherit;
-  font-size: 10px;
-  font-weight: var(--weight-heading);
+  font-size: 11px;
+  font-weight: var(--weight-meta);
   line-height: 1.2;
   white-space: nowrap;
 }
 
 
-/* Keep tabular columns on desktop and stack each event at phone widths. */
 .overviewPage .eventsPanel .serverEventsBody {
   min-width: 0;
   min-height: 0;
@@ -1821,8 +1783,6 @@ button.overviewCardRow:focus-visible {
   .serverEventsTable tbody td:nth-child(2) { grid-row: 3; }
   .serverEventsTable .serverEventTime { grid-column: 2; grid-row: 3; align-self: center; white-space: normal; }
   .serverEventsTable .serverEventDetails > span { display: block; white-space: normal; overflow-wrap: anywhere; }
-  /* In the stacked card an event without details would spend a whole line on a dash. The table
-     keeps the dash so its column stays readable; here the category and time move up instead. */
   .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) .serverEventDetails { display: none; }
   .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) td:nth-child(2),
   .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) .serverEventTime { grid-row: 2; }
@@ -1947,7 +1907,7 @@ button.overviewCardRow:focus-visible {
 
 .serverEventCategory.tone-player {
   border-color: color-mix(in srgb, var(--sentinel-success) 30%, var(--border-muted));
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
 .serverEventCategory.tone-automation {
@@ -1966,8 +1926,6 @@ button.overviewCardRow:focus-visible {
   white-space: nowrap;
 }
 
-/* On tall, wide workstations the final dashboard row absorbs unused viewport height. The pager
-   stays at the bottom of the card while the table remains at the top, so the page ends cleanly. */
 @media (min-width: 1920px) and (min-height: 1200px) {
   .overviewDashboardGrid {
     min-height: calc(var(--visual-viewport-height, 100dvh) - 156px);
@@ -2026,14 +1984,7 @@ button.overviewCardRow:focus-visible {
   }
 
   .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    /* Three across a tablet, so a card is wide enough for the full size well: the row is what the
-       container query measures, and it does not narrow when the column count drops. */
-    --metric-tile-marker-size: 38px;
-    grid-column: auto;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -2190,14 +2141,6 @@ button.overviewCardRow:focus-visible {
 
 }
 
-/* Overview layout cohesion */
-/* Overview shared layout --------------------------------------------------- */
-
-/* The metric row reads as a row of cards, not a strip of numbers: an icon well on the left, then the
-   label over the value. Everything the well costs the value — its size, the gap and the padding —
-   is measured against the row itself rather than the viewport, because the sidebar can collapse
-   under a fixed viewport and the cards are what changed width. The row shares one set of sizes, so
-   the wells still line up straight down the row. */
 .overviewSummary {
   container-type: inline-size;
 }
@@ -2205,11 +2148,6 @@ button.overviewCardRow:focus-visible {
 .overviewSummary .summaryTile {
   --metric-tile-marker-size: 18px;
   min-height: 64px;
-  /* One row: the well and the copy sit side by side. The shared `.summaryTile` rule declares the
-     two rows the Nodes tile needs, and here the second one was empty — a phantom row plus a row
-     gap under the content, which pushed the well above the middle of a card stretched to the
-     tallest in the row. Centring both the row and its items is what keeps the wells on one line
-     across the row. */
   grid-template-rows: auto;
   align-items: center;
   align-content: center;
@@ -2221,9 +2159,6 @@ button.overviewCardRow:focus-visible {
   box-shadow: none;
 }
 
-/* Seven columns in a row this narrow leave the value less room than "Not running" needs, and an
-   ellipsis on a value that short reads as missing data. Below this the card stops scaling with the
-   row and hands the difference back to the value instead. */
 @container (max-width: 1080px) {
   .overviewSummary .summaryTile {
     gap: 0 var(--space-2);
@@ -2239,15 +2174,11 @@ button.overviewCardRow:focus-visible {
   gap: 5px;
 }
 
-/* CPU, memory and uptime resample while the page is open. Fixed-advance digits
-   keep the six tiles from twitching against each other between samples. */
 .overviewSummary .uiMetricTileCopy > strong {
   font-size: var(--type-metric-value-size);
   font-variant-numeric: tabular-nums;
 }
 
-/* Resource collection and stopped servers show text rather than a numeric
-   reading. Keep the full phrase legible in the same narrow metric tile. */
 .overviewSummary .overviewSummaryTextState {
   display: block;
   color: inherit;
@@ -2258,8 +2189,6 @@ button.overviewCardRow:focus-visible {
   white-space: normal;
 }
 
-/* Typography gives generic summary spans the compact metadata size. Byte
-   values are metric content, so keep their wrappers at the value size. */
 .overviewSummary .summaryByteValue,
 .overviewSummary .summaryByteValue > span {
   color: inherit;
@@ -2288,8 +2217,6 @@ button.overviewCardRow:focus-visible {
 .overviewSummary .statusTile.warning { --status-card-color: var(--sentinel-warning); }
 .overviewSummary .statusTile.stopped,
 .overviewSummary .statusTile.danger { --status-card-color: var(--sentinel-danger); }
-/* The state is read from the status word and its icon; the card itself stays as
-   neutral as its six neighbours. */
 .overviewSummary .summaryTile.statusTile.state {
   border-color: var(--border-panel);
   background: var(--surface-raised);
@@ -2308,9 +2235,6 @@ button.overviewCardRow:focus-visible {
   line-height: 1.15;
 }
 
-/* The status word sits on a tile tinted with its own colour, so it takes the
-   contrast-tuned `--status-*-foreground` the warning and neutral branches below
-   already use rather than the raw brand hue. */
 .overviewSummary .summaryTile.state.running .summaryStatusText {
   color: var(--status-success-foreground);
 }
@@ -2343,9 +2267,6 @@ button.overviewCardRow:focus-visible {
       "events events events events events events events events events events events events";
   }
 
-  /* One tile per metric, all the same size. Sizing each column to its own content made the row
-     read as seven unrelated cards, and every other breakpoint — including the seven across at
-     2560px — already divides the row evenly. */
   .overviewDashboardGrid > .overviewSummary {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
@@ -2370,8 +2291,6 @@ button.overviewCardRow:focus-visible {
     grid-area: auto;
   }
 
-  /* Seven cards share one row here, so the value takes the width it can afford: it grows with the
-     viewport and clips to one line rather than wrapping a card taller than its neighbours. */
   .overviewSummary .uiMetricTileCopy > strong {
     display: block;
     overflow: hidden;
@@ -2386,14 +2305,7 @@ button.overviewCardRow:focus-visible {
     font-size: clamp(16px, 1.6cqi, 20px);
   }
 
-  /* The narrowest the seven columns ever get. One step down the type scale is a better trade than
-     ellipsing a value as short as "Not running", which is what the whole row shows once a server
-     stops. */
   @container (max-width: 980px) {
-    .overviewSummary .summaryTile {
-      --metric-tile-marker-size: 24px;
-    }
-
     .overviewSummary .uiMetricTileCopy > strong,
     .overviewSummary .summaryStatusText {
       font-size: var(--type-helper-size);
@@ -2412,7 +2324,6 @@ button.overviewCardRow:focus-visible {
     box-shadow: none;
   }
 
-  /* The toolbar directly below draws its own top border, so a rule here doubled the line. */
   .serverTimelinePanel > .uiPanelHeader {
     min-height: 36px;
   }
@@ -2429,9 +2340,6 @@ button.overviewCardRow:focus-visible {
 
   .activePlayerGrid { align-content: start; }
 
-  /* These cards are one visual pair whenever they sit side by side. The grid row
-     follows the taller capped preview and both cards fill it, regardless of which
-     card has more content. */
   .modUpdatesCard,
   .schedulePanel {
     align-self: stretch;
@@ -2476,8 +2384,6 @@ button.overviewCardRow:focus-visible {
     grid-column: 1 / -1;
   }
 }
-
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 @media (max-width: 1320px) {
 
@@ -2558,7 +2464,6 @@ button.overviewCardRow:focus-visible {
   }
 
   .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    --metric-tile-marker-size: 28px;
     grid-column: auto;
     min-height: 56px;
     gap: 0 var(--space-2);
@@ -2567,10 +2472,6 @@ button.overviewCardRow:focus-visible {
 
   .overviewSummary > .summaryTile .uiMetricTileCopy {
     gap: 2px;
-  }
-
-  .overviewSummary > .summaryTile .uiMetricTileLabel {
-    font-size: 10px;
   }
 
   .overviewSummary > .summaryTile .uiMetricTileCopy > strong,

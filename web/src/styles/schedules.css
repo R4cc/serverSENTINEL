@@ -1,5 +1,3 @@
-/* Schedule workspace ------------------------------------------------------ */
-
 .tabPage.scheduleWorkspacePage {
   width: 100%;
   max-width: none;
@@ -73,14 +71,11 @@
   align-content: start;
 }
 
-/* Side by side only where the 1600px-wide card would otherwise strand each run's
-   name far from its time. Below this the single column rules further down apply. */
 @media (min-width: 1500px) {
   .scheduleWorkspaceGrid { grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); }
 }
 
 .scheduleTableCard.uiSurface { background: var(--panel-surface); border-color: var(--surface-border); box-shadow: var(--panel-shadow); }
-/* Recent runs is a panel like the table above it, not loose rows on the canvas. */
 .scheduleWorkspaceGrid > .scheduledRunsCard { border: var(--border-subtle) solid var(--surface-border); border-radius: var(--radius-md); background: var(--panel-surface); box-shadow: var(--panel-shadow); }
 
 .scheduleWorkspaceGrid > .scheduleTableCard,
@@ -116,9 +111,6 @@
 .scheduleTableHeader,
 .scheduleTableRow {
   display: grid;
-  /* The name column takes the slack, so on a wide screen the description has room
-     and the time columns stay together instead of drifting apart. The minimums
-     must fit the half-width card that starts at 1500px. */
   grid-template-columns: minmax(180px, 3fr) minmax(140px, 1.1fr) minmax(110px, 1fr) minmax(110px, 1fr) 76px 44px;
   gap: var(--space-3);
   align-items: center;
@@ -129,6 +121,11 @@
   padding: var(--space-2) var(--space-5);
   border-bottom: var(--border-subtle) solid var(--border-row);
   background: var(--fill-subtle);
+}
+
+.scheduleTableHeader .uiSortHeaderButton {
+  width: calc(100% + var(--space-2));
+  margin-left: calc(-1 * var(--space-2));
 }
 
 .scheduleTableBody {
@@ -166,8 +163,6 @@
   background: var(--fill-subtle);
 }
 
-/* Both are focused programmatically when the Overview links into a schedule or a
-   run, so the ring has to show for a plain `:focus` as well. */
 .scheduleTableRow:focus,
 .scheduledRunItem:focus,
 .scheduleTableRow:focus-visible,
@@ -215,7 +210,6 @@
 }
 
 .scheduleNameCell small {
-  /* A description wraps to a second line before it is cut. */
   display: -webkit-box;
   overflow: hidden;
   -webkit-line-clamp: 2;
@@ -338,8 +332,6 @@
   text-align: center;
 }
 
-/* Scheduled run history -------------------------------------------------- */
-
 .scheduledRunsFeed {
   max-height: none;
   flex: 0 1 auto;
@@ -349,15 +341,12 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   overflow: visible;
-  /* Inset so a row's hover wash is a rounded chip inside the card, not a full-bleed band. */
   padding: 0 var(--space-2) var(--space-2);
 }
 
 .scheduledRunItem {
   min-width: 0;
   display: grid;
-  /* One run per line, read left to right like a table row: what ran and how it
-     ended, when, and the way into its details at the row's own right edge. */
   grid-template-columns: 32px minmax(0, 1fr) auto 32px;
   align-items: center;
   gap: var(--space-3);
@@ -484,8 +473,6 @@
   text-align: center;
 }
 
-/* Scheduled run details ------------------------------------------------- */
-
 .modalPanel.scheduleRunModalPanel {
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -504,7 +491,6 @@
 }
 
 .scheduleRunModalBody {
-  /* Fills a full-screen dialog so the Close footer sits at the bottom, not under short content. */
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
@@ -544,7 +530,7 @@
 }
 
 .scheduleRunSummary strong.success {
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
 .scheduleRunSummary strong.failed {
@@ -553,7 +539,7 @@
 
 .scheduleRunSummary strong.skipped,
 .scheduleRunSummary strong.cancelled {
-  color: var(--sentinel-warning);
+  color: var(--status-warning-foreground);
 }
 
 .scheduleRunMessage {
@@ -623,7 +609,7 @@
 
 .scheduleRunStepStatus {
   flex: 0 0 auto;
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
   font-size: var(--type-meta-size);
   font-weight: var(--weight-heading);
 }
@@ -715,8 +701,6 @@
   justify-content: flex-end;
 }
 
-/* Schedule editor -------------------------------------------------------- */
-
 .modalPanel.scheduleModalPanel {
   width: min(1040px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -738,14 +722,14 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--space-5);
+  padding: var(--space-4);
 }
 
 .scheduleEditFieldset {
   min-width: 0;
   display: grid;
   align-content: start;
-  gap: var(--space-3);
+  gap: var(--space-5);
   padding: 0;
   border: 0;
   margin: 0;
@@ -831,14 +815,25 @@
   align-items: start;
 }
 
-.scheduleCronField {
+.userModalForm.scheduleModalForm .scheduleField {
+  min-width: 0;
+  display: grid;
   align-content: start;
+  gap: var(--space-2);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.scheduleField input,
+.scheduleField select {
+  width: 100%;
+  min-width: 0;
 }
 
 .scheduleCronFeedback {
   width: fit-content;
   max-width: 100%;
-  margin-top: 2px;
+  margin-top: calc(-1 * var(--space-2));
   letter-spacing: 0;
   text-transform: none;
 }
@@ -846,49 +841,39 @@
 .scheduleCronFeedback.valid {
   color: var(--text-muted);
   font-size: var(--type-meta-size);
-  font-weight: var(--weight-strong);
   line-height: 1.3;
 }
 
 .scheduleRepeatControls {
   min-width: 0;
-  margin-top: var(--space-2);
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-2) var(--space-3);
-}
-
-.scheduleRepeatInterval input,
-.scheduleRepeatTime input {
-  width: 100%;
-  max-width: 180px;
+  gap: var(--space-3);
 }
 
 .scheduleRepeatInterval,
 .scheduleRepeatTime,
 .scheduleCronField {
-  min-width: 0;
   flex: 1 1 180px;
-  display: grid;
-  gap: 4px;
+}
+
+.scheduleRepeatInterval input,
+.scheduleRepeatTime input {
+  max-width: 180px;
 }
 
 .scheduleWeekdayPicker {
-  min-width: 0;
   flex: 1 1 100%;
   margin: 0;
   padding: 0;
   border: 0;
-  display: grid;
-  gap: 4px;
 }
 
 .scheduleWeekdayPicker legend {
+  margin-bottom: var(--space-2);
   padding: 0;
-  color: var(--text-muted);
   font-size: var(--type-form-label-size);
-  font-weight: var(--weight-strong);
 }
 
 .scheduleWeekdayChoices {
@@ -922,7 +907,7 @@
   pointer-events: none;
 }
 
-.scheduleWeekdayChoice.selected {
+.userModalForm .scheduleWeekdayChoice.selected {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   color: var(--text);
@@ -955,12 +940,12 @@
 
 .scheduleHealthBadge.failed {
   background: color-mix(in srgb, var(--sentinel-danger) 14%, var(--surface));
-  color: var(--sentinel-danger);
+  color: var(--status-danger-foreground);
 }
 
 .scheduleHealthBadge.skipped {
   background: color-mix(in srgb, var(--sentinel-warning) 16%, var(--surface));
-  color: var(--sentinel-warning);
+  color: var(--status-warning-foreground);
 }
 
 .scheduleAttentionList {
@@ -1058,16 +1043,14 @@
   min-width: 0;
   padding: var(--space-3);
   display: grid;
-  /* Without an explicit track the implicit column sizes to the summary's max-content and the text
-     runs straight out of the card and across its neighbours. */
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 2px;
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-sm);
   background: var(--fill-subtle);
   box-shadow: none;
   text-align: left;
-  /* Buttons inherit nowrap here, and this one holds a sentence. */
   white-space: normal;
   cursor: pointer;
 }
@@ -1105,38 +1088,27 @@
 }
 
 .scheduleStepProcedure {
-  margin: 0;
-  min-height: var(--control-height);
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: var(--control-input-height);
+  display: flex;
   align-items: center;
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-subtle) solid color-mix(in srgb, var(--accent) 28%, var(--border-row));
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-subtle) solid var(--border-row);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--sentinel-accent-soft) 32%, var(--surface));
+  background: var(--fill-subtle);
 }
 
 .scheduleStepProcedure .buttonIcon {
   width: 16px;
   height: 16px;
-  color: var(--accent);
-}
-
-.scheduleStepProcedure p {
-  min-width: 0;
-  margin: 0;
   color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  line-height: 1.35;
 }
 
 .scheduleStepProcedure strong {
-  border-radius: 999px;
-  padding: 2px 6px;
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
-  color: var(--text);
-  font-size: var(--type-badge-size);
-  font-weight: var(--weight-strong);
-  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-body);
 }
 
 .scheduleStepOffset {
@@ -1162,8 +1134,6 @@
 .scheduleStepCard {
   min-width: 0;
   display: grid;
-  /* Capped rather than auto: the header holds the step number, its offset, and three controls, and
-     letting it size to content took width away from the fields the step is actually made of. */
   grid-template-columns: minmax(76px, 136px) minmax(0, 1fr);
   align-items: end;
   gap: var(--space-2);
@@ -1213,49 +1183,17 @@
   display: grid;
   grid-template-columns: minmax(110px, .6fr) minmax(0, 1fr);
   align-items: end;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .scheduleCommandDelay { grid-column: 1 / -1; }
-.scheduleDelayControls { max-width: 300px; }
-
-.scheduleStepType,
-.scheduleStepValue,
-.scheduleCommandDelay {
-  min-width: 0;
-  display: grid !important;
-  gap: var(--space-1) !important;
-  margin: 0;
-}
-
-.scheduleStepType span,
-.scheduleStepValue span,
-.scheduleCommandDelay > span:first-child {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.scheduleStepType select,
-.scheduleStepValue input,
-.scheduleStepValue select {
-  width: 100%;
-  min-width: 0;
-}
 
 .scheduleDelayControls {
   min-width: 0;
+  max-width: 300px;
   display: grid;
   grid-template-columns: minmax(72px, .7fr) minmax(104px, 1fr);
-  gap: var(--space-1);
-}
-
-.scheduleDelayControls input,
-.scheduleDelayControls select {
-  width: 100%;
-  min-width: 0;
+  gap: var(--space-2);
 }
 
 .scheduleStepRemove.iconDangerButton {
@@ -1280,14 +1218,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.scheduleOptionsSection .scheduleOptionToggle {
-  min-height: var(--control-input-height);
-  padding: var(--space-2) 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-
 .scheduleOptionsSection .scheduleEnabledOption { justify-content: space-between; flex-direction: row-reverse; padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-row); }
 
 @media (min-width: 1101px) {
@@ -1295,10 +1225,6 @@
     position: sticky;
     top: 0;
   }
-}
-
-.scheduleEnabledOption {
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--border-row));
 }
 
 .scheduleModalFooter {
@@ -1337,43 +1263,17 @@
 
 .scheduleOptionToggle {
   min-width: 0;
-  min-height: 66px;
-  display: flex !important;
+  min-height: var(--control-input-height);
+  display: flex;
   align-items: center;
-  gap: var(--space-2) !important;
-  margin: 0;
-  padding: var(--space-3);
-  border: var(--border-subtle) solid var(--border-row);
-  border-radius: var(--radius-sm);
-  background: transparent;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
   color: var(--text);
   cursor: pointer;
-  letter-spacing: 0 !important;
-  text-align: left;
-  text-transform: none;
-  transition: background var(--control-transition), border-color var(--control-transition);
-}
-
-/* The whole card is the hit area, so it answers to the pointer and to the
-   keyboard ring the checkbox inside it draws. */
-.scheduleOptionToggle:hover,
-.scheduleOptionToggle:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--border-row));
-  background: var(--fill-subtle);
-}
-
-.scheduleOptionToggle:has(input:checked) {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--border-row));
-  background: var(--fill-subtle);
 }
 
 .scheduleEditFieldset:disabled .scheduleOptionToggle {
   cursor: default;
-}
-
-.scheduleEditFieldset:disabled .scheduleOptionToggle:hover {
-  border-color: var(--border-row);
-  background: var(--surface-raised);
 }
 
 .scheduleOptionToggle input {
@@ -1382,7 +1282,6 @@
   flex: 0 0 16px;
   align-self: center;
   margin: 0;
-  accent-color: var(--accent);
 }
 
 .scheduleOptionCopy {
@@ -1411,11 +1310,9 @@
   gap: var(--space-1);
 }
 
-.scheduleEnabledOption {
-  min-height: var(--control-input-height);
+.scheduleFieldLabelWithHelp .uiHelpTooltip {
+  margin-block: -5px;
 }
-
-/* Responsive schedules --------------------------------------------------- */
 
 @media (max-width: 1500px) {
   .scheduleTableHeader,
@@ -1483,17 +1380,11 @@
     overflow: visible;
   }
 
-  /* Nothing scrolls inside these once the rows become cards, and the clipping they inherit is what
-     cuts a row's action menu in half: the compact card is shorter than the menu, so the menu cannot
-     be contained by it in either direction. */
   .scheduleTableFrame,
   .panel.scheduleTableCard {
     overflow: visible;
   }
 
-  /* A card, not a stack of label/value pairs: the labels repeated down the left edge cost about
-     40% of a phone's width to say what the values already say. Name and schedule carry themselves,
-     so only the two timestamps keep a caption. */
   .scheduleTableRow {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
     grid-template-areas:
@@ -1501,9 +1392,9 @@
       "cron    cron    cron"
       "lastrun nextrun actions";
     align-items: start;
-    gap: var(--space-2) var(--space-2);
+    gap: var(--space-2) 0;
     min-height: 0;
-    padding: var(--space-4);
+    padding: var(--space-4) var(--space-5);
   }
 
   .scheduleNameCell,
@@ -1524,9 +1415,17 @@
   .scheduleCell[data-label="Last run"],
   .scheduleCell[data-label="Next run"] {
     gap: var(--space-1);
+    padding-right: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
+  .scheduleCell[data-label="Last run"],
+  .scheduleCell[data-label="Next run"],
+  .scheduleRowActions {
+    align-self: stretch;
+    align-content: start;
     padding-top: var(--space-2);
     border-top: 1px solid var(--border-row);
-    overflow-wrap: anywhere;
   }
 
   .scheduleEnabledCell {
@@ -1536,7 +1435,6 @@
 
   .scheduleRowActions {
     grid-area: actions;
-    justify-self: end;
   }
 
   .scheduleCell[data-label="Last run"]::before,
@@ -1654,7 +1552,7 @@
   }
 
   .scheduleTableRow {
-    gap: var(--space-2) var(--space-1);
+    padding-inline: var(--space-4);
   }
 
   .scheduledRunsFeed {
@@ -1708,6 +1606,16 @@
     align-self: flex-start;
   }
 
+  .scheduleWeekdayChoices {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .scheduleWeekdayChoice {
+    min-width: 0;
+    padding-inline: 0;
+  }
+
   .scheduleEditFields,
   .scheduleEditOptions {
     grid-template-columns: minmax(0, 1fr);
@@ -1721,15 +1629,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .scheduleOptionToggle {
-    min-height: 0;
-  }
-
   .scheduleEditorSection {
     padding: 0;
   }
 
-  .scheduleModalPanel .scheduleEditBody { padding: var(--space-4); }
+  .scheduleEditFieldset { gap: var(--space-4); }
   .scheduleTemplateSection { padding-bottom: var(--space-4); }
   .scheduleOptionsSection { padding-top: var(--space-4); }
   .scheduleHistoryRow { grid-template-columns: 32px minmax(0, 1fr) auto; }
@@ -1745,7 +1649,6 @@
     min-height: 44px;
   }
 }
-/* Responsive rules for this owner. Keep these beside the base rules instead of returning them to responsive.css. */
 
 @media (max-width: 1100px) {
 

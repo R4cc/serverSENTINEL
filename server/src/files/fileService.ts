@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import { lstat, realpath } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { realpath } from "node:fs/promises";
 import { config } from "../config.js";
 import { throwHttp, unauthorized } from "../http/errors.js";
 import { parseCookies, requireRequestPermission, sessionCookieName } from "../auth/sessionService.js";
@@ -9,51 +9,11 @@ import { ensureWritableInsideServer, normalizePublicFilePath, validateExistingIn
 import { runtimeTarget } from "../runtime/profile.js";
 import { toPublicServerPath } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
-import { safeArchiveFilename, type FileArchiveEntry } from "../downloadArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { FileEditLease, ManagedServer, Permission, StoredUser } from "../types.js";
 
-type DownloadIntentEntry = {
-  name: string;
-  path: string;
-  type: "file" | "directory";
-  size: number;
-  modifiedAt?: string;
-};
-
-export type DownloadSelection = DownloadIntentEntry & {
-  target: string;
-};
-
-type PreparedDownload = {
-  entries: FileArchiveEntry[];
-  totalSize: number;
-  archiveFilename: string;
-};
-
-type ArchiveDownloadToken = {
-  serverId: string;
-  entries: FileArchiveEntry[];
-  filename: string;
-  totalSize: number;
-  expiresAt: number;
-};
-
-export const archiveDownloadTokens = new Map<string, ArchiveDownloadToken>();
-
 export const filePreviewSizeLimit = 96 * 1024;
-/**
- * Downloads have no byte limit, but a download plan still needs bounds: a tree of empty files costs
- * nothing in bytes yet retains one entry object per descendant, and the plan then lives in a global token map for minutes.
- * The depth bound additionally stops a compromised node from recursing forever by listing itself as its
- * own child.
- */
-export const fileDownloadMaxEntries = config.fileDownloadMaxEntries;
-export const fileDownloadMaxDepth = 64;
-export const archiveDownloadTokenMaxCount = 64;
 export const fileZipLimits = { maxEntries: config.fileZipMaxEntries, maxExpandedBytes: config.fileZipMaxExpandedBytes };
-const fileDownloadZipThresholdBytes = config.fileDownloadZipThresholdBytes;
-const fileDownloadZipThresholdCount = config.fileDownloadZipThresholdCount;
 
 export function fileLeaseOwner(request: { headers: { cookie?: string } }, user: StoredUser) {
   const sessionId = parseCookies(request.headers.cookie).get(sessionCookieName);
@@ -95,24 +55,20 @@ export async function fileEditLockPath(runtime: NodeRuntime, server: ManagedServ
   return normalizePublicFilePath(runtime.publicPath(server, target));
 }
 
-export function toPublicPath(server: ManagedServer, absolutePath: string) {
-  return toPublicServerPath(server, absolutePath);
-}
-
 export function isModsPath(server: ManagedServer, absolutePath: string) {
-  const publicPath = toPublicPath(server, absolutePath).toLowerCase();
+  const publicPath = toPublicServerPath(server, absolutePath).toLowerCase();
   const directory = serverRuntimeDefinition(runtimeTarget(server).runtimeType).contentDirectory;
   return publicPath === `/${directory}` || publicPath.startsWith(`/${directory}/`);
 }
 
 export function isServerSettingsFile(server: ManagedServer, absolutePath: string) {
-  const publicPath = toPublicPath(server, absolutePath).toLowerCase();
+  const publicPath = toPublicServerPath(server, absolutePath).toLowerCase();
   return publicPath === "/server.properties";
 }
 
-export function fileRenamePermission(server: ManagedServer, source: string, target: string): Permission {
-  if (isServerSettingsFile(server, source) || isServerSettingsFile(server, target)) return "servers.editSettings";
-  if (isModsPath(server, source) || isModsPath(server, target)) return "mods.enableDisable";
+export function fileRenamePermission(runtime: Pick<NodeRuntime, "isServerSettingsFile" | "isModsPath">, server: ManagedServer, source: string, target: string): Permission {
+  if (runtime.isServerSettingsFile(server, source) || runtime.isServerSettingsFile(server, target)) return "servers.editSettings";
+  if (runtime.isModsPath(server, source) || runtime.isModsPath(server, target)) return "mods.enableDisable";
   return "files.edit";
 }
 
@@ -135,234 +91,8 @@ export async function requireFilePathPermission(request: { headers: { cookie?: s
   return requireRequestPermission(request, permission);
 }
 
-function archiveSegment(name: string) {
-  // Letters and digits in any script are kept: zip names are UTF-8, and folding every non-ASCII
-  // character to "_" made siblings such as 日本.txt and 中文.txt both "__.txt".
-  const segment = basename(name).trim().replace(/[^\p{L}\p{M}\p{N}._ -]/gu, "_");
-  return segment && segment !== "." && segment !== ".." ? segment : "download";
-}
-
-/**
- * Sanitizing can still map two siblings onto one member name, and a zip that repeats a name loses
- * one file when extracted. Compared case-insensitively because the archive is usually extracted on
- * a case-insensitive filesystem.
- */
-function uniqueArchiveSegment(segment: string, used: Set<string>) {
-  const dot = segment.lastIndexOf(".");
-  const stem = dot > 0 ? segment.slice(0, dot) : segment;
-  const extension = dot > 0 ? segment.slice(dot) : "";
-  let candidate = segment;
-  for (let copy = 2; used.has(candidate.toLowerCase()); copy += 1) candidate = `${stem} (${copy})${extension}`;
-  used.add(candidate.toLowerCase());
-  return candidate;
-}
-
-function publicPathParent(path: string) {
-  const normalized = normalizePublicFilePath(path);
-  if (normalized === "/") return "/";
-  const parts = normalized.slice(1).split("/");
-  parts.pop();
-  return parts.length ? `/${parts.join("/")}` : "/";
-}
-
-function publicPathName(path: string) {
-  const normalized = normalizePublicFilePath(path);
-  if (normalized === "/") return "server-files";
-  return archiveSegment(normalized.split("/").pop() ?? "download");
-}
-
-function publicPathContains(parent: string, child: string) {
-  const normalizedParent = normalizePublicFilePath(parent);
-  const normalizedChild = normalizePublicFilePath(child);
-  return normalizedParent === "/" || normalizedChild === normalizedParent || normalizedChild.startsWith(`${normalizedParent}/`);
-}
-
-export function fileDownloadIntentMode(input: { hasDirectory: boolean; fileCount: number; totalSize: number }) {
-  return input.hasDirectory || (input.fileCount > 1 && (input.fileCount >= fileDownloadZipThresholdCount || input.totalSize >= fileDownloadZipThresholdBytes))
-    ? "archive"
-    : "individual";
-}
-
-export function parseFileListing(value: unknown) {
-  if (!value || typeof value !== "object") throw new Error("File listing is unavailable");
-  const listing = value as { path?: unknown; entries?: unknown };
-  if (typeof listing.path !== "string" || !Array.isArray(listing.entries)) throw new Error("File listing is malformed");
-  const entries = listing.entries.map((entry) => {
-    if (!entry || typeof entry !== "object") throw new Error("File listing entry is malformed");
-    const candidate = entry as Record<string, unknown>;
-    if (typeof candidate.name !== "string" || typeof candidate.path !== "string" || (candidate.type !== "file" && candidate.type !== "directory") || typeof candidate.size !== "number") {
-      throw new Error("File listing entry is malformed");
-    }
-    return {
-      name: candidate.name,
-      path: normalizePublicFilePath(candidate.path),
-      type: candidate.type,
-      size: candidate.size,
-      modifiedAt: typeof candidate.modifiedAt === "string" ? candidate.modifiedAt : undefined
-    } satisfies DownloadIntentEntry;
-  });
-  return { path: normalizePublicFilePath(listing.path), entries };
-}
-
-async function localDownloadSelection(server: ManagedServer, target: string): Promise<DownloadSelection> {
-  const targetStat = await lstat(target);
-  if (targetStat.isSymbolicLink()) {
-    throw new Error("Symlinked files and folders cannot be downloaded");
-  }
-  const type = targetStat.isDirectory() ? "directory" : targetStat.isFile() ? "file" : undefined;
-  if (!type) throw new Error("Only files and folders can be downloaded");
-  return {
-    name: publicPathName(toPublicPath(server, target)),
-    path: normalizePublicFilePath(toPublicPath(server, target)),
-    target,
-    type,
-    size: type === "file" ? targetStat.size : 0,
-    modifiedAt: targetStat.mtime.toISOString()
-  };
-}
-
-async function remoteDownloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string): Promise<DownloadSelection> {
-  const publicPath = normalizePublicFilePath(runtime.publicPath(server, target));
-  try {
-    await runtime.listFiles(server, target);
-    return { name: publicPathName(publicPath), path: publicPath, target, type: "directory", size: 0 };
-  } catch {
-    const parentPath = publicPathParent(publicPath);
-    const parentTarget = await runtime.resolveExistingPath(server, parentPath);
-    const parentListing = parseFileListing(await runtime.listFiles(server, parentTarget));
-    const entry = parentListing.entries.find((candidate) => candidate.path === publicPath);
-    if (!entry || entry.type !== "file") throw new Error("Only files and folders can be downloaded");
-    return { ...entry, target, name: publicPathName(publicPath) };
-  }
-}
-
-export async function downloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string): Promise<DownloadSelection> {
-  return server.nodeId === localNodeId
-    ? localDownloadSelection(server, target)
-    : remoteDownloadSelection(runtime, server, target);
-}
-
-export function dedupeDownloadSelections(selections: DownloadSelection[]) {
-  const sorted = [...selections].sort((left, right) => left.path.length - right.path.length);
-  const kept: DownloadSelection[] = [];
-  for (const selection of sorted) {
-    if (kept.some((candidate) => candidate.type === "directory" && candidate.path !== selection.path && publicPathContains(candidate.path, selection.path))) {
-      continue;
-    }
-    if (!kept.some((candidate) => candidate.path === selection.path)) kept.push(selection);
-  }
-  return kept.sort((left, right) => left.path.localeCompare(right.path));
-}
-
-export async function collectArchiveEntries(
-  request: { headers: { cookie?: string } },
-  runtime: NodeRuntime,
-  server: ManagedServer,
-  selection: DownloadSelection,
-  archivePath: string,
-  entries: FileArchiveEntry[],
-  total: { size: number },
-  depth = 0
-) {
-  if (depth > fileDownloadMaxDepth) {
-    throw new Error(`Download selection is nested deeper than ${fileDownloadMaxDepth} directories`);
-  }
-  if (entries.length >= fileDownloadMaxEntries) {
-    throw new Error(`Download selection contains more than ${fileDownloadMaxEntries} files and folders`);
-  }
-  if (server.nodeId === localNodeId) {
-    const targetStat = await lstat(selection.target);
-    if (targetStat.isSymbolicLink()) throw new Error("Symlinked files and folders cannot be downloaded");
-  }
-  if (selection.type === "file") {
-    total.size += selection.size;
-    entries.push({
-      sourcePath: selection.target,
-      archivePath,
-      type: "file",
-      size: selection.size,
-      modifiedAt: selection.modifiedAt
-    });
-    return;
-  }
-
-  entries.push({
-    sourcePath: selection.target,
-    archivePath,
-    type: "directory",
-    size: 0,
-    modifiedAt: selection.modifiedAt
-  });
-  const listing = parseFileListing(await runtime.listFiles(server, selection.target));
-  const usedNames = new Set<string>();
-  for (const entry of listing.entries) {
-    const childTarget = await runtime.resolveExistingPath(server, entry.path);
-    await requireFilePathPermission(request, runtime, server, childTarget, "files.download");
-    const childSelection = server.nodeId === localNodeId
-      ? await localDownloadSelection(server, childTarget)
-      : { ...entry, target: childTarget };
-    await collectArchiveEntries(
-      request,
-      runtime,
-      server,
-      childSelection,
-      `${archivePath}/${uniqueArchiveSegment(archiveSegment(entry.name), usedNames)}`,
-      entries,
-      total,
-      depth + 1
-    );
-  }
-}
-
-export async function prepareDownload(
-  request: { headers: { cookie?: string } },
-  runtime: NodeRuntime,
-  server: ManagedServer,
-  selections: DownloadSelection[]
-): Promise<PreparedDownload> {
-  const entries: FileArchiveEntry[] = [];
-  const total = { size: 0 };
-  const multiple = selections.length > 1;
-  const usedNames = new Set<string>();
-  for (const selection of selections) {
-    const topLevelName = selection.path === "/" ? archiveSegment(server.displayName || "server-files") : archiveSegment(selection.name);
-    const archivePath = uniqueArchiveSegment(multiple || selection.type === "directory" ? topLevelName : archiveSegment(selection.name), usedNames);
-    await collectArchiveEntries(request, runtime, server, selection, archivePath, entries, total);
-  }
-  const baseName = selections.length === 1
-    ? selections[0].path === "/" ? server.displayName || "server-files" : selections[0].name
-    : `${server.displayName || "server"} files`;
-  return { entries, totalSize: total.size, archiveFilename: safeArchiveFilename(baseName) };
-}
-
-export function cleanupArchiveDownloadTokens(now = Date.now()) {
-  for (const [token, value] of archiveDownloadTokens) {
-    if (value.expiresAt <= now) archiveDownloadTokens.delete(token);
-  }
-}
-
-export function createArchiveDownloadToken(serverId: string, prepared: PreparedDownload) {
-  cleanupArchiveDownloadTokens();
-  // Tokens live for five minutes, so expiry alone lets a caller hold many plans at once. Retire the
-  // oldest once the map is full rather than letting concurrent preparations accumulate without bound.
-  while (archiveDownloadTokens.size >= archiveDownloadTokenMaxCount) {
-    const oldest = [...archiveDownloadTokens.entries()].reduce((least, entry) => entry[1].expiresAt < least[1].expiresAt ? entry : least);
-    archiveDownloadTokens.delete(oldest[0]);
-  }
-  const token = randomUUID();
-  archiveDownloadTokens.set(token, {
-    serverId,
-    entries: prepared.entries,
-    filename: prepared.archiveFilename,
-    totalSize: prepared.totalSize,
-    expiresAt: Date.now() + 5 * 60 * 1000
-  });
-  return token;
-}
-
 function pathIsInsideRoot(root: string, target: string) {
   const rel = relative(resolve(root), resolve(target));
-  // A child may be named "..backup"; only ".." itself or a "../" prefix leaves the root.
   return !rel || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 

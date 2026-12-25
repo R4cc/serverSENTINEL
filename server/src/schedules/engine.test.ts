@@ -13,8 +13,8 @@ const operationsRepository = {
 };
 const serversRepository = { find: vi.fn(), recordScheduledRun: vi.fn() };
 const serverStatus = vi.fn(async () => ({ docker: { running: true } }));
-const sendConsoleCommand = vi.fn(async () => ({}));
-const freshOnlineCount = vi.fn(async (): Promise<number | null> => 0);
+const sendConsoleCommand = vi.fn(async (_command?: string) => ({}));
+const freshOnlineCount = vi.fn(async (_server?: unknown): Promise<number | null> => 0);
 const exportCoordinator = {
   activeOperationId: vi.fn((): string | undefined => undefined),
   assertMutationAllowed: vi.fn(),
@@ -25,9 +25,16 @@ const operationService = new OperationService(operationsRepository as never, {
   markRestartRequired: vi.fn(), clearRestartRequired: vi.fn(), errorDetails: String
 });
 
+const serverLogs = vi.fn(async () => ({ text: "" }));
+const startServerWithIntent = vi.fn(async () => ({}));
+const sendConsoleCommandWithIntent = vi.fn(async (_server: unknown, command: string) => sendConsoleCommand(command));
+vi.mock("../servers/lifecycle.js", () => ({
+  startServerWithIntent, sendConsoleCommandWithIntent, stopServerWithIntent: vi.fn(async () => ({})), restartServerGracefully: vi.fn(async () => ({}))
+}));
+
 vi.mock("../appServices.js", () => ({
   services: { operationService, operationsRepository, serversRepository, exportCoordinator, playerSnapshotCoordinator: { freshOnlineCount } },
-  runtimeForServer: () => ({ serverStatus, sendConsoleCommand, serverLogs: async () => ({ text: "" }) })
+  runtimeForServer: () => ({ serverStatus, sendConsoleCommand, serverLogs })
 }));
 
 const { executeMatchedSchedule, resumableScheduleWaitOperations, resumeWaitingScheduleExecutions, scheduleFromBody, scheduleRequiresRunningServer, scheduleStartupWasValidated, startScheduleExecution, stopScheduleExecutions, waitUntilServerIsEmpty } = await import("./engine.js");
@@ -126,7 +133,6 @@ describe("scheduled run bookkeeping", () => {
 
     await expect(executeMatchedSchedule(server, schedule)).resolves.toBeUndefined();
 
-    // A stranded entry would keep the schedule reported as running forever.
     expect(activeScheduleExecutions.size).toBe(0);
     expect(operationsRepository.succeed).toHaveBeenCalledTimes(1);
   });
@@ -268,9 +274,6 @@ describe("scheduled run bookkeeping", () => {
     }));
   });
 
-  // The tick used to refuse to start at all while an export held the server, and because cron
-  // matching is per wall-clock minute and never retroactive, the occurrence was spent with no run,
-  // no status, and nothing for the operator to read afterwards.
   it("records an export collision as a skipped run instead of losing the occurrence", async () => {
     exportCoordinator.activeOperationId.mockReturnValue("export-1");
 
@@ -284,7 +287,6 @@ describe("scheduled run bookkeeping", () => {
   });
 
   it("lets a waiting run queue behind the export rather than skipping it", async () => {
-    // Reports the export holding the server for the first checks, then releasing it.
     exportCoordinator.activeOperationId
       .mockReturnValueOnce("export-1")
       .mockReturnValueOnce("export-1")
@@ -297,7 +299,6 @@ describe("scheduled run bookkeeping", () => {
       steps: [{ type: "command", command: "save-all", delaySeconds: 0 }]
     });
 
-    // The wait policy already accepts an unbounded delay, so it reaches the mutation wait instead.
     expect(serversRepository.recordScheduledRun).toHaveBeenCalledWith(server.id, schedule.id, expect.objectContaining({ status: "success" }));
     expect(freshOnlineCount).toHaveBeenCalledTimes(2);
     expect(sendConsoleCommand).toHaveBeenCalledTimes(1);
@@ -365,18 +366,15 @@ describe("scheduled run bookkeeping", () => {
     activeScheduleExecutions.set("run-a", active("run-a", true));
     activeScheduleExecutions.set("run-b", active("run-b", false));
     expect(cancelActiveScheduleRunsForSchedule(server.id, schedule.id)).toBe(false);
-    // Refusing has to leave the cancellable run alone, or the delete is half applied.
     expect(activeScheduleExecutions.get("run-a")?.controller.signal.aborted).toBe(false);
 
     activeScheduleExecutions.delete("run-b");
     expect(cancelActiveScheduleRunsForSchedule(server.id, schedule.id)).toBe(true);
     expect(activeScheduleExecutions.get("run-a")?.controller.signal.aborted).toBe(true);
 
-    // A schedule with nothing running is deletable.
     expect(cancelActiveScheduleRunsForSchedule(server.id, "schedule-none")).toBe(true);
   });
 
-  // A leading Start can make every later step reachable from a stopped server.
   it("runs schedules beginning with Start against a stopped server, and skips every other kind", () => {
     const stepsFor = (steps: ScheduledExecution["steps"]) => ({ steps });
 
@@ -387,11 +385,54 @@ describe("scheduled run bookkeeping", () => {
       { type: "action", procedure: "start", delaySeconds: 0 },
       { type: "command", command: "say online", delaySeconds: 0 }
     ]))).toBe(false);
-    // A command cannot reach a stopped server even when a Start follows it.
     expect(scheduleRequiresRunningServer(stepsFor([
       { type: "command", command: "save-all", delaySeconds: 0 },
       { type: "action", procedure: "start", delaySeconds: 0 }
     ]))).toBe(true);
+  });
+
+  it.each([
+    { name: "only when nobody is online", waitForPlayersToLeave: false },
+    { name: "waiting for players to leave", waitForPlayersToLeave: true }
+  ])("starts a stopped server $name, since a stopped server has no players", async ({ waitForPlayersToLeave }) => {
+    serverStatus.mockResolvedValue({ docker: { running: false } });
+    freshOnlineCount.mockResolvedValue(null);
+    await executeMatchedSchedule(server, {
+      ...schedule, onlyWhenNoPlayers: true, waitForPlayersToLeave,
+      steps: [{ type: "action", procedure: "start", delaySeconds: 0 }]
+    });
+    expect(startServerWithIntent).toHaveBeenCalledOnce();
+    expect(serversRepository.recordScheduledRun).toHaveBeenCalledWith(server.id, schedule.id, expect.objectContaining({ status: "success" }));
+  });
+
+  it("checks for players again once a later Start has brought the server back", async () => {
+    serverLogs.mockResolvedValueOnce({ text: "" })
+      .mockResolvedValue({ text: '[03:05:00] [Server thread/INFO]: Done (5.1s)! For help, type "help"' });
+    freshOnlineCount.mockResolvedValueOnce(0).mockResolvedValue(2);
+    await executeMatchedSchedule(server, {
+      ...schedule, onlyWhenNoPlayers: true,
+      steps: [
+        { type: "action", procedure: "stop", delaySeconds: 0 },
+        { type: "action", procedure: "start", delaySeconds: 0 },
+        { type: "command", command: "say maintenance", delaySeconds: 0.001 }
+      ]
+    });
+    expect(startServerWithIntent).toHaveBeenCalledOnce();
+    expect(sendConsoleCommandWithIntent).not.toHaveBeenCalled();
+    expect(serversRepository.recordScheduledRun).toHaveBeenCalledWith(server.id, schedule.id, expect.objectContaining({
+      status: "skipped", message: expect.stringContaining("2 players joined")
+    }));
+  });
+
+  it("follows settings changed while it waits for players to leave", async () => {
+    const renamed = { ...server, dockerContainer: "renamed" };
+    freshOnlineCount.mockImplementationOnce(async () => {
+      serversRepository.find.mockReturnValue(renamed);
+      return 1;
+    }).mockResolvedValue(0);
+    const active = { controller: new AbortController(), operationId: "operation-1" } as never;
+    await waitUntilServerIsEmpty(server, schedule, active, 0);
+    expect(freshOnlineCount).toHaveBeenLastCalledWith(renamed);
   });
 
   it("recognizes only a new Minecraft startup completion line", () => {

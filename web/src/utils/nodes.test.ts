@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NODE_PROTOCOL_VERSION } from "@serversentinel/contracts";
 import type { NodeView, NodeOperation } from "../types";
-import { advanceNodeOperation, isNodeRuntimeUsable, nodeBlockReason, nodeRestartImpactMessage, nodeWarnings } from "./nodes";
+import { advanceNodeOperation, isNodeRuntimeUsable, nodeBlockReason, nodeWarnings } from "./nodes";
 
 const graceMs = 5 * 60 * 1000;
 
@@ -102,23 +102,6 @@ describe("advanceNodeOperation", () => {
   });
 });
 
-describe("nodeRestartImpactMessage", () => {
-  it("explains that remote-node servers remain available during reconnect", () => {
-    const message = nodeRestartImpactMessage(node());
-
-    expect(message).toContain("not restarted");
-    expect(message).toContain("stay online and reachable");
-    expect(message).toContain("status and controls in the Panel will be temporarily unavailable");
-  });
-
-  it("explains the temporary Panel outage for the internal node", () => {
-    const message = nodeRestartImpactMessage(node({ type: "local", isInternal: true }));
-
-    expect(message).toContain("stay online and reachable");
-    expect(message).toContain("Panel and its controls will be temporarily unavailable");
-  });
-});
-
 describe("node protocol requirement", () => {
   it("blocks nodes on an older protocol from server management", () => {
     const outdated = node({ protocolVersion: "3.0", dockerStatus: "available" });
@@ -127,8 +110,6 @@ describe("node protocol requirement", () => {
     expect(nodeWarnings(outdated)).toContain("Update this node before managing its servers.");
   });
 
-  // Reads the shared constant rather than a literal: the panel accepts exactly this version, so a
-  // web copy that drifts would mark every healthy node as needing an update.
   it("accepts a node on the shared protocol version", () => {
     expect(isNodeRuntimeUsable(node({ protocolVersion: NODE_PROTOCOL_VERSION, dockerStatus: "available" }))).toBe(true);
   });

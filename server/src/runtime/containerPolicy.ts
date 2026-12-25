@@ -8,7 +8,6 @@ export function minecraftContainerCreateSettings(timeZone?: string) {
   return {
     OpenStdin: true,
     AttachStdin: true,
-    // Applies to daemon-initiated stops too; creation fingerprints include this grace period.
     StopTimeout: config.minecraftStopTimeoutSeconds,
     ...terminal,
     ...(timeZone ? { Env: [...terminal.Env, `TZ=${timeZone}`] } : {})

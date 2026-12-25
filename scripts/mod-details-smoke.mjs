@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { launchBrowser, signInThroughApi, startDemoHarness } from './lib/demo-harness.mjs';
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from './lib/demo-harness.mjs';
 const harness = await startDemoHarness({ dataDirectoryPrefix: 'serversentinel-mod-details-' });
 let browser;
 try {
   browser = await launchBrowser(chromium);
   for (const width of [1440, 2560, 768, 390, 320]) {
-    const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' });
-    await signInThroughApi(context, harness.baseUrl);
-    const page = await context.newPage();
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${harness.baseUrl}/?mods-fixture=mixed`);
-    await page.locator('.appShell').waitFor();
-    const nav = page.locator('[data-nav-page="mods"]');
-    if (!await nav.isVisible()) await page.getByRole('button', { name: 'Expand navigation' }).click();
-    await nav.click();
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height: 1000 });
+    await openAppShell(page, `${harness.baseUrl}/?mods-fixture=mixed`);
+    await openWorkspace(page, 'mods');
     await page.locator('.modsWorkspaceIdentity').first().waitFor();
     const reviewRow = page.locator('.modsWorkspaceRow').filter({ has: page.getByRole('button', { name: 'Review update', exact: true }) }).first();
     await reviewRow.locator('.modsWorkspaceIdentity').click();

@@ -15,7 +15,6 @@
 .propertiesSettingsSurface { min-width: 0; }
 .propertiesSection { display: grid; gap: var(--space-5); align-content: start; min-width: 0; padding: var(--space-5); }
 .propertiesSection .uiPanelHeaderCopy { flex: 1; gap: var(--space-1); }
-.propertiesSection .uiPanelHeaderCopy p { margin-left: 44px; }
 .propertiesSection .uiPanelHeader h2,
 .propertiesSideCard .uiPanelHeader h2 { display: flex; align-items: center; gap: var(--space-3); }
 .propertiesSectionIcon {
@@ -39,7 +38,6 @@
 .propertiesFieldGrid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .propertiesFieldWide { grid-column: 1 / -1; }
 
-/* Share the label track so a wrapped runtime name cannot offset its control. */
 .propertiesFieldGrid.three > .uiFormField { grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--space-2); }
 .propertiesFieldGrid.three > .uiFormField > .uiFormFieldLabelRow { grid-row: 1; }
 .propertiesFieldGrid.three > .uiFormField > .uiFormFieldControl { grid-row: 2; }
@@ -48,7 +46,6 @@
 .propertiesStartupToggle {
   display: flex;
   align-items: center;
-  /* The switch sits beside its label; at full width it ended up 1500px away. */
   justify-content: flex-start;
   gap: var(--space-4);
   min-height: 48px;
@@ -67,8 +64,6 @@
 .propertiesMemorySection .memoryRangeLayout { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); }
 .propertiesMemorySection .memoryNumberFields { order: -1; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
 .propertiesMemorySection .memoryNumberField { min-width: 0; }
-.propertiesMemorySection .memoryNumberField small { grid-row: 1; display: flex; align-items: center; min-height: 28px; font-size: var(--type-form-label-size); color: var(--text); }
-.propertiesMemorySection .memoryNumberInputWrap { border-radius: var(--radius-sm); background: var(--solid-control-surface); }
 .propertiesMemorySection .memoryNumberInputWrap input { font-variant-numeric: tabular-nums; }
 .propertiesMemorySection .memoryValueBubble { display: none; }
 .propertiesMemorySection .memoryRangeTrackWrap { height: 28px; padding-top: 0; }
@@ -84,8 +79,6 @@
 .propertiesNetworkProtocols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-self: end; gap: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border-row); color: var(--text-muted); font-size: var(--type-meta-size); }
 .propertiesNetworkProtocols > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .propertiesProtocol { font-family: var(--font-mono); font-size: var(--type-badge-size); color: var(--sentinel-info); }
-/* Additional port bindings: host port, colon, container port, remove. These rules lived in the
-   lazily loaded Schedules stylesheet, so the row only lined up after Schedules had been opened. */
 .portBindingsEditor { display: grid; gap: var(--space-2); min-width: 0; }
 .portBindingRows { display: grid; gap: var(--space-2); }
 .portBindingRow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 44px; gap: var(--space-2); align-items: center; }
@@ -120,7 +113,6 @@
   list-style: none;
   cursor: pointer;
 }
-.propertiesDisclosure.advancedResourceDisclosure summary::after { content: none; }
 .propertiesDisclosure.advancedResourceDisclosure[open] > summary { border-radius: 0; }
 .propertiesDisclosure summary::-webkit-details-marker,
 .propertiesDeleteDisclosure > summary::-webkit-details-marker { display: none; }
@@ -151,6 +143,7 @@
 }
 .propertiesSaveDockCopy { min-width: 0; margin-right: auto; }
 .propertiesSaveDockCopy strong { color: var(--text); font-size: var(--type-helper-size); font-weight: var(--weight-strong); }
+.propertiesSaveDockCopy > span { display: block; color: var(--status-danger-foreground); font-size: var(--type-meta-size); }
 .propertiesActionButtons { display: flex; flex: none; gap: var(--space-2); }
 .propertiesActionButtons .uiButton { justify-content: center; }
 
@@ -167,6 +160,7 @@
 .dangerPanel fieldset { min-width: 0; display: grid; gap: var(--space-4); padding: 0; margin: 0; border: 0; }
 .dangerPanel .uiButton--critical { justify-self: start; }
 .dangerCheck { color: var(--text-muted); font-size: var(--type-helper-size); }
+.dangerCheck input { margin: 0; }
 
 .exportTaskSummary,
 .exportArtifactRow { display: grid; gap: var(--space-2); min-width: 0; padding-block: var(--space-3); border-bottom: 1px solid var(--border-row); }
@@ -207,10 +201,8 @@
   .exportArtifactActions { flex-wrap: wrap; }
 }
 @media (max-width: 520px) {
-  .propertiesSection .uiPanelHeaderCopy p { margin-left: 0; margin-top: var(--space-2); }
-  /* Header actions (runtime badge, Switch version) take their own row so the description keeps the full width. */
   .propertiesSection .uiPanelHeaderCopy { flex: 1 1 100%; }
-  .propertiesSection .uiPanelHeaderActions { justify-content: flex-start; }
+  .propertiesSection .uiPanelHeaderActions { justify-content: flex-start; margin-left: 44px; }
   .propertiesSaveDock { right: var(--space-3); bottom: var(--space-3); left: var(--space-3); width: auto; align-items: stretch; flex-direction: column; gap: var(--space-2); }
   .propertiesActionButtons { width: 100%; }
   .propertiesActionButtons .uiButton { flex: 1 1 0; min-width: 0; }
@@ -227,7 +219,6 @@
   .propertiesNetworkProtocols { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Minecraft version switch: a read-only version pair in General, changed through its own dialog. */
 .propertiesVersionReadout input[readonly] { color: var(--text); background: var(--surface-muted); cursor: default; }
 .versionSwitchBackdrop { z-index: 150; }
 .versionSwitchModal { width: min(720px, calc(100vw - 32px)); }
@@ -266,7 +257,6 @@ details.versionSwitchGroup[open] > summary svg { transform: rotate(180deg); }
 .versionSwitchGroup--danger .versionSwitchRowCopy small { color: var(--status-danger-foreground); }
 .versionSwitchRowVersions { display: flex; align-items: center; gap: var(--space-1); max-width: 220px; min-width: 0; font-family: var(--font-mono); font-size: var(--type-meta-size); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .versionSwitchRowVersions > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The installed version is short and identifies the change; a long target label gives way first. */
 .versionSwitchRowVersions > span:first-child:not(:last-child) { flex: 0 0 auto; max-width: 96px; }
 .versionSwitchRowVersions > span:last-child { color: var(--text); }
 .versionSwitchRowVersions svg { flex: none; width: 12px; height: 12px; }

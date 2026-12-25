@@ -141,6 +141,7 @@ it("serves installed mods and update plans from persistent cache, and scans only
     expect(failedCheck.statusCode).toBeGreaterThanOrEqual(400);
     expect((await app.inject({ method: "GET", url: base, headers })).json()).toEqual(successfulSnapshot);
     await app.close();
+    list.mockRestore();
     app = await buildApp();
     const offlineList = vi.spyOn(runtimeForServer(server), "listMods").mockRejectedValue(new Error("Node offline after restart"));
     upstream.mockClear();

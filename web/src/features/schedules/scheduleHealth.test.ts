@@ -33,8 +33,6 @@ describe("schedule health", () => {
     expect(health).toMatchObject({ tone: "failed", label: "Failed 3 runs in a row", detail: "Command failed" });
   });
 
-  // A schedule skipping every night is not an error, and its last run does not read as one, which is
-  // exactly why it can go unnoticed while doing nothing.
   it("reports a run of skips, which nothing else distinguishes from working", () => {
     const health = scheduleHealth(schedule([
       run("skipped", "2026-07-14T04:00:00.000Z", "Skipped because Minecraft server is stopped"),
@@ -53,7 +51,6 @@ describe("schedule health", () => {
       run("failed", "2026-07-13T04:00:00.000Z"),
       run("failed", "2026-07-12T04:00:00.000Z")
     ]))).toBeNull();
-    // Two failures are noise; the streak has to reach three.
     expect(scheduleHealth(schedule([
       run("failed", "2026-07-14T04:00:00.000Z"),
       run("failed", "2026-07-13T04:00:00.000Z")

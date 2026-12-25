@@ -1,9 +1,28 @@
 import type { Dirent } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { mapWithConcurrency } from "./core.js";
 import type { OperationRecord } from "./types.js";
-import { exportArtifactFilename } from "./importExport.js";
+import { exportArtifactFilename } from "./exportArchive.js";
 import type { OperationsRepository } from "./storage/operationsRepository.js";
+
+const artifactCleanupConcurrency = 16;
+
+type DirectoryTmpIndex = Map<string, string[]>;
+
+function buildDirectoryTmpIndex(fileNames: readonly string[]): DirectoryTmpIndex {
+  const index: DirectoryTmpIndex = new Map();
+  for (const name of fileNames) {
+    if (!name.endsWith(".tmp")) continue;
+    const zipMarker = name.indexOf(".zip.");
+    if (zipMarker === -1) continue;
+    const prefix = name.slice(0, zipMarker + 5);
+    const bucket = index.get(prefix);
+    if (bucket) bucket.push(name);
+    else index.set(prefix, [name]);
+  }
+  return index;
+}
 
 type ExportArtifactMetadata = {
   filename?: string;
@@ -84,9 +103,6 @@ export class ExportArtifactMaintenance {
     const retainedServerIds = new Set<string>();
     const supersededSuccessIds: string[] = [];
 
-    // One directory read for the whole pass. Every export operation used to trigger its own
-    // `readdir` of this directory to find leftover `.tmp` siblings, so a fleet with a few hundred
-    // retained exports scanned the same directory a few hundred times per maintenance run.
     let entries: Dirent[] = [];
     let directoryError: unknown;
     try {
@@ -95,6 +111,9 @@ export class ExportArtifactMaintenance {
       directoryError = error;
     }
     const fileNames = directoryError === undefined ? entries.filter((entry) => entry.isFile()).map((entry) => entry.name) : undefined;
+    const tmpIndex = fileNames ? buildDirectoryTmpIndex(fileNames) : undefined;
+    const abandonedOperations: OperationRecord[] = [];
+    const supersededOperations: OperationRecord[] = [];
 
     for (const operation of this.operations.listExportOperations()) {
       if (operation.status === "queued" || operation.status === "running") {
@@ -106,41 +125,52 @@ export class ExportArtifactMaintenance {
         continue;
       }
       if (operation.status === "failed" || operation.status === "cancelled") {
-        const cleanup = await this.removeOperationFiles(operation, report, fileNames);
-        report.abandonedArtifacts += cleanup.removed;
+        abandonedOperations.push(operation);
         continue;
       }
-      // The newest successful artifact is retained until newer successful exports replace it for
-      // every server it holds. Nothing expires the only available download merely because time
-      // passed, and a multi-server archive survives while any of its servers has nothing newer.
       const serverIds = exportOperationServerIds(operation);
       if (
         typeof exportOperationResult(operation).artifactPath === "string"
         && coveredBy(serverIds, retainedServerIds)
       ) {
-        const cleanup = await this.removeOperationFiles(operation, report, fileNames);
-        if (cleanup.success) {
-          supersededSuccessIds.push(operation.id);
-          continue;
-        }
+        supersededOperations.push(operation);
+        continue;
       }
       this.referenceOperationFiles(operation, referenced);
       for (const serverId of serverIds) retainedServerIds.add(serverId);
     }
 
+    await mapWithConcurrency(abandonedOperations, artifactCleanupConcurrency, async (operation) => {
+      const cleanup = await this.removeOperationFiles(operation, report, tmpIndex);
+      report.abandonedArtifacts += cleanup.removed;
+    });
+
+    await mapWithConcurrency(supersededOperations, artifactCleanupConcurrency, async (operation) => {
+      const cleanup = await this.removeOperationFiles(operation, report, tmpIndex);
+      if (cleanup.success) {
+        supersededSuccessIds.push(operation.id);
+      } else {
+        this.referenceOperationFiles(operation, referenced);
+      }
+    });
+
     if (directoryError !== undefined) {
       report.failures.push({ path: this.exportsDir, message: errorMessage(directoryError) });
     }
+    const orphanPaths: string[] = [];
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const path = resolve(this.exportsDir, entry.name);
       if (referenced.has(path) || activePrefixes.some((prefix) => path.startsWith(prefix))) continue;
+      orphanPaths.push(path);
+    }
+    await mapWithConcurrency(orphanPaths, artifactCleanupConcurrency, async (path) => {
       try {
         if (await this.removeFile(path)) report.orphanedArtifacts += 1;
       } catch (error) {
         report.failures.push({ path, message: errorMessage(error) });
       }
-    }
+    });
 
     const cutoff = new Date(now - this.operationRetentionMs).toISOString();
     const candidates = new Map([
@@ -148,15 +178,23 @@ export class ExportArtifactMaintenance {
       ...this.operations.listFinishedBeyondLimit(this.operationRetentionMaxRows)
     ].map((operation) => [operation.id, operation]));
     const deletable: string[] = [];
+    const candidateExports: OperationRecord[] = [];
     for (const operation of candidates.values()) {
       const retainedExport = operation.type === "export.run"
         && operation.status === "succeeded"
         && typeof exportOperationResult(operation).artifactPath === "string";
       if (retainedExport) continue;
-      if (operation.type !== "export.run" || (await this.removeOperationFiles(operation, report, fileNames)).success) {
+      if (operation.type !== "export.run") {
         deletable.push(operation.id);
+      } else {
+        candidateExports.push(operation);
       }
     }
+    await mapWithConcurrency(candidateExports, artifactCleanupConcurrency, async (operation) => {
+      if ((await this.removeOperationFiles(operation, report, tmpIndex)).success) {
+        deletable.push(operation.id);
+      }
+    });
     report.prunedOperations = this.operations.deleteFinished([...supersededSuccessIds, ...deletable]);
     return report;
   }
@@ -185,18 +223,16 @@ export class ExportArtifactMaintenance {
       && overlapsServerIds(operation, scope)
       && !(operation.status === "succeeded" && typeof exportOperationResult(operation).artifactPath === "string")
     ));
+    if (obsolete.length === 0) return;
+    const tmpIndex = await this.readDirectoryTmpIndex();
     const deletable: string[] = [];
-    for (const operation of obsolete) {
-      if ((await this.removeOperationFiles(operation)).success) deletable.push(operation.id);
-    }
+    await mapWithConcurrency(obsolete, artifactCleanupConcurrency, async (operation) => {
+      if ((await this.removeOperationFiles(operation, undefined, tmpIndex)).success) deletable.push(operation.id);
+    });
     this.operations.deleteFinished(deletable);
   }
 
-  /**
-   * Retires the successful exports the new one supersedes. An older archive goes only once every
-   * server it holds is covered by the new export or a newer retained one: exporting A alone must
-   * not delete an A+B archive that is still B's only download.
-   */
+  /** An archive may go only when every server in it is covered by a newer export. */
   async replacePreviousSuccessfulExports(operationId: string, serverIds: readonly string[]) {
     const scope = new Set(serverIds);
     const covered = new Set(serverIds);
@@ -210,13 +246,24 @@ export class ExportArtifactMaintenance {
       }
       for (const serverId of operationServerIds) covered.add(serverId);
     }
+    if (previous.length === 0) return;
+    const tmpIndex = await this.readDirectoryTmpIndex();
     const deletable: string[] = [];
-    for (const operation of previous) {
-      const cleanup = await this.removeOperationFiles(operation);
+    await mapWithConcurrency(previous, artifactCleanupConcurrency, async (operation) => {
+      const cleanup = await this.removeOperationFiles(operation, undefined, tmpIndex);
       if (!cleanup.success) throw new Error("The previous export could not be removed; retry the export after checking panel storage permissions");
       deletable.push(operation.id);
-    }
+    });
     this.operations.deleteFinished(deletable);
+  }
+
+  private async readDirectoryTmpIndex(): Promise<DirectoryTmpIndex | undefined> {
+    try {
+      const entries = await readdir(this.exportsDir, { withFileTypes: true });
+      return buildDirectoryTmpIndex(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+    } catch {
+      return undefined;
+    }
   }
 
   private canonicalPath(operationId: string) {
@@ -234,29 +281,23 @@ export class ExportArtifactMaintenance {
     if (storedPath) referenced.add(storedPath);
   }
 
-  /**
-   * `directoryFileNames` is the caller's already-read listing of `exportsDir`. A maintenance pass
-   * hands the same snapshot to every operation instead of re-reading the directory per operation;
-   * callers without one still read it themselves.
-   */
-  private async removeOperationFiles(operation: OperationRecord, report?: ExportMaintenanceReport, directoryFileNames?: string[]) {
+  private async removeOperationFiles(operation: OperationRecord, report?: ExportMaintenanceReport, directoryTmpIndex?: DirectoryTmpIndex) {
     const paths = new Set([this.canonicalPath(operation.id)]);
     const storedPath = this.storedPath(operation);
     if (storedPath) paths.add(storedPath);
-    let names = directoryFileNames;
-    if (!names) {
+    let tmpIndex = directoryTmpIndex;
+    if (!tmpIndex) {
       try {
-        names = (await readdir(this.exportsDir, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
+        const names = (await readdir(this.exportsDir, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
+        tmpIndex = buildDirectoryTmpIndex(names);
       } catch (error) {
         report?.failures.push({ operationId: operation.id, path: this.exportsDir, message: errorMessage(error) });
         return { success: false, removed: 0 };
       }
     }
     const temporaryPrefix = `${exportArtifactFilename(operation.id)}.`;
-    for (const name of names) {
-      if (name.startsWith(temporaryPrefix) && name.endsWith(".tmp")) {
-        paths.add(resolve(this.exportsDir, name));
-      }
+    for (const name of tmpIndex.get(temporaryPrefix) ?? []) {
+      paths.add(resolve(this.exportsDir, name));
     }
     let succeeded = true;
     let removed = 0;

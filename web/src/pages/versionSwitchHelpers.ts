@@ -21,7 +21,6 @@ export type VersionSwitchGroup = {
   id: string;
   title: string;
   tone: VersionSwitchGroupTone;
-  /** Unremarkable groups start collapsed so the overview opens on what changes. */
   collapsed: boolean;
   rows: VersionSwitchRow[];
 };
@@ -82,7 +81,6 @@ export function versionSwitchOutcomeGroups(plan: VersionSwitchPlan, outcomes: Ve
   });
 }
 
-/** One line describing what the switch will do to installed content, for the review summary. */
 export function versionSwitchPlanSummary(plan: VersionSwitchPlan) {
   const singular = plan.contentKind === "plugins" ? "plugin" : "mod";
   const count = (value: number, noun = singular, plural = `${noun}s`) => `${value} ${value === 1 ? noun : plural}`;

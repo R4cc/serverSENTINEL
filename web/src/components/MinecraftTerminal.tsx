@@ -1,387 +1,234 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from "react";
 import { ArrowDown } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import type { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { terminalPreferenceOptions, type ConsoleFontSize, type ConsoleScrollback } from "../features/settings/settingsPreferences";
-import type { ConsoleLine } from "../types";
+import type { ConsoleLogStore } from "../utils/consolePipeline";
 import { ConsoleTerminalWriter } from "../utils/consoleTerminalWriter";
-import { consumeTerminalTouchScroll, terminalViewportAtBottom } from "../utils/minecraftTerminal";
+import { consumeTerminalTouchScroll } from "../utils/minecraftTerminal";
+import { TerminalLoadingSkeleton } from "./LoadingSkeletons";
 import { loadTerminalRenderer } from "./terminalResources";
-
-/** What the console page needs of a terminal selection to copy it and to let go of it afterwards. */
-export type TerminalSelection = {
-  text: string;
-  clear(): void;
-};
 
 type MinecraftTerminalProps = {
   snapshotReady: boolean;
-  entries: ConsoleLine[];
-  /** Changes when the console was replaced rather than extended, which is the cue to clear. */
-  generation: number;
+  logStore: ConsoleLogStore;
   fontSize: ConsoleFontSize;
   scrollback: ConsoleScrollback;
-  /**
-   * Reports what is selected as it changes. The selection is drawn by xterm rather than held by the
-   * document, so it is invisible to `window.getSelection()` and nothing outside this component can
-   * see it — including the Ctrl+C the page has to answer.
-   */
-  onSelectionChange?: (selection: TerminalSelection) => void;
+  terminalRef: MutableRefObject<Terminal | null>;
 };
 
-type TerminalTheme = ReturnType<typeof terminalTheme>;
-
-/**
- * The console's output surface, and only that. Command entry is a real input next to it — see
- * {@link ../components/ConsolePrompt} — which leaves this with nothing to draw but the workload's
- * output, and nothing to redraw at all.
- */
-export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, generation, snapshotReady, fontSize, scrollback, onSelectionChange }: MinecraftTerminalProps) {
-  const shellRef = useRef<HTMLDivElement | null>(null);
+export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, snapshotReady, fontSize, scrollback, terminalRef }: MinecraftTerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const terminalRef = useRef<Terminal | null>(null);
-  const selectionListenerRef = useRef(onSelectionChange);
-  const fitRef = useRef<() => void>(() => {});
-  const initialRenderCompleteRef = useRef(false);
-  const writerRef = useRef<ConsoleTerminalWriter | null>(null);
-  const writtenGenerationRef = useRef(generation);
-  const entriesRef = useRef(entries);
   const snapshotReadyRef = useRef(snapshotReady);
-  const generationRef = useRef(generation);
-  const appliedThemeRef = useRef<TerminalTheme | null>(null);
+  const scheduleFitRef = useRef(() => {});
+  const [revealed, setRevealed] = useState(false);
   const [newOutputAvailable, setNewOutputAvailable] = useState(false);
+  const empty = useSyncExternalStore(logStore.subscribe, () => logStore.length === 0);
 
-  entriesRef.current = entries;
   snapshotReadyRef.current = snapshotReady;
-  generationRef.current = generation;
-  selectionListenerRef.current = onSelectionChange;
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const styles = window.getComputedStyle(container);
-    const initialTheme = terminalTheme(styles);
-    appliedThemeRef.current = initialTheme;
+    let theme = terminalTheme(styles);
     const terminal = new Terminal({
       allowTransparency: true,
-      convertEol: false,
-      // Nothing is typed here, so there is no caret to show and no keyboard to accept.
       cursorInactiveStyle: "none",
       disableStdin: true,
       fontFamily: styles.getPropertyValue("--font-mono") || "ui-monospace, SFMono-Regular, Consolas, monospace",
+      minimumContrastRatio: 4.5,
       tabStopWidth: 2,
-      theme: initialTheme,
+      theme,
       ...terminalPreferenceOptions(fontSize, scrollback)
     });
     const fitAddon = new FitAddon();
-    const webLinksAddon = new WebLinksAddon();
-
     terminal.loadAddon(fitAddon);
-    terminal.loadAddon(webLinksAddon);
+    terminal.loadAddon(new WebLinksAddon());
     terminal.open(container);
-    // xterm creates a focusable input surface even when stdin is disabled. This terminal is output
-    // only, so leave the helper available for xterm's mouse-driven selection internals without
-    // exposing an invisible, non-functional "Terminal input" control in the keyboard or a11y flow.
     if (terminal.textarea) {
       terminal.textarea.tabIndex = -1;
       terminal.textarea.setAttribute("aria-hidden", "true");
     }
     terminalRef.current = terminal;
-    let terminalDisposed = false;
-    let revealListener: { dispose(): void } | null = null;
-    let viewportInteraction = 0;
-    // Retain follow intent across delayed xterm resize callbacks until the reader intervenes.
-    let resizeFollowInteraction: number | null = null;
-    const handleViewportInteraction = () => { viewportInteraction++; };
-    // xterm consumes wheel events before they bubble out of its viewport.
-    container.addEventListener("wheel", handleViewportInteraction, { passive: true, capture: true });
-    container.addEventListener("touchstart", handleViewportInteraction, { passive: true, capture: true });
-    container.addEventListener("pointerdown", handleViewportInteraction, { passive: true, capture: true });
-    const writer = new ConsoleTerminalWriter(terminal, (replaced, completedGeneration) => {
-      // React may already have committed a replacement whose passive effect has not run yet.
-      if (generationRef.current !== completedGeneration) return;
-      if (replaced || resizeFollowInteraction === viewportInteraction) terminal.scrollToBottom();
-      else if (!terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY)) setNewOutputAvailable(true);
-      // A write callback means parsed, not painted. Reveal on the final renderer frame,
-      // so users never see the intermediate rows of a large snapshot.
-      if (shellRef.current?.classList.contains("initializing")) {
-        const generationAtReveal = generationRef.current;
+
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    let started = false;
+    let starting = false;
+    let painted = false;
+    let revealListener: { dispose(): void } | undefined;
+    // xterm loses the bottom while a resize settles, so hold on to it until the user scrolls.
+    let pinnedToBottom = false;
+    let reading: ReturnType<typeof holdReadingPosition> | undefined;
+    let fitFrame = 0;
+    let settleFrame = 0;
+    let hidden = false;
+    let changedWhileHidden = false;
+    let concealed = false;
+
+    const atBottom = () => terminal.buffer.active.viewportY >= terminal.buffer.active.baseY;
+    const unpin = () => { pinnedToBottom = false; };
+    for (const gesture of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      container.addEventListener(gesture, unpin, { passive: true, capture: true, signal });
+    }
+    terminal.onScroll(() => {
+      if (!reading && atBottom()) setNewOutputAvailable(false);
+    });
+    terminal.onRender(() => {
+      if (!concealed || settleFrame) return;
+      concealed = false;
+      container.style.visibility = "";
+    });
+
+    const writer = new ConsoleTerminalWriter(terminal, (replaced, generation) => {
+      if (logStore.generation !== generation) return;
+      if (replaced || pinnedToBottom) terminal.scrollToBottom();
+      setNewOutputAvailable(!replaced && !pinnedToBottom && !atBottom());
+      if (painted) return;
+      // The write callback means parsed, not painted.
+      revealListener?.dispose();
+      revealListener = terminal.onRender(() => {
         revealListener?.dispose();
-        revealListener = terminal.onRender(() => {
-          revealListener?.dispose();
-          revealListener = null;
-          if (generationRef.current === generationAtReveal) shellRef.current?.classList.remove("initializing");
-        });
-        terminal.refresh(0, terminal.rows - 1);
-      }
-    });
-    writerRef.current = writer;
-
-    // The fallback DOM renderer rewrites a row's markup for every cell change, so a scrolling
-    // console repaints the whole viewport line by line. The GPU renderer draws it as one frame.
-    // It has to be loaded after open(), and it is unavailable often enough — no WebGL2, a
-    // blocklisted driver, a lost context after the GPU resets — that both paths have to work.
-    let webglAddon: WebglAddon | null = null;
-    const disposeWebgl = () => {
-      webglAddon?.dispose();
-      webglAddon = null;
-    };
-    let contextLoss: { dispose(): void } | undefined;
-    const activateWebgl = async () => {
-      try {
-        // Fetch while the snapshot is in flight; the optional renderer and data can prepare
-        // independently, but both must be ready before revealing the output.
-        const renderer = await loadTerminalRenderer();
-        // The import can settle after a fast navigation away; loading an addon into a disposed
-        // terminal throws, and constructing one would take a GPU context nothing would release.
-        if (terminalDisposed || !renderer) return;
-        webglAddon = new renderer.WebglAddon();
-        contextLoss = webglAddon.onContextLoss(disposeWebgl);
-        terminal.loadAddon(webglAddon);
-      } catch {
-        disposeWebgl();
-      }
-    };
-    // A renderer change after the terminal is visible replaces the DOM rows with canvases. Although
-    // the buffer itself is unchanged, that replacement uses a different drawing width and makes
-    // wrapped logs visibly resize about a second after opening the page. Start the optional upgrade
-    // immediately and keep the terminal behind its initializing state until either WebGL or the DOM
-    // fallback is final, so the first visible frame is also the stable one.
-    const rendererReady = activateWebgl();
-
-    const selectionChange = terminal.onSelectionChange(() => {
-      selectionListenerRef.current?.({
-        text: terminal.getSelection(),
-        clear: () => terminal.clearSelection()
+        if (logStore.generation !== generation) return;
+        painted = true;
+        setRevealed(true);
       });
+      terminal.refresh(0, terminal.rows - 1);
     });
-    const scrollChange = terminal.onScroll((viewportY) => {
-      if (terminalViewportAtBottom(viewportY, terminal.buffer.active.baseY)) {
-        setNewOutputAvailable(false);
+    const writeNewLines = () => {
+      if (!started) return;
+      changedWhileHidden ||= hidden;
+      writer.update(logStore, logStore.generation);
+    };
+    const unsubscribe = logStore.subscribe(writeNewLines);
+
+    const rendererReady = loadTerminalRenderer().then((renderer) => {
+      if (signal.aborted || !renderer) return;
+      let webgl: WebglAddon | undefined;
+      try {
+        webgl = new renderer.WebglAddon();
+        webgl.onContextLoss(() => webgl?.dispose());
+        terminal.loadAddon(webgl);
+      } catch {
+        webgl?.dispose();
       }
     });
 
-    let previousTouchY: number | null = null;
-    let touchScrollRemainder = 0;
-    const handleTouchStart = (event: TouchEvent) => {
-      previousTouchY = event.touches.length === 1 ? event.touches[0].clientY : null;
-      touchScrollRemainder = 0;
-    };
-    const handleTouchMove = (event: TouchEvent) => {
-      if (previousTouchY === null || event.touches.length !== 1) return;
-      const currentTouchY = event.touches[0].clientY;
-      const pixelDelta = previousTouchY - currentTouchY;
-      previousTouchY = currentTouchY;
-
-      const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
-      const rowHeight = screen?.clientHeight ? screen.clientHeight / terminal.rows : 1;
-      const scroll = consumeTerminalTouchScroll(touchScrollRemainder, pixelDelta, rowHeight);
-      touchScrollRemainder = scroll.remainder;
-      if (scroll.lines !== 0) {
-        terminal.scrollLines(scroll.lines);
-      }
-
-      // xterm's rendered screen is not a native scroll container. Claim the
-      // gesture so the page cannot scroll or trigger pull-to-refresh instead.
-      if (event.cancelable) event.preventDefault();
-    };
-    const handleTouchEnd = () => {
-      previousTouchY = null;
-    };
-
-    container.addEventListener("touchstart", handleTouchStart, { passive: true });
-    container.addEventListener("touchmove", handleTouchMove, { passive: false });
-    container.addEventListener("touchend", handleTouchEnd, { passive: true });
-    container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
-
-    // Reflow is now just reflow: there is no drawn input line for a resize to strand, which is
-    // what the phone keyboard opening and closing used to disturb.
-    //
-    // A console with no box yet is the case to refuse rather than to attempt. Asked to fit into
-    // nothing, xterm does not decline — it proposes its minimum geometry and takes it, which is how
-    // a terminal that mounts behind `hidden`, or one frame ahead of its own layout, ends up a
-    // handful of columns wide with every line of output wrapped to match. Reporting whether a fit
-    // happened lets the first write wait for a real one instead of drawing into that.
-    let followFitFrame: number | null = null;
-    let followFitInteraction = 0;
     const fit = () => {
       if (!container.clientWidth || !container.clientHeight) return false;
-      try {
-        const following = resizeFollowInteraction === viewportInteraction
-          || terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
-        const previousRows = terminal.rows;
-        const previousCols = terminal.cols;
-        fitAddon.fit();
-        if (following && (previousRows !== terminal.rows || previousCols !== terminal.cols)) {
-          // Resizing can move xterm off the tail and mark it as user-scrolled.
-          // Wait for its queued viewport sync to update scroll dimensions first.
-          if (followFitFrame !== null) window.cancelAnimationFrame(followFitFrame);
-          resizeFollowInteraction = viewportInteraction;
-          followFitInteraction = viewportInteraction;
-          followFitFrame = window.requestAnimationFrame(() => {
-            followFitFrame = null;
-            if (!terminalDisposed && followFitInteraction === viewportInteraction) terminal.scrollToBottom();
-          });
-        }
-        return true;
-      } catch {
-        return false;
+      const { rows, cols } = terminal;
+      const next = fitAddon.proposeDimensions();
+      if (!next || (rows === next.rows && cols === next.cols)) return true;
+      if (!reading) {
+        pinnedToBottom ||= atBottom();
+        if (!pinnedToBottom) reading = holdReadingPosition(terminal);
       }
+      fitAddon.fit();
+      reading?.rewrapped();
+      reading?.restore();
+      window.cancelAnimationFrame(settleFrame);
+      settleFrame = window.requestAnimationFrame(() => {
+        settleFrame = 0;
+        reading?.restore();
+        reading?.dispose();
+        reading = undefined;
+        pinnedToBottom ||= atBottom();
+        if (pinnedToBottom) {
+          terminal.scrollToBottom();
+          setNewOutputAvailable(false);
+        }
+        terminal.refresh(0, terminal.rows - 1);
+      });
+      return true;
     };
-
-    // The buffer is written once the terminal has a width to wrap it against. Until then the
-    // console stays behind its skeleton: there is no width at which the output would be right, and
-    // rewrapping it afterwards is the reflow this is here to avoid.
-    let initialized = false;
-    let initializationPending = false;
-    const initialize = () => {
-      if (initializationPending || !snapshotReadyRef.current || !fit()) return;
-      initializationPending = true;
+    const start = () => {
+      if (starting || !snapshotReadyRef.current || !fit()) return;
+      starting = true;
       void rendererReady.then(() => {
-        initializationPending = false;
-        if (terminalDisposed || !snapshotReadyRef.current || !fit()) return;
-        initialized = true;
-        initialRenderCompleteRef.current = true;
-        writtenGenerationRef.current = generationRef.current;
-        writer.update(entriesRef.current, generationRef.current);
+        starting = false;
+        if (signal.aborted || !snapshotReadyRef.current || !fit()) return;
+        started = true;
+        writeNewLines();
       });
     };
-
-    let fitFrame: number | null = null;
     const scheduleFit = () => {
-      if (fitFrame !== null) return;
+      window.cancelAnimationFrame(fitFrame);
       fitFrame = window.requestAnimationFrame(() => {
-        fitFrame = null;
-        if (initialized) fit();
-        else initialize();
+        if (started) fit();
+        else start();
       });
     };
-    fitRef.current = scheduleFit;
-
-    const visualViewport = window.visualViewport;
-    visualViewport?.addEventListener("resize", scheduleFit);
-    window.addEventListener("resize", scheduleFit);
-
-    scheduleFit();
-
-    // Observing also delivers the container's current size, so a console that is already laid out
-    // initializes from here and one that is not initializes on the frame it gains a box.
-    const resizeObserver = new ResizeObserver(scheduleFit);
+    scheduleFitRef.current = scheduleFit;
+    const resizeObserver = new ResizeObserver(() => {
+      const returned = hidden;
+      hidden = !container.clientWidth || !container.clientHeight;
+      if (hidden || !returned || !started) {
+        scheduleFit();
+        return;
+      }
+      fit();
+      // xterm does not draw while hidden, so what it shows now is from before.
+      if (changedWhileHidden || settleFrame) {
+        concealed = true;
+        container.style.visibility = "hidden";
+        terminal.refresh(0, terminal.rows - 1);
+      }
+      changedWhileHidden = false;
+    });
     resizeObserver.observe(container);
 
+    const themeObserver = new MutationObserver(() => {
+      const next = terminalTheme(window.getComputedStyle(container));
+      if (next.background === theme.background && next.foreground === theme.foreground) return;
+      theme = next;
+      terminal.options.theme = theme;
+    });
+    for (const element of [document.documentElement, container.closest(".appShell")]) {
+      if (element) themeObserver.observe(element, { attributes: true, attributeFilter: ["class"] });
+    }
+
+    scrollByTouch(container, terminal, signal);
+
     return () => {
-      if (fitFrame !== null) window.cancelAnimationFrame(fitFrame);
-      if (followFitFrame !== null) window.cancelAnimationFrame(followFitFrame);
-      revealListener?.dispose();
+      listeners.abort();
+      unsubscribe();
+      window.cancelAnimationFrame(fitFrame);
+      window.cancelAnimationFrame(settleFrame);
       writer.dispose();
-      writerRef.current = null;
       resizeObserver.disconnect();
-      container.removeEventListener("wheel", handleViewportInteraction, true);
-      container.removeEventListener("touchstart", handleViewportInteraction, true);
-      container.removeEventListener("pointerdown", handleViewportInteraction, true);
-      container.removeEventListener("touchstart", handleTouchStart);
-      container.removeEventListener("touchmove", handleTouchMove);
-      container.removeEventListener("touchend", handleTouchEnd);
-      container.removeEventListener("touchcancel", handleTouchEnd);
-      visualViewport?.removeEventListener("resize", scheduleFit);
-      window.removeEventListener("resize", scheduleFit);
-      contextLoss?.dispose();
-      selectionChange.dispose();
-      scrollChange.dispose();
-      // Nothing is selected in a terminal that no longer exists, and the page must not be left
-      // holding a selection whose clear() would reach into a disposed terminal.
-      selectionListenerRef.current?.({ text: "", clear: () => {} });
-      fitRef.current = () => {};
+      themeObserver.disconnect();
       terminalRef.current = null;
-      appliedThemeRef.current = null;
-      initialRenderCompleteRef.current = false;
-      // Release the GPU context before the terminal goes away; navigating between servers
-      // remounts this component and browsers cap how many live WebGL contexts a page may hold.
-      terminalDisposed = true;
-      disposeWebgl();
       terminal.dispose();
+      setRevealed(false);
     };
-  }, []);
+  }, [logStore, fontSize, scrollback, terminalRef]);
 
   useEffect(() => {
-    if (snapshotReady) fitRef.current();
+    if (snapshotReady) scheduleFitRef.current();
   }, [snapshotReady]);
 
-  // The palette lives in CSS variables, so there is no prop to depend on. Reading it means
-  // `getComputedStyle` plus four `getPropertyValue` calls, which force the browser to flush
-  // pending style recalculation — so this must not run per render. Every log flush is a render,
-  // and at streaming rates that is up to sixty forced recalcs a second.
-  //
-  // The trigger is enumerable instead: the palette only moves when the theme class changes, and
-  // App writes that class onto both the document element and the app shell (including when the
-  // system scheme flips, which it folds into the same class). Watch those and read on demand.
-  //
-  // Assigning `options.theme` is compared by reference inside xterm, so handing it a fresh object
-  // rebuilds the colour set and forces a full repaint of every row — at streaming log rates that
-  // reads as flicker. Only assign when the resolved colours actually changed.
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const applyTheme = () => {
-      const terminal = terminalRef.current;
-      if (!terminal) return;
-      const nextTheme = terminalTheme(window.getComputedStyle(container));
-      if (appliedThemeRef.current && sameTerminalTheme(appliedThemeRef.current, nextTheme)) return;
-      appliedThemeRef.current = nextTheme;
-      terminal.options.theme = nextTheme;
-    };
-
-    const observer = new MutationObserver(applyTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    const shell = container.closest(".appShell");
-    if (shell) observer.observe(shell, { attributes: true, attributeFilter: ["class"] });
-    applyTheme();
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) return;
-    terminal.options.fontSize = fontSize;
-    fitRef.current();
-  }, [fontSize]);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) return;
-    terminal.options.scrollback = scrollback;
-  }, [scrollback]);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal || !initialRenderCompleteRef.current) return;
-    const wasAtBottom = terminalViewportAtBottom(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
-    const replaced = writtenGenerationRef.current !== generation;
-    writtenGenerationRef.current = generation;
-    const changed = writerRef.current?.update(entries, generation);
-    if (replaced) setNewOutputAvailable(false);
-    else if (changed && !wasAtBottom) setNewOutputAvailable(true);
-  }, [entries, generation]);
-
-  function jumpToBottom() {
-    terminalRef.current?.scrollToBottom();
-    setNewOutputAvailable(false);
-  }
-
   return (
-    <div ref={shellRef} className="minecraftTerminal initializing" role="region" aria-label="Minecraft server console">
+    <div className={`minecraftTerminal ${revealed ? "" : "initializing"}`} role="region" aria-label="Minecraft server console">
       <div ref={containerRef} className="minecraftTerminalViewport" />
+      {!revealed && <TerminalLoadingSkeleton />}
+      {revealed && empty && <p className="consoleEmptyOutput">No output yet</p>}
       {newOutputAvailable && (
         <button
           type="button"
           className="consoleJumpToBottom"
           aria-label="Jump to bottom of console"
           title="Jump to bottom"
-          onClick={jumpToBottom}
+          // Keeps a phone keyboard open.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            terminalRef.current?.scrollToBottom();
+            setNewOutputAvailable(false);
+          }}
         >
           <ArrowDown aria-hidden="true" />
           <span>New output</span>
@@ -391,6 +238,90 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ entries, gene
   );
 });
 
+/** xterm keeps the row number when lines rewrap, which moves the reader to other lines. */
+function holdReadingPosition(terminal: Terminal) {
+  const buffer = terminal.buffer.active;
+  const isWrapped = (row: number) => buffer.getLine(row)?.isWrapped === true;
+  let start = buffer.viewportY;
+  while (start > 0 && isWrapped(start)) start -= 1;
+  const columns = (buffer.viewportY - start) * terminal.cols;
+  // Counted from the end, because xterm miscounts its markers when rewrapping overflows the scrollback.
+  let linesBelow = 0;
+  for (let row = buffer.baseY + buffer.cursorY; row > start; row -= 1) if (!isWrapped(row)) linesBelow += 1;
+  let marker: IMarker | undefined;
+
+  return {
+    rewrapped() {
+      const end = buffer.baseY + buffer.cursorY;
+      let row = end;
+      for (let left = linesBelow; row > 0 && (isWrapped(row) || left > 0); row -= 1) if (!isWrapped(row)) left -= 1;
+      marker?.dispose();
+      marker = terminal.registerMarker(row - end);
+    },
+    restore() {
+      const row = Math.max(0, marker?.line ?? 0) + Math.floor(columns / terminal.cols);
+      // The first scroll starts from xterm's outdated scroll offset and can miss.
+      terminal.scrollToLine(row);
+      terminal.scrollToLine(row);
+    },
+    dispose: () => marker?.dispose()
+  };
+}
+
+function scrollByTouch(container: HTMLElement, terminal: Terminal, signal: AbortSignal) {
+  let touchY: number | null = null;
+  let movedAt = 0;
+  let velocity = 0;
+  let remainder = 0;
+  let glideFrame = 0;
+  let stoppedGlide = false;
+
+  const scrollBy = (pixels: number) => {
+    const rowHeight = (container.querySelector(".xterm-screen")?.clientHeight ?? 0) / terminal.rows;
+    const scroll = consumeTerminalTouchScroll(remainder, pixels, rowHeight);
+    remainder = scroll.remainder;
+    if (scroll.lines !== 0) terminal.scrollLines(scroll.lines);
+  };
+  const glide = (previous: number) => {
+    glideFrame = window.requestAnimationFrame((now) => {
+      const elapsed = Math.max(0, now - previous);
+      scrollBy(velocity * elapsed);
+      velocity *= 0.998 ** elapsed;
+      glideFrame = 0;
+      if (Math.abs(velocity) > 0.03) glide(now);
+    });
+  };
+
+  container.addEventListener("touchstart", (event) => {
+    stoppedGlide = glideFrame !== 0;
+    window.cancelAnimationFrame(glideFrame);
+    glideFrame = 0;
+    touchY = event.touches.length === 1 ? event.touches[0].clientY : null;
+    movedAt = event.timeStamp;
+    velocity = 0;
+    remainder = 0;
+  }, { passive: true, signal });
+  container.addEventListener("touchmove", (event) => {
+    if (touchY === null || event.touches.length !== 1) return;
+    const pixels = touchY - event.touches[0].clientY;
+    const elapsed = Math.max(1, event.timeStamp - movedAt);
+    touchY = event.touches[0].clientY;
+    movedAt = event.timeStamp;
+    velocity = velocity * 0.3 + (pixels / elapsed) * 0.7;
+    scrollBy(pixels);
+    // Claim the gesture, or the page scrolls instead.
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false, signal });
+  container.addEventListener("touchend", (event) => {
+    if (touchY !== null && event.timeStamp - movedAt < 100 && Math.abs(velocity) > 0.2) glide(performance.now());
+    // The tap that stops a glide must not also open the link under it.
+    else if (stoppedGlide && event.cancelable) event.preventDefault();
+    touchY = null;
+  }, { passive: false, signal });
+  container.addEventListener("touchcancel", () => { touchY = null; }, { passive: true, signal });
+  signal.addEventListener("abort", () => window.cancelAnimationFrame(glideFrame));
+}
+
 function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string) {
   return styles.getPropertyValue(name).trim() || fallback;
 }
@@ -399,18 +330,7 @@ function terminalTheme(styles: CSSStyleDeclaration) {
   return {
     background: cssVar(styles, "--terminal-bg", "#17191e"),
     foreground: cssVar(styles, "--terminal-text", "#dfe3eb"),
-    // Nothing is typed into this terminal, so it has no cursor to show. `cursorInactiveStyle`
-    // covers it while unfocused, but clicking to select text focuses xterm's hidden textarea and
-    // brings the focused cursor back — a block sitting under the last line of output, right above
-    // the command line. Focus has to stay available for copying, so the cursor is drawn in nothing.
     cursor: "rgba(0, 0, 0, 0)",
     selectionBackground: "rgba(112, 208, 255, 0.28)"
   };
-}
-
-function sameTerminalTheme(left: TerminalTheme, right: TerminalTheme) {
-  return left.background === right.background
-    && left.foreground === right.foreground
-    && left.cursor === right.cursor
-    && left.selectionBackground === right.selectionBackground;
 }

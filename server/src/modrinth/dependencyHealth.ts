@@ -11,8 +11,9 @@ export function assessRequiredModDependencies(
   installed: InstalledDependencyIdentity[]
 ) {
   const required = dependencies.filter((dependency) => (dependency.dependency_type || "required") === "required");
-  const installedByProject = new Map(installed.flatMap((item) => item.projectId ? [[item.projectId, item] as const] : []));
-  const installedByVersion = new Map(installed.flatMap((item) => item.versionId ? [[item.versionId, item] as const] : []));
+  const enabledLast = [...installed].sort((left, right) => Number(left.enabled) - Number(right.enabled));
+  const installedByProject = new Map(enabledLast.flatMap((item) => item.projectId ? [[item.projectId, item] as const] : []));
+  const installedByVersion = new Map(enabledLast.flatMap((item) => item.versionId ? [[item.versionId, item] as const] : []));
   const missing = required.flatMap((dependency) => {
     const matching = (dependency.project_id ? installedByProject.get(dependency.project_id) : undefined)
       ?? (dependency.version_id ? installedByVersion.get(dependency.version_id) : undefined);
@@ -26,8 +27,6 @@ export function assessRequiredModDependencies(
   return {
     status: missing.length > 0 ? "missing" as const : "satisfied" as const,
     requiredCount: required.length,
-    // Every required dependency, satisfied or not, so the panel can link an installed library
-    // back to the mods that need it instead of only reporting the gaps.
     required: required.map((dependency) => ({ projectId: dependency.project_id, versionId: dependency.version_id })),
     missing
   };

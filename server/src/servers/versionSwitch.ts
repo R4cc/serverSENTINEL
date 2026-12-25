@@ -12,7 +12,7 @@ import { services } from "../appServices.js";
 import { hasPermission } from "../permissions.js";
 import { asObject, optionalString } from "../storage/valueValidation.js";
 import { errorLogFields, logInfo, logWarn } from "../logging.js";
-import { withRecordedModMutation } from "../mods/modService.js";
+import { withRecordedModMutation } from "../mods/modMutations.js";
 import { applyContentPlan, planInstalledContent, type ContentChannels } from "../mods/versionSwitchContentService.js";
 import { runtimeProfileForServer } from "../runtime/profile.js";
 import { serverLogFields } from "./serverLogFields.js";
@@ -22,13 +22,6 @@ import { serverJarProvider } from "./provisioning.js";
 import { applyServerSettingsUpdate } from "./serverSettingsUpdate.js";
 import { followedDockerImage } from "./serverUpdatePlan.js";
 import type { ManagedServer, StoredUser } from "../types.js";
-
-/**
- * Switching a server to another Minecraft version: the runtime jar (Fabric loader or Paper build),
- * the default Java image, and every installed mod or plugin move together. Mods with a version for
- * the target are updated, newly required dependencies are installed, and anything that cannot run
- * on the target is disabled — never deleted — so the server can still boot.
- */
 
 const contentPermissions = ["mods.update", "mods.enableDisable", "mods.install"] as const;
 
@@ -141,7 +134,6 @@ export async function applyMinecraftVersionSwitch(
     runtimeVersion: plan.target.runtimeVersion
   }, "Server Minecraft version switched");
 
-  // Kept and unchanged jars need no lock or history entry; anything else is one recorded batch.
   const actionable = plan.content.some((entry) => entry.action === "update" || entry.action === "install" || entry.action === "disable");
   const { plural, Singular } = actionable ? managedContentRuntime(updatedServer) : { plural: "", Singular: "" };
   const outcomes = actionable
@@ -155,7 +147,6 @@ export async function applyMinecraftVersionSwitch(
     }, () => applyContentPlan(updatedServer, plan, channels)))
     : await applyContentPlan(updatedServer, plan, channels);
 
-  // Cached update checks describe the previous game version; refresh them in the background.
   const coordinator = services.modUpdatePlanCoordinator;
   if (coordinator && plan.content.length) {
     void coordinator.refresh(updatedServer).catch((error) => {

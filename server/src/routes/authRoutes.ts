@@ -56,12 +56,7 @@ function pruneExpiredSessions(context: AuthRoutesContext, now = Date.now()) {
   context.sessions.deleteExpired(new Date(now - context.sessionMaxAgeSeconds * 1000).toISOString());
 }
 
-/**
- * `users.manage` is grantable on its own, so holding it must not be a route to permissions the
- * actor lacks. Without full access an actor may only create, change, or delete accounts whose
- * permissions -- before and after the change -- it already holds itself. Otherwise a custom user
- * with nothing but `users.manage` could grant itself admin or reset an administrator's password.
- */
+/** An actor without full access may only manage permissions it holds itself. */
 function assertCanManagePermissions(actor: Pick<StoredUser, "permissions">, ...permissionSets: ReadonlyArray<readonly Permission[]>) {
   if (isFullAccessUser(actor)) return;
   const held = new Set(actor.permissions);
@@ -71,8 +66,7 @@ function assertCanManagePermissions(actor: Pick<StoredUser, "permissions">, ...p
 }
 
 async function recheckUserManagement(context: AuthRoutesContext, request: AuthenticatedRequest) {
-  // Password hashing yields. Re-read the session and permissions before committing an account
-  // mutation so a revoked administrator cannot use an in-flight request to regain access.
+  // Hashing yields: re-check the actor before committing.
   return context.requireRequestPermission({ headers: request.headers }, "users.manage");
 }
 
@@ -94,7 +88,6 @@ export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesCont
   app.post<{ Body: { username?: string; password?: string; setupToken?: string } }>("/api/auth/register-first", context.authRateLimit, async (request, reply) => {
     const body = request.body ?? {};
     if (!context.verifySetupToken(body.setupToken)) {
-      // Code kept as VALIDATION_ERROR to match what stableErrorCode already returned for this message.
       throwHttp(403, "Invalid initial setup token", { code: "VALIDATION_ERROR" });
     }
     if (context.users.list().length !== 0) {
@@ -136,10 +129,8 @@ export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesCont
     const password = typeof body.password === "string" && body.password.length <= 256 ? body.password : "";
     const users = context.users.list();
     const candidate = users.find((user) => user.username.toLowerCase() === username.toLowerCase());
-    // Both branches run one scrypt, so an unknown username costs the same as a wrong password.
     const credentialsValid = candidate ? await context.verifyPassword(password, candidate) : await verifyPasswordAgainstDecoy(password);
-    // Hashing yields to other requests. A password reset/deletion during verification must not
-    // create a new session for the old credentials, and permission changes must be reflected.
+    // Hashing yields: the password or permissions may have changed.
     const user = candidate ? context.users.findById(candidate.id) : undefined;
     if (!candidate || !user || !credentialsValid || user.passwordHash !== candidate.passwordHash || user.salt !== candidate.salt
       || user.username.toLowerCase() !== username.toLowerCase()) {
@@ -201,11 +192,6 @@ export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesCont
     if (sessionId) context.sessions.delete(sessionId);
     reply.header("Set-Cookie", context.sessionCookie("", 0, requestUsesPublicHttps(request, context.trustProxy)));
     reply.header("Cache-Control", "no-store, no-transform");
-    // `cache` covers the browser's HTTP and implementation caches; `storage` clears
-    // local/session storage, IndexedDB, Cache Storage, and service workers. Reloading
-    // every same-origin context prevents another open panel tab from restoring data
-    // from memory after the purge. The panel session cookie is expired explicitly
-    // above so unrelated cookies on sibling subdomains are not swept away.
     reply.header("Clear-Site-Data", '"cache", "storage", "executionContexts"');
     context.logInfo({
       userId: user.id,
@@ -259,12 +245,9 @@ export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesCont
     const target = context.users.list().find((user) => user.id === request.params.id);
     if (target) assertCanManagePermissions(requester, target.permissions);
     if (context.demoEnabled && context.isDemoUser(target)) {
-      // Code kept as VALIDATION_ERROR to match what stableErrorCode already returned for this message.
       throwHttp(403, "The demo user is managed by demo-mode startup and cannot be changed", { code: "VALIDATION_ERROR" });
     }
     const body = request.body ?? {};
-    // A blank string means "leave the password alone"; any other non-string was silently read the
-    // same way, so the admin saw a successful update while the old password stayed valid.
     if (body.password !== undefined && body.password !== null && typeof body.password !== "string") {
       throwHttp(400, "Password must be a string", { code: "VALIDATION_ERROR" });
     }
@@ -320,7 +303,6 @@ export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesCont
     const target = context.users.list().find((user) => user.id === request.params.id);
     if (target) assertCanManagePermissions(actor, target.permissions);
     if (context.demoEnabled && context.isDemoUser(target)) {
-      // Code kept as VALIDATION_ERROR to match what stableErrorCode already returned for this message.
       throwHttp(403, "The demo user is managed by demo-mode startup and cannot be deleted", { code: "VALIDATION_ERROR" });
     }
     const deletedUser = context.users.delete(request.params.id);

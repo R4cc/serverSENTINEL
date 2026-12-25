@@ -25,6 +25,8 @@ type PlayerHeadCacheRow = {
   last_accessed_at: number;
 };
 
+const maxPendingTouches = 128;
+
 function entry(row: PlayerHeadCacheRow): PlayerHeadCacheEntry {
   return {
     key: row.cache_key,
@@ -38,21 +40,28 @@ function entry(row: PlayerHeadCacheRow): PlayerHeadCacheEntry {
 }
 
 export class PlayerHeadCacheRepository {
+  private readonly pendingTouches = new Map<string, number>();
+
   constructor(private readonly storage: StorageDatabase) {}
 
   get(key: string, accessedAt: number) {
-    const row = this.storage.connection.prepare<[string], PlayerHeadCacheRow>(`
+    const row = this.storage.sql<[string], PlayerHeadCacheRow>`
       SELECT cache_key, player_name, png_bytes, etag, fetched_at, refresh_after, last_accessed_at
       FROM player_head_cache WHERE cache_key = ? COLLATE NOCASE
-    `).get(key);
+    `.get(key);
     if (!row) return undefined;
-    this.storage.connection.prepare("UPDATE player_head_cache SET last_accessed_at = ? WHERE cache_key = ? COLLATE NOCASE")
-      .run(accessedAt, key);
+    if (accessedAt !== row.last_accessed_at) {
+      this.pendingTouches.set(row.cache_key.toLowerCase(), accessedAt);
+      if (this.pendingTouches.size >= maxPendingTouches) {
+        this.flushPendingTouches();
+      }
+    }
     return { ...entry(row), lastAccessedAt: accessedAt };
   }
 
   set(value: PlayerHeadCacheEntry) {
-    this.storage.connection.prepare(`
+    this.pendingTouches.delete(value.key.toLowerCase());
+    this.storage.sql<[string, string, Buffer, string | null, number, number, number]>`
       INSERT INTO player_head_cache (
         cache_key, player_name, png_bytes, etag, fetched_at, refresh_after, last_accessed_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -63,40 +72,59 @@ export class PlayerHeadCacheRepository {
         fetched_at = excluded.fetched_at,
         refresh_after = excluded.refresh_after,
         last_accessed_at = excluded.last_accessed_at
-    `).run(value.key, value.playerName, value.bytes, value.etag ?? null, value.fetchedAt, value.refreshAfter, value.lastAccessedAt);
+    `.run(value.key, value.playerName, value.bytes, value.etag ?? null, value.fetchedAt, value.refreshAfter, value.lastAccessedAt);
   }
 
   markRefreshed(key: string, fetchedAt: number, refreshAfter: number, etag?: string) {
-    this.storage.connection.prepare(`
+    this.pendingTouches.delete(key.toLowerCase());
+    this.storage.sql<[number, number, number, string | null, string]>`
       UPDATE player_head_cache
       SET fetched_at = ?, refresh_after = ?, last_accessed_at = ?, etag = COALESCE(?, etag)
       WHERE cache_key = ? COLLATE NOCASE
-    `).run(fetchedAt, refreshAfter, fetchedAt, etag ?? null, key);
+    `.run(fetchedAt, refreshAfter, fetchedAt, etag ?? null, key);
   }
 
   stats(): PlayerHeadCacheStats {
-    const row = this.storage.connection.prepare<[], { entries: number; bytes: number }>(`
+    const row = this.storage.sql<[], { entries: number; bytes: number }>`
       SELECT COUNT(*) AS entries, COALESCE(SUM(LENGTH(png_bytes)), 0) AS bytes FROM player_head_cache
-    `).get();
+    `.get();
     return { entries: row?.entries ?? 0, bytes: row?.bytes ?? 0 };
   }
 
   clear() {
-    this.storage.connection.prepare("DELETE FROM player_head_cache").run();
+    this.pendingTouches.clear();
+    this.storage.sql<[]>`DELETE FROM player_head_cache`.run();
+  }
+
+  flushPendingTouches() {
+    if (this.pendingTouches.size === 0) return;
+    const touch = this.storage.sql<[number, string]>`UPDATE player_head_cache SET last_accessed_at = ? WHERE cache_key = ? COLLATE NOCASE`;
+    const entries = [...this.pendingTouches.entries()];
+    this.pendingTouches.clear();
+    this.storage.transaction(() => {
+      for (const [cacheKey, accessedAt] of entries) {
+        touch.run(accessedAt, cacheKey);
+      }
+    });
   }
 
   enforceLimits(maxEntries: number, maxBytes: number) {
+    this.flushPendingTouches();
     let current = this.stats();
-    while (current.entries > maxEntries || current.bytes > maxBytes) {
-      const excessEntries = Math.max(1, current.entries - maxEntries);
-      const deleteCount = Math.min(100, excessEntries);
-      this.storage.connection.prepare(`
-        DELETE FROM player_head_cache WHERE cache_key IN (
-          SELECT cache_key FROM player_head_cache ORDER BY last_accessed_at ASC, cache_key ASC LIMIT ?
-        )
-      `).run(deleteCount);
-      current = this.stats();
-    }
-    return current;
+    if (current.entries <= maxEntries && current.bytes <= maxBytes) return current;
+    const evict = this.storage.sql<[number]>`
+      DELETE FROM player_head_cache WHERE cache_key IN (
+        SELECT cache_key FROM player_head_cache ORDER BY last_accessed_at ASC, cache_key ASC LIMIT ?
+      )
+    `;
+    return this.storage.transaction(() => {
+      while (current.entries > maxEntries || current.bytes > maxBytes) {
+        const excessEntries = Math.max(1, current.entries - maxEntries);
+        const deleteCount = Math.min(100, excessEntries);
+        evict.run(deleteCount);
+        current = this.stats();
+      }
+      return current;
+    });
   }
 }

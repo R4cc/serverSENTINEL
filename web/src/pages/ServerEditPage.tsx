@@ -138,8 +138,6 @@ function MinecraftPortsSection({
   queryPortValid: boolean;
   portConflict: boolean;
 }) {
-  // Each range error sits under the field it belongs to; the conflict is about the
-  // pair, so it stays one message that both inputs point at.
   const conflictId = portConflict ? "properties-port-conflict" : undefined;
   const describedBy = (hintId: string, errorId?: string) => [hintId, errorId, conflictId].filter(Boolean).join(" ");
   const serverPortError = serverPortValid ? undefined : `Use a server port from ${minServerPort} to ${maxServerPort}.`;
@@ -216,7 +214,6 @@ export function ServerEditForm({
   disabledReason?: string;
   disabled?: boolean;
   saving?: boolean;
-  /** Called after a Minecraft version switch finished, so the page can reload the server and its content. */
   onVersionSwitched?: (result: VersionSwitchResult & { server?: ManagedServer }) => void | Promise<void>;
   versionSwitchSimulation?: VersionSwitchSimulation;
 }) {
@@ -228,7 +225,6 @@ export function ServerEditForm({
   const formId = `server-settings-form-${server.id}`;
   const [displayName, setDisplayName] = useState(server.displayName);
   const runtime = serverRuntimeDefinition(server.runtimeProfile.runtimeType);
-  // Versions change only through the switch dialog, which moves installed mods along with them.
   const minecraftVersion = server.runtimeProfile.minecraftVersion;
   const runtimeVersion = server.runtimeProfile.runtimeVersion ?? "";
   const [versionSwitchOpen, setVersionSwitchOpen] = useState(false);
@@ -255,8 +251,6 @@ export function ServerEditForm({
   const memoryWarning = maximumHeapGb > memoryBounds.max * 0.8;
 
   useEffect(() => {
-    // Background refreshes deliver fresh records, including during an edit. Only a clean form
-    // follows those records automatically. Discard still resets to the latest persisted values.
     if (!dirty) resetFormState();
   }, [server.id, server.updatedAt, persistedServerPort, persistedQueryPort, dirty]);
 
@@ -374,7 +368,7 @@ export function ServerEditForm({
                     </div>
                   </div>
                   <div className="memoryRangeMeta">
-                    <span>Recommended <strong>{memoryBounds.recommendedMin}-{memoryBounds.recommendedMax} GB</strong></span>
+                    <span>Recommended <strong>{memoryBounds.recommendedMin}–{memoryBounds.recommendedMax} GB</strong></span>
                     <span>Host capacity <strong>{memoryBounds.max} GB</strong></span>
                   </div>
                   {memoryWarning && (
@@ -415,13 +409,11 @@ export function ServerEditForm({
                 <ChevronDown className="propertiesDisclosureChevron" aria-hidden="true" />
               </summary>
               <div className="advancedResourceBody propertiesAdvancedBody">
-                {/* The same field primitive the General section uses, so a label,
-                    its help text and its control line up the same way everywhere. */}
                 <div className="propertiesFieldGrid two">
                   <FormField
-                    label="Docker runtime image"
+                    label="Docker image"
                     htmlFor="edit-docker-image"
-                    help={<HelpTooltip label="Docker runtime image" id="edit-docker-image-description">Java runtime image used for the server container.</HelpTooltip>}
+                    help={<HelpTooltip label="Docker image" id="edit-docker-image-description">Java runtime image used for the server container.</HelpTooltip>}
                   >
                     <select id="edit-docker-image" name="dockerImage" value={dockerImage} onChange={(event) => setDockerImage(event.target.value)} aria-describedby="edit-docker-image-description">
                       <option value="eclipse-temurin:21-jre">Java 21 runtime</option>
@@ -430,9 +422,9 @@ export function ServerEditForm({
                     </select>
                   </FormField>
                   <FormField
-                    label="Server jar filename"
+                    label="Server JAR filename"
                     htmlFor="edit-server-jar"
-                    help={<HelpTooltip label="server jar filename" id="edit-server-jar-description">Use a local .jar filename, not a path.</HelpTooltip>}
+                    help={<HelpTooltip label="server JAR filename" id="edit-server-jar-description">Use a local .jar filename, not a path.</HelpTooltip>}
                   >
                     <input id="edit-server-jar" name="serverJar" value={serverJar} onChange={(event) => setServerJar(event.target.value)} pattern={runtimeJarFilenameInputPattern} title="Use a local .jar filename, not a path." aria-describedby="edit-server-jar-description" />
                   </FormField>
@@ -480,6 +472,7 @@ export function ServerEditForm({
           <div className="propertiesSaveDock uiGlassSurface uiGlassSurface--floating" aria-live="polite">
             <div className="propertiesSaveDockCopy">
               <strong>Unsaved changes</strong>
+              {(!serverPortValid || !queryPortValid || portConflict) && <span>Fix the port errors to save.</span>}
             </div>
             <div className="propertiesActionButtons">
               <Button variant="secondary" onClick={resetFormState} disabled={saving}>
@@ -499,14 +492,12 @@ export function ServerEditForm({
         )}
       </form>
 
-      {/* Both live outside the settings form so their own buttons cannot submit it. */}
       {(exportPanel || dangerZone) && (
         <div className="propertiesMaintenance">
           {exportPanel && <div className="propertiesExportZone">{exportPanel}</div>}
           {dangerZone && <div className="propertiesDangerZone">{dangerZone}</div>}
         </div>
       )}
-      {/* Outside the form: React events bubble through the portal, and its fields are not settings. */}
       {versionSwitchOpen && onVersionSwitched && (
         <VersionSwitchModal
           server={server}
@@ -542,7 +533,6 @@ export function ExportServerPanel({
   formatDate?: (value: string | number | Date) => string;
   disabled?: boolean;
   deletingExportId?: string;
-  /** A cancel request for this operation is in flight. */
   cancellingExportId?: string;
 }) {
   const latest = state?.latest ?? null;

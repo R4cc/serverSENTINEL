@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
-import { build } from "esbuild";
-import { chromium } from "playwright";
-import { launchBrowser, repositoryRoot } from "./lib/demo-harness.mjs";
+import { openApiFixture } from "./lib/fixture-page.mjs";
 
-// Real workspace and page with deferred responses: reproduce stale previews even
-// when the transport ignores cancellation, without touching any server files.
-const bundle = await build({
-  stdin: { contents: `
+const { browser, page, errors, frame, action, request, finish } = await openApiFixture(`
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { useFilesWorkspace } from './web/src/features/files/useFilesWorkspace';
     import { FilesPage } from './web/src/features/files/FilesPage';
-    window.requests = []; window.notifications = [];
+    window.notifications = []; window.jobs = [];
     const noop = () => {};
     const options = {
       activeServer: { id: 'one' }, activeServerIsDemo: false,
@@ -22,7 +17,8 @@ const bundle = await build({
       runtimeControlsDisabledReason: '', serverRequiresStoppedForMutableConfig: false,
       stoppedServerMutationMessage: '', formatDisplayDate: String,
       notify: (...args) => window.notifications.push(args), setNotice: noop,
-      handleStaleSession: () => false, refreshModsAfterFilesChange: noop, setActiveJobs: noop
+      handleStaleSession: () => false, refreshModsAfterFilesChange: noop, requestConfirmation: async () => true,
+      setActiveJobs: update => { window.jobs = update(window.jobs); }
     };
     function Harness() {
       const workspace = useFilesWorkspace(options);
@@ -35,51 +31,10 @@ const bundle = await build({
     window.changeScope = id => { options.activeServer = { id }; options.activeServerIdRef.current = id; root.render(<Harness />); };
     window.unmount = () => root.unmount();
     root.render(<Harness />);
-  `, resolveDir: repositoryRoot, loader: "tsx" },
-  bundle: true, write: false, outdir: "fixture", platform: "browser", format: "iife",
-  define: { "process.env.NODE_ENV": '"production"' },
-  plugins: [{ name: "deferred-api", setup(builder) {
-    builder.onResolve({ filter: /\/api$/ }, () => ({ path: "api", namespace: "mock" }));
-    builder.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: `
-      export class ApiError extends Error {}
-      export function api(url, options = {}) {
-        return new Promise((resolve, reject) => window.requests.push({ url, options, resolve, reject }));
-      }
-    ` }));
-  } }]
-});
-const styles = await build({ entryPoints: ["web/src/styles.css"], absWorkingDir: repositoryRoot,
-  bundle: true, write: false, external: ["*.woff2", "*.woff", "*.ttf", "*.svg", "*.png"] });
+`, "workspace", { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 const file = (name) => ({ name, path: `/${name}`, type: "file", size: 42, modifiedAt: "2026-10-01T12:00:00Z", status: "ok" });
 const listing = { path: "/", entries: [{ ...file("config"), type: "directory" }, file("alpha.txt"), file("beta.txt"), file("gamma.json")] };
-const browser = await launchBrowser(chromium);
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  page.on("pageerror", error => { throw error; });
-  page.setDefaultTimeout(5000);
-  await page.route("http://files.test/", route => route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }));
-  await page.goto("http://files.test/");
-  await page.addStyleTag({ content: styles.outputFiles[0].text + bundle.outputFiles.filter(file => file.path.endsWith(".css")).map(file => file.text).join("\n") });
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.waitForFunction(() => window.workspace);
-  const frame = () => page.evaluate(() => new Promise(requestAnimationFrame));
-  const action = async (name, ...args) => {
-    await page.evaluate(({ name, args }) => { void window.workspace.actions[name](...args); }, { name, args });
-    await frame();
-  };
-  const request = async (suffix) => {
-    const index = await page.evaluate(suffix => window.requests.findIndex(r => !r.used && r.url.endsWith(suffix)), suffix);
-    assert(index >= 0, `Missing request ${suffix}`);
-    await page.evaluate(i => { window.requests[i].used = true; }, index);
-    return index;
-  };
-  const finish = async (index, value, fail = false) => {
-    await page.evaluate(({ index, value, fail }) => {
-      const r = window.requests[index];
-      if (fail) r.reject(new Error(value)); else r.resolve(value);
-    }, { index, value, fail });
-    await frame();
-  };
   await action("loadFiles", "one", "/");
   await finish(await request("/files?path=%2F"), listing);
   const search = page.getByRole("searchbox", { name: "File filter" });
@@ -108,7 +63,6 @@ try {
   await finish(oldPreview, { path: "/alpha.txt", preview: "text", content: "stale preview" });
   assert.equal(await page.evaluate(() => window.workspace.data.filePreview.data.content), "current preview");
 
-  // Refresh selected metadata and preview, even when size and modifiedAt are unchanged.
   await action("refreshCurrentFiles");
   await finish(await request("/files?path=%2F"), listing);
   await finish(await request("/file/preview?path=%2Falpha.txt"), { path: "/alpha.txt", preview: "text", content: "refreshed preview" });
@@ -136,7 +90,7 @@ try {
 
   await page.locator('input[type="file"]').setInputFiles({ name: "alpha.txt", mimeType: "text/plain", buffer: Buffer.from("replacement") });
   assert.match(await page.evaluate(() => window.notifications.at(-1)[1]), /already exists/);
-  assert.equal(await page.evaluate(() => window.requests.filter(r => r.options.method === "POST" && !r.url.endsWith("/files/download/intent")).length), 0, "Known duplicates must be rejected before upload");
+  assert.equal(await page.evaluate(() => window.requests.filter(r => r.method === "POST" && !r.url.endsWith("/files/download/intent")).length), 0, "Known duplicates must be rejected before upload");
   const alphaRow = page.getByRole("rowheader", { name: "alpha.txt", exact: true });
   await alphaRow.focus();
   await page.keyboard.press("Shift+F10");
@@ -145,6 +99,35 @@ try {
   await page.keyboard.press("Tab");
   await contextMenu.waitFor({ state: "detached" });
   assert(await page.evaluate(() => Boolean(document.activeElement?.closest(".fileTableRow"))), "Tab did not continue from the invoking file row");
+  const post = () => page.evaluate(() => window.requests.findLast(r => r.method !== "GET" && r.url.endsWith("/file")));
+  await action("selectFileEntry", "/alpha.txt");
+  await action("openRenameDialog");
+  await action("setFileActionDialogValue", "renamed.txt");
+  await action("submitFileActionDialog");
+  assert.deepEqual(JSON.parse((await post()).body), { path: "/alpha.txt", name: "renamed.txt" });
+  await finish(await request("/file"), "Rename refused", true);
+  assert.equal(await page.evaluate(() => window.workspace.state.fileActionDialog.error), "Rename refused");
+  await action("closeFileActionDialog");
+
+  await action("loadFiles", "one", "/");
+  await finish(await request("/files?path=%2F"), { ...listing, entries: [...listing.entries, file("world.zip")] });
+  await action("selectFileEntry", "/world.zip");
+  await action("openZipDestinationPicker");
+  await finish(await request("/files?path=%2F"), { path: "/config", entries: [] });
+  assert.equal(await page.evaluate(() => window.workspace.data.zipDestinationListing.path), "/config");
+  await action("confirmZipDestination");
+  assert.equal(await page.evaluate(() => window.workspace.state.fileOperationBusy), "zip-extract");
+  const operation = { id: "zip", type: "file.extract", serverId: "one", status: "running", progress: 40, task: "Extracting", result: { archivePath: "/world.zip" } };
+  await finish(await request("/files/archive/extract"), operation);
+  assert.equal(await page.evaluate(() => window.workspace.state.zipOperationId), "zip");
+  assert.equal(await page.evaluate(() => window.workspace.state.canDeleteSelectedItems), false, "Files can change during extraction");
+  await action("resumeZipOperation", operation);
+  assert.equal(await page.evaluate(() => window.jobs.length), 1);
+  await finish(await request("/api/operations/zip"), { ...operation, status: "succeeded", progress: 100 });
+  assert.equal(await page.evaluate(() => window.jobs[0].finalNotification.text), "ZIP extraction completed.");
+  await finish(await request("/files?path=%2F"), listing);
+  assert.equal(await page.evaluate(() => window.workspace.state.zipOperationId), "");
+  assert.equal(await page.evaluate(() => window.requests.some(r => !r.used && r.url.includes("/api/operations/"))), false, "An operation was followed twice");
   await action("clearFileSelection");
   for (const width of [1440, 768, 390, 320]) {
     for (const theme of ["themeLight", "themeDark"]) {
@@ -165,7 +148,8 @@ try {
   assert.equal(await search.inputValue(), "", "Navigation should reset the folder filter");
   await page.getByText("This folder is empty", { exact: true }).waitFor();
   await page.evaluate(() => window.unmount());
-  console.log("Files workspace passed: filtering, selection, keyboard, preview races, duplicate uploads, and responsive layouts.");
+  assert.deepEqual(errors, []);
+  console.log("Files workspace passed: filtering, selection, keyboard, preview races, duplicate uploads, renaming, ZIP extraction, and responsive layouts.");
 } finally {
   await browser.close();
 }

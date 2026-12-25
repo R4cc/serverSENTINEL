@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ExportArtifactMaintenance } from "./exportArtifactMaintenance.js";
-import { exportArtifactFilename } from "./importExport.js";
+import { exportArtifactFilename } from "./exportArchive.js";
 import { openStorageDatabase, type StorageDatabase } from "./storage/database.js";
 import { OperationsRepository } from "./storage/operationsRepository.js";
 
@@ -190,7 +190,6 @@ describe("export artifact maintenance", () => {
     expect(existsSync(newerPath)).toBe(true);
     expect(operations.find(newer.id)).toBeDefined();
   });
-  // Exporting A alone used to delete an earlier A+B archive outright, leaving B with no download.
   async function succeededExport(
     harnessValue: Awaited<ReturnType<typeof harness>>,
     id: string,

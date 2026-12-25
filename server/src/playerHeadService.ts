@@ -1,3 +1,4 @@
+import { LruCache } from "./lruCache.js";
 import type { SettingsRepository } from "./storage/settingsRepository.js";
 import type { PlayerHeadCacheEntry, PlayerHeadCacheRepository } from "./storage/playerHeadCacheRepository.js";
 
@@ -8,6 +9,7 @@ const playerHeadMaxConcurrentRequests = 2;
 const playerHeadMaxBytes = 64 * 1024;
 const playerHeadCacheMaxEntries = 10_000;
 const playerHeadCacheMaxBytes = 64 * 1024 * 1024;
+const playerHeadHotCacheMaxEntries = 512;
 
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const defaultRateLimitCooldownMs = 5 * 60 * 1000;
@@ -21,8 +23,8 @@ type QueueItem = {
   playerName: string;
   cached?: PlayerHeadCacheEntry;
   generation: number;
-  promise: Promise<void>;
-  resolve: () => void;
+  promise: Promise<Buffer | undefined>;
+  resolve: (bytes?: Buffer) => void;
 };
 
 type PlayerHeadServiceOptions = {
@@ -105,8 +107,11 @@ export class PlayerHeadService {
   private readonly requestTimeoutMs: number;
   private readonly userAgent: string;
   private readonly foregroundQueue: QueueItem[] = [];
+  private foregroundHead = 0;
   private readonly backgroundQueue: QueueItem[] = [];
+  private backgroundHead = 0;
   private readonly pending = new Map<string, QueueItem>();
+  private readonly hotCache = new LruCache<string, PlayerHeadCacheEntry>(playerHeadHotCacheMaxEntries);
   private readonly controllers = new Set<AbortController>();
   private activeRequests = 0;
   private nextStartAt = 0;
@@ -116,6 +121,9 @@ export class PlayerHeadService {
   private generation = 0;
   private pumpTimer: NodeJS.Timeout | undefined;
   private pumpTimerPriority: Priority | undefined;
+  private lastKnownStats: { entries: number; bytes: number } | undefined;
+  private writesSinceLastEnforce = 0;
+  private bytesWrittenSinceLastEnforce = 0;
 
   constructor(private readonly options: PlayerHeadServiceOptions) {
     this.fetch = options.fetch ?? globalThis.fetch;
@@ -141,7 +149,11 @@ export class PlayerHeadService {
 
   clearCache() {
     this.cancelPending();
+    this.hotCache.clear();
     this.options.cache.clear();
+    this.lastKnownStats = { entries: 0, bytes: 0 };
+    this.writesSinceLastEnforce = 0;
+    this.bytesWrittenSinceLastEnforce = 0;
     return this.options.cache.stats();
   }
 
@@ -151,14 +163,22 @@ export class PlayerHeadService {
     const key = cacheKey(name);
     if (!key) return undefined;
     const now = this.now();
+    const hot = this.hotCache.get(key);
+    if (hot) {
+      if (hot.refreshAfter <= now) void this.enqueue(name, hot, "background");
+      return hot.bytes;
+    }
     const cached = this.options.cache.get(key, now);
     if (cached) {
+      this.hotCache.set(cached.key, cached);
       if (cached.refreshAfter <= now) void this.enqueue(name, cached, "background");
       return cached.bytes;
     }
-    await this.enqueue(name, undefined, "foreground");
+    const request = this.enqueue(name, undefined, "foreground");
+    if (this.cooldownUntil > now) return undefined;
+    const fetched = await request;
     if (!this.enabled()) return undefined;
-    return this.options.cache.get(key, this.now())?.bytes;
+    return fetched;
   }
 
   cancelPending() {
@@ -168,23 +188,46 @@ export class PlayerHeadService {
     this.pumpTimerPriority = undefined;
     this.nextBackgroundStartAt = 0;
     for (const controller of this.controllers) controller.abort();
-    for (const item of [...this.foregroundQueue, ...this.backgroundQueue]) item.resolve();
+    for (let index = this.foregroundHead; index < this.foregroundQueue.length; index += 1) {
+      this.foregroundQueue[index].resolve(undefined);
+    }
+    for (let index = this.backgroundHead; index < this.backgroundQueue.length; index += 1) {
+      this.backgroundQueue[index].resolve(undefined);
+    }
     this.foregroundQueue.length = 0;
+    this.foregroundHead = 0;
     this.backgroundQueue.length = 0;
+    this.backgroundHead = 0;
     this.pending.clear();
   }
 
   close() {
     this.cancelPending();
+    this.hotCache.clear();
+  }
+
+  private maybeEnforceLimits(writtenBytes: number) {
+    this.writesSinceLastEnforce += 1;
+    this.bytesWrittenSinceLastEnforce += writtenBytes;
+    if (
+      this.lastKnownStats
+      && this.lastKnownStats.entries + this.writesSinceLastEnforce <= playerHeadCacheMaxEntries
+      && this.lastKnownStats.bytes + this.bytesWrittenSinceLastEnforce <= playerHeadCacheMaxBytes
+    ) {
+      return;
+    }
+    this.lastKnownStats = this.options.cache.enforceLimits(playerHeadCacheMaxEntries, playerHeadCacheMaxBytes);
+    this.writesSinceLastEnforce = 0;
+    this.bytesWrittenSinceLastEnforce = 0;
   }
 
   private enqueue(playerName: string, cached: PlayerHeadCacheEntry | undefined, priority: Priority) {
     const key = cacheKey(playerName);
     const existing = this.pending.get(key);
     if (existing) return existing.promise;
-    let resolve!: () => void;
-    const promise = new Promise<void>((done) => { resolve = done; });
-    const item = { key, playerName, cached, generation: this.generation, promise, resolve };
+    let resolve!: (bytes?: Buffer) => void;
+    const promise = new Promise<Buffer | undefined>((done) => { resolve = done; });
+    const item: QueueItem = { key, playerName, cached, generation: this.generation, promise, resolve };
     this.pending.set(key, item);
     (priority === "foreground" ? this.foregroundQueue : this.backgroundQueue).push(item);
     if (priority === "foreground" && this.pumpTimer && this.pumpTimerPriority === "background") {
@@ -196,16 +239,47 @@ export class PlayerHeadService {
     return promise;
   }
 
+  private dequeue(priority: Priority): QueueItem | undefined {
+    if (priority === "foreground") {
+      if (this.foregroundHead >= this.foregroundQueue.length) return undefined;
+      const item = this.foregroundQueue[this.foregroundHead];
+      this.foregroundQueue[this.foregroundHead] = undefined as unknown as QueueItem;
+      this.foregroundHead += 1;
+      if (this.foregroundHead === this.foregroundQueue.length) {
+        this.foregroundQueue.length = 0;
+        this.foregroundHead = 0;
+      } else if (this.foregroundHead >= 64 && this.foregroundHead * 2 >= this.foregroundQueue.length) {
+        this.foregroundQueue.splice(0, this.foregroundHead);
+        this.foregroundHead = 0;
+      }
+      return item;
+    }
+    if (this.backgroundHead >= this.backgroundQueue.length) return undefined;
+    const item = this.backgroundQueue[this.backgroundHead];
+    this.backgroundQueue[this.backgroundHead] = undefined as unknown as QueueItem;
+    this.backgroundHead += 1;
+    if (this.backgroundHead === this.backgroundQueue.length) {
+      this.backgroundQueue.length = 0;
+      this.backgroundHead = 0;
+    } else if (this.backgroundHead >= 64 && this.backgroundHead * 2 >= this.backgroundQueue.length) {
+      this.backgroundQueue.splice(0, this.backgroundHead);
+      this.backgroundHead = 0;
+    }
+    return item;
+  }
+
   private pump() {
     if (this.activeRequests >= this.maxConcurrentRequests || this.pumpTimer) return;
-    const priority: Priority = this.foregroundQueue.length > 0 ? "foreground" : "background";
-    const next = priority === "foreground" ? this.foregroundQueue[0] : this.backgroundQueue[0];
+    const hasForeground = this.foregroundHead < this.foregroundQueue.length;
+    const priority: Priority = hasForeground ? "foreground" : "background";
+    const next = hasForeground ? this.foregroundQueue[this.foregroundHead] : this.backgroundQueue[this.backgroundHead];
     if (!next) return;
+    const now = this.now();
     const waitMs = Math.max(
       0,
-      this.nextStartAt - this.now(),
-      this.cooldownUntil - this.now(),
-      priority === "background" ? this.nextBackgroundStartAt - this.now() : 0
+      this.nextStartAt - now,
+      this.cooldownUntil - now,
+      priority === "background" ? this.nextBackgroundStartAt - now : 0
     );
     if (waitMs > 0) {
       this.pumpTimerPriority = priority;
@@ -217,33 +291,40 @@ export class PlayerHeadService {
       this.pumpTimer.unref?.();
       return;
     }
-    const item = priority === "foreground" ? this.foregroundQueue.shift() : this.backgroundQueue.shift();
+    const item = this.dequeue(priority);
     if (!item) return;
     if (item.generation !== this.generation || !this.enabled()) {
-      this.finish(item);
+      this.finish(item, undefined);
       this.pump();
       return;
     }
     this.activeRequests += 1;
-    this.nextStartAt = this.now() + this.requestIntervalMs;
+    this.nextStartAt = now + this.requestIntervalMs;
     if (priority === "background") {
       const cacheEntries = Math.max(1, this.options.cache.stats().entries);
-      this.nextBackgroundStartAt = this.now() + Math.max(this.requestIntervalMs, Math.ceil(playerHeadFreshMs / cacheEntries));
+      this.nextBackgroundStartAt = now + Math.max(this.requestIntervalMs, Math.ceil(playerHeadFreshMs / cacheEntries));
     }
-    void this.refresh(item).finally(() => {
-      this.activeRequests -= 1;
-      this.finish(item);
-      this.pump();
-    });
+    void this.refresh(item).then(
+      (bytes) => {
+        this.activeRequests -= 1;
+        this.finish(item, bytes);
+        this.pump();
+      },
+      () => {
+        this.activeRequests -= 1;
+        this.finish(item, undefined);
+        this.pump();
+      }
+    );
     this.pump();
   }
 
-  private finish(item: QueueItem) {
+  private finish(item: QueueItem, bytes: Buffer | undefined) {
     if (this.pending.get(item.key) === item) this.pending.delete(item.key);
-    item.resolve();
+    item.resolve(bytes);
   }
 
-  private async refresh(item: QueueItem) {
+  private async refresh(item: QueueItem): Promise<Buffer | undefined> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
     timeout.unref?.();
@@ -256,37 +337,40 @@ export class PlayerHeadService {
         redirect: "error",
         signal: controller.signal
       });
-      if (item.generation !== this.generation || !this.enabled()) return;
+      if (item.generation !== this.generation || !this.enabled()) return undefined;
       const now = this.now();
       if (response.status === 429) {
         await discardBody(response);
-        this.cooldownUntil = Math.max(this.cooldownUntil, now + retryAfterMs(response.headers.get("retry-after"), now));
-        return;
+        this.startCooldown(now + retryAfterMs(response.headers.get("retry-after"), now));
+        return undefined;
       }
       if (response.status === 304 && item.cached) {
         await discardBody(response);
-        this.options.cache.markRefreshed(item.key, now, playerHeadRefreshAfter(item.key, now, item.cached), response.headers.get("etag") ?? undefined);
+        const refreshAfter = playerHeadRefreshAfter(item.key, now, item.cached);
+        const etag = response.headers.get("etag") ?? item.cached.etag;
+        this.options.cache.markRefreshed(item.key, now, refreshAfter, response.headers.get("etag") ?? undefined);
+        this.hotCache.set(item.cached.key, { ...item.cached, etag, fetchedAt: now, refreshAfter, lastAccessedAt: now });
         this.markSuccess();
-        return;
+        return item.cached.bytes;
       }
       if (response.status >= 500) {
         await discardBody(response);
         this.markFailure(now);
-        return;
+        return undefined;
       }
       if (!response.ok || !/^image\/png(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
         await discardBody(response);
-        return;
+        return undefined;
       }
       const declaredLength = Number(response.headers.get("content-length"));
       if (Number.isFinite(declaredLength) && declaredLength > playerHeadMaxBytes) {
         await discardBody(response);
-        return;
+        return undefined;
       }
       const bytes = await readLimitedBody(response);
-      if (!bytes || !validPng(bytes)) return;
-      if (item.generation !== this.generation || !this.enabled()) return;
-      this.options.cache.set({
+      if (!bytes || !validPng(bytes)) return undefined;
+      if (item.generation !== this.generation || !this.enabled()) return undefined;
+      const entry: PlayerHeadCacheEntry = {
         key: item.key,
         playerName: item.playerName,
         bytes,
@@ -294,11 +378,15 @@ export class PlayerHeadService {
         fetchedAt: now,
         refreshAfter: playerHeadRefreshAfter(item.key, now, item.cached),
         lastAccessedAt: now
-      });
-      this.options.cache.enforceLimits(playerHeadCacheMaxEntries, playerHeadCacheMaxBytes);
+      };
+      this.options.cache.set(entry);
+      this.hotCache.set(entry.key, entry);
+      this.maybeEnforceLimits(bytes.length);
       this.markSuccess();
+      return bytes;
     } catch (error) {
       if (!controller.signal.aborted || item.generation === this.generation) this.markFailure(this.now());
+      return undefined;
     } finally {
       clearTimeout(timeout);
       this.controllers.delete(controller);
@@ -313,6 +401,13 @@ export class PlayerHeadService {
   private markFailure(now: number) {
     this.consecutiveFailures += 1;
     const index = Math.min(this.consecutiveFailures - 1, failureCooldownsMs.length - 1);
-    this.cooldownUntil = Math.max(this.cooldownUntil, now + failureCooldownsMs[index]);
+    this.startCooldown(now + failureCooldownsMs[index]);
+  }
+
+  private startCooldown(until: number) {
+    this.cooldownUntil = Math.max(this.cooldownUntil, until);
+    for (let index = this.foregroundHead; index < this.foregroundQueue.length; index += 1) {
+      this.foregroundQueue[index].resolve(undefined);
+    }
   }
 }

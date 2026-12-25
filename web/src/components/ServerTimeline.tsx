@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from "lucide-react";
 import type {
   ScheduleNavigationTarget,
   ServerTimelineEvent,
@@ -8,6 +9,7 @@ import type {
   ServerTimelineResponse
 } from "../types";
 import { groupNearbyRepeatedEvents } from "../utils/serverEvents";
+import { sameJsonValue } from "../utils/deepEqual";
 import { EChartsCanvas, type TimelineDataZoomEvent } from "./EChartsCanvas";
 import { EventIcon, ScheduleEventIcon } from "./EventIcon";
 import {
@@ -108,6 +110,8 @@ type TimelineActiveScheduleRange = {
 const visibleActiveScheduleLimit = 4;
 const activeScheduleRowHeight = 32;
 const activeScheduleRowGap = 6;
+const timelineIdCollator = new Intl.Collator();
+const timelinePlayerNameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 export function timelineActiveScheduleRanges(
   markers: TimelineMarker[],
@@ -122,7 +126,7 @@ export function timelineActiveScheduleRanges(
 
   return markers
     .filter((marker) => marker.schedule?.kind === "active" && marker.occurredAt <= visibleEnd)
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id))
+    .sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id))
     .map((marker) => {
       const clippedStart = marker.occurredAt < from;
       const clippedEnd = now > to;
@@ -202,8 +206,8 @@ type TimelineHoverTooltip = {
 const seriesOptions: Array<{ key: SeriesKey; label: string }> = [
   { key: "cpuUtilizationPercent", label: "CPU" },
   { key: "memoryUsageBytes", label: "Memory" },
-  { key: "networkRxBytesPerSecond", label: "Network In" },
-  { key: "networkTxBytesPerSecond", label: "Network Out" },
+  { key: "networkRxBytesPerSecond", label: "Network in" },
+  { key: "networkTxBytesPerSecond", label: "Network out" },
   { key: "playersOnline", label: "Players" }
 ];
 
@@ -244,7 +248,6 @@ export function writeTimelineMetricLayers(
     const target = storage ?? (typeof window === "undefined" ? undefined : window.localStorage);
     target?.setItem(timelineMetricLayersStorageKey, JSON.stringify(enabled));
   } catch {
-    // Storage can be unavailable in private or restricted browser contexts.
   }
 }
 
@@ -309,8 +312,8 @@ export function timelinePlayerRows(data: ServerTimelineResponse | null, viewport
     rows.set(key, row);
   }
   return [...rows.values()]
-    .map((row) => ({ ...row, sessions: row.sessions.sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id)) }))
-    .sort((left, right) => Number(right.online) - Number(left.online) || left.player.localeCompare(right.player, undefined, { sensitivity: "base" }));
+    .map((row) => ({ ...row, sessions: row.sessions.sort((left, right) => left.startedAt - right.startedAt || timelineIdCollator.compare(left.id, right.id)) }))
+    .sort((left, right) => Number(right.online) - Number(left.online) || timelinePlayerNameCollator.compare(left.player, right.player));
 }
 
 const timelineLifecycleEventTypes = new Set<ServerTimelineEvent["eventType"]>([
@@ -325,7 +328,7 @@ export function timelineMarkers(data: ServerTimelineResponse | null): TimelineMa
   const eventMarkers: TimelineMarker[] = [];
   const events = data.events
     .filter((event) => timelineLifecycleEventTypes.has(event.eventType))
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+    .sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id));
   const repeatedGroups = groupNearbyRepeatedEvents(events, (event) => event.occurredAt);
   for (let index = 0; index < repeatedGroups.length; index += 1) {
     const repeated = repeatedGroups[index];
@@ -381,7 +384,7 @@ export function timelineMarkers(data: ServerTimelineResponse | null): TimelineMa
       tone: "automation" as const,
       schedule
     }))
-  ].sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+  ].sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id));
 }
 
 export function clusterTimelineMarkers(markers: TimelineMarker[], from: number, to: number, slots = 24): MarkerCluster[] {
@@ -389,7 +392,7 @@ export function clusterTimelineMarkers(markers: TimelineMarker[], from: number, 
   const bucketMs = Math.max(1, (to - from) / slots);
   const visible = markers
     .filter((marker) => marker.occurredAt >= from && marker.occurredAt <= to)
-    .sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id));
+    .sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id));
   const groups: TimelineMarker[][] = [];
   for (const marker of visible) {
     const current = groups.at(-1);
@@ -463,7 +466,6 @@ export function timelineClusterIconMarkers(cluster: MarkerCluster) {
   return icons;
 }
 
-// Space kept between two neighbouring markers on the rail.
 const timelineClusterGap = 6;
 
 export function positionTimelineClusters(clusters: MarkerCluster[], from: number, to: number, railWidth = 1_000): PositionedMarkerCluster[] {
@@ -474,7 +476,7 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
     const center = availableWidth * leftPercent / 100;
     const occurrenceCount = cluster.markers.reduce((total, marker) => total + (marker.occurrences ?? 1), 0);
     const iconCount = timelineClusterIconMarkers(cluster).length;
-    const compactWidth = occurrenceCount > 1 ? 58 + String(occurrenceCount).length * 6 + Math.max(0, iconCount - 1) * 9 : 28;
+    const compactWidth = occurrenceCount > 1 ? 86 + String(occurrenceCount).length * 7 + Math.max(0, iconCount - 1) * 20 : 28;
     const alignEnd = center + compactWidth - 14 > availableWidth;
     return {
       cluster,
@@ -488,9 +490,6 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
         : null
     };
   };
-  // Time buckets are narrower than a multi-event marker, so neighbouring buckets — and a marker
-  // flipped to end at the right edge — could draw over each other. Markers that would touch on
-  // this rail are combined into one, whose popover lists every event it holds.
   const measurements: ReturnType<typeof measure>[] = [];
   for (const cluster of clusters) {
     let current = measure(cluster);
@@ -500,7 +499,7 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
       measurements.pop();
       const slots = cluster.slotCount;
       current = measure(buildMarkerCluster(
-        [...previous.cluster.markers, ...current.cluster.markers].sort((left, right) => left.occurredAt - right.occurredAt || left.id.localeCompare(right.id)),
+        [...previous.cluster.markers, ...current.cluster.markers].sort((left, right) => left.occurredAt - right.occurredAt || timelineIdCollator.compare(left.id, right.id)),
         from,
         Math.max(1, (to - from) / slots),
         slots
@@ -510,7 +509,7 @@ export function positionTimelineClusters(clusters: MarkerCluster[], from: number
   }
   return measurements.map((measurement, index) => {
     const next = measurements[index + 1];
-    const inlineWidth = measurement.inlineLabel ? 38 + measurement.inlineLabel.length * 6.2 : 0;
+    const inlineWidth = measurement.inlineLabel ? 38 + measurement.inlineLabel.length * 6.8 : 0;
     const rightLimit = next ? next.compactLeft - 10 : availableWidth;
     const showInlineLabel = Boolean(measurement.inlineLabel && measurement.center - 14 + inlineWidth <= rightLimit);
     return {
@@ -529,10 +528,6 @@ export function timelineAnnotationGridTop(_clusters: PositionedMarkerCluster[]) 
   return timelineChartGrid.top;
 }
 
-/**
- * A pointer press dismisses the event popover unless it lands inside the popover itself or on a
- * cluster marker, whose own click handler owns opening, switching, and toggling the selection.
- */
 export function annotationPopoverDismissedByPointer(target: EventTarget | null, popover: Pick<Element, "contains"> | null) {
   const element = target as Element | null;
   if (!element || typeof element.closest !== "function") return true;
@@ -556,6 +551,7 @@ export function mergeTimelineResponses(current: ServerTimelineResponse, incoming
     ...incomingOnlinePlayers,
     ...(incoming.playerActivity?.sessions.map((session) => session.player.trim().toLocaleLowerCase()) ?? [])
   ]);
+  const incomingSessionIds = new Set(incoming.playerActivity?.sessions.map((session) => session.id) ?? []);
   const playerActivity = incoming.playerActivity || current.playerActivity
     ? {
         ...(current.playerActivity ?? { snapshotState: "unavailable" as const, onlineNames: [], sessions: [] }),
@@ -569,11 +565,11 @@ export function mergeTimelineResponses(current: ServerTimelineResponse, incoming
             const overlapsIncoming = session.startedAt <= incoming.to
               && (session.endedAt ?? Number.POSITIVE_INFINITY) >= incoming.from;
             if (incomingActivityPlayers.has(key) && overlapsIncoming) return false;
-            return !incoming.playerActivity.sessions.some((candidate) => candidate.id === session.id);
+            return !incomingSessionIds.has(session.id);
           })
         ], (session) => session.id)
           .filter((session) => session.startedAt <= to && (session.endedAt ?? Number.POSITIVE_INFINITY) >= from)
-          .sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id))
+          .sort((left, right) => left.startedAt - right.startedAt || timelineIdCollator.compare(left.id, right.id))
       }
     : undefined;
   return {
@@ -630,8 +626,6 @@ function readTimelinePalette(element: HTMLElement): TimelinePalette {
     accent: read("--accent", defaultTimelinePalette.accent),
     text: read("--text", defaultTimelinePalette.text),
     textMuted: read("--text-muted", defaultTimelinePalette.textMuted),
-    // --border-subtle is a width token; charts need the color, or ECharts silently
-    // falls back to its own defaults for row rules and the vertical scrollbar.
     border: read("--border-muted", defaultTimelinePalette.border),
     surface: read("--surface-raised", defaultTimelinePalette.surface),
     fontFamily: read("--font-sans", defaultTimelinePalette.fontFamily)
@@ -641,16 +635,13 @@ function readTimelinePalette(element: HTMLElement): TimelinePalette {
 function useTimelinePresentation(panelRef: React.RefObject<HTMLElement | null>) {
   const [palette, setPalette] = useState(defaultTimelinePalette);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
     const update = () => {
       const next = readTimelinePalette(panel);
-      setPalette((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+      setPalette((current) => sameJsonValue(current, next) ? current : next);
     };
-    // Only the theme classes move these colours. Watching `style` as well meant every write of
-    // --visual-viewport-height on :root — one per visual-viewport scroll frame on mobile — ran a
-    // full palette read plus two JSON.stringify calls for the equality check below.
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     const shell = panel.closest(".appShell");
@@ -662,8 +653,6 @@ function useTimelinePresentation(panelRef: React.RefObject<HTMLElement | null>) 
   return palette;
 }
 
-// Memoized so the hover tooltip, which re-renders the timeline on every animation frame the
-// pointer moves over a chart, does not rebuild the player lanes along with it.
 const PlayerSessionSection = memo(PlayerSessionSectionContent);
 
 function PlayerSessionSectionContent({
@@ -677,6 +666,7 @@ function PlayerSessionSectionContent({
   gridLeft,
   playerHeadSourceFor,
   interacting,
+  measured,
   onDataZoom,
   onInteractionChange,
   onPointerEnter,
@@ -692,6 +682,7 @@ function PlayerSessionSectionContent({
   gridLeft: number;
   playerHeadSourceFor?: (player: string) => string;
   interacting: boolean;
+  measured: boolean;
   onDataZoom: (event: TimelineDataZoomEvent) => void;
   onInteractionChange: (interacting: boolean) => void;
   onPointerEnter: React.PointerEventHandler<HTMLElement>;
@@ -766,17 +757,17 @@ function PlayerSessionSectionContent({
             onClick={() => setExpanded((current) => !current)}
           >
             {expanded ? "Show fewer" : "Show more players"}
-            <span className="serverTimelinePlayerToggleGlyph" aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+            {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           </Button>
         )}
       </header>
       {hasRowOverflow && (
         <div className="serverTimelinePlayerNavigation" role="group" aria-label="Player row navigation">
           <span aria-live="polite">Players {precedingPlayerCount + 1}–{precedingPlayerCount + visiblePlayers.length} of {displayRows.length}</span>
-          <Button variant="ghost" compact aria-label="Previous player rows" disabled={resolvedPosition.startIndex === 0}
-            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, -1))}>↑</Button>
-          <Button variant="ghost" compact aria-label="Next player rows" disabled={resolvedPosition.endIndex >= lanes.length - 1}
-            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, 1))}>↓</Button>
+          <Button variant="ghost" compact iconOnly aria-label="Previous player rows" disabled={resolvedPosition.startIndex === 0}
+            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, -1))}><ArrowUp aria-hidden="true" /></Button>
+          <Button variant="ghost" compact iconOnly aria-label="Next player rows" disabled={resolvedPosition.endIndex >= lanes.length - 1}
+            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, 1))}><ArrowDown aria-hidden="true" /></Button>
         </div>
       )}
       {lanes.length ? (
@@ -785,12 +776,12 @@ function PlayerSessionSectionContent({
             className={`serverTimelinePlayerChart${expanded ? " is-expanded" : ""}`}
             style={{ height: playerTimelineChartHeight(lanes.length, expanded) }}
           >
-            <EChartsCanvas
+            {measured ? <EChartsCanvas
               option={option}
               onDataZoom={handleDataZoom}
               onInteractionChange={onInteractionChange}
               onWheel={onWheel}
-            />
+            /> : <div className="serverTimelineEChart" />}
           </div>
         </>
       ) : (
@@ -842,7 +833,6 @@ export function ServerTimeline({
   onOpenSchedules: (target?: ScheduleNavigationTarget) => void;
   serverId?: string;
   playerHeadsEnabled?: boolean;
-  /** Set while the overview is off screen: the timeline stays mounted but stops following live. */
   paused?: boolean;
 }) {
   const initialSpan = timelineRanges.find((range) => range.label === defaultTimelineRange)!.milliseconds;
@@ -856,7 +846,9 @@ export function ServerTimeline({
   const [clockNow, setClockNow] = useState(Date.now());
   const [selectedCluster, setSelectedCluster] = useState<MarkerCluster | null>(null);
   const [annotationRailWidth, setAnnotationRailWidth] = useState(1_000);
-  const [visualizationWidth, setVisualizationWidth] = useState(1_400);
+  // Null until measured, before the first paint; charts wait so each is laid out once.
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const visualizationWidth = measuredWidth ?? 1_400;
   const [hoverTooltip, setHoverTooltip] = useState<TimelineHoverTooltip | null>(null);
   const [chartInteracting, setChartInteracting] = useState(false);
   const [enabled, setEnabled] = useState<Record<SeriesKey, boolean>>(() => readTimelineMetricLayers());
@@ -876,6 +868,8 @@ export function ServerTimeline({
   const requestIdRef = useRef(0);
   const navigationTimerRef = useRef<number | undefined>(undefined);
   const hoverFrameRef = useRef<number | undefined>(undefined);
+  const hoverTooltipPinnedRef = useRef(false);
+  hoverTooltipPinnedRef.current = Boolean(hoverTooltip?.pinned);
   const palette = useTimelinePresentation(panelRef);
   const navigationPendingRef = useRef(false);
   const headVersion = playerHeadVersion(clockNow);
@@ -957,18 +951,30 @@ export function ServerTimeline({
     };
   }, [loadWindow, onLatestSample]);
 
-  // `document.hidden` covers a backgrounded tab but not an overview that is merely off screen, and
-  // the timeline now outlives the page that shows it. Following live output nobody can see would
-  // trade the render this saves for a poll and a redraw every five seconds.
+  const liveReadPendingRef = useRef(false);
+  const followLive = useCallback(async () => {
+    const next = liveTimelineWindow(viewportRef.current.to - viewportRef.current.from);
+    const advance = () => {
+      if (!liveRef.current) return;
+      setClockNow(Date.now());
+      setViewport(next);
+    };
+    if (liveReadPendingRef.current) advance();
+    let committed = false;
+    liveReadPendingRef.current = true;
+    const read = loadWindow(next, true, { incremental: true, onCommit: () => { committed = true; advance(); } });
+    const requestId = requestIdRef.current;
+    await read;
+    if (requestId !== requestIdRef.current) return;
+    liveReadPendingRef.current = false;
+    if (!committed) advance();
+  }, [loadWindow, setViewport]);
+
   useEffect(() => {
     if (!live || paused) return;
     const refreshLiveTimeline = () => {
       if (document.hidden || navigationPendingRef.current) return;
-      const span = viewportRef.current.to - viewportRef.current.from;
-      const next = liveTimelineWindow(span);
-      setClockNow(Date.now());
-      setViewport(next);
-      void loadWindow(next, true, { incremental: true });
+      void followLive();
     };
     const interval = window.setInterval(refreshLiveTimeline, 5_000);
     const unsubscribe = subscribeToPageReactivation(refreshLiveTimeline);
@@ -976,24 +982,16 @@ export function ServerTimeline({
       window.clearInterval(interval);
       unsubscribe();
     };
-  }, [live, paused, loadWindow, setViewport]);
+  }, [live, paused, followLive]);
 
-  // Coming back to a paused timeline should show current data, not the window it froze on.
   const wasPausedRef = useRef(paused);
   useEffect(() => {
     const resumed = wasPausedRef.current && !paused;
     wasPausedRef.current = paused;
     if (!resumed || !live) return;
-    const span = viewportRef.current.to - viewportRef.current.from;
-    const next = liveTimelineWindow(span);
-    setClockNow(Date.now());
-    setViewport(next);
-    void loadWindow(next, true, { incremental: true });
-  }, [paused, live, loadWindow, setViewport]);
+    void followLive();
+  }, [paused, live, followLive]);
 
-  // The events popover returns focus to the marker that opened it. Closing it unmounts the focused
-  // close button; unless the dismissal already moved focus somewhere (an outside click on a control),
-  // focus would otherwise fall to <body>.
   const popoverTriggerRef = useRef<HTMLElement | null>(null);
   const popoverOpen = Boolean(selectedCluster);
   useEffect(() => {
@@ -1028,14 +1026,12 @@ export function ServerTimeline({
     return () => window.removeEventListener("pointerdown", closeOnOutsidePointer);
   }, [selectedCluster]);
 
-  // A hidden element measures zero. Keeping the last real width stops the whole chart being laid
-  // out again for a size nobody is looking at, and then a second time on the way back.
   useEffect(() => {
     const rail = annotationRailRef.current;
     if (!rail) return;
     const updateWidth = () => {
       const width = rail.getBoundingClientRect().width;
-      if (width > 0) setAnnotationRailWidth(width);
+      if (width > 0) setAnnotationRailWidth((current) => Math.abs(current - width) < 0.5 ? current : width);
     };
     const observer = new ResizeObserver(updateWidth);
     observer.observe(rail);
@@ -1048,7 +1044,7 @@ export function ServerTimeline({
     if (!element) return;
     const updateWidth = () => {
       const width = element.getBoundingClientRect().width;
-      if (width > 0) setVisualizationWidth(width);
+      if (width > 0) setMeasuredWidth((current) => current !== null && Math.abs(current - width) < 0.5 ? current : width);
     };
     const observer = new ResizeObserver(updateWidth);
     observer.observe(element);
@@ -1079,8 +1075,6 @@ export function ServerTimeline({
     [activeScheduleRanges.length, clusters]
   );
   const nextAnnotationGridTop = useMemo(() => timelineAnnotationGridTop(positionedClusters), [positionedClusters]);
-  // Panning changes annotation clusters continuously. Keep their reserved rail
-  // height fixed until the gesture ends so the chart does not bounce vertically.
   const stableAnnotationGridTopRef = useRef(nextAnnotationGridTop);
   const baseAnnotationGridTop = chartInteracting ? stableAnnotationGridTopRef.current : nextAnnotationGridTop;
   const activeScheduleGridHeight = visibleActiveScheduleRanges.length
@@ -1222,7 +1216,7 @@ export function ServerTimeline({
   }, []);
 
   const handleChartPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (hoverTooltip?.pinned) return;
+    if (hoverTooltipPinnedRef.current) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const plotWidth = rect.width - metricGrid.left - metricGrid.right;
@@ -1232,7 +1226,6 @@ export function ServerTimeline({
     }
     const timestamp = viewport.from + (x - metricGrid.left) / plotWidth * (viewport.to - viewport.from);
     if (hoverFrameRef.current !== undefined) window.cancelAnimationFrame(hoverFrameRef.current);
-    // Pointer events can arrive several times per frame; build the tooltip only for the one that is drawn.
     hoverFrameRef.current = window.requestAnimationFrame(() => {
       hoverFrameRef.current = undefined;
       setHoverTooltip({
@@ -1244,7 +1237,7 @@ export function ServerTimeline({
         pinned: false
       });
     });
-  }, [clusters, data?.samples, enabled, formatDate, hideHoverTooltip, hoverTooltip?.pinned, metricGrid, viewport]);
+  }, [clusters, data?.samples, enabled, formatDate, hideHoverTooltip, metricGrid, viewport]);
 
   const pinHoverTooltip = useCallback(() => {
     setHoverTooltip((current) => current ? { ...current, pinned: !current.pinned } : current);
@@ -1303,21 +1296,20 @@ export function ServerTimeline({
     samples: data?.samples ?? [],
     query,
     viewport,
-    enabled,
     clusters,
     palette,
     formatTime,
     formatShortTime,
     now: clockNow,
-    gridOverride: metricGrid,
+    grid: metricGrid,
     seriesKeys: band.series
-  })])), [clockNow, clusters, data?.samples, enabled, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
+  })])), [clockNow, clusters, data?.samples, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
 
   return (
     <section ref={panelRef} className="panel serverTimelinePanel" aria-busy={loading}>
       <PanelHeader
         compact
-        title="Server Timeline"
+        title="Server timeline"
         help={<HelpTooltip label="server timeline">Compare resource use with players, events, and schedules. Drag or scroll horizontally to pan; hold Ctrl or Command while scrolling to zoom.</HelpTooltip>}
         actions={<div className="serverTimelineHeaderControls">
           <span className={`serverTimelineMode tone-${live ? "live" : "history"}`} aria-live="polite"><i aria-hidden="true" />{live ? "Live" : "Historical"}</span>
@@ -1381,11 +1373,11 @@ export function ServerTimeline({
         <div className="serverTimelineNavigation">
           {!live && <Button variant="secondary" compact onClick={jumpToNow}>Jump to now</Button>}
           <Button variant="secondary" compact onClick={resetView} disabled={selection !== "custom"}>Reset view</Button>
-          <Button variant="secondary" compact onClick={() => pan(-1)} aria-label="Earlier timeline window">‹</Button>
-          <Button variant="secondary" compact onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}>›</Button>
+          <Button variant="secondary" compact iconOnly onClick={() => pan(-1)} aria-label="Earlier timeline window"><ChevronLeft aria-hidden="true" /></Button>
+          <Button variant="secondary" compact iconOnly onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}><ChevronRight aria-hidden="true" /></Button>
         </div>
       </div>
-      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error}. Previously loaded data is still shown.`} />}
+      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error.replace(/\.$/, "")}. Previously loaded data is still shown.`} />}
       {data?.truncated.schedules && <Banner tone="warning" compact title="Schedule markers were limited" message="Some high-frequency markers were omitted because this window exceeds the annotation limit." />}
       {!loading && resourceState === "unavailable" && <Banner tone="warning" compact title="Resource history is unavailable" message="Event and schedule annotations are still shown for this window." />}
       <div
@@ -1428,9 +1420,6 @@ export function ServerTimeline({
                       title={markerTitle(cluster, formatDate)}
                       aria-label={markerTitle(cluster, formatDate)}
                       aria-expanded={selectedCluster?.id === cluster.id}
-                      // Only the open cluster owns the popover; pointing every
-                      // marker at an id that is not in the document makes the
-                      // relationship unresolvable for assistive technology.
                       aria-controls={selectedCluster?.id === cluster.id ? "server-timeline-annotation-popover" : undefined}
                       onClick={() => {
                         setHoverTooltip(null);
@@ -1500,7 +1489,7 @@ export function ServerTimeline({
                     <strong>{timelineClusterOccurrenceCount(selectedCluster)} {timelineClusterOccurrenceCount(selectedCluster) === 1 ? "event" : "events"}</strong>
                     <span>{formatDate(selectedCluster.occurredAt)}</span>
                   </div>
-                  <Button variant="ghost" compact onClick={() => setSelectedCluster(null)} aria-label="Close events popover">×</Button>
+                  <Button variant="ghost" compact iconOnly onClick={() => setSelectedCluster(null)} aria-label="Close events popover"><X aria-hidden="true" /></Button>
                 </div>
                 <div className="serverTimelineAnnotationPopoverList">
                   {selectedCluster.markers.map((marker) => (
@@ -1528,6 +1517,7 @@ export function ServerTimeline({
             gridLeft={metricGrid.left}
             playerHeadSourceFor={playerHeadsEnabled ? playerHeadSourceFor : undefined}
             interacting={chartInteracting}
+            measured={measuredWidth !== null}
             onDataZoom={handleDataZoom}
             onInteractionChange={handleChartInteractionChange}
             onPointerEnter={clearHoverTooltip}
@@ -1542,7 +1532,7 @@ export function ServerTimeline({
             <section className={`serverTimelineMetricBand${band.prominent ? " is-prominent" : " is-compact"}`} key={band.key} aria-label={`${band.label} timeline`}>
               <strong className={`serverTimelineMetricBandLabel tone-${metricBandTone(band.key, band.series)}`}>{metricBandLabel(band.label, band.series)}</strong>
               <MetricBandSummary samples={data?.samples} seriesKeys={band.series} viewport={viewport} />
-              <EChartsCanvas
+              {measuredWidth !== null ? <EChartsCanvas
                 option={metricOptions.get(band.key)!}
                 onDataZoom={handleDataZoom}
                 onInteractionChange={handleChartInteractionChange}
@@ -1550,7 +1540,7 @@ export function ServerTimeline({
                 onPointerLeave={hideHoverTooltip}
                 onClick={pinHoverTooltip}
                 onWheel={handleTimelineWheel}
-              />
+              /> : <div className="serverTimelineEChart" />}
             </section>
           ))}
           {allLayersHidden && (
@@ -1576,8 +1566,6 @@ export function ServerTimeline({
   );
 }
 
-/** The band's current reading and its average over the visible window, under the band name. */
-/** A band showing one of its series takes that series' own name and color (Network Out is not Network In). */
 function metricBandLabel(label: string, series: readonly SeriesKey[]) {
   return series.length === 1 && series[0] !== undefined && label === "Network" ? seriesOptions.find((option) => option.key === series[0])?.label ?? label : label;
 }
@@ -1588,16 +1576,14 @@ function metricBandTone(key: string, series: readonly SeriesKey[]) {
   return series[0] === "networkTxBytesPerSecond" ? "network-out" : "network";
 }
 
-function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKeys: readonly SeriesKey[]; viewport: TimelineWindow }) {
+const MetricBandSummary = memo(function MetricBandSummary({ samples, seriesKeys, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKeys: readonly SeriesKey[]; viewport: TimelineWindow }) {
   if (seriesKeys.length === 1) return <SingleMetricBandSummary samples={samples} seriesKey={seriesKeys[0]} viewport={viewport} />;
-  // Several series share the band (Network In and Out): name each latest value instead of showing
-  // the first series under the band's generic heading.
   return (
     <span className="serverTimelineMetricBandSummary">
       {seriesKeys.map((seriesKey) => <MetricBandSeriesLatest key={seriesKey} samples={samples} seriesKey={seriesKey} viewport={viewport} />)}
     </span>
   );
-}
+});
 
 function MetricBandSeriesLatest({ samples, seriesKey, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKey: SeriesKey; viewport: TimelineWindow }) {
   const summary = useMemo(() => timelineMetricSummary(samples ?? [], seriesKey, viewport), [samples, seriesKey, viewport]);

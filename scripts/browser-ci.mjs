@@ -6,15 +6,16 @@ import { parseArgs } from "node:util";
 import { appendFileSync } from "node:fs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
-// Approximate seconds from CI timings, used only for scheduling. Cohesion now
-// includes the spacing assertions during the same page/dialog visits.
 const suites = [
   [3, "server-settings", "scripts/server-settings-smoke.mjs"],
   [46, "properties-ui", "scripts/properties-ui-smoke.mjs"],
   [20, "version-switch", "scripts/version-switch-smoke.mjs"],
   [103, "schedules-ui", "scripts/schedules-ui-smoke.mjs"],
   [29, "nodes-ui", "scripts/nodes-ui-smoke.mjs"],
-  [5, "files-workspace", "scripts/files-workspace-smoke.mjs"],
+  [9, "files-workspace", "scripts/files-workspace-smoke.mjs"],
+  [12, "file-editor-session", "scripts/file-editor-session-smoke.mjs"],
+  [5, "async-workspaces", "scripts/async-workspaces-smoke.mjs"],
+  [4, "export-workspace", "scripts/export-workspace-smoke.mjs"],
   [10, "create-wizard", "scripts/create-wizard-smoke.mjs"],
   [38, "console-loading", "scripts/console-loading-smoke.mjs"],
   [71, "mobile-navigation", "scripts/mobile-ui-smoke.mjs", "--navigation-only"],
@@ -65,7 +66,6 @@ export async function runSuites(entries, { concurrency = 2, cwd = repositoryRoot
       if (!passed) failures.push(name);
     }
   }
-  // Let every script finish its harness cleanup, even when another suite fails.
   await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, worker));
   return failures;
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ManagedNode } from "../types.js";
 import {
-  assertNodeSupports,
   fitServerObservationResponse,
   nodeAdvertisesCapability,
   nodeCapabilities,
@@ -13,7 +12,8 @@ import {
   normalizePanelWelcome,
   encodeTransferChunk,
   createTransferChunkEncoder,
-  decodeTransferChunk
+  decodeTransferChunk,
+  utf8ExceedsBytes
 } from "./protocol.js";
 
 function hello(overrides: Record<string, unknown> = {}) {
@@ -85,8 +85,7 @@ describe("node protocol v3.1", () => {
   });
 
   it("centralizes full capability checks for v3 nodes", () => {
-    expect(() => assertNodeSupports(node(), "server.start")).not.toThrow();
-    expect(() => assertNodeSupports(node({ capabilities: ["server.start"] }), "files.list")).toThrow("does not advertise files.list");
+    expect(nodeAdvertisesCapability(node({ capabilities: ["server.start"] }), "files.list")).toBe(false);
     expect(nodeAdvertisesCapability(node(), "server.players.read")).toBe(true);
   });
 
@@ -150,8 +149,6 @@ describe("node protocol v3.1", () => {
   });
 });
 
-// A reconnect refresh asks for every server's log tail at once; the sum exceeded the control-frame
-// limit, the panel closed the session, and the reconnect asked for the same refresh again.
 describe("observation reply budget", () => {
   it("swaps the largest log and overview sections for retryable errors until the reply fits", () => {
     const tail = (bytes: number) => ({ text: "x".repeat(bytes), source: "logs/latest.log" as const, reset: true });
@@ -177,5 +174,24 @@ describe("observation reply budget", () => {
   it("returns a reply that already fits unchanged", () => {
     const response = { observedAt: "2026-12-06T00:00:00.000Z", items: [{ serverId: "a", logs: { text: "ok", source: "docker" as const } }] };
     expect(fitServerObservationResponse(response, 8_000)).toEqual(response);
+  });
+
+  it("decodes consecutive and interleaved transfer UUIDs accurately and checks UTF-8 byte limits", () => {
+    const idA = "00112233-4455-6677-8899-aabbccddeeff";
+    const idB = "ffeeddcc-bbaa-9988-7766-554433221100";
+    const encA = createTransferChunkEncoder(idA);
+    const encB = createTransferChunkEncoder(idB);
+
+    expect(decodeTransferChunk(encA(Buffer.from("one")))).toEqual({ id: idA, payload: Buffer.from("one") });
+    expect(decodeTransferChunk(encA(Buffer.from("two")))).toEqual({ id: idA, payload: Buffer.from("two") });
+    expect(decodeTransferChunk(encB(Buffer.from("three")))).toEqual({ id: idB, payload: Buffer.from("three") });
+    expect(decodeTransferChunk(encA(Buffer.from("four")))).toEqual({ id: idA, payload: Buffer.from("four") });
+
+    expect(utf8ExceedsBytes("hello", 5)).toBe(false);
+    expect(utf8ExceedsBytes("hello", 4)).toBe(true);
+    expect(utf8ExceedsBytes("€€", 6)).toBe(false);
+    expect(utf8ExceedsBytes("€€", 5)).toBe(true);
+    expect(utf8ExceedsBytes("😀😀", 8)).toBe(false);
+    expect(utf8ExceedsBytes("😀😀", 7)).toBe(true);
   });
 });

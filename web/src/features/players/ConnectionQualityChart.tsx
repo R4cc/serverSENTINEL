@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlayerLatencyPoint } from "../../types";
 import { EChartsCanvas } from "../../components/EChartsCanvas";
 import { EmptyState } from "../../components/UiPrimitives";
+import { sameJsonValue } from "../../utils/deepEqual";
 import { formatPing, unknownValue } from "./playerInsightsView";
 import {
   buildConnectionQualityChartOption,
@@ -32,19 +33,17 @@ export function ConnectionQualityChart({
   timeZone: string;
   compact: boolean;
 }) {
-  const measured = points.filter((point) => point.medianPingMs !== undefined);
+  const measured = useMemo(() => points.filter((point) => point.medianPingMs !== undefined), [points]);
   const rootRef = useRef<HTMLDivElement>(null);
   const [palette, setPalette] = useState<ConnectionQualityPalette>(defaultConnectionQualityPalette);
   const chartMounted = measured.length >= 2;
 
-  // Re-run once the chart root mounts: the empty state renders first, and an observer attached then
-  // would never see the root and leave the plot on its fallback colors in both themes.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const update = () => {
       const next = readPalette(root);
-      setPalette((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+      setPalette((current) => sameJsonValue(current, next) ? current : next);
     };
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });

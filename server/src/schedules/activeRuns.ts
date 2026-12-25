@@ -32,26 +32,29 @@ function publicActiveScheduleRun(run: ActiveScheduleExecution): ScheduledActiveR
 }
 
 export function activeScheduledRunsFor(serverId: string, scheduleId: string) {
-  return [...activeScheduleExecutions.values()]
-    .filter((run) => run.serverId === serverId && run.scheduleId === scheduleId)
-    .map(publicActiveScheduleRun);
+  const result: ScheduledActiveRun[] = [];
+  for (const run of activeScheduleExecutions.values()) {
+    if (run.serverId === serverId && run.scheduleId === scheduleId) {
+      result.push(publicActiveScheduleRun(run));
+    }
+  }
+  return result;
 }
 
-/** The run behind a `schedule.run` operation, so cancelling that operation reaches the real run. */
 export function activeScheduleExecutionForOperation(operationId: string) {
-  return [...activeScheduleExecutions.values()].find((run) => run.operationId === operationId);
+  for (const run of activeScheduleExecutions.values()) {
+    if (run.operationId === operationId) return run;
+  }
+  return undefined;
 }
 
-/**
- * Cancels every active run of one schedule, so removing the schedule cannot strand an execution
- * that keeps sending commands with no row left in the UI to cancel it from. Reports false without
- * cancelling anything when a run is past its point of no return, leaving the caller to refuse
- * rather than delete the schedule out from under a restart that still has to finish.
- */
 export function cancelActiveScheduleRunsForSchedule(serverId: string, scheduleId: string) {
-  const runs = [...activeScheduleExecutions.values()]
-    .filter((run) => run.serverId === serverId && run.scheduleId === scheduleId);
-  if (runs.some((run) => !run.cancellable)) return false;
+  const runs: ActiveScheduleExecution[] = [];
+  for (const run of activeScheduleExecutions.values()) {
+    if (run.serverId !== serverId || run.scheduleId !== scheduleId) continue;
+    if (!run.cancellable) return false;
+    runs.push(run);
+  }
   for (const run of runs) cancelActiveScheduleRun(serverId, scheduleId, run.id);
   return true;
 }

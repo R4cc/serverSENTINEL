@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 
-/** Visual progress is estimated between reports; accessible values remain measured. */
 export function ToastProgress({ progress, status = "running", children }: {
   progress?: number;
   status?: "queued" | "running" | "succeeded" | "failed" | "cancelled";
@@ -13,7 +12,6 @@ export function ToastProgress({ progress, status = "running", children }: {
   const active = status === "running";
 
   useEffect(() => {
-    // Sonner can reuse the same toast ID for a later update check.
     if ((active || status === "queued") && previousStatus.current !== "running" && previousStatus.current !== "queued") {
       displayed.current = 0;
     }
@@ -28,8 +26,6 @@ export function ToastProgress({ progress, status = "running", children }: {
       previous = now;
       if (status === "succeeded") displayed.current = 100;
       else if (active) {
-        // Catch up gently to real reports, then creep toward 95% over a long wait.
-        // Preserve forward movement across stages whose reported percentage resets.
         const reported = Math.min(99, measured ?? 0);
         const ceiling = Math.max(95, reported);
         const target = Math.max(displayed.current, reported);

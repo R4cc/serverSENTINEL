@@ -195,7 +195,7 @@ export function OverviewSummary({
       <MetricTile className="summaryTile" label="Uptime" icon={<Clock />} iconPlacement="leading" value={loading ? <SkeletonBlock className="overviewSummaryValueSkeleton" /> : running ? formatUptime(activity.lastStartedAt, running) : <span className="overviewSummaryTextState">Not running</span>} />
       <MetricTile
         className="summaryTile"
-        label="World Size"
+        label="World size"
         icon={<Globe />}
         iconPlacement="leading"
         value={worldSizeBytes === null
@@ -206,12 +206,10 @@ export function OverviewSummary({
       />
       <MetricTile
         className="summaryTile storageRemainingTile"
-        label="Free Space"
+        label="Free space"
         icon={<HardDrive />}
         iconPlacement="leading"
         tone={storageLow ? "warning" : "neutral"}
-        // The warning glyph alone never said what was wrong, so the tile says how much is left. The
-        // threshold goes in the tooltip: in the seven-tile row the full sentence was cut off.
         detail={storageLow && storagePercent !== null
           ? <span title="Warns when less than 10% of the disk is free">Only {storagePercent < 1 ? "<1" : Math.round(storagePercent)}% left</span>
           : undefined}
@@ -337,7 +335,7 @@ export function ActivePlayersPanel({
   return (
     <OverviewCard
       className="playersPanel overviewOperationsPanel"
-      title="Active Players"
+      title="Active players"
       actions={<StatusBadge tone={countTone}>{countLabel}</StatusBadge>}
       loading={loading}
     >
@@ -347,7 +345,6 @@ export function ActivePlayersPanel({
   );
 }
 
-/** Player head image state, falling back to the caller's own icon once a head fails to load. */
 function ActivePlayerRow({
   serverId,
   playerName,
@@ -385,7 +382,6 @@ export function ModHealthPanel({
 }: {
   updatePlan: ModUpdatePlan | null;
   loading?: boolean;
-  /** The last update check failed; without a plan this must not read as "no updates". */
   error?: string;
   canView?: boolean;
   onOpenMods: () => void;
@@ -549,7 +545,6 @@ export function formatRelativeScheduleTime(value: string, now = new Date()) {
   if (Number.isNaN(date.getTime())) return "Unknown";
   const diffMs = date.getTime() - now.getTime();
   const minutes = Math.max(1, Math.round(Math.abs(diffMs) / 60_000));
-  // Each unit is chosen after rounding, so 1,439 minutes reads "1d" rather than "24h" beside "1d".
   const hours = Math.round(minutes / 60);
   const label = hours >= 24 ? `${Math.round(minutes / 1_440)}d` : minutes >= 60 ? `${hours}h` : `${minutes}m`;
   return diffMs >= 0 ? `in ${label}` : `${label} ago`;
@@ -569,6 +564,8 @@ function formatActiveScheduleDuration(startedAt: string, now = Date.now()) {
 function activeScheduleStatus(run: ScheduledActiveRun) {
   return run.message?.trim() || run.currentStep?.trim() || "Running";
 }
+
+const scheduleRunIdCollator = new Intl.Collator();
 
 export function SchedulePanel({
   schedules,
@@ -590,12 +587,10 @@ export function SchedulePanel({
     (schedule.activeRuns ?? []).map((run) => ({ schedule, run }))
   )).sort((left, right) => (
     new Date(left.run.startedAt).getTime() - new Date(right.run.startedAt).getTime()
-      || left.run.id.localeCompare(right.run.id)
+      || scheduleRunIdCollator.compare(left.run.id, right.run.id)
   )), [schedules]);
   useEffect(() => {
     if (!active) return undefined;
-    // Upcoming rows carry relative times and move through the 24-hour window even when no run is
-    // active. Keep their snapshot current while Overview is visible, then stop all work off-page.
     const updateNow = () => {
       if (!document.hidden) setNow(Date.now());
     };
@@ -610,8 +605,6 @@ export function SchedulePanel({
   const hiddenScheduleCount = Math.max(0, activeRuns.length - visibleActiveRuns.length)
     + snapshot.remainingInNext24Hours
     + Math.max(0, snapshot.schedules.length - visibleUpcomingSchedules.length);
-  // A schedule failing or skipping its way through several occurrences says nothing anywhere else,
-  // and the next run it advertises here is exactly as reassuring as a working one's.
   const attention = canView ? schedulesNeedingAttention(schedules) : [];
   return (
     <OverviewCard

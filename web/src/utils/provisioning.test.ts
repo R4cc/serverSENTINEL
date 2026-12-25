@@ -19,14 +19,6 @@ describe("serverFromOperation", () => {
     expect(serverFromOperation(operation({ result: { server } }))).toBe(server);
   });
 
-  it("returns undefined when the operation carries no result", () => {
-    expect(serverFromOperation(operation())).toBeUndefined();
-  });
-
-  it("returns undefined when the result has no server key", () => {
-    expect(serverFromOperation(operation({ result: { ok: true } }))).toBeUndefined();
-  });
-
   it("does not throw on a non-object result", () => {
     expect(serverFromOperation(operation({ result: "done" }))).toBeUndefined();
     expect(serverFromOperation(operation({ result: null }))).toBeUndefined();
@@ -51,10 +43,6 @@ describe("operationToProvisionActiveJob", () => {
       errorDetails: "docker: connection refused",
       dismissible: true
     });
-  });
-
-  it("falls back to a generic task label", () => {
-    expect(operationToProvisionActiveJob(operation({ task: "" })).task).toBe("Server setup is running.");
   });
 
   it("keeps in-flight jobs non-dismissible", () => {

@@ -1,7 +1,8 @@
 import "../../styles/file-manager.css";
-import { Fragment, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { AppIcon, FileTypeIcon } from "../../components/FileTypeIcon";
 import { FileEditorModal } from "../../components/FileEditorModal";
+import { ProgressiveRows } from "../../components/ProgressiveRows";
 import { InlineState } from "../../components/InlineState";
 import { Banner, Button, LoadingLabel, SkeletonBlock, Surface } from "../../components/UiPrimitives";
 import { ActionMenu, type ActionMenuItem } from "../../components/ActionMenu";
@@ -108,7 +109,6 @@ export function FilesPage({
   const draggedFilePathRef = useRef("");
   const dialogTriggerRef = useRef<HTMLElement | null>(null);
   const previousDialogOpenRef = useRef(false);
-  // Opening a folder from the keyboard unmounts the focused row; land on the new listing instead of <body>.
   const focusListingAfterNavigationRef = useRef(false);
   const [fileContextMenu, setFileContextMenu] = useState<FileContextMenuState | null>(null);
   const [draggedFilePath, setDraggedFilePath] = useState("");
@@ -125,7 +125,6 @@ export function FilesPage({
   const emptyFolderVisible = filesLoaded && !filesError && sortedFileEntries.length === 0;
   const renderedFileRowCount = (initialFilesLoading ? 8 : sortedFileEntries.length + (emptyFolderVisible ? 1 : 0)) + 1;
 
-  // The phone layout's select-all box, like the column heading's one, shows a partial selection.
   useEffect(() => {
     if (phoneSelectAllRef.current) phoneSelectAllRef.current.indeterminate = selectedEntries.length > 0 && !allFilesSelected;
   });
@@ -273,8 +272,6 @@ export function FilesPage({
   }
 
   const secondarySelectionActions: ActionMenuItem[] = [];
-  // Three greyed-out extract items said one thing three times; when extraction is unavailable it is
-  // one item, and the menu's note says why.
   if (selectedZipEntry && !canExtractSelectedZip) {
     secondarySelectionActions.push({ id: "extract-unavailable", label: "Extract…", icon: <AppIcon name="extract" />, onSelect: () => undefined, disabled: true, title: "ZIP extraction is unavailable" });
   } else if (selectedZipEntry) {
@@ -340,7 +337,6 @@ export function FilesPage({
     separatorBefore: index === 0 && selectionContextActions.length > 0
   }));
 
-  // A menu of greyed-out items otherwise gives no reason; the tooltips that carry it never show on touch.
   function unavailableNote(items: ActionMenuItem[]) {
     if (!items.some((item) => item.disabled)) return undefined;
     if (fileActionBlockedReason) return fileActionBlockedReason;
@@ -375,6 +371,41 @@ export function FilesPage({
     separatorBefore: backgroundContextActions.length > 0,
     title: canViewCurrentFiles ? "Reload this folder" : "View files permission is required for this folder"
   });
+
+  const rowHandlers = {
+    handleFileDragStart,
+    clearFileDrag,
+    handleFileDragOver,
+    handleFileDragLeave,
+    handleFileDrop,
+    handleEntryContextMenu,
+    selectFromPointer,
+    activateFileEntry: actions.activateFileEntry,
+    toggleSelectEntry: (path: string) => actions.selectFileEntry(path, { toggle: true }),
+    setFocusedFilePath: actions.setFocusedFilePath,
+    handleRowKeyDown,
+    setRowButtonRef: (path: string, node: HTMLButtonElement | null) => {
+      if (node) rowButtonRefs.current.set(path, node);
+      else rowButtonRefs.current.delete(path);
+    }
+  };
+  const rowHandlersRef = useRef(rowHandlers);
+  rowHandlersRef.current = rowHandlers;
+  const rowCallbacks = useMemo<FileTableRowCallbacks>(() => ({
+    onDragStart: (event, entry) => rowHandlersRef.current.handleFileDragStart(event, entry),
+    onDragEnd: () => rowHandlersRef.current.clearFileDrag(),
+    onDragOver: (event, path) => rowHandlersRef.current.handleFileDragOver(event, path),
+    onDragLeave: (event, path) => rowHandlersRef.current.handleFileDragLeave(event, path),
+    onDrop: (event, path) => rowHandlersRef.current.handleFileDrop(event, path),
+    onContextMenu: (event, path) => rowHandlersRef.current.handleEntryContextMenu(event, path),
+    onSelectPointer: (event, path) => rowHandlersRef.current.selectFromPointer(event, path),
+    onActivate: (entry) => rowHandlersRef.current.activateFileEntry(entry),
+    onToggleSelect: (path) => rowHandlersRef.current.toggleSelectEntry(path),
+    onFocus: (path) => rowHandlersRef.current.setFocusedFilePath(path),
+    onKeyDown: (event, path) => rowHandlersRef.current.handleRowKeyDown(event, path),
+    setButtonRef: (path, node) => rowHandlersRef.current.setRowButtonRef(path, node)
+  }), []);
+  const firstEntryPath = sortedFileEntries[0]?.path ?? "";
 
   return (
     <section className={`tabPage filesPage layoutWide${selectedEntries.length ? " filesPage--withInspector" : ""}`}>
@@ -437,10 +468,6 @@ export function FilesPage({
               <SearchField label="File filter" placeholder="Filter this folder…" value={fileSearch} onChange={actions.changeFileSearch} />
             </div>
             <div className="selectionActionBar" role="group" aria-label="File selection actions">
-              {/* One place reports what the list holds: the selection while there is one, otherwise the
-                  folder's item count. It shares the filter's row, so it costs the list no height of its
-                  own. On a phone, where that row is too narrow, it takes the place of the column
-                  headings instead, bringing the select-all box and the one sortable column with it. */}
               <label className="filePhoneSelectAll" aria-label={allFilesSelected ? "Clear visible selection" : "Select all visible files"}>
                 <input
                   ref={phoneSelectAllRef}
@@ -526,7 +553,7 @@ export function FilesPage({
               </label>
               {([
                 ["name", "Name"],
-                ["modifiedAt", "Date Modified"],
+                ["modifiedAt", "Date modified"],
                 ["type", "Type"],
                 ["size", "Size"]
               ] as const).map(([id, label]) => (
@@ -556,64 +583,23 @@ export function FilesPage({
                 </div>
               </div>
             )}
-            {sortedFileEntries.map((entry) => {
-              // Set membership, not a scan of the selection: selecting everything in a large folder
-              // otherwise made drawing the table quadratic in the number of rows.
+            <ProgressiveRows key={listing.path} items={sortedFileEntries}>{(entry) => {
               const selected = selectedFilePathSet.has(entry.path);
+              const focusable = focusedFilePath === entry.path || (!focusedFilePath && firstEntryPath === entry.path);
               return (
-                <div
+                <FileTableRow
                   key={entry.path}
-                  className={`fileTableRow uiTableRow ${selected ? "selected" : ""} ${draggedFilePath === entry.path ? "fileDragging" : ""} ${entry.type === "directory" && fileDropTargetPath === entry.path ? "fileDropTarget" : ""}`.trim()}
-                  role="row"
-                  aria-selected={selected}
+                  entry={entry}
+                  selected={selected}
+                  dragging={draggedFilePath === entry.path}
+                  dropTarget={entry.type === "directory" && fileDropTargetPath === entry.path}
                   draggable={actions.canDragFileEntry(entry)}
-                  onDragStart={(event) => handleFileDragStart(event, entry)}
-                  onDragEnd={clearFileDrag}
-                  onDragOver={entry.type === "directory" ? (event) => handleFileDragOver(event, entry.path) : undefined}
-                  onDragLeave={entry.type === "directory" ? (event) => handleFileDragLeave(event, entry.path) : undefined}
-                  onDrop={entry.type === "directory" ? (event) => handleFileDrop(event, entry.path) : undefined}
-                  onContextMenu={(event) => handleEntryContextMenu(event, entry.path)}
-                  onClick={(event) => {
-                    if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
-                    if (fileEntryPointerIntent("click").select) selectFromPointer(event, entry.path);
-                  }}
-                  onDoubleClick={(event) => {
-                    if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
-                    if (fileEntryPointerIntent("double-click").activate) actions.activateFileEntry(entry);
-                  }}
-                >
-                  <label className="fileCheckboxCell" role="cell" aria-label={`Select ${entry.name}`}>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => actions.selectFileEntry(entry.path, { toggle: true })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    role="rowheader"
-                    aria-label={entry.name}
-                    aria-description={`${fileDisplayType(entry)}${entry.type === "file" ? `, ${formatBytes(entry.size)}` : ""}`}
-                    className="fileNameCell"
-                    ref={(node) => { if (node) rowButtonRefs.current.set(entry.path, node); else rowButtonRefs.current.delete(entry.path); }}
-                    tabIndex={focusedFilePath === entry.path || (!focusedFilePath && sortedFileEntries[0]?.path === entry.path) ? 0 : -1}
-                    onFocus={() => actions.setFocusedFilePath(entry.path)}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      selectFromPointer(event, entry.path);
-                    }}
-                    onKeyDown={(event) => handleRowKeyDown(event, entry.path)}
-                    title={`${entry.path} — Double-click or press Enter to open`}
-                  >
-                    <FileTypeIcon entry={entry} />
-                    <span className="fileNameText"><span>{entry.name}</span><small className="fileCompactMetadata">{fileDisplayType(entry)}{entry.type === "file" ? ` · ${formatBytes(entry.size)}` : ""}</small></span>
-                  </button>
-                  <span className="fileModifiedCell" role="cell">{dateTimeFormatter.format(new Date(entry.modifiedAt))}</span>
-                  <span className="fileTypeCell" role="cell">{fileDisplayType(entry)}</span>
-                  <span className="fileSizeCell" role="cell">{entry.type === "file" ? formatBytes(entry.size) : "—"}</span>
-                </div>
+                  focusable={focusable}
+                  dateTimeFormatter={dateTimeFormatter}
+                  callbacks={rowCallbacks}
+                />
               );
-            })}
+            }}</ProgressiveRows>
           </div>
           </section>
         </Surface>
@@ -660,7 +646,6 @@ export function FilesPage({
               <div><dt>Modified</dt><dd>{dateTimeFormatter.format(new Date(selectedEntry.modifiedAt))}</dd></div>
               {selectedEntry.permissions && <div><dt>Permissions</dt><dd>{selectedEntry.permissions}</dd></div>}
               {selectedEntry.owner && <div><dt>Owner</dt><dd>{selectedEntry.owner}</dd></div>}
-              {/* "OK" is every ordinary file; the row is only worth a line when something is off. */}
               {fileStatusLabel(selectedEntry) !== "OK" && <div><dt>Status</dt><dd>{fileStatusLabel(selectedEntry)}</dd></div>}
             </dl>
             {selectedEntry.type === "file" && <section className="filePreviewPanel">
@@ -712,10 +697,10 @@ export function FilesPage({
       )}
 
       {zipDestinationListing && (
-        <DialogSurface backdrop className="modalPanel zipDestinationModal" labelledBy="zip-destination-title" onClose={() => actions.setZipDestinationListing(null)}>
+        <DialogSurface backdrop className="modalPanel zipDestinationModal" labelledBy="zip-destination-title" onClose={actions.closeZipDestination}>
           <header className="modalHeader">
             <div><h2 id="zip-destination-title">Choose extraction folder</h2><p>Extract into {zipDestinationListing.path}</p></div>
-            <Button iconOnly variant="secondary" onClick={() => actions.setZipDestinationListing(null)} aria-label="Close destination picker"><AppIcon name="x" /></Button>
+            <Button iconOnly variant="secondary" onClick={actions.closeZipDestination} aria-label="Close destination picker"><AppIcon name="x" /></Button>
           </header>
           <div className="modalBody zipDestinationBody">
             <div className="zipDestinationPath">{zipDestinationListing.path}</div>
@@ -728,7 +713,7 @@ export function FilesPage({
             {!zipDestinationLoading && !zipDestinationListing.entries.some((entry) => entry.type === "directory") && <p className="muted">This folder has no subfolders.</p>}
           </div>
           <footer className="modalFooter">
-            <Button variant="secondary" onClick={() => actions.setZipDestinationListing(null)}>Cancel</Button>
+            <Button variant="secondary" onClick={actions.closeZipDestination}>Cancel</Button>
             <Button onClick={actions.confirmZipDestination} disabled={zipDestinationLoading}>{zipDestinationLoading ? "Loading" : "Extract here"}</Button>
           </footer>
         </DialogSurface>
@@ -769,16 +754,106 @@ export function FilesPage({
   );
 }
 
-/** A folder for a sentence: "the server root" rather than a bare "/" before a full stop. */
 function folderName(path: string) {
   return path === "/" ? "the server root" : <code>{path}</code>;
 }
+
+type FileTableRowCallbacks = {
+  onDragStart: (event: DragEvent<HTMLDivElement>, entry: FileEntry) => void;
+  onDragEnd: () => void;
+  onDragOver: (event: DragEvent<HTMLElement>, destinationPath: string) => void;
+  onDragLeave: (event: DragEvent<HTMLElement>, destinationPath: string) => void;
+  onDrop: (event: DragEvent<HTMLElement>, destinationPath: string) => void;
+  onContextMenu: (event: MouseEvent<HTMLDivElement>, path: string) => void;
+  onSelectPointer: (event: MouseEvent<HTMLElement>, path: string) => void;
+  onActivate: (entry: FileEntry) => void;
+  onToggleSelect: (path: string) => void;
+  onFocus: (path: string) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, path: string) => void;
+  setButtonRef: (path: string, node: HTMLButtonElement | null) => void;
+};
+
+const FileTableRow = memo(function FileTableRow({
+  entry,
+  selected,
+  dragging,
+  dropTarget,
+  draggable,
+  focusable,
+  dateTimeFormatter,
+  callbacks
+}: {
+  entry: FileEntry;
+  selected: boolean;
+  dragging: boolean;
+  dropTarget: boolean;
+  draggable: boolean;
+  focusable: boolean;
+  dateTimeFormatter: Intl.DateTimeFormat;
+  callbacks: FileTableRowCallbacks;
+}) {
+  const displayType = fileDisplayType(entry);
+  const formattedSize = entry.type === "file" ? formatBytes(entry.size) : "—";
+  const formattedDate = useMemo(() => dateTimeFormatter.format(new Date(entry.modifiedAt)), [dateTimeFormatter, entry.modifiedAt]);
+
+  return (
+    <div
+      className={`fileTableRow uiTableRow ${selected ? "selected" : ""} ${dragging ? "fileDragging" : ""} ${dropTarget ? "fileDropTarget" : ""}`.trim()}
+      role="row"
+      aria-selected={selected}
+      draggable={draggable}
+      onDragStart={(event) => callbacks.onDragStart(event, entry)}
+      onDragEnd={callbacks.onDragEnd}
+      onDragOver={entry.type === "directory" ? (event) => callbacks.onDragOver(event, entry.path) : undefined}
+      onDragLeave={entry.type === "directory" ? (event) => callbacks.onDragLeave(event, entry.path) : undefined}
+      onDrop={entry.type === "directory" ? (event) => callbacks.onDrop(event, entry.path) : undefined}
+      onContextMenu={(event) => callbacks.onContextMenu(event, entry.path)}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
+        if (fileEntryPointerIntent("click").select) callbacks.onSelectPointer(event, entry.path);
+      }}
+      onDoubleClick={(event) => {
+        if ((event.target as HTMLElement).closest(".fileCheckboxCell")) return;
+        if (fileEntryPointerIntent("double-click").activate) callbacks.onActivate(entry);
+      }}
+    >
+      <label className="fileCheckboxCell" role="cell" aria-label={`Select ${entry.name}`}>
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => callbacks.onToggleSelect(entry.path)}
+        />
+      </label>
+      <button
+        type="button"
+        role="rowheader"
+        aria-label={entry.name}
+        aria-description={`${displayType}${entry.type === "file" ? `, ${formattedSize}` : ""}`}
+        className="fileNameCell"
+        ref={(node) => callbacks.setButtonRef(entry.path, node)}
+        tabIndex={focusable ? 0 : -1}
+        onFocus={() => callbacks.onFocus(entry.path)}
+        onClick={(event) => {
+          event.stopPropagation();
+          callbacks.onSelectPointer(event, entry.path);
+        }}
+        onKeyDown={(event) => callbacks.onKeyDown(event, entry.path)}
+        title={`${entry.path} — Double-click or press Enter to open`}
+      >
+        <FileTypeIcon entry={entry} />
+        <span className="fileNameText"><span>{entry.name}</span><small className="fileCompactMetadata">{displayType}{entry.type === "file" ? ` · ${formattedSize}` : ""}</small></span>
+      </button>
+      <span className="fileModifiedCell" role="cell">{formattedDate}</span>
+      <span className="fileTypeCell" role="cell">{displayType}</span>
+      <span className="fileSizeCell" role="cell">{formattedSize}</span>
+    </div>
+  );
+});
 
 function itemCount(count: number) {
   return `${count} ${count === 1 ? "item" : "items"}`;
 }
 
-/** The services answer an unsupported or binary file with the heading's own words, so those get a reason instead. */
 function previewUnavailableMessage(message?: string) {
   return message && message !== "Preview unavailable" ? message : "Only text files can be previewed here.";
 }
@@ -815,7 +890,6 @@ export function FileActionModal({
   onSubmit
 }: {
   dialog: FileActionDialog;
-  /** The folder a new folder is created in. */
   location?: string;
   busy: boolean;
   onValueChange: (value: string) => void;
@@ -843,9 +917,6 @@ export function FileActionModal({
   const nameInputRef = useRef<HTMLInputElement>(null);
   const namedEntryType = dialog.kind === "rename" || dialog.kind === "duplicate" ? dialog.entry.type : null;
 
-  // Runs when the dialog opens, after it has focused the field. Selecting the name up to its
-  // extension is what a desktop file manager does, since a rename most often keeps the extension.
-  // Later keystrokes change only the value, so they never reselect it.
   useEffect(() => {
     const input = nameInputRef.current;
     if (!input || !namedEntryType) return;
@@ -856,8 +927,6 @@ export function FileActionModal({
   const error = dialog.error;
   const namedEntryFolder = dialog.kind === "rename" || dialog.kind === "duplicate" ? parentPath(dialog.entry.path) || "/" : "";
 
-  // A name is checked when the dialog is submitted, as every form dialog here does, and the field
-  // takes focus back so the message and the fix are in the same place.
   useEffect(() => {
     if (error && dialog.kind !== "delete") nameInputRef.current?.focus();
   }, [error, dialog.kind]);

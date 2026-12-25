@@ -41,8 +41,6 @@ describe("export selection", () => {
   });
 
   it("follows a renamed level without losing the conventional fallback", () => {
-    // A server with level-name=survival keeps none of its data in world/, but an unreadable
-    // properties file must still produce a usable default layout.
     expect(categoryTargets(server("fabric"), "world", "survival").directories)
       .toEqual(["survival", "survival_nether", "survival_the_end", "world", "world_nether", "world_the_end", "worlds"]);
     expect(worldDirectories("  spaced  ")).toContain("spaced");
@@ -52,25 +50,16 @@ describe("export selection", () => {
 
   it("treats only a missing path as a non-failure", () => {
     expect(isMissingPathError(Object.assign(new Error("nope"), { code: "ENOENT" }))).toBe(true);
-    // A remote node flattens filesystem errors into command_failed, keeping only the message.
     expect(isMissingPathError(new Error("ENOENT: no such file or directory, scandir '/data/world'"))).toBe(true);
-    // A node raises its path-safety refusal before it touches the filesystem, so the message is the
-    // panel's own wording and the errno is gone by the time the protocol delivers it.
     expect(isMissingPathError(Object.assign(new Error(missingPathMessage), { code: "command_failed" }))).toBe(true);
     expect(isMissingPathError(Object.assign(new Error(missingParentMessage), { code: "command_failed" }))).toBe(true);
     expect(isMissingPathError(Object.assign(new Error("denied"), { code: "EACCES" }))).toBe(false);
     expect(isMissingPathError(new Error("Node node-1 is offline"))).toBe(false);
     expect(isMissingPathError(undefined)).toBe(false);
-    // An unreadable server root is not an absent optional folder: every file would go missing from
-    // the archive, so it has to fail the export rather than be skipped.
     expect(isMissingPathError(new Error(inaccessibleServerRootMessage))).toBe(false);
   });
 
   it("skips world folders a remote node reports as missing", async () => {
-    // A node answers `files.list` for an absent dimension folder with the panel's own path-safety
-    // wording, and the protocol replaces the ENOENT code with `command_failed`. Fabric keeps its
-    // dimensions inside the level folder, so `world_nether` is absent on a perfectly healthy server
-    // and must not fail the export.
     const listed: string[] = [];
     const runtime = {
       resolveExistingPath: async (_server: ManagedServer, path: string) => path,
@@ -133,6 +122,44 @@ describe("export selection", () => {
     expect(world.files.find((file) => file.relativePath === "world/nested/level.dat")?.sourcePath).toBe("/world/nested/level.dat");
   });
 
+  it("bounds total resolve concurrency globally across multiple nested world directories", async () => {
+    let active = 0;
+    let peak = 0;
+    const runtime = {
+      resolveExistingPath: async (_server: ManagedServer, path: string) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        try {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          return path;
+        } finally {
+          active -= 1;
+        }
+      },
+      listFiles: async (_server: ManagedServer, path: string) => {
+        if (path === "/world" || path === "/world_nether" || path === "/world_the_end") {
+          return {
+            path,
+            entries: Array.from({ length: 40 }, (_, index) => ({
+              name: `r.${index}.mca`,
+              path: `${path}/r.${index}.mca`,
+              type: "file" as const,
+              size: 10
+            }))
+          };
+        }
+        return { path, entries: [] };
+      },
+      readFile: async () => ({ content: "level-name=world\n" })
+    } as unknown as Parameters<typeof collectServerCategories>[0];
+
+    const [world] = await collectServerCategories(runtime, server("fabric"), ["world"]);
+    expect(peak).toBe(32);
+    expect(active).toBe(0);
+    expect(world.files).toHaveLength(120);
+    expect(world.totalBytes).toBe(1200);
+  });
+
   it("settles the current batch before rejecting a real path-safety error", async () => {
     let active = 0;
     let resolved = 0;
@@ -173,5 +200,20 @@ describe("export selection", () => {
     expect(() => normalizeExportSelection({ categories: ["world"], contentStrategy: "torrent" }))
       .toThrow(/lockfile or jars/);
     expect(() => normalizeExportSelection({})).toThrow(/must be an array/);
+  });
+
+  it("uses the runtime's own size walk for the world when it has one", async () => {
+    const measured: string[] = [];
+    const runtime = {
+      readFile: async () => { throw new Error(missingPathMessage); },
+      resolveExistingPath: async (_server: ManagedServer, path: string) => {
+        if (path === "/world_the_end") throw new Error(missingPathMessage);
+        return `/resolved${path}`;
+      },
+      directoryBytes: async (_server: ManagedServer, path: string) => { measured.push(path); return 10; }
+    } as unknown as Parameters<typeof measureWorldSize>[0];
+    const directories = worldDirectories("world").filter((directory) => directory !== "world_the_end");
+    expect(await measureWorldSize(runtime, server("paper"))).toBe(directories.length * 10);
+    expect(measured).toEqual(directories.map((directory) => `/resolved/${directory}`));
   });
 });

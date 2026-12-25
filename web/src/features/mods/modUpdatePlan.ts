@@ -8,7 +8,7 @@ export type ModUpdateCheckProgress = {
   total: number;
 };
 
-function modFilenameIdentity(filename: string) {
+export function modFilenameIdentity(filename: string) {
   return filename.replace(/\.disabled$/, "");
 }
 
@@ -17,12 +17,6 @@ export function updatePlanEntryForMod(plan: ModUpdatePlan | null, mod: Installed
   return plan?.updates.find((entry) => modFilenameIdentity(entry.filename) === filename || modFilenameIdentity(entry.currentFilename) === filename) ?? null;
 }
 
-/**
- * The same lookup as {@link updatePlanEntryForMod}, indexed once. Resolving a plan entry per row was
- * a linear scan of the whole plan, so a list of n installed mods cost n * n filename normalizations
- * on every render. Both filenames of an entry are keys, and the first entry to claim a key keeps it,
- * which is the entry `find` would have returned.
- */
 export function updatePlanEntryLookup(plan: ModUpdatePlan | null) {
   const byFilename = new Map<string, ModUpdatePlanEntry>();
   for (const entry of plan?.updates ?? []) {
@@ -33,7 +27,6 @@ export function updatePlanEntryLookup(plan: ModUpdatePlan | null) {
   return (mod: InstalledMod) => byFilename.get(modFilenameIdentity(mod.filename)) ?? null;
 }
 
-/** Keep visible update data until an equally new or newer successful scan is available. */
 export function retainNewestUpdatePlan(current: ModUpdatePlan | null, incoming: ModUpdatePlan | null) {
   if (!incoming) return current;
   if (!current || current.serverId !== incoming.serverId) return incoming;
@@ -73,13 +66,31 @@ export function canUpdateAllSafe(plan: ModUpdatePlan | null, changesAllowed: boo
   return Boolean(plan && plan.counts.safeUpdates > 0 && changesAllowed && !batchRunning);
 }
 
+/** The most files the panel accepts in one safe update request. */
+const safeUpdateBatchLimit = 100;
+
+export function renameUpdatePlanEntry(plan: ModUpdatePlan | null, from: string, to: string, enabled: boolean) {
+  if (!plan?.updates.some((entry) => entry.filename === from)) return plan;
+  return {
+    ...plan,
+    updates: plan.updates.map((entry) => entry.filename === from ? {
+      ...entry,
+      filename: to,
+      currentFilename: entry.currentFilename === from ? to : entry.currentFilename,
+      enabled
+    } : entry)
+  };
+}
+
 export function safeUpdateRequestGroups(plan: ModUpdatePlan | null) {
-  const groups = new Map<ModUpdatePlanEntry["channel"], string[]>();
+  const groups: Array<{ channel: ModUpdatePlanEntry["channel"]; filenames: string[] }> = [];
   for (const entry of plan?.updates ?? []) {
     if (entry.status !== "safe_update" || !entry.safeBatchEligible) continue;
-    groups.set(entry.channel, [...(groups.get(entry.channel) ?? []), entry.filename]);
+    const open = groups.find((group) => group.channel === entry.channel && group.filenames.length < safeUpdateBatchLimit);
+    if (open) open.filenames.push(entry.filename);
+    else groups.push({ channel: entry.channel, filenames: [entry.filename] });
   }
-  return [...groups].map(([channel, filenames]) => ({ channel, filenames }));
+  return groups;
 }
 
 export function createDemoUpdatePlan(serverId: string, mods: InstalledMod[], generatedAt = new Date().toISOString()): ModUpdatePlan {

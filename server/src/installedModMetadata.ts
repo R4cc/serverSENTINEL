@@ -1,8 +1,8 @@
 import { safeInstalledModFilename } from "./core.js";
 import { requireStrictBoolean } from "./http/validation.js";
-import { normalizeReleaseChannel } from "./modrinth/compatibility.js";
+import { normalizeReleaseChannel, versionChannel } from "./modrinth/compatibility.js";
 import { asArray, asObject, optionalString, requiredString } from "./storage/valueValidation.js";
-import type { InstalledModMetadata } from "./types.js";
+import type { InstalledModMetadata, ModrinthProject, ModrinthVersion } from "./types.js";
 
 export function normalizeInstalledModMetadata(value: unknown): InstalledModMetadata {
   const metadata = asObject(value, "installed mod metadata");
@@ -38,12 +38,36 @@ function normalizeStringRecord(value: unknown, label: string) {
   return normalized;
 }
 
-/**
- * The lenient counterpart of `normalizeInstalledModMetadata`, for metadata that arrives with a
- * runtime's mod listing rather than from storage: a record missing its identifying fields reads as
- * "no Modrinth metadata" instead of failing the whole listing. It deliberately omits the review
- * acknowledgement, which only the panel's own preferences carry.
- */
+/** What the panel records about a jar that is this Modrinth version. */
+export function metadataForVersion(version: ModrinthVersion, installed: {
+  projectId: string;
+  filename: string;
+  hashes?: Record<string, string>;
+  project?: Pick<ModrinthProject, "client_side" | "server_side">;
+}): InstalledModMetadata {
+  return {
+    projectId: installed.projectId,
+    versionId: version.id,
+    filename: installed.filename,
+    versionNumber: version.version_number,
+    versionType: versionChannel(version.version_type),
+    gameVersions: version.game_versions ?? [],
+    loaders: version.loaders ?? [],
+    hashes: installed.hashes,
+    installedAt: new Date().toISOString(),
+    installedWithForceIncompatible: false,
+    clientSide: installed.project?.client_side,
+    serverSide: installed.project?.server_side
+  };
+}
+
+/** The hashes Modrinth lists for a file identified by its sha1. */
+export function hashesForSha1(version: ModrinthVersion, sha1: string) {
+  return version.files?.find((file) => file.hashes?.sha1 === sha1)?.hashes ?? { sha1 };
+}
+
+const epochIso = "1970-01-01T00:00:00.000Z";
+
 export function remoteModMetadata(value: unknown): InstalledModMetadata | null {
   if (!value || typeof value !== "object") return null;
   const metadata = value as Partial<InstalledModMetadata>;
@@ -57,7 +81,7 @@ export function remoteModMetadata(value: unknown): InstalledModMetadata | null {
     gameVersions: Array.isArray(metadata.gameVersions) ? metadata.gameVersions.filter((item): item is string => typeof item === "string") : [],
     loaders: Array.isArray(metadata.loaders) ? metadata.loaders.filter((item): item is string => typeof item === "string") : [],
     hashes: metadata.hashes,
-    installedAt: metadata.installedAt || new Date(0).toISOString(),
+    installedAt: metadata.installedAt || epochIso,
     installedWithForceIncompatible: metadata.installedWithForceIncompatible === true,
     incompatibilityReason: metadata.incompatibilityReason,
     overrideMinecraftVersion: metadata.overrideMinecraftVersion,
@@ -69,7 +93,6 @@ export function remoteModMetadata(value: unknown): InstalledModMetadata | null {
   };
 }
 
-/** The `mods` array of a runtime's list-mods result, or an empty list for any other shape. */
 export function modsFromListResult(result: unknown) {
   if (!result || typeof result !== "object" || !Array.isArray((result as { mods?: unknown }).mods)) return [];
   return (result as { mods: Array<Record<string, unknown>> }).mods;

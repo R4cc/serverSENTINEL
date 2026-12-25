@@ -5,6 +5,7 @@ import {
   isValidServerPort,
   maxServerPort,
   minServerPort,
+  parseJavaMemoryArgs,
   totalMemoryGb
 } from "../utils/format";
 
@@ -156,12 +157,6 @@ export function clampNumber(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
-/**
- * Labels for the heap scale, each with its true position on the track. Interior ticks are whole
- * multiples of a power-of-two step (memory is reasoned about in 2, 4, 8 GB), so the gaps between
- * labels are equal. Rounded quarter points produced uneven runs such as 1, 5, 9, 12, 16 GB.
- * An interior tick crowding either end label is dropped.
- */
 export function memoryScaleTicks(min: number, max: number): { value: number; percent: number }[] {
   const span = max - min;
   if (!(span > 0)) return [{ value: min, percent: 0 }];
@@ -237,6 +232,9 @@ export function findAvailablePort(usedKeys: Set<string>, protocol: "tcp" | "udp"
 }
 
 export function wizardJavaArgs(minimumHeapGb: number, maximumHeapGb: number, currentArgs = "") {
+  const { xmsGb, xmxGb } = parseJavaMemoryArgs(currentArgs);
+  // Rewriting would round sizes given in megabytes.
+  if (xmsGb === minimumHeapGb && xmxGb === maximumHeapGb && currentArgs.match(/(^|\s)-Xm[sx]/g)?.length === 2) return currentArgs;
   const withoutMemory = currentArgs
     .replace(/(^|\s)-Xms\S+/g, "")
     .replace(/(^|\s)-Xmx\S+/g, "")
@@ -254,7 +252,7 @@ export function nodeStatusTextLabel(node: ContextNode | undefined) {
   return nodeStatusText(node);
 }
 
-export function nodeStatusText(node: ContextNode) {
+export function nodeStatusText(node: Pick<ContextNode, "status">) {
   if (node.status === "online") return "Online";
   if (node.status === "offline") return "Offline";
   return "Unknown";

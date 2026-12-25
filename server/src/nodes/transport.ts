@@ -1,10 +1,9 @@
 import type { FileHandle } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
-import type WebSocket from "ws";
-import { createTransferChunkEncoder, nodeProtocolTransferChunkBytes } from "./protocol.js";
+import WebSocket from "ws";
+import { createTransferChunkEncoder, nodeProtocolTransferChunkBytes, type NodeStreamDataMessage, type NodeStreamEndMessage } from "./protocol.js";
 
-/** A shared socket may have several blocked transfers, each owning its own pause. */
 export class NodeReadBackpressure {
   private readonly blocked = new Set<object>();
 
@@ -35,7 +34,6 @@ export async function writeTransferChunk(file: Pick<FileHandle, "write">, chunk:
   }
 }
 
-/** Uploads and downloads share chunk bounds, digesting, and callback-based send pacing. */
 export async function sendTransferBody(source: Readable, id: string, maxBytes: number, send: (frame: Buffer) => Promise<void>) {
   const encode = createTransferChunkEncoder(id);
   const hash = createHash("sha256");
@@ -51,4 +49,16 @@ export async function sendTransferBody(source: Readable, id: string, maxBytes: n
     }
   }
   return { size, sha256: hash.digest("hex") };
+}
+
+export function sendStreamData(socket: WebSocket, id: string, event: NodeStreamDataMessage["event"]) {
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "streamData", id, event } satisfies NodeStreamDataMessage));
+  }
+}
+
+export function sendStreamEnd(socket: WebSocket, id: string, error?: NodeStreamEndMessage["error"]) {
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "streamEnd", id, error } satisfies NodeStreamEndMessage));
+  }
 }

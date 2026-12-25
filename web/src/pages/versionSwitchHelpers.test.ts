@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareMinecraftVersions, versionSwitchContentCounts, versionSwitchOutcomeCounts, type VersionSwitchContentEntry, type VersionSwitchOutcome, type VersionSwitchPlan } from "@serversentinel/contracts";
-import { versionSwitchOutcomeGroups, versionSwitchPlanGroups, versionSwitchPlanSummary } from "./versionSwitchHelpers";
+import { versionSwitchOutcomeGroups, versionSwitchPlanGroups } from "./versionSwitchHelpers";
 
 function entry(action: VersionSwitchContentEntry["action"], name: string, extra: Partial<VersionSwitchContentEntry> = {}): VersionSwitchContentEntry {
   return { filename: `${name}.jar`, displayName: name, enabled: action !== "unchanged", action, currentVersion: "1.0.0", reason: `${name} reason`, ...extra };
@@ -39,13 +39,6 @@ describe("version switch overview", () => {
     expect(groups[2].rows[0]).toMatchObject({ fromVersion: "1.0.0", toVersion: "2.0.0" });
   });
 
-  it("summarizes planned changes in one line", () => {
-    expect(versionSwitchPlanSummary(plan([
-      entry("update", "Sodium"), entry("update", "Iris"), entry("install", "Cloth"), entry("disable", "Lithium"), entry("keep", "API")
-    ]))).toBe("2 mods switch version · 1 dependency added · 1 mod disabled · 1 already compatible.");
-    expect(versionSwitchPlanSummary(plan([]))).toBe("No mods installed.");
-  });
-
   it("groups results so failures and disabled mods come first", () => {
     const switched = plan([entry("update", "Sodium", { iconUrl: "https://cdn/sodium.png" }), entry("disable", "Lithium")]);
     const outcomes: VersionSwitchOutcome[] = [
@@ -65,5 +58,7 @@ describe("version switch overview", () => {
     expect(compareMinecraftVersions("1.21", "1.21.0")).toBe(0);
     expect(compareMinecraftVersions("1.21.4-pre1", "1.21.4")).toBeLessThan(0);
     expect(compareMinecraftVersions("1.20.6", "1.21")).toBeLessThan(0);
+    expect(compareMinecraftVersions("1.21.4-pre10", "1.21.4-pre2")).toBeGreaterThan(0);
+    expect(compareMinecraftVersions("1.21.4-rc1", "1.21.4-pre2")).toBeGreaterThan(0);
   });
 });

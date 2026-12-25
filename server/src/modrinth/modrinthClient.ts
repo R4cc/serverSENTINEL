@@ -6,7 +6,6 @@ let apiKeyProvider = async () => process.env.MODRINTH_API_KEY || "";
 const defaultModrinthTimeoutMs = 15_000;
 const defaultModrinthDeadlineMs = 35_000;
 const defaultModrinthConcurrency = 8;
-// Leave headroom below Modrinth's per-IP allowance for other clients on the host.
 const modrinthRequestSpacingMs = 300;
 const maxRateLimitDelayMs = 60_000;
 const maxTransientRetryDelayMs = 10_000;
@@ -14,7 +13,13 @@ let activeRequests = 0;
 let rateLimitedUntil = 0;
 let nextApiRequestAt = 0;
 const requestWaiters: Array<() => void> = [];
-const inFlightGetRequests = new Map<string, Promise<Awaited<ReturnType<typeof fetch>>>>();
+let requestWaitersHead = 0;
+type InFlightGet = { promise: Promise<Awaited<ReturnType<typeof fetch>>>; waiters: number };
+const inFlightGetRequests = new Map<string, InFlightGet>();
+
+export async function modrinthApiKey() {
+  return apiKeyProvider();
+}
 
 export function configureModrinthApiKeyProvider(provider: () => Promise<string>) {
   apiKeyProvider = provider;
@@ -48,8 +53,8 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const timeoutError = () => modrinthPublicError(`Modrinth request timed out after ${timeoutMs}ms`, 424, "MODRINTH_REQUEST_TIMED_OUT");
-  const timeout = setTimeout(() => controller.abort(timeoutError()), timeoutMs);
-  timeout.unref?.();
+  const startTimeout = () => setTimeout(() => controller.abort(timeoutError()), timeoutMs).unref();
+  let timeout = startTimeout();
   let removeAbortListener = () => {};
   const cleanup = () => { clearTimeout(timeout); removeAbortListener(); };
   try {
@@ -62,6 +67,7 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
     });
     if (!response.body) { cleanup(); return response; }
     const reader = response.body.getReader();
+    if (options.bodyTimeout === "idle") clearTimeout(timeout);
     let finished = false;
     const body = new ReadableStream<Uint8Array>({
       start(stream) {
@@ -78,7 +84,9 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
       },
       async pull(stream) {
         try {
+          if (options.bodyTimeout === "idle") timeout = startTimeout();
           const chunk = await reader.read();
+          if (options.bodyTimeout === "idle") clearTimeout(timeout);
           if (finished) return;
           if (chunk.done) {
             finished = true;
@@ -98,7 +106,6 @@ async function fetchWithTimeout(url: string, headers: Record<string, string>, ti
         return reader.cancel(reason);
       }
     });
-    // Retain the deadline until EOF, cancellation or failure, including a stalled body after headers.
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   } catch (error) {
     cleanup();
@@ -112,18 +119,22 @@ async function acquireRequestSlot() {
     activeRequests += 1;
     return;
   }
-  // The slot is handed over by releaseRequestSlot, which leaves the count alone, so waking here
-  // must not increment again.
   await new Promise<void>((resolve) => requestWaiters.push(resolve));
 }
 
 function releaseRequestSlot() {
-  const waiter = requestWaiters.shift();
-  if (waiter) {
-    // Pass the slot straight to the next waiter. Decrementing first opened a window in which a
-    // fresh caller took the same slot before the woken waiter resumed, so the ceiling was exceeded
-    // by however many waiters were awake but not yet running — worst exactly while Modrinth is
-    // already rate limiting.
+  if (requestWaitersHead < requestWaiters.length) {
+    const waiter = requestWaiters[requestWaitersHead];
+    requestWaiters[requestWaitersHead] = undefined as unknown as () => void;
+    requestWaitersHead += 1;
+    if (requestWaitersHead === requestWaiters.length) {
+      requestWaiters.length = 0;
+      requestWaitersHead = 0;
+    } else if (requestWaitersHead >= 64 && requestWaitersHead * 2 >= requestWaiters.length) {
+      requestWaiters.splice(0, requestWaitersHead);
+      requestWaitersHead = 0;
+    }
+    // Hand the slot over directly; releasing it first lets a new caller exceed the limit.
     waiter();
     return;
   }
@@ -181,8 +192,6 @@ async function waitForApiTurn(deadlineAt: number) {
       return;
     }
     await waitWithinDeadline(delayMs, deadlineAt, "MODRINTH_RATE_LIMITED");
-    // Recheck after waking: another caller may have started, or a response may
-    // have extended the cooldown. Delayed timers must not cause catch-up bursts.
   }
 }
 
@@ -203,16 +212,16 @@ type ModrinthFetchOptions = {
   method?: "GET" | "POST";
   json?: unknown;
   signal?: AbortSignal;
+  bodyTimeout?: "total" | "idle";
 };
 
 async function executeModrinthFetch(url: string, options: ModrinthFetchOptions = {}) {
-  const apiKey = await apiKeyProvider();
+  const apiUrl = isModrinthApiUrl(url);
+  const apiKey = apiUrl ? await modrinthApiKey() : "";
   let headers = modrinthRequestHeaders(url, apiKey);
   if (options.json !== undefined) headers["Content-Type"] = "application/json";
   const timeoutMs = options.timeoutMs ?? defaultModrinthTimeoutMs;
   const deadlineMs = options.deadlineMs ?? defaultModrinthDeadlineMs;
-  // Queueing a large scan is expected. The request deadline starts at admission,
-  // rather than expiring later mods before their first network request.
   let deadlineAt = Number.POSITIVE_INFINITY;
   const retryAttempts = 3;
   let canRetryPublicGetWithoutAuthorization = (options.method ?? "GET") === "GET" && options.json === undefined && Boolean(headers.Authorization);
@@ -223,10 +232,9 @@ async function executeModrinthFetch(url: string, options: ModrinthFetchOptions =
       options.signal?.throwIfAborted();
       await acquireRequestSlot();
       acquiredSlot = true;
-      if (isModrinthApiUrl(url)) await waitForApiTurn(deadlineAt);
+      if (apiUrl) await waitForApiTurn(deadlineAt);
       if (!Number.isFinite(deadlineAt)) deadlineAt = Date.now() + deadlineMs;
-      // CDN downloads do not consume the API allowance.
-      if (isModrinthApiUrl(url)) await waitForRateLimitCooldown(deadlineAt);
+      if (apiUrl) await waitForRateLimitCooldown(deadlineAt);
       options.signal?.throwIfAborted();
       const remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 0) throw modrinthPublicError("Modrinth request exceeded its overall deadline", 424, "MODRINTH_REQUEST_TIMED_OUT", { deadlineMs });
@@ -244,7 +252,7 @@ async function executeModrinthFetch(url: string, options: ModrinthFetchOptions =
       if (acquiredSlot) releaseRequestSlot();
     }
     if (response.ok) {
-      if (isModrinthApiUrl(url)) observeRateLimitHeaders(response);
+      if (apiUrl) observeRateLimitHeaders(response);
       return response;
     }
     if (canRetryPublicGetWithoutAuthorization && (response.status === 401 || response.status === 403)) {
@@ -254,7 +262,7 @@ async function executeModrinthFetch(url: string, options: ModrinthFetchOptions =
       attempt -= 1;
       continue;
     }
-    if (response.status === 429 && isModrinthApiUrl(url)) {
+    if (response.status === 429 && apiUrl) {
       rateLimitedUntil = Math.max(rateLimitedUntil, Date.now() + retryDelayMs(response, attempt));
     }
     const retryable = response.status === 429 || (response.status >= 500 && response.status < 600);
@@ -274,7 +282,8 @@ export function resetModrinthClientStateForTests() {
   activeRequests = 0;
   rateLimitedUntil = 0;
   nextApiRequestAt = 0;
-  requestWaiters.splice(0);
+  requestWaiters.length = 0;
+  requestWaitersHead = 0;
   inFlightGetRequests.clear();
 }
 
@@ -282,11 +291,26 @@ export async function modrinthFetch(url: string, options: ModrinthFetchOptions =
   url = assertModrinthUrl(url);
   const isGet = (options.method ?? "GET") === "GET" && options.json === undefined;
   if (!isGet || options.signal || !isModrinthApiUrl(url)) return executeModrinthFetch(url, options);
-  const pending = inFlightGetRequests.get(url);
-  if (pending) return (await pending).clone();
-  const request = executeModrinthFetch(url, options).finally(() => inFlightGetRequests.delete(url));
-  inFlightGetRequests.set(url, request);
-  return (await request).clone();
+  let entry = inFlightGetRequests.get(url);
+  if (entry) {
+    entry.waiters += 1;
+  } else {
+    const promise = executeModrinthFetch(url, options).then(
+      (response) => {
+        if (inFlightGetRequests.get(url)?.promise === promise) inFlightGetRequests.delete(url);
+        return response;
+      },
+      (error) => {
+        if (inFlightGetRequests.get(url)?.promise === promise) inFlightGetRequests.delete(url);
+        throw error;
+      }
+    );
+    entry = { promise, waiters: 1 };
+    inFlightGetRequests.set(url, entry);
+  }
+  const response = await entry.promise;
+  entry.waiters -= 1;
+  return entry.waiters === 0 ? response : response.clone();
 }
 
 function isModrinthApiUrl(url: string) {

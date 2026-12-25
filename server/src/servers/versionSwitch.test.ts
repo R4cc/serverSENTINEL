@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeForServer, services } from "../appServices.js";
 import { fetchProjects, fetchVersions, latestCompatibleVersionFor } from "../modrinth/compatibility.js";
-import { installModWithRemoteVersionFallback, listModsWithPanelMetadata, updateModrinthMod } from "../mods/modService.js";
+import { listModsWithPanelMetadata } from "../mods/installedMods.js";
+import { installModWithRemoteVersionFallback, updateModrinthMod } from "../mods/modInstall.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer, ModrinthVersion, StoredUser } from "../types.js";
 import { applyServerSettingsUpdate } from "./serverSettingsUpdate.js";
@@ -12,11 +13,9 @@ vi.mock("../appServices.js", () => ({ services: {}, runtimeForServer: vi.fn() })
 vi.mock("./provisioning.js", () => ({ serverJarProvider: { resolveServerJar: vi.fn() } }));
 vi.mock("./lifecycle.js", () => ({ recordOperation: vi.fn((_input: unknown, action: (operation: unknown) => unknown) => action({})) }));
 vi.mock("./serverSettingsUpdate.js", () => ({ applyServerSettingsUpdate: vi.fn() }));
-vi.mock("../mods/modService.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../mods/modService.js")>(),
-  listModsWithPanelMetadata: vi.fn(),
-  updateModrinthMod: vi.fn(),
-  installModWithRemoteVersionFallback: vi.fn(),
+vi.mock("../mods/installedMods.js", () => ({ listModsWithPanelMetadata: vi.fn() }));
+vi.mock("../mods/modInstall.js", () => ({ updateModrinthMod: vi.fn(), installModWithRemoteVersionFallback: vi.fn() }));
+vi.mock("../mods/modMutations.js", () => ({
   withRecordedModMutation: vi.fn((_server: unknown, _user: unknown, action: () => unknown) => action())
 }));
 vi.mock("../modrinth/compatibility.js", async (importOriginal) => ({
@@ -159,7 +158,6 @@ describe("applyMinecraftVersionSwitch", () => {
 
     expect(applyServerSettingsUpdate).toHaveBeenCalledWith(server, { runtime: { runtimeType: "fabric", minecraftVersion: "1.21.4", runtimeVersion: "0.16.14" } });
     expect(switched.runtimeProfile.minecraftVersion).toBe("1.21.4");
-    // Mods are changed against the switched server, keeping each mod's own release channel.
     expect(updateModrinthMod).toHaveBeenCalledWith(switched, { filename: "sodium.jar", channel: "beta" });
     expect(toggleMod).toHaveBeenCalledWith(switched, "lithium.jar", false);
     expect(toggleMod).toHaveBeenCalledWith(switched, "broken.jar", false);
@@ -178,5 +176,22 @@ describe("applyMinecraftVersionSwitch", () => {
     const lithium = result.outcomes.find((outcome) => outcome.filename === "lithium.jar");
     expect(lithium?.status).toBe("failed");
     expect(lithium?.reason).toContain("Node offline");
+  });
+
+  it("does not install a dependency again that an earlier install already brought in", async () => {
+    const dependsOn = (target: ModrinthVersion, project_id: string) => ({ ...target, dependencies: [{ project_id, dependency_type: "required" }] });
+    vi.mocked(latestCompatibleVersionFor).mockImplementation(async (projectId) => ({
+      sodium: dependsOn(version("sodium", "0.6.0"), "alib"),
+      alib: dependsOn(version("alib", "1.0.0"), "base"),
+      base: version("base", "1.0.0")
+    })[projectId]);
+    vi.mocked(installModWithRemoteVersionFallback).mockImplementation(async (_server, input) => {
+      if ((input as { projectId: string }).projectId === "base") throw new Error("A mod with that filename already exists");
+      return { installed: [{ projectId: "alib" }, { projectId: "base" }] } as never;
+    });
+
+    const { result } = await applyMinecraftVersionSwitch(server, { minecraftVersion: "1.21.4" }, admin);
+
+    expect(result.counts).toMatchObject({ installed: 2, failed: 0 });
   });
 });

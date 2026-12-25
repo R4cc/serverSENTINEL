@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-properties-ui-" });
 const screenshotDirectory = process.env.PROPERTIES_SCREENSHOTS;
@@ -36,44 +37,29 @@ try {
   ]) {
     const browser = await launchBrowser(engine);
     try {
-      const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      await context.addInitScript(theme => {
-        localStorage.setItem("serversentinel-theme", theme);
-        localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "properties", savedAt: Date.now() }));
-        localStorage.setItem("serversentinel-active-server", JSON.stringify({ value: "properties-fixture", savedAt: Date.now() }));
-      }, theme);
-      await signInThroughApi(context, harness.baseUrl);
-      const headers = { "X-Requested-With": "XMLHttpRequest" };
-      const session = await (await context.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-      const base = await (await context.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, activePage: "properties", activeServer: "properties-fixture" });
       const now = new Date().toISOString();
-      const server = {
-        id: "properties-fixture", displayName: "Survival", nodeId: "local", nodeName: "Panel Host",
-        directoryLabel: "/test/survival", storageName: "survival", schedules: [],
-        runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", runtimeVersion: "0.16.10", javaMajorVersion: 21, jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
-        dockerContainer: "survival", dockerImage: "eclipse-temurin:21-jre", hasDockerContainer: true,
-        dockerPorts: "25565:25565/tcp,25566:25566/udp,8123:8123/tcp", javaArgs: "-Xms2G -Xmx4G -XX:+UseG1GC",
-        startOnNodeStart: false, managedPorts: [], createdAt: now, updatedAt: now
-      };
-      const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready", totalMemory: 32 * 1024 ** 3 }];
+      const server = serverFixture({
+        id: "properties-fixture", displayName: "Survival", storageName: "survival",
+        runtimeProfile: { runtimeVersion: "0.16.10", jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
+        dockerImage: "eclipse-temurin:21-jre", dockerPorts: "25565:25565/tcp,25566:25566/udp,8123:8123/tcp",
+        javaArgs: "-Xms2G -Xmx4G -XX:+UseG1GC", startOnNodeStart: false, managedPorts: []
+      });
+      const { session, app, nodes } = await panelFixture(context, harness.baseUrl, [server]);
       let running = false;
       let exportState = { latest: null, artifact: null };
       let pendingSave;
       let submitted;
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
       page.on("response", response => {
         if (response.status() >= 400 && ["document", "script", "stylesheet"].includes(response.request().resourceType())) {
           errors.push(`HTTP ${response.status()}: ${new URL(response.url()).pathname}`);
         }
       });
-      // Exercise the real app form against browser-local fixtures; no server is mutated.
       await page.route("**/api/**", async route => {
         const path = new URL(route.request().url()).pathname;
         const json = body => route.fulfill({ json: body });
-        if (path === "/api/auth/session") return json({ ...session, demo: false });
-        if (path === "/api/app") return json({ ...base, servers: [server], nodes, currentUser: session.user, dockerSocketMounted: true });
+        if (path === "/api/auth/session") return json(session);
+        if (path === "/api/app") return json(app);
         if (path === "/api/nodes") return json({ nodes });
         if (path.endsWith("/status")) return json({ server, docker: { configured: true, available: true, controllable: true, running, state: running ? "running" : "exited" }, lifecycle: { state: running ? "running" : "stopped", intent: running ? "running" : "stopped" }, fileLogsAvailable: true });
         if (path.endsWith("/exports")) return json(exportState);

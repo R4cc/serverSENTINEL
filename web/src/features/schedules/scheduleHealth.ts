@@ -2,12 +2,10 @@ import type { ScheduledExecution, ScheduledRun } from "../../types";
 
 type ScheduleHealth = {
   tone: "failed" | "skipped";
-  /** Short enough to sit in a table row. */
   label: string;
   detail: string;
 };
 
-/** Below this a run or two going wrong is noise; at it, the schedule is not doing its job. */
 const consecutiveRunsBeforeConcern = 3;
 
 function leadingRuns(runs: readonly ScheduledRun[], matches: (run: ScheduledRun) => boolean) {
@@ -19,11 +17,6 @@ function leadingRuns(runs: readonly ScheduledRun[], matches: (run: ScheduledRun)
   return count;
 }
 
-/**
- * Whether a schedule has quietly stopped doing anything useful. Failures are the obvious case, but a
- * schedule that skips every night because the server is always stopped, or always populated, reads
- * exactly like a healthy one -- its last run "succeeded" at skipping, and nothing else says so.
- */
 export function scheduleHealth(schedule: Pick<ScheduledExecution, "recentRuns">): ScheduleHealth | null {
   const runs = [...(schedule.recentRuns ?? [])].sort((a, b) => new Date(b.ranAt).getTime() - new Date(a.ranAt).getTime());
   if (runs.length < consecutiveRunsBeforeConcern) return null;
@@ -48,7 +41,6 @@ export function scheduleHealth(schedule: Pick<ScheduledExecution, "recentRuns">)
   return null;
 }
 
-/** The schedules worth drawing attention to away from the Schedules page. */
 export function schedulesNeedingAttention(schedules: readonly ScheduledExecution[]) {
   return schedules
     .filter((schedule) => schedule.enabled)

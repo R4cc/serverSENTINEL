@@ -1,39 +1,8 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
-import { build } from "vite";
-import { chromium } from "playwright";
-import { launchBrowser } from "./lib/demo-harness.mjs";
+import { openHookFixture } from "./lib/fixture-page.mjs";
 
-// Bundle an isolated React harness so races exercise the real hooks without changing demo data.
-const bundle = await build({
-  configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  build: {
-    write: false, minify: false,
-    lib: { entry: resolve("scripts/fixtures/export-workspace.ts"), name: "AsyncWorkspaces", formats: ["iife"] }
-  }
-});
-const code = bundle[0].output.find((entry) => entry.type === "chunk" && entry.isEntry).code;
-const browser = await launchBrowser(chromium);
+const { browser, page, errors, state, settle, reply, request } = await openHookFixture("scripts/fixtures/export-workspace.ts");
 try {
-  const page = await browser.newPage();
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("http://async.test/**", (route) => route.fulfill({
-    contentType: "text/html", body: '<div id="root"></div>'
-  }));
-  await page.goto("http://async.test/");
-  await page.addScriptTag({ content: code });
-  assert.deepEqual(errors, []);
-  const state = () => page.locator("#state").textContent().then(JSON.parse);
-  const settle = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const reply = async (index, body, status = 200) => {
-    await page.evaluate(({ index, body, status }) => window.reply(index, body, status), { index, body, status });
-    await settle();
-  };
-  const request = async (path, method = "GET", after = -1) => {
-    await page.waitForFunction(({ path, method, after }) => window.pending.some((item, index) => index > after && item.path === path && item.method === method), { path, method, after });
-    return page.evaluate(({ path, method, after }) => window.pending.findIndex((item, index) => index > after && item.path === path && item.method === method), { path, method, after });
-  };
 
   const empty = { latest: null, artifact: null };
   const running = { latest: { id: "export-A", status: "running", canCancel: true, createdAt: "2026-09-05" }, artifact: null };
@@ -51,7 +20,6 @@ try {
   assert.equal((await state()).loading, false);
   assert.equal((await state()).locked, false);
 
-  // Late reads, errors and finally blocks cannot cross visits, even back to the same server.
   await select("A");
   const oldA = await request("/api/servers/A/exports", "GET", a);
   await select("B");
@@ -65,7 +33,6 @@ try {
   assert.equal((await state()).error, "");
   await reply(newA, empty);
 
-  // A late start must not install A's optimistic operation into B or supersede B's read.
   await page.evaluate(() => window.exports.openExport("A"));
   await settle();
   await page.evaluate(() => { void window.exports.runExport(); });
@@ -79,7 +46,6 @@ try {
   await reply(nextB, empty);
   assert.equal((await state()).loading, false);
 
-  // Cancel and delete completions must not refresh the old server over the current one.
   await select("A");
   const cancelRead = await request("/api/servers/A/exports", "GET", newA);
   await reply(cancelRead, running);
@@ -99,7 +65,6 @@ try {
   assert.equal((await state()).loading, false);
   assert.equal((await state()).deleting, "");
 
-  // A confirmation for an old server must not send a mutation after navigation.
   await page.evaluate(artifact => { void window.exports.deleteExport(artifact); }, artifact);
   await select("A");
   const beforeConfirm = await page.evaluate(() => window.pending.length);
@@ -125,8 +90,6 @@ try {
   assert.equal((await state()).locked, false);
   assert.equal((await state()).error, "Status unavailable");
 
-  // Same-server reads remain latest-request-wins, including a background read
-  // that overtakes a foreground request (it must also finish the loading state).
   await page.evaluate(() => {
     void window.exports.refreshServerExportState();
     void window.exports.refreshServerExportState("A", { background: true });
@@ -138,8 +101,6 @@ try {
   assert.equal((await state()).loading, false);
   assert.equal((await state()).error, "");
 
-  // Starting on the current server still locks it immediately; pre-start reads
-  // cannot erase the optimistic operation while the post-start refresh loads.
   await page.evaluate(() => { void window.exports.refreshServerExportState(); });
   const preStart = await request("/api/servers/A/exports", "GET", newer);
   await page.evaluate(() => window.exports.openExport("A"));

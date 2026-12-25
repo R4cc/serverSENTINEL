@@ -35,7 +35,6 @@ export function ContextMenuSurface({
   id: string;
   label: string;
   items: ActionMenuItem[];
-  /** Shown under the items, typically why some of them are unavailable. */
   note?: string;
   left: number;
   top: number;
@@ -103,10 +102,9 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
-    const bounds = menu.getBoundingClientRect();
     setPosition(contextMenuPosition(
       { x, y },
-      { width: bounds.width, height: bounds.height },
+      { width: menu.offsetWidth, height: menu.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight }
     ));
   }, [x, y, items.length, note]);
@@ -165,8 +163,6 @@ export function ContextMenu({
       menuRef={menuRef}
       itemRefs={itemRefs}
       onSelect={(item) => {
-        // Hand focus back first so a dialog the action opens records the invoker as its return
-        // target, instead of the menu item that is about to unmount.
         if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
         item.onSelect();
         onClose();

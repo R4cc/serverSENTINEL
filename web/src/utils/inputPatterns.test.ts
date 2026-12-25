@@ -9,11 +9,6 @@ const inputPatterns = {
   runtimeJarFilenameInputPattern
 };
 
-/**
- * The flag browsers actually use for the `pattern` attribute. It is stricter than `u`, and a
- * pattern it cannot compile is discarded rather than loosened -- so the field silently accepts
- * anything, which is exactly the failure this file exists to catch.
- */
 const attributeFlag = "v";
 
 function compiles(source: string, flags: string) {
@@ -42,7 +37,6 @@ describe("form input patterns", () => {
   });
 
   it("accepts exactly what the server-side username validator accepts", () => {
-    // Mirrors validateUsername; length is enforced by minLength/maxLength on the element.
     const server = /^[a-zA-Z0-9_.-]+$/;
     const client = new RegExp(`^(?:${usernameInputPattern})$`, attributeFlag);
     for (const sample of ["abc", "a.b-c_d", "A9", "-lead", "trail-", "with space", "bang!", "sla/sh", "sem;i", ""]) {
@@ -51,7 +45,6 @@ describe("form input patterns", () => {
   });
 
   it("accepts exactly what the server-side container name validator accepts", () => {
-    // Mirrors validateDockerContainerName.
     const server = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
     const client = new RegExp(dockerContainerNameInputPattern, attributeFlag);
     const longest = `a${"b".repeat(127)}`;
@@ -61,8 +54,6 @@ describe("form input patterns", () => {
   });
 
   it("accepts exactly what the server-side jar filename validator accepts", () => {
-    // Mirrors validateRuntimeJarFilename, which the old inline pattern did not: it allowed a `..`
-    // segment the API rejects, on top of failing to compile at all.
     const server = (value: string) => Boolean(value) && !value.includes("/") && !value.includes("\\") && !value.includes("..") && value.endsWith(".jar");
     const client = new RegExp(runtimeJarFilenameInputPattern, attributeFlag);
     for (const sample of ["server.jar", "fabric-server-launch.jar", "mods/server.jar", "mods\\server.jar", "server.jar.txt", "server", "..\\server.jar", "my..server.jar", ".jar", ""]) {
@@ -78,8 +69,6 @@ describe("form input patterns", () => {
         if (!compiles(match[1], attributeFlag)) offenders.push(`${path}: ${match[1]}`);
       }
     }
-    // Inline literals are allowed, but they have to compile. Anything shared belongs in
-    // inputPatterns.ts so it stays paired with its server-side validator.
     expect(offenders).toEqual([]);
   });
 });

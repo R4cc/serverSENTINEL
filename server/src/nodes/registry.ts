@@ -1,21 +1,19 @@
-import { throwHttp } from "../http/errors.js";
 import type { ManagedServer } from "../types.js";
 import type { NodeRuntime } from "./types.js";
 
 export class NodeRuntimeRegistry {
+  private readonly remoteRuntimes = new Map<string, NodeRuntime>();
+
   constructor(
     private readonly localRuntime: NodeRuntime | undefined,
-    private readonly remoteRuntimeFactory?: (nodeId: string) => NodeRuntime
+    private readonly remoteRuntime: (nodeId: string) => NodeRuntime
   ) {}
 
   forNodeId(nodeId: string): NodeRuntime {
-    if (this.localRuntime && nodeId === this.localRuntime.nodeId) {
-      return this.localRuntime;
-    }
-    if (this.remoteRuntimeFactory) {
-      return this.remoteRuntimeFactory(nodeId);
-    }
-    throwHttp(400, `Remote node runtime is unavailable for node ${nodeId}`, { code: "node_runtime_unavailable" });
+    if (nodeId === this.localRuntime?.nodeId) return this.localRuntime;
+    let runtime = this.remoteRuntimes.get(nodeId);
+    if (!runtime) this.remoteRuntimes.set(nodeId, runtime = this.remoteRuntime(nodeId));
+    return runtime;
   }
 
   forServer(server: ManagedServer): NodeRuntime {

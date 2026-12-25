@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
-// Synthetic transport, production UI: no real workload or private console data is used.
 let harness;
 const browser = await launchBrowser(chromium, { args: ["--disable-webgl", "--disable-webgl2"] });
 const results = [];
@@ -12,36 +12,26 @@ const payload = (count, start = 1) => Array.from({ length: count }, (_, index) =
   return { seq, text: `${detail} ROW_${seq}_END\n` };
 });
 try {
-  // Each group gets its own server so repeated cold asset downloads stay below rate limits.
   for (const width of [1440, 390]) for (const count of [0, 100, 5000, 25000]) {
     harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-console-loading-" });
     const signedIn = await browser.newContext();
     await signInThroughApi(signedIn, harness.baseUrl);
     const storageState = await signedIn.storageState();
-    const headers = { "X-Requested-With": "XMLHttpRequest" };
-    const session = await (await signedIn.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-    const base = await (await signedIn.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
+    const server = serverFixture({ id: "console-loading", displayName: "Console loading", storageName: "console" });
+    const beta = { ...server, id: "console-beta", displayName: "Beta" };
+    const { session, app, nodes } = await panelFixture(signedIn, harness.baseUrl, [server, beta]);
     await signedIn.close();
     for (let repeat = 0; repeat < Number(process.env.CONSOLE_LOADING_REPEATS || 3); repeat++) {
       const context = await browser.newContext({ storageState, viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      const server = {
-        id: "console-loading", displayName: "Console loading", nodeId: "local", nodeName: "Panel Host",
-        directoryLabel: "/test/console", storageName: "console", schedules: [],
-        runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", javaMajorVersion: 21 },
-        dockerContainer: "console", dockerImage: "test", hasDockerContainer: true,
-        javaArgs: "-Xmx2G", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
-      };
-      const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready" }];
-      const beta = { ...server, id: "console-beta", displayName: "Beta" };
       const page = await context.newPage();
       const errors = [];
       const failedRequests = [];
       let overviewRequests = 0;
       const submittedCommands = [];
+      let serverRunning = true;
       let completeFirstCommand;
       const commandInFlight = new Promise(resolve => { completeFirstCommand = resolve; });
       page.on("pageerror", error => errors.push(error.message));
-      // Navigation deliberately aborts unrelated reads; retain them only as loading diagnostics.
       page.on("requestfailed", request => failedRequests.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`));
       await page.addInitScript(() => {
         localStorage.setItem("serversentinel-console-scrollback", "25000");
@@ -81,10 +71,10 @@ try {
       await page.route("**/api/**", async route => {
         const path = new URL(route.request().url()).pathname;
         const json = body => route.fulfill({ json: body });
-        if (path === "/api/auth/session") return json({ ...session, demo: false });
-        if (path === "/api/app") return json({ ...base, servers: [server, beta], nodes, currentUser: session.user, dockerSocketMounted: true });
+        if (path === "/api/auth/session") return json(session);
+        if (path === "/api/app") return json(app);
         if (path === "/api/nodes") return json({ nodes });
-        if (path.endsWith("/status")) return json({ server: path.includes(beta.id) ? beta : server, docker: { configured: true, available: true, controllable: true, running: true, state: "running" }, lifecycle: { state: "running", intent: "running" }, commandInputAvailable: true, fileLogsAvailable: true });
+        if (path.endsWith("/status")) return json({ server: path.includes(beta.id) ? beta : server, docker: { configured: true, available: true, controllable: true, running: serverRunning, state: serverRunning ? "running" : "exited" }, lifecycle: { state: serverRunning ? "running" : "stopped", intent: "running" }, commandInputAvailable: serverRunning, fileLogsAvailable: true });
         if (path.endsWith("/events")) {
           overviewRequests += 1;
           return json({ events: [], activity: {} });
@@ -98,15 +88,50 @@ try {
         if (path.endsWith("/console")) return json({ epoch, lines, nextSeq: (lines.at(-1)?.seq ?? 0) + 1, truncated: false });
         return route.continue();
       });
-      const navigate = async name => {
+      const navigate = async (name, { connects = false } = {}) => {
         let timeout;
-        const connected = name === "console" ? new Promise((resolve, reject) => {
-          timeout = setTimeout(() => reject(new Error("Console did not reconnect")), 10000);
+        const connected = connects ? new Promise((resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error("Console did not connect")), 10000);
           onConnect = resolve;
         }) : Promise.resolve();
         try {
           await Promise.all([page.locator(`[data-nav-page="${name}"]`).evaluate(element => element.click()), connected]);
         } finally { clearTimeout(timeout); }
+        if (name !== "console") await page.locator(".consoleTabPage").waitFor({ state: "hidden" });
+      };
+      const deliver = added => {
+        lines.push(...added);
+        socket.send(JSON.stringify({ type: "log", epoch, lines: added }));
+      };
+      // Resize observers run last before a paint, and this one after the console's own.
+      const recordPaintedOutput = () => page.evaluate(() => {
+        const painted = window.paintedOutput = [];
+        const trigger = document.body.appendChild(document.createElement("div"));
+        trigger.style.cssText = "position:fixed;height:1px;width:1px";
+        const observer = new ResizeObserver(() => {
+          const rows = document.querySelector(".minecraftTerminal:not(.initializing) .xterm-rows");
+          if (rows?.getClientRects().length && getComputedStyle(rows).visibility === "visible" && painted.at(-1) !== rows.textContent) painted.push(rows.textContent);
+        });
+        observer.observe(trigger);
+        const frame = () => {
+          if (window.paintedOutput !== painted) {
+            observer.disconnect();
+            trigger.remove();
+            return;
+          }
+          trigger.style.width = trigger.style.width === "1px" ? "2px" : "1px";
+          requestAnimationFrame(frame);
+        };
+        frame();
+      });
+      const paintedOutput = async () => {
+        await page.waitForFunction(() => window.paintedOutput.length > 0);
+        await page.waitForTimeout(150);
+        return page.evaluate(() => {
+          const painted = window.paintedOutput;
+          window.paintedOutput = null;
+          return painted;
+        });
       };
       const waitForTail = async seq => {
         try {
@@ -133,12 +158,10 @@ try {
         });
       });
       await page.evaluate(() => { window.consoleTiming.started = performance.now(); });
-      await navigate("console");
+      await navigate("console", { connects: true });
       await page.waitForFunction(() => window.consoleTiming.visible > 0);
       if (count) await waitForTail(count);
       const initial = await page.evaluate(() => ({ visibleMs: window.consoleTiming.visible - window.consoleTiming.started, readyMs: performance.now() - window.consoleTiming.started, maxFrameGapMs: Math.max(0, ...window.consoleTiming.gaps) }));
-      // Observe the visible rows themselves: clearing/rebuilding the same text would otherwise
-      // pass a final-content comparison despite flashing or moving after the first visible frame.
       await page.evaluate(() => {
         window.consoleRowMutations = 0;
         window.consoleRowObserver = new MutationObserver(records => { window.consoleRowMutations += records.length; });
@@ -153,13 +176,19 @@ try {
       await page.locator(".consolePromptInput").fill("say unfinished draft");
       await page.evaluate(() => { window.retainedTerminal = document.querySelector(".xterm"); });
       await navigate("files");
-      lines.push(...payload(100, count + 1));
+      deliver(payload(100, count + 1));
+      await page.waitForFunction(total => document.querySelector(".consoleLineCount").textContent === `${total} lines`, Math.min(25000, count + 100));
+      await page.waitForTimeout(150);
+      await recordPaintedOutput();
       const revisitStart = await page.evaluate(() => performance.now());
       await navigate("console");
       await waitForTail(count + 100);
       const revisitMs = await page.evaluate(start => performance.now() - start, revisitStart);
       assert.equal(await page.evaluate(() => window.retainedTerminal === document.querySelector(".xterm")), true, "revisit rebuilt terminal");
-      assert.equal(connections.at(-1), count, "revisit did not resume from received history");
+      const revisited = await paintedOutput();
+      assert.equal(revisited.length, 1, `revisit moved the output after showing it: ${JSON.stringify(revisited)}`);
+      assert(revisited[0].includes(`ROW_${count + 100}_END`), "revisit showed old output first");
+      assert.equal(connections.length, 1, "revisit opened a new stream");
       assert.equal(await page.locator(".consolePromptInput").inputValue(), "say unfinished draft", "catch-up disturbed command input");
       await navigate("files");
       await navigate("console");
@@ -167,10 +196,6 @@ try {
       assert.equal(await page.evaluate(() => window.retainedTerminal === document.querySelector(".xterm")), true);
 
       if (!process.env.CONSOLE_LOADING_BASELINE) {
-        // Hold the app's next log flush; deliver output, then navigate before it can commit.
-        // Leave terminal/layout frames running: freezing those introduces unrelated scroll races.
-        // Keep distinct handles and honor cancellation, including after release. Replaying
-        // canceled layout/render callbacks can falsely move xterm away from its latest line.
         await page.evaluate(() => {
           const cancel = window.cancelAnimationFrame.bind(window);
           window.heldFrames = new Map();
@@ -206,7 +231,6 @@ try {
         await page.waitForFunction(() => window.heldFrames.size >= 1);
         assert(!await page.locator(".xterm-rows").textContent().then(text => text.includes(`ROW_${count + 101}_END`)), "queued line rendered before navigation");
         await navigate("files");
-        await page.locator(".consoleTabPage").waitFor({ state: "hidden" });
         await page.evaluate(() => {
           for (const [id, held] of window.heldFrames) {
             held.nativeId = requestAnimationFrame(time => {
@@ -217,12 +241,8 @@ try {
         });
         await navigate("console");
         await waitForTail(count + 101);
-        assert.equal(connections.at(-1), count + 101, "navigation did not retain the cursor for the queued line");
-        // Reconnect notices and the mobile viewport can change the terminal's row
-        // count. A reader following output must keep following after that resize.
         await page.setViewportSize({ width, height: 870 });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        // Replayed overlapping lines must not appear twice, even when their text is identical.
         const overlap = payload(2, count + 101);
         lines.push(overlap[1]);
         socket.send(JSON.stringify({ type: "log", epoch, lines: overlap }));
@@ -244,24 +264,54 @@ try {
         await jump.waitFor();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator(".xterm-rows").textContent(), reading, "arriving output moved the reader");
-        // A slow resume must display the retained viewport immediately, then leave those rows
-        // stationary when the empty catch-up arrives. This also preserves the unseen-output action.
-        backlogDelay = 180;
         await navigate("files");
+        deliver(payload(1, count + 104));
+        await page.waitForTimeout(100);
+        await recordPaintedOutput();
         await navigate("console");
-        assert.equal(await page.locator(".xterm-rows").textContent(), reading, "revisit moved the reader before catch-up");
-        await page.waitForTimeout(220);
-        assert.equal(await page.locator(".xterm-rows").textContent(), reading, "resume moved the reader after catch-up");
+        assert.deepEqual(await paintedOutput(), [reading], "revisit moved the reader");
         assert.equal(await jump.isVisible(), true, "revisit lost the unseen-output action");
-        backlogDelay = 0;
+
+        const firstRow = () => page.locator(".xterm-rows > div").first().textContent();
+        const readingRow = () => page.evaluate(() => document.querySelector(".xterm-rows").textContent.match(/ROW_\d+/)?.[0]);
+        const readingBefore = await readingRow();
+        await navigate("files");
+        await page.setViewportSize({ width: width - 60, height: 800 });
+        await recordPaintedOutput();
+        await navigate("console");
+        const resized = await paintedOutput();
+        assert.equal(resized.length, 1, `revisit after a resize moved the output after showing it: ${JSON.stringify(resized)}`);
+        assert.equal(await readingRow(), readingBefore, "resizing moved the reader to other lines");
+        const settledRow = await firstRow();
+        await page.locator(".minecraftTerminal").hover();
+        await page.mouse.wheel(0, -20);
+        await page.waitForFunction(row => document.querySelector(".xterm-rows > div").textContent !== row, settledRow);
+        await page.mouse.wheel(0, 20);
+        await page.waitForFunction(row => document.querySelector(".xterm-rows > div").textContent === row, settledRow);
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         await jump.click();
-        await waitForTail(count + 103);
-        // A new epoch replaces, rather than appends to, the old history.
+        await waitForTail(count + 104);
+
+        await navigate("settings");
+        await page.locator(".consoleTabPage").waitFor({ state: "detached" });
+        lines.push(...payload(5, count + 105));
+        backlogDelay = 180;
+        await recordPaintedOutput();
+        await navigate("console", { connects: true });
+        await waitForTail(count + 109);
+        const reopened = await paintedOutput();
+        assert.equal(connections.at(-1), count + 104, "reopening did not resume from received history");
+        assert(reopened[0].includes(`ROW_${count + 109}_END`), "reopening showed old output first");
+        backlogDelay = 0;
+
+        await recordPaintedOutput();
         epoch = "replacement-epoch";
         lines = [{ seq: 1, text: "REPLACEMENT_ONLY\n" }];
         socket.send(JSON.stringify({ type: "backlog", epoch, lines, nextSeq: 2, truncated: false }));
         await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("REPLACEMENT_ONLY"));
         assert(!await page.locator(".xterm-rows").textContent().then(text => text.includes("ROW_")), "old epoch remained visible");
+        assert((await paintedOutput()).every(text => text.trim()), "a new epoch blanked the console first");
 
         if (width === 1440 && count === 100 && repeat === 0) {
           const before = overviewRequests;
@@ -269,7 +319,6 @@ try {
           lines.push(event);
           socket.send(JSON.stringify({ type: "log", epoch, lines: [event] }));
           await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("BenchmarkPlayer joined the game"));
-          // The old console handler scheduled an Overview read 500 ms after this frame.
           await page.waitForTimeout(650);
           assert.equal(overviewRequests, before, "Console output triggered a hidden Overview request");
           const prompt = page.getByRole("textbox", { name: "Console command", exact: true });
@@ -280,12 +329,51 @@ try {
           await prompt.fill("say next");
           await prompt.press("Enter");
           assert.equal(await prompt.inputValue(), "say next", "An in-flight command discarded the next draft");
+          const nextCommand = page.waitForResponse(response => response.request().postDataJSON()?.command === "say next");
           completeFirstCommand();
-          await pendingStatus.waitFor({ state: "hidden" });
-          const nextCommand = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/command"));
-          await prompt.press("Enter");
-          assert.ok((await nextCommand).ok());
+          assert.ok((await nextCommand).ok(), "Enter during an in-flight command was lost");
           assert.deepEqual(submittedCommands, ["list", "say next"]);
+          await pendingStatus.waitFor({ state: "hidden" });
+          assert.equal(await prompt.inputValue(), "", "A sent command stayed in the prompt");
+
+          const setRunning = async running => {
+            serverRunning = running;
+            const status = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/status"));
+            socket.send(JSON.stringify({ type: "status" }));
+            await status;
+          };
+          const unavailable = page.locator(".consolePromptStatus:not(:empty)");
+          await prompt.pressSequentially("say half");
+          await setRunning(false);
+          await unavailable.waitFor();
+          await prompt.press("Enter");
+          await setRunning(true);
+          await unavailable.waitFor({ state: "detached" });
+          assert.deepEqual(
+            await prompt.evaluate(field => ({ value: field.value, focused: document.activeElement === field })),
+            { value: "say half", focused: true },
+            "A short interruption took the draft or the focus"
+          );
+          assert.equal(submittedCommands.length, 2, "A command was sent to a stopped server");
+          await prompt.fill("");
+          await prompt.blur();
+          await setRunning(false);
+          await prompt.waitFor({ state: "hidden" });
+          await setRunning(true);
+          await prompt.waitFor();
+
+          deliver(payload(40, 3));
+          await waitForTail(42);
+          await page.locator(".minecraftTerminal").hover();
+          for (let notch = 0; notch < 5; notch++) await page.mouse.wheel(0, -100);
+          await page.waitForFunction(() => !document.querySelector(".xterm-rows").textContent.includes("ROW_42_END"));
+          deliver(payload(1, 43));
+          await jump.waitFor();
+          await page.setViewportSize({ width, height: 2400 });
+          await jump.waitFor({ state: "detached" });
+          deliver(payload(200, 44));
+          await waitForTail(243);
+          await page.setViewportSize({ width, height: 900 });
           const overviewLoaded = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/events"));
           await navigate("overview");
           assert.ok((await overviewLoaded).ok(), "Opening Overview did not refresh its events");
@@ -297,11 +385,10 @@ try {
           }
           await page.getByRole("button", { name: /Switch server/ }).click();
           await page.getByRole("menuitem", { name: /Beta/ }).click();
-          await navigate("console");
+          await navigate("console", { connects: true });
           await page.locator(".minecraftTerminal.initializing").waitFor();
           assert.equal(await page.evaluate(() => window.retainedTerminal === document.querySelector(".xterm")), false, "another server reused the previous terminal");
           assert(!await page.locator(".xterm-rows").textContent().then(text => text.includes("REPLACEMENT_ONLY")), "server switch exposed stale output");
-          // Navigate while the replacement server's snapshot is still in flight.
           await navigate("files");
           await navigate("console");
           await page.waitForFunction(() => document.querySelector(".minecraftTerminal:not(.initializing) .xterm-rows")?.textContent.includes("BETA_ONLY"));

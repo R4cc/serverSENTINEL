@@ -1,10 +1,3 @@
-/**
- * One cron implementation for both sides of the application. The panel evaluates schedules against
- * its own timezone, and the browser has to predict the same instants without sharing that timezone,
- * so parsing, validation, description, and next-run search all live here rather than being written
- * twice and drifting — which is exactly what happened to the two field validators this replaces.
- */
-
 type ParsedCron = {
   minutes: Set<number>;
   hours: Set<number>;
@@ -19,10 +12,12 @@ type CronWallClock = {
   day: number;
   hour: number;
   minute: number;
+  weekday: number;
 };
 
 const cronFieldRanges: Array<[number, number]> = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
 const cronFieldLabels = ["minute", "hour", "day of month", "month", "weekday"];
+const cronFieldPartPattern = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/;
 const parsedCronCache = new Map<string, ParsedCron | null>();
 const parsedCronCacheLimit = 500;
 
@@ -31,25 +26,18 @@ function parseCronField(field: string, min: number, max: number) {
   for (const rawPart of field.split(",")) {
     const part = rawPart.trim();
     if (!part) return null;
-    const [rangePart, stepPart] = part.split("/", 2);
-    const step = stepPart === undefined ? 1 : Number(stepPart);
-    if (!Number.isInteger(step) || step < 1) return null;
+    // Matched whole, so `-5` or `1-5-9` is refused rather than partly read.
+    const match = cronFieldPartPattern.exec(part);
+    if (!match) return null;
+    const [, rawStart, rawEnd, rawStep] = match;
+    const step = rawStep === undefined ? 1 : Number(rawStep);
+    if (step < 1) return null;
 
     let start = min;
     let end = max;
-    if (rangePart !== "*") {
-      if (rangePart.includes("-")) {
-        const [rawStart, rawEnd] = rangePart.split("-", 2).map(Number);
-        if (!Number.isInteger(rawStart) || !Number.isInteger(rawEnd)) return null;
-        start = rawStart;
-        end = rawEnd;
-      } else {
-        const exact = Number(rangePart);
-        if (!Number.isInteger(exact)) return null;
-        start = exact;
-        // `5/15` means "from 5, every 15" -- 5,20,35,50 -- not just 5, as in every common cron.
-        end = stepPart === undefined ? exact : max;
-      }
+    if (rawStart !== undefined) {
+      start = Number(rawStart);
+      end = rawEnd !== undefined ? Number(rawEnd) : rawStep === undefined ? start : max;
     }
 
     if (start < min || end > max || start > end) return null;
@@ -77,16 +65,11 @@ function parseCron(cron: string) {
   return parsed;
 }
 
-/** The five fields, or null when the expression is not five fields long. */
 function cronFields(cron: string) {
   const fields = cron.trim().split(/\s+/);
   return fields.length === 5 ? fields : null;
 }
 
-/**
- * The reason an expression is unusable, worded for a person reading it under a form field. Returns
- * null when the expression is valid, so it reads as "the error, if any".
- */
 export function cronExpressionError(cron: string): string | null {
   const fields = cronFields(cron);
   if (!fields) return "Cron schedule must use five fields: minute hour day month weekday.";
@@ -102,76 +85,71 @@ export function cronExpressionError(cron: string): string | null {
 export function validateCron(cron: string) {
   const message = cronExpressionError(cron);
   if (message) {
-    // The API has always reported these two cases separately; keep both wordings.
     throw new Error(cronFields(cron)
       ? "Cron schedule contains an invalid field"
       : "Cron schedule must use five fields: minute hour day month weekday");
   }
 }
 
-/** Sunday is both 0 and 7 in cron, and only the day-of-week field carries that duplication. */
-function matchesWeekday(parsed: ParsedCron, weekday: number) {
-  return parsed.daysOfWeek.has(weekday) || (weekday === 0 && parsed.daysOfWeek.has(7));
+function cronWallClockMatches(parsed: ParsedCron, wallClock: CronWallClock) {
+  return parsed.minutes.has(wallClock.minute) && parsed.hours.has(wallClock.hour) && wallClockDayMatches(parsed, wallClock);
 }
 
-function cronWallClockMatches(parsed: ParsedCron, wallClock: CronWallClock, weekday: number) {
-  return parsed.minutes.has(wallClock.minute)
-    && parsed.hours.has(wallClock.hour)
-    && parsed.daysOfMonth.has(wallClock.day)
-    && parsed.months.has(wallClock.month)
-    && matchesWeekday(parsed, weekday);
+function wallClockDayMatches(parsed: ParsedCron, wallClock: CronWallClock) {
+  return parsed.months.has(wallClock.month) && parsed.daysOfMonth.has(wallClock.day)
+    && (parsed.daysOfWeek.has(wallClock.weekday) || (wallClock.weekday === 0 && parsed.daysOfWeek.has(7)));
 }
 
-function cronDateMatches(parsed: ParsedCron, date: Date) {
-  return cronWallClockMatches(parsed, {
+function localWallClock(date: Date): CronWallClock {
+  return {
     year: date.getFullYear(),
     month: date.getMonth() + 1,
     day: date.getDate(),
     hour: date.getHours(),
-    minute: date.getMinutes()
-  }, date.getDay());
+    minute: date.getMinutes(),
+    weekday: date.getDay()
+  };
 }
 
-/** Matches against the host's local time, which on the panel is the configured schedule timezone. */
 export function cronMatches(cron: string, date: Date) {
   validateCron(cron);
-  return cronDateMatches(parseCron(cron)!, date);
+  return cronWallClockMatches(parseCron(cron)!, localWallClock(date));
 }
 
-/**
- * The search window covers eight years because a leap-day schedule can wait that long: Feb 29 2096
- * is followed by Feb 29 2104. Days and hours that cannot match are skipped whole, so the window
- * costs a few thousand steps rather than one per minute.
- */
 const defaultCronSearchDays = 8 * 366;
 
-function wallClockDayMatches(parsed: ParsedCron, wallClock: Pick<CronWallClock, "month" | "day">, weekday: number) {
-  return parsed.months.has(wallClock.month) && parsed.daysOfMonth.has(wallClock.day) && matchesWeekday(parsed, weekday);
+const minuteMs = 60_000;
+/** Longer than any DST shift, so a skipped day never jumps over the midnight that follows it. */
+const dstMarginMinutes = 180;
+
+/** Walks real instants, not wall-clock steps, so skipped and repeated DST hours match the scheduler. */
+function searchCronRuns(parsed: ParsedCron, wallClockAt: (date: Date) => CronWallClock, from: Date, count: number, maxDays: number) {
+  const matches: Date[] = [];
+  const firstMinute = Math.floor(from.getTime() / minuteMs) * minuteMs + minuteMs;
+  const limit = firstMinute + Math.max(1, maxDays) * 24 * 60 * minuteMs;
+  let previousMatch: string | undefined;
+  let cursor = firstMinute - dstMarginMinutes * minuteMs;
+  while (cursor < limit && matches.length < count) {
+    const wallClock = wallClockAt(new Date(cursor));
+    let stepMinutes = 1;
+    if (!wallClockDayMatches(parsed, wallClock)) {
+      const untilMidnight = 24 * 60 - wallClock.hour * 60 - wallClock.minute;
+      stepMinutes = untilMidnight > dstMarginMinutes ? untilMidnight - dstMarginMinutes : 60 - wallClock.minute;
+    } else if (!parsed.hours.has(wallClock.hour)) {
+      stepMinutes = 60 - wallClock.minute;
+    } else if (parsed.minutes.has(wallClock.minute)) {
+      const key = wallClockMinuteKey(wallClock);
+      if (key !== previousMatch && cursor >= firstMinute) matches.push(new Date(cursor));
+      previousMatch = key;
+    }
+    cursor += stepMinutes * minuteMs;
+  }
+  return matches;
 }
 
 export function nextCronRun(cron: string, from = new Date(), maxDays = defaultCronSearchDays) {
   validateCron(cron);
-  const parsed = parseCron(cron)!;
-  const cursor = new Date(from);
-  cursor.setSeconds(0, 0);
-  cursor.setMinutes(cursor.getMinutes() + 1);
-  const limit = cursor.getTime() + Math.max(1, maxDays) * 24 * 60 * 60_000;
-  while (cursor.getTime() < limit) {
-    if (!wallClockDayMatches(parsed, { month: cursor.getMonth() + 1, day: cursor.getDate() }, cursor.getDay())) {
-      cursor.setDate(cursor.getDate() + 1);
-      cursor.setHours(0, 0, 0, 0);
-      continue;
-    }
-    if (!parsed.hours.has(cursor.getHours())) {
-      cursor.setHours(cursor.getHours() + 1, 0, 0, 0);
-      continue;
-    }
-    if (parsed.minutes.has(cursor.getMinutes())) {
-      return new Date(cursor);
-    }
-    cursor.setMinutes(cursor.getMinutes() + 1);
-  }
-  return null;
+  return searchCronRuns(parseCron(cron)!, localWallClock, from, 1, maxDays)[0] ?? null;
 }
 
 const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -196,47 +174,19 @@ function wallClockFormatter(timeZone: string) {
 function timeZoneWallClock(date: Date, timeZone: string): CronWallClock {
   const parts = wallClockFormatter(timeZone).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
-  return {
-    year: part("year"),
-    month: part("month"),
-    day: part("day"),
-    hour: part("hour"),
-    minute: part("minute")
-  };
+  const [year, month, day] = [part("year"), part("month"), part("day")];
+  return { year, month, day, hour: part("hour"), minute: part("minute"), weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
 }
 
 export function timeZoneMinuteKey(date: Date, timeZone: string) {
-  const wallClock = timeZoneWallClock(date, timeZone);
+  return wallClockMinuteKey(timeZoneWallClock(date, timeZone));
+}
+
+function wallClockMinuteKey(wallClock: CronWallClock) {
   const pad = (value: number, length = 2) => String(value).padStart(length, "0");
   return `${pad(wallClock.year, 4)}-${pad(wallClock.month)}-${pad(wallClock.day)}T${pad(wallClock.hour)}:${pad(wallClock.minute)}`;
 }
 
-/** Wall-clock fields as a UTC timestamp, which makes minute arithmetic free of DST discontinuities. */
-function wallClockAsUtc(wallClock: CronWallClock) {
-  return Date.UTC(wallClock.year, wallClock.month - 1, wallClock.day, wallClock.hour, wallClock.minute);
-}
-
-function timeZoneOffsetMs(instant: Date, timeZone: string) {
-  return wallClockAsUtc(timeZoneWallClock(instant, timeZone)) - instant.getTime();
-}
-
-/**
- * The instant at which a timezone's clocks read the given wall time. The offset is sampled twice
- * because the first sample is taken at the wrong instant either side of a DST transition; a wall
- * time that a transition skips resolves to the instant the clocks jump to.
- */
-export function zonedWallClockToInstant(wallClock: CronWallClock, timeZone: string) {
-  const wallUtc = wallClockAsUtc(wallClock);
-  const firstGuess = wallUtc - timeZoneOffsetMs(new Date(wallUtc), timeZone);
-  const corrected = wallUtc - timeZoneOffsetMs(new Date(firstGuess), timeZone);
-  return new Date(corrected);
-}
-
-/**
- * The next instants at which the expression fires for a panel running in `timeZone`. The search
- * walks wall-clock minutes, so it predicts what the panel's own local-time matching will do from a
- * browser in any other timezone.
- */
 export function nextCronRunsInTimeZone(
   cron: string,
   timeZone: string,
@@ -246,39 +196,9 @@ export function nextCronRunsInTimeZone(
 ): Date[] {
   const parsed = parseCron(cron);
   if (!parsed || count < 1) return [];
-  const cursor = new Date(wallClockAsUtc(timeZoneWallClock(from, timeZone)) + 60_000);
-  const limit = cursor.getTime() + Math.max(1, maxDays) * 24 * 60 * 60_000;
-  const matches: Date[] = [];
-  while (cursor.getTime() < limit && matches.length < count) {
-    const wallClock: CronWallClock = {
-      year: cursor.getUTCFullYear(),
-      month: cursor.getUTCMonth() + 1,
-      day: cursor.getUTCDate(),
-      hour: cursor.getUTCHours(),
-      minute: cursor.getUTCMinutes()
-    };
-    if (!wallClockDayMatches(parsed, wallClock, cursor.getUTCDay())) {
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
-      cursor.setUTCHours(0, 0, 0, 0);
-      continue;
-    }
-    if (!parsed.hours.has(wallClock.hour)) {
-      cursor.setUTCHours(wallClock.hour + 1, 0, 0, 0);
-      continue;
-    }
-    if (parsed.minutes.has(wallClock.minute)) {
-      matches.push(zonedWallClockToInstant(wallClock, timeZone));
-    }
-    cursor.setUTCMinutes(cursor.getUTCMinutes() + 1);
-  }
-  return matches;
+  return searchCronRuns(parsed, (date) => timeZoneWallClock(date, timeZone), from, count, maxDays);
 }
 
-/**
- * The shapes the schedule builder can express directly. Cron stays the stored format and the only
- * thing the API sees; these are a lossless reading of the handful of expressions people actually
- * write, with `advanced` carrying everything else unchanged.
- */
 export type CronSchedulePlan =
   | { mode: "minutes"; every: number }
   | { mode: "hours"; every: number }
@@ -299,11 +219,6 @@ export function cronFromSchedulePlan(plan: CronSchedulePlan): string {
   return plan.cron;
 }
 
-/**
- * Reads an expression back into the builder. Anything outside the four simple shapes comes back as
- * `advanced` rather than being approximated, so opening a schedule for editing can never quietly
- * rewrite an expression its author tuned by hand.
- */
 export function schedulePlanFromCron(cron: string): CronSchedulePlan {
   const fields = cronFields(cron);
   const advanced: CronSchedulePlan = { mode: "advanced", cron };
@@ -311,9 +226,9 @@ export function schedulePlanFromCron(cron: string): CronSchedulePlan {
   const [minute, hour, day, month, weekday] = fields;
   if (day !== "*" || month !== "*") return advanced;
 
-  const minuteStep = stepValue(minute);
+  const minuteStep = stepValue(minute, 59);
   if (minuteStep !== null && hour === "*" && weekday === "*") return { mode: "minutes", every: minuteStep };
-  const hourStep = stepValue(hour);
+  const hourStep = stepValue(hour, 23);
   if (minute === "0" && hourStep !== null && weekday === "*") return { mode: "hours", every: hourStep };
 
   const exactMinute = exactNumber(minute);
@@ -323,15 +238,14 @@ export function schedulePlanFromCron(cron: string): CronSchedulePlan {
 
   const weekdays = expandSimpleValues(weekday);
   if (!weekdays?.length) return advanced;
-  // Cron accepts 7 for Sunday; the builder offers one Sunday checkbox.
   const normalized = [...new Set(weekdays.map((value) => value === 7 ? 0 : value))].sort((first, second) => first - second);
   return { mode: "weekly", weekdays: normalized, hour: exactHour, minute: exactMinute };
 }
 
-function stepValue(field: string) {
+function stepValue(field: string, max: number) {
   if (!field.startsWith("*/")) return null;
   const step = Number(field.slice(2));
-  return Number.isInteger(step) && step > 0 ? step : null;
+  return Number.isInteger(step) && step > 0 && step <= max ? step : null;
 }
 
 const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -349,11 +263,13 @@ export function describeCronExpression(cron: string): string | null {
     if (minute === "*") return "Every minute";
     if (exactNumber(minute) !== null) return minute === "0" ? "Every hour" : `Hourly at minute ${pad(minute)}`;
   }
-  if (minute.startsWith("*/") && hour === "*" && day === "*" && month === "*" && weekday === "*") {
-    return `Every ${minute.slice(2)} minutes`;
+  const minuteStep = stepValue(minute, 59);
+  if (minuteStep !== null && hour === "*" && day === "*" && month === "*" && weekday === "*") {
+    return minuteStep === 1 ? "Every minute" : `Every ${minuteStep} minutes`;
   }
-  if (minute === "0" && hour.startsWith("*/") && day === "*" && month === "*" && weekday === "*") {
-    return `Every ${hour.slice(2)} hours`;
+  const hourStep = stepValue(hour, 23);
+  if (minute === "0" && hourStep !== null && day === "*" && month === "*" && weekday === "*") {
+    return hourStep === 1 ? "Every hour" : `Every ${hourStep} hours`;
   }
   if (exactTime && day === "*" && month === "*" && weekday === "*") return `Daily at ${exactTime}`;
   if (exactTime && day === "*" && month === "*" && weekday !== "*") {

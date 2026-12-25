@@ -6,18 +6,10 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXPORT_SCHEMA_VERSION, type ExportSelection } from "@serversentinel/contracts";
 import type { ManagedServer } from "./types.js";
-import {
-  applyImportArchive,
-  assertExportManifest,
-  createExportPlan,
-  exportArchiveCompressionLevel,
-  readExportManifest,
-  serverArchiveKey,
-  validateImportArchive,
-  writeDownloadedExportArchive,
-  writeExportArchive,
-  type ExportManifest
-} from "./importExport.js";
+import { createExportPlan, serverArchiveKey, writeDownloadedExportArchive, writeExportArchive } from "./exportArchive.js";
+import { exportArchiveCompressionLevel } from "./exportCompression.js";
+import { assertExportManifest, readExportManifest, type ExportManifest } from "./exportManifest.js";
+import { applyImportArchive, validateImportArchive } from "./importArchive.js";
 import type { NodeRuntime } from "./nodes/types.js";
 import { openStorageDatabase, type StorageDatabase } from "./storage/database.js";
 import { ModPreferencesRepository } from "./storage/modPreferencesRepository.js";
@@ -25,12 +17,6 @@ import { NodesRepository } from "./storage/nodesRepository.js";
 import { ServersRepository } from "./storage/serversRepository.js";
 import { SettingsRepository } from "./storage/settingsRepository.js";
 
-/**
- * Models a deployment where the servers directory is its own mount -- a big disk for worlds, which
- * is how anyone with a large world sets this up. `rename` cannot cross a device boundary there, so
- * only a move from one root to the other fails; renames within a directory still work, which is
- * what archive extraction does while it stages the files.
- */
 const deviceBoundary = vi.hoisted(() => ({ from: "", to: "" }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -137,10 +123,6 @@ function managedServer(overrides: Partial<ManagedServer> = {}): ManagedServer {
   };
 }
 
-/**
- * Export reads exclusively through the runtime abstraction, so a directory-backed fake exercises the
- * same path a remote node would take without needing a node agent.
- */
 function directoryRuntime(): NodeRuntime {
   const publicToAbsolute = (server: ManagedServer, path: string) => {
     const trimmed = path.replace(/^\/+/, "");
@@ -243,8 +225,6 @@ async function createRepositories(root: string) {
   return {
     storage,
     nodesRepository,
-    // The stored-record normalizer pins serverDir inside the configured data root, which a temporary
-    // fixture directory is not; the repository contract under test here is persistence, not shape.
     serversRepository: new ServersRepository(storage, (value) => value as ManagedServer),
     modPreferencesRepository: new ModPreferencesRepository(storage),
     settingsRepository: new SettingsRepository(storage)
@@ -432,7 +412,6 @@ describe("export archives", () => {
     const paths = plan.manifest.servers[0].files.map((file) => file.path);
 
     expect(paths).toContain("survival/region/r.1.1.mca");
-    // The conventional folder still travels when it exists, so a mixed layout is not truncated.
     expect(paths).toContain("world/level.dat");
   });
 
@@ -440,8 +419,6 @@ describe("export archives", () => {
     const root = await tempRoot("serversentinel-export-fallback-");
     const source = await tempRoot("serversentinel-export-source-");
     await seedServerDirectory(source);
-    // planServerContent falls back when the mods list is unavailable. Excluding jars on that path
-    // would produce an archive with neither a lockfile nor the files.
     const { plan } = await buildArchive(root, [managedServer({ serverDir: source })], {
       categories: ["content"],
       contentStrategy: "lockfile"
@@ -465,7 +442,6 @@ describe("export archives", () => {
       }
     } as unknown as NodeRuntime;
 
-    // A permissions or node-connectivity failure must not read as "that folder was simply empty".
     await expect(buildArchive(root, [managedServer({ serverDir: source })], {
       categories: ["world"],
       contentStrategy: "lockfile"
@@ -486,7 +462,6 @@ describe("export archives", () => {
     expect(exported).not.toHaveProperty("schedules");
     expect(exported).not.toHaveProperty("javaArgs");
     expect(plan.manifest.servers[0].modPreferences).toEqual({});
-    // Ports and image always travel: the record cannot be created or conflict-checked without them.
     expect(exported.dockerPorts).toBe("25565:25565/tcp");
   });
 });
@@ -533,6 +508,18 @@ describe("import manifest validation", () => {
       key: `s-${index}`
     }));
     expect(() => assertExportManifest(manifest)).toThrow(/more than 200 servers/);
+  });
+
+  it("accepts the settings revision that earlier releases wrote into the archive", () => {
+    const manifest = manifestFixture({ server: managedServer({ configurationRevision: "3" }) });
+    expect(() => assertExportManifest(manifest)).not.toThrow();
+  });
+
+  it("rejects schedule steps the editor would not save", () => {
+    const [schedule] = managedServer().schedules!;
+    const steps = [{ type: "action", procedure: "explode", delaySeconds: 0 }] as unknown as typeof schedule.steps;
+    expect(() => assertExportManifest(manifestFixture({ server: managedServer({ schedules: [{ ...schedule, steps }] }) })))
+      .toThrow("schedules[0].steps");
   });
 
   it("reports missing and non-local node targets without writing", () => {
@@ -676,7 +663,6 @@ describe("import application", () => {
     const imported = repositories.serversRepository.list().find((server) => server.id === result.imported[0].serverId)!;
     await expect(stat(join(imported.serverDir, "world", "region", "r.0.0.mca"))).resolves.toMatchObject({ size: 6 });
     await expect(stat(join(imported.serverDir, "server.properties"))).resolves.toBeTruthy();
-    // The copy stands in for a move, so it must not leave a second copy of the world behind.
     await expect(readdir(join(root, "tmp"))).resolves.toEqual([]);
   });
 
@@ -687,7 +673,6 @@ describe("import application", () => {
     const repositories = await createRepositories(root);
     const { written } = await buildArchive(root, [managedServer({ serverDir: source })]);
     const manifest = await readExportManifest(written.path);
-    // The jar is never an archive member, so without this call an imported server has nothing to run.
     expect(manifest.servers[0].files.map((file) => file.path)).not.toContain("fabric-server-launch.jar");
     const downloaded: string[] = [];
 
@@ -727,7 +712,6 @@ describe("import application", () => {
       restoreRuntimeJar: async () => { throw new Error("MCJars is unreachable"); }
     });
 
-    // Rolling back a restored world over a failed download would be the worse outcome.
     expect(result.imported).toHaveLength(1);
     expect(result.runtimeJarFailures).toEqual([{ serverName: "Survival", reason: "MCJars is unreachable" }]);
     const imported = repositories.serversRepository.list()[0];
@@ -793,5 +777,64 @@ describe("import application", () => {
 
     expect(repositories.serversRepository.list()).toEqual([]);
     expect(await readdir(join(root, "servers"))).toEqual([]);
+  });
+
+  it("round-trips a server whose settings were edited and whose schedules start and stop it", async () => {
+    const root = await tempRoot("serversentinel-import-edited-");
+    const source = await tempRoot("serversentinel-import-source-");
+    await seedServerDirectory(source);
+    const repositories = await createRepositories(root);
+    const schedule = managedServer().schedules![0];
+    const steps: NonNullable<ManagedServer["schedules"]>[number]["steps"] = [
+      { type: "action", procedure: "stop", delaySeconds: 0 },
+      { type: "action", procedure: "start", delaySeconds: 60 }
+    ];
+    const { plan, written } = await buildArchive(root, [managedServer({
+      serverDir: source,
+      configurationRevision: "4",
+      schedules: [{ ...schedule, steps }]
+    })]);
+    expect(plan.manifest.servers[0].server).not.toHaveProperty("configurationRevision");
+    const manifest = await readExportManifest(written.path);
+
+    await applyImportArchive(written.path, manifest, {
+      targetNodeId: nodeId,
+      localNodeId: nodeId,
+      existingServers: [],
+      serversDir: join(root, "servers"),
+      tmpDir: join(root, "tmp"),
+      storage: repositories.storage,
+      serversRepository: repositories.serversRepository,
+      modPreferencesRepository: repositories.modPreferencesRepository
+    });
+
+    expect(repositories.serversRepository.list()[0].schedules?.[0].steps).toEqual(steps);
+  });
+
+  it("keeps the files of registered servers when a later step fails", async () => {
+    const root = await tempRoot("serversentinel-import-late-");
+    const source = await tempRoot("serversentinel-import-source-");
+    await seedServerDirectory(source);
+    const repositories = await createRepositories(root);
+    const { written } = await buildArchive(root, [managedServer({ serverDir: source })]);
+    const manifest = await readExportManifest(written.path);
+
+    await expect(applyImportArchive(written.path, manifest, {
+      targetNodeId: nodeId,
+      localNodeId: nodeId,
+      existingServers: [],
+      serversDir: join(root, "servers"),
+      tmpDir: join(root, "tmp"),
+      storage: repositories.storage,
+      serversRepository: repositories.serversRepository,
+      modPreferencesRepository: repositories.modPreferencesRepository,
+      restoreRuntimeJar: async () => undefined,
+      report: () => {
+        if (repositories.serversRepository.list().length) throw new Error("operation record was removed");
+      }
+    })).rejects.toThrow("operation record was removed");
+
+    const [imported] = repositories.serversRepository.list();
+    await expect(stat(join(imported.serverDir, "world", "level.dat"))).resolves.toBeTruthy();
   });
 });

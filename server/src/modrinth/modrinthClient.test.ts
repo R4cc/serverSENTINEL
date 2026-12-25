@@ -40,6 +40,25 @@ describe("Modrinth client", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it("lets a slow transfer with an idle timeout outlast it, but not a stalled one", async () => {
+    vi.useFakeTimers();
+    try {
+      let source!: ReadableStreamDefaultController<Uint8Array>;
+      fetchMock.mockImplementation(async () => new Response(new ReadableStream({ start(stream) { source = stream; } })));
+      const response = await modrinthFetch("https://cdn.modrinth.com/slow.jar", { timeoutMs: 100, bodyTimeout: "idle" });
+      const reader = response.body!.getReader();
+      for (let index = 0; index < 5; index += 1) {
+        const read = reader.read();
+        await vi.advanceTimersByTimeAsync(80);
+        source.enqueue(new Uint8Array([index]));
+        await expect(read).resolves.toMatchObject({ done: false });
+      }
+      const stalled = expect(reader.read()).rejects.toMatchObject({ code: "MODRINTH_REQUEST_TIMED_OUT" });
+      await vi.advanceTimersByTimeAsync(100);
+      await stalled;
+    } finally { vi.useRealTimers(); }
+  });
+
   it("clears a body deadline after EOF and after explicit cancellation", async () => {
     vi.useFakeTimers();
     try {
@@ -274,13 +293,29 @@ describe("Modrinth client", () => {
   });
 
   it("coalesces simultaneous GET requests", async () => {
-    fetchMock.mockImplementation(async () => new Response("{}", { status: 200 }) as never);
+    fetchMock.mockImplementation(async () => new Response('{"shared":true}', { status: 200 }) as never);
 
-    await Promise.all([
+    const responses = await Promise.all([
+      modrinthFetch("https://api.modrinth.com/v2/project/shared"),
       modrinthFetch("https://api.modrinth.com/v2/project/shared"),
       modrinthFetch("https://api.modrinth.com/v2/project/shared")
     ]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await Promise.all(responses.map((response) => response.json()))).toEqual([
+      { shared: true },
+      { shared: true },
+      { shared: true }
+    ]);
+  });
+
+  it("skips loading the API key for non-API CDN downloads", async () => {
+    const keyProvider = vi.fn(async () => "secret");
+    configureModrinthApiKeyProvider(keyProvider);
+    fetchMock.mockResolvedValue(new Response("jar-bytes", { status: 200 }) as never);
+
+    const response = await modrinthFetch("https://cdn.modrinth.com/data/example.jar");
+    expect(await response.text()).toBe("jar-bytes");
+    expect(keyProvider).not.toHaveBeenCalled();
   });
 });

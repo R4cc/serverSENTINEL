@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { consoleLogLineLimit, readConsoleLogTail, tailConsoleLogText } from "./consoleLogs.js";
+import { consoleLogLineLimit, readConsoleLogTail } from "./consoleLogs.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -15,11 +15,6 @@ describe("console log history", () => {
     expect(consoleLogLineLimit("5000")).toBe(5_000);
     expect(consoleLogLineLimit(50_000)).toBe(25_000);
     expect(consoleLogLineLimit("invalid")).toBe(5_000);
-  });
-
-  it("keeps complete trailing lines and preserves a final newline", () => {
-    expect(tailConsoleLogText("one\ntwo\nthree\n", 2)).toBe("two\nthree\n");
-    expect(tailConsoleLogText("partial\none\ntwo\n", 2, true)).toBe("one\ntwo\n");
   });
 
   it("reads the selected number of lines from latest.log", async () => {

@@ -5,17 +5,6 @@ import type { StorageDatabase } from "../storage/database.js";
 import { badRequest } from "../http/validation.js";
 import { isLocatableAddress, locateAddress, type GeoCityReader } from "./geoLocation.js";
 
-/**
- * Where the panel measures a player's distance from.
- *
- * A node reaches the panel over an outbound websocket and nothing records the address it came
- * from. The operator therefore supplies the address players connect to; it is stored as
- * configuration, resolved locally, and re-resolved whenever the GeoLite2 database is replaced.
- *
- * A server with no address configured simply has no distances, and the module says so instead of
- * inventing a reference point.
- */
-
 const serverLocationsKey = "playerInsights.serverLocations";
 const maxAddressLength = 253;
 
@@ -28,10 +17,6 @@ type StoredServerLocation = {
 
 type StoredServerLocations = Record<string, StoredServerLocation>;
 
-/**
- * Accepts a hostname or a literal address, and nothing that could smuggle something else through.
- * Anything with a scheme, path, port, or credentials is rejected rather than silently trimmed.
- */
 export function normalizeServerAddress(value: string) {
   let trimmed = value.trim();
   if (trimmed.startsWith("[") || trimmed.endsWith("]")) {
@@ -72,7 +57,6 @@ export class ServerLocationStore {
     return { serverId, ...(stored ?? {}) };
   }
 
-  /** Every configured reference point, filtered to servers this installation still has. */
   list(serverIds: readonly string[]): PlayerInsightsServerLocation[] {
     const stored = readAll(this.storage);
     return serverIds.map((serverId) => ({ serverId, ...(stored[serverId] ?? {}) }));
@@ -83,23 +67,17 @@ export class ServerLocationStore {
     if (!value.address) delete all[serverId];
     else all[serverId] = value;
     writeAll(this.storage, all);
-    return this.get(serverId);
+    return { serverId, ...(all[serverId] ?? {}) };
   }
 
-  /**
-   * Replaces a resolved location only while it still belongs to the address that was resolved.
-   * DNS and MMDB work is asynchronous; an operator can edit or clear the address while it is in
-   * flight, and that newer choice must not be overwritten when the older lookup finishes.
-   */
   setIfAddress(serverId: string, expectedAddress: string, value: StoredServerLocation) {
     const all = readAll(this.storage);
-    if (all[serverId]?.address !== expectedAddress) return this.get(serverId);
+    if (all[serverId]?.address !== expectedAddress) return { serverId, ...(all[serverId] ?? {}) };
     all[serverId] = value;
     writeAll(this.storage, all);
-    return this.get(serverId);
+    return { serverId, ...value };
   }
 
-  /** Drops configuration for servers that no longer exist, so the key cannot grow without bound. */
   retain(serverIds: readonly string[]) {
     const all = readAll(this.storage);
     const keep = new Set(serverIds);
@@ -113,12 +91,6 @@ export class ServerLocationStore {
   }
 }
 
-/**
- * Resolves a configured address to a location, locally.
- *
- * A hostname is turned into an address by the host's own resolver — a DNS lookup, not a
- * geolocation service — and the address is then read out of the local GeoLite2 database.
- */
 export async function resolveServerLocation(
   reader: GeoCityReader | undefined,
   address: string,

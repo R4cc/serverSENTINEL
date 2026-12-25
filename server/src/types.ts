@@ -51,7 +51,6 @@ export type AppSettings = {
   modrinthApiKey?: string;
   playerHeadsEnabled: boolean;
   playerHeadsOnboardingCompleted: boolean;
-  /** MaxMind account credentials, used only to download the GeoLite2 database this panel reads locally. */
   maxmindAccountId?: string;
   maxmindLicenseKey?: string;
 };
@@ -133,27 +132,18 @@ export type FileEditLease = PublicFileEditLease & {
   sessionId: string;
 };
 
-/**
- * The stored node record: the shared wire contract plus the credential hashes
- * that must never leave the panel. PublicNode is the projection clients see.
- */
+/** Contains credential hashes; send PublicNode to clients. */
 export type ManagedNode = ManagedNodeCore & {
   secretHash?: string;
   joinTokenHash?: string;
 };
 
-/**
- * The stored server record: the shared wire contract plus the node-local
- * filesystem details that must never leave the panel. PublicServer is the
- * projection clients see.
- */
+/** Contains host paths; send PublicServer to clients. */
 export type ManagedServer = ManagedServerCore & {
   serverDir: string;
-  /** Internal configuration generation; panel bookkeeping does not advance it. */
   configurationRevision?: string;
   dockerMountSource?: string;
   dockerWorkingDir?: string;
-  /** Import quarantine marker; current conflicts are resolved dynamically from the node inventory. */
   portConflictUnresolved?: boolean;
 };
 

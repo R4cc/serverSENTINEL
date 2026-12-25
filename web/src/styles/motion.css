@@ -1,14 +1,4 @@
-/* Lightweight motion language. Loaded last so interaction polish stays intentional. */
-
-/* Floating layers -------------------------------------------------------- */
-/* A menu or dialog is an object, so it arrives and leaves like one: it grows
-   into place from just under its final size rather than being switched on. Anchoring the transform to the edge the surface hangs
-   off keeps the growth reading as the pane unfolding from its trigger instead
-   of inflating from thin air. */
-/* `backwards`, never `both`: a fill-mode that leaves `transform: scale(1)`
-   applied would make each of these a containing block for any fixed-position
-   descendant for the rest of its life, which is how an entrance animation
-   quietly relocates a context menu. */
+/* `backwards`, never `both`: a leftover transform traps fixed children. */
 .actionMenuPopover {
   animation: sentinelGlassEmerge var(--motion-duration-base) var(--motion-ease-spring) backwards;
   transform-origin: top center;
@@ -27,20 +17,14 @@
   transform-origin: center;
 }
 
-/* CodeMirror measures row geometry on mount. Scaling its dialog during that
-   measurement leaves the gutter out of sync until the next layout pass. */
 .modalPanel.fileEditorModal {
   animation-name: sentinelScrimSettle;
 }
 
-/* Tint and border carry the hover and press response, because the shell
-   deliberately holds still -- nothing here translates or lifts. */
 .uiSurface,
 .panel,
 .uiGlassSurface,
-.uiMetricTile,
-.uiButton--secondary,
-.iconButton {
+.uiMetricTile {
   transition:
     background var(--motion-duration-base) var(--motion-ease-standard),
     border-color var(--motion-duration-base) var(--motion-ease-standard),
@@ -64,7 +48,6 @@
   to { opacity: 1; }
 }
 
-/* Living server state ---------------------------------------------------- */
 .serverCommandStatusDot.running,
 .serverSwitcherStatus.running,
 .serverCommandStatusDot.starting,
@@ -105,7 +88,6 @@
   animation-duration: 1400ms;
 }
 
-/* Runtime controls ------------------------------------------------------ */
 .runtimeControlButton .controlGlyphSVG {
   transform-origin: center;
   transition: transform var(--motion-duration-base) var(--motion-ease-spring);
@@ -142,7 +124,6 @@
   animation: sentinelCubeIgnition 700ms var(--motion-ease-spring) both;
 }
 
-/* Navigation ------------------------------------------------------------ */
 .sideNav button {
   position: relative;
 }
@@ -156,7 +137,6 @@
   transform: translateX(2px) scale(1.04);
 }
 
-/* Decorative server cube ----------------------------------------------- */
 .serverStripIcon {
   perspective: 180px;
   transition: border-color var(--motion-duration-base) ease, box-shadow var(--motion-duration-base) ease, transform var(--motion-duration-base) var(--motion-ease-spring);
@@ -177,7 +157,6 @@
   transform: rotateX(-8deg) rotateY(12deg) scale(1.06);
 }
 
-/* Positive feedback ---------------------------------------------------- */
 .sonnerToast[data-type="success"] {
   animation: sentinelSuccessToast 520ms var(--motion-ease-spring) both;
 }
@@ -215,8 +194,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Keep small hover, status and loading effects alive. Only larger surface
-     entrances and scrolling change with the system motion preference. */
   html {
     scroll-behavior: auto !important;
   }

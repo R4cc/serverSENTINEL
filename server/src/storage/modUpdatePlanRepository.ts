@@ -88,7 +88,6 @@ export class ModUpdatePlanRepository {
     }
   }
 
-  /** Forgets the cached installed-mod snapshot, so the next scan reads the runtime again. */
   clearInstalledSnapshot(serverId: string) {
     this.storage.deleteMetadata(`${installedMetadataKeyPrefix}${serverId}`);
   }

@@ -9,7 +9,6 @@ function tarHeader(name: string, size: number, typeFlag = "0") {
   header.write("000644 \0", 100, 8, "utf8");
   header.write(`${size.toString(8).padStart(11, "0")} `, 124, 12, "utf8");
   header.write(typeFlag, 156, 1, "utf8");
-  // The checksum field is treated as spaces while it is computed, and this reader ignores it.
   header.write("        ", 148, 8, "utf8");
   return header;
 }
@@ -38,7 +37,7 @@ async function extract(archive: Buffer, chunkSize: number) {
     (name) => name.toLowerCase().endsWith(".mmdb"),
     () => ({
       write(chunk) { written.push(Buffer.from(chunk)); },
-      finish() { /* nothing to close for an in-memory sink */ }
+      finish() { }
     })
   );
   return { member, content: Buffer.concat(written).toString("utf8") };

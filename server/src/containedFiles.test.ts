@@ -1,21 +1,13 @@
 import { constants as fsConstants } from "node:fs";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openContainedFile, openContainedReadStream, readContainedFile } from "./core.js";
 import { readConsoleLogTail } from "./consoleLogs.js";
-import { readFileRange } from "./runtime/local/dockerContainers.js";
+import { readFileRange } from "./consoleLogs.js";
 import { copyServerFile } from "./runtime/local/fileService.js";
 
-/**
- * A managed workload can write inside its own server root, so it can replace a validated path with a
- * symlink before the panel opens it. These helpers resolve the path once and refuse a final-component
- * symlink outright where the platform supports it.
- *
- * `O_NOFOLLOW` is POSIX-only and Windows additionally refuses unprivileged symlink creation, so the
- * refusal cases only run where both are available. CI runs on Linux, where they do.
- */
 const symlinkChecksSupported = process.platform !== "win32" && typeof fsConstants.O_NOFOLLOW === "number";
 const describeSymlinks = symlinkChecksSupported ? describe : describe.skip;
 
@@ -54,6 +46,18 @@ describe("contained file reads", () => {
     expect(await readStreamToString(stream)).toBe("payload");
   });
 
+  it("sends only the bytes it announced for a log that grows while it is downloaded", async () => {
+    const root = await temporaryRoot();
+    const path = join(root, "latest.log");
+    await writeFile(path, "announced", "utf8");
+
+    const { stream, size } = await openContainedReadStream(path);
+    await appendFile(path, " and written later", "utf8");
+
+    expect(size).toBe(9);
+    expect(await readStreamToString(stream)).toBe("announced");
+  });
+
   it("enforces a byte ceiling against the opened file", async () => {
     const root = await temporaryRoot();
     await writeFile(join(root, "big.txt"), "x".repeat(64), "utf8");
@@ -62,8 +66,6 @@ describe("contained file reads", () => {
     expect((await readContainedFile(join(root, "big.txt"), 64)).byteLength).toBe(64);
   });
 
-  // A read-only open of a directory succeeds, so the fstat behind the handle is what rejects it. A
-  // non-regular file never reaches a caller that asked for file contents.
   it("refuses a directory where a file is expected", async () => {
     const root = await temporaryRoot();
     await mkdir(join(root, "config"));

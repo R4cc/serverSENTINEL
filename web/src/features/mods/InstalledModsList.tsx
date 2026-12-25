@@ -11,6 +11,7 @@ import { filterInstalledMods } from "./modsWorkspaceHelpers";
 import { buildModDependencyGraph } from "./modDependencyGraph";
 import { RequiredByChip } from "./ModDependencyLinks";
 import { ModStatusBadge } from "./ModStatusBadge";
+import { ProgressiveRows } from "../../components/ProgressiveRows";
 import { SearchField } from "../../components/SearchField";
 import { fabricContentTerminology, type ManagedContentTerminology } from "./contentTerminology";
 
@@ -38,17 +39,11 @@ function canonicalModFilename(filename: string) {
   return filename.replace(/\.jar\.disabled$/i, ".jar").toLowerCase();
 }
 
-export function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = [], query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan }: Props) {
+export const InstalledModsList = memo(function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = [], query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan }: Props) {
   const deferredQuery = useDeferredValue(query);
-  // Built from every installed mod, not the filtered rows, so a search that hides a library's
-  // parent still names it on the library's row.
   const dependencyGraph = useMemo(() => buildModDependencyGraph(mods), [mods]);
-  // The row under the pointer or keyboard focus. Its libraries and dependents are tinted so the
-  // relationship reads across the list without opening anything.
+  const modsByFilename = useMemo(() => new Map(mods.map((mod) => [mod.filename, mod])), [mods]);
   const [linkSource, setLinkSource] = useState<string | null>(null);
-  // Filtering, health resolution, and sorting cost more than the rows they feed, and the parent
-  // re-renders for reasons that have nothing to do with this list. Deferring the query keeps the
-  // search control responsive even when a large installation has hundreds of rows to rank.
   const visible = useMemo(() => {
     const plannedUpdateFor = updatePlanEntryLookup(updatePlan ?? null);
     const restartIdentities = new Set<string>();
@@ -78,14 +73,11 @@ export function InstalledModsList({ terminology = fabricContentTerminology, mods
       .sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable));
   }, [deferredQuery, dependencyGraph, mods, restartRequiredChanges, terminology, updatePlan]);
   const linkedToSource = useMemo(() => {
-    const source = linkSource ? mods.find((mod) => mod.filename === linkSource) : undefined;
+    const source = linkSource ? modsByFilename.get(linkSource) : undefined;
     if (!source) return new Set<string>();
     const links = dependencyGraph.linksFor(source);
     return new Set([...links.requires, ...links.requiredBy].map((mod) => mod.filename));
-  }, [dependencyGraph, linkSource, mods]);
-  // The workspace rebuilds its action functions on every render, and it re-renders several times
-  // a second while an update check reports progress. Rows reach the latest action through a ref,
-  // so a memoized row only redraws when its own mod, lock state, or dependency tint changes.
+  }, [dependencyGraph, linkSource, modsByFilename]);
   const actionsRef = useRef({ onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails });
   actionsRef.current = { onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails };
   const rowActions = useMemo<InstalledModRowActions>(() => ({
@@ -136,7 +128,7 @@ export function InstalledModsList({ terminology = fabricContentTerminology, mods
           Array.from({ length: 5 }, (_, index) => <InstalledModSkeletonRow key={index} />)
         ) : visible.length === 0 ? (
           <EmptyState compact className="modsWorkspaceEmpty" title={mods.length ? `No matching ${terminology.plural}` : `No ${terminology.plural} installed yet`} message={mods.length ? "Try a different search." : `Add a compatible ${terminology.runtimeName} ${terminology.singular} or upload a jar to get started.`} />
-        ) : visible.map((item) => (
+        ) : <ProgressiveRows items={visible}>{(item) => (
           <InstalledModRow
             key={item.mod.filename}
             item={item}
@@ -149,11 +141,11 @@ export function InstalledModsList({ terminology = fabricContentTerminology, mods
             setLinkSource={setLinkSource}
             actions={rowActions}
           />
-        ))}
+        )}</ProgressiveRows>}
       </div>
     </Surface>
   );
-}
+});
 
 type InstalledModRowItem = {
   mod: InstalledMod;

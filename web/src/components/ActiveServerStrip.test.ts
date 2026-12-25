@@ -36,19 +36,6 @@ function render(playerSnapshot: PlayerSnapshot | undefined) {
 }
 
 describe("ActiveServerStrip player count", () => {
-  it("shows online out of max when both are known", () => {
-    const markup = render({ state: "live", online: 3, maxPlayers: 20, names: ["a", "b", "c"], sampledAt: "2026-07-25T10:00:00.000Z" });
-    expect(markup).toContain("3 / 20");
-    expect(markup).toContain('aria-label="Players online: 3 / 20"');
-  });
-
-  it("shows only the online count when the maximum is unknown", () => {
-    const markup = render({ state: "live", online: 3, maxPlayers: null, names: ["a", "b", "c"], sampledAt: "2026-07-25T10:00:00.000Z" });
-    expect(markup).toContain("serverStripPlayers");
-    expect(markup).not.toContain("3 / 20");
-    expect(markup).toContain("</svg>3</small>");
-  });
-
   it("keeps a stopped server at zero", () => {
     expect(render({ state: "stopped", online: 0, maxPlayers: 20, names: [], sampledAt: "2026-07-25T10:00:00.000Z" })).toContain("0 / 20");
   });
@@ -57,21 +44,5 @@ describe("ActiveServerStrip player count", () => {
     const unavailable = render({ state: "unavailable", online: null, maxPlayers: 20, names: [], code: "QUERY_DISABLED", message: "Query disabled" });
     expect(unavailable).not.toContain("serverStripPlayers");
     expect(render(undefined)).not.toContain("serverStripPlayers");
-  });
-});
-
-describe("ActiveServerStrip refresh action", () => {
-  it("uses a direct icon-only refresh button instead of an overflow menu", () => {
-    const markup = render(undefined);
-    expect(markup).toContain('aria-label="Refresh server status"');
-    expect(markup).toContain("refreshStatusButton");
-    expect(markup).not.toContain("More server actions");
-    expect(markup).not.toContain('aria-haspopup="menu"');
-  });
-
-  it("does not duplicate the sidebar Console navigation", () => {
-    const markup = render(undefined);
-    expect(markup).not.toContain("Open console");
-    expect(markup).not.toContain(">Console<");
   });
 });

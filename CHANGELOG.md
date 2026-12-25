@@ -1,5 +1,24 @@
 # Changelog
 
+## 26.12.10 - 2026-12-25
+
+A large release for speed, the console and reliability. Update your nodes too: remote consoles and the faster remote file handling need the new version on both sides. Stopped Minecraft containers are recreated on their next start to pick up new Java options; world files are not touched.
+
+- **Speed of the panel:** Seven-day charts, world size, player activity and schedules load faster, long mod and file lists appear right away, and the web interface starts with fewer requests. The panel writes about 40% less to disk while it records statistics, and one unresponsive node no longer stops it from monitoring other servers.
+- **Exports, downloads and ZIP files:** Exports are compressed on several processor cores, and servers with many small files are packed and unpacked much faster. Estimates and downloads from remote nodes need far fewer requests, and estimates no longer fail for servers with many folders. Large exports may briefly use more memory.
+- **Console:** It opens with up to 5,000 lines instead of 200, follows remote servers through restarts without losing lines, and reconnects by itself when your device wakes up. It keeps receiving output while you are on another page, and scrolling back stays where you were reading. A failed command comes back to the prompt with the real reason, and copied or downloaded output is free of color codes.
+- **Minecraft performance:** New Java memory defaults, faster Java startup and network tuning, with your own Java options kept. New servers use faster world compression on Minecraft 1.20.5 and later. Hosts that refuse the tuning, such as rootless Docker, start servers without it.
+- **Starting and stopping:** A node no longer kills a running server without saving when it replaces its container. Servers whose container was deleted start again, remote starts are no longer reported as failed after 15 seconds, and a server stays wanted when its node drops during a restart. A running start, stop or restart is only shown on its own server.
+- **Nodes:** Failed node updates and server creations are reported and cleaned up. A duplicate server name is refused before a node creates anything, deleting a server on a node checks the confirmation, and deleting a node removes the data it left behind. Minecraft containers no longer copy the panel's or node's network names and address.
+- **Mods:** Checking 300 mods for updates takes seconds instead of more than a minute, and still finishes when a mod was removed from Modrinth. Fixed required dependencies being skipped or installed twice, beta jars being downgraded by **Update all**, and actions hitting the wrong file when two jars belong to the same mod.
+- **Files:** Large uploads to remote nodes are no longer cut off after two minutes, and editing keeps Windows line endings. Unsaved edits survive a short node outage, and extracting a ZIP replaces each file in one step.
+- **Import:** Servers with edited settings or Start and Stop schedules can be imported again, and an import restores the exact server JAR that was exported.
+- **Schedules:** Predicted runs are right across clock changes, player checks work for stopped servers, and runs that stop or start the server are recorded correctly. The nightly restart template restarts at 04:00 instead of 04:05.
+- **Timeline and players:** Restarting the panel or reading a quiet server's log no longer creates events or logins on the wrong day. The player list survives servers above their player limit and brief Docker errors.
+- **Settings:** Saving server settings no longer rounds heap sizes given in megabytes, and Java arguments that are too long say so.
+- **Interface:** Better contrast, larger touch targets and more consistent buttons, fields and dropdowns. Text and buttons are no longer cut off on phones and tablets, reloading keeps the selected server, and errors show their real reason.
+- **Security:** Request checks can no longer be bypassed with an encoded path, sign-in is checked before a request body is read, and signing out clears everything the page had loaded.
+
 ## 26.12.9 - 2026-12-09
 
 - Dependency updates: the Docker runtime image now builds from Alpine 3.25, and Fastify plugins (`@fastify/compress`, `@fastify/helmet`, `@fastify/websocket`), `ws`, Vite, the CodeMirror editor packages, `lucide-react`, and the Cascadia Code font received minor and patch updates.
@@ -62,7 +81,7 @@
 
 - **Security:** the exemption that lets mod icons load without the `X-Requested-With` header now applies only to the mod icon route. Before, any GET request whose address merely contained `/mods/icon` skipped that check.
 - Identifying a manually uploaded mod for its icon now reads the jar as a stream instead of loading the whole file into memory, which keeps memory flat when a mod list holds large unidentified jars.
-- Internal restructuring with no visible change: shared helpers moved out of the mods, Docker and logging modules so other parts of the panel no longer load them, and duplicated browser-storage code was merged. The remaining larger architectural issues are tracked in `docs/architecture-debt.md`.
+- Internal restructuring with no visible change: shared helpers moved out of the mods, Docker and logging modules so other parts of the panel no longer load them, and duplicated browser-storage code was merged.
 
 ## 26.11.14 - 2026-11-27
 
@@ -750,7 +769,6 @@
 ### Upgrade Notes
 
 - Upgrade the panel before its node agents. Protocol 3.0 nodes remain operational during the rolling upgrade, while protocol 2.0 nodes connect only long enough to self-update.
-- See the [panel-node protocol](docs/panel-node-protocol.md) for negotiated features, transport limits, and compatibility behavior.
 
 ## 1.4.0 - 2026-07-17
 

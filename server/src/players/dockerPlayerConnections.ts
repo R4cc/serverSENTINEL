@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dockerBufferBodyRequest, dockerJsonRequest, dockerRequest } from "../docker/dockerClient.js";
 import { parseDockerPorts } from "../core.js";
 import { isManagedContainerFor } from "../runtime/containerLabels.js";
-import { inspectDockerContainer } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer } from "../runtime/managedContainer.js";
 import type { ManagedServer } from "../types.js";
 
 export type PlayerTcpConnection = {
@@ -34,7 +34,6 @@ function writeTarOctal(target: Buffer, offset: number, length: number, value: nu
   writeTarText(target, offset, length, `${Math.max(0, value).toString(8).padStart(length - 1, "0")}\0`);
 }
 
-/** A one-member ustar archive accepted by Docker's copy-to-container endpoint. */
 export function executableTarArchive(name: string, content: Buffer) {
   if (!name || name.includes("/") || Buffer.byteLength(name) > 100) throw new Error("Probe archive name is invalid");
   const paddedSize = Math.ceil(content.length / 512) * 512;
@@ -55,9 +54,9 @@ export function executableTarArchive(name: string, content: Buffer) {
   return archive;
 }
 
-/** Decode Docker's non-TTY stdout/stderr frame format without ever merging stderr into JSON. */
 export function dockerExecStdout(payload: Buffer) {
   const chunks: Buffer[] = [];
+  let totalLength = 0;
   let offset = 0;
   while (offset < payload.length) {
     if (payload.length - offset < 8) throw new Error("Docker exec returned a truncated stream frame");
@@ -65,11 +64,15 @@ export function dockerExecStdout(payload: Buffer) {
     const length = payload.readUInt32BE(offset + 4);
     offset += 8;
     if (length > payload.length - offset) throw new Error("Docker exec returned a truncated stream payload");
-    if (stream === 1) chunks.push(payload.subarray(offset, offset + length));
-    else if (stream !== 2) throw new Error("Docker exec returned an unknown stream type");
+    if (stream === 1) {
+      chunks.push(payload.subarray(offset, offset + length));
+      totalLength += length;
+    } else if (stream !== 2) throw new Error("Docker exec returned an unknown stream type");
     offset += length;
   }
-  return Buffer.concat(chunks).toString("utf8");
+  if (chunks.length === 0) return "";
+  if (chunks.length === 1) return chunks[0].toString("utf8");
+  return Buffer.concat(chunks, totalLength).toString("utf8");
 }
 
 function internalMinecraftPort(server: ManagedServer) {
@@ -82,9 +85,22 @@ function internalMinecraftPort(server: ManagedServer) {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 65_535 ? parsed : 25_565;
 }
 
+let cachedProbeArchive: Promise<Buffer> | undefined;
+
+function loadProbeArchive() {
+  if (!cachedProbeArchive) {
+    cachedProbeArchive = readFile(probeHostPath)
+      .then((binary) => executableTarArchive(probeContainerPath.slice("/tmp/".length), binary))
+      .catch((error) => {
+        cachedProbeArchive = undefined;
+        throw error;
+      });
+  }
+  return cachedProbeArchive;
+}
+
 async function installProbe(containerId: string) {
-  const binary = await readFile(probeHostPath);
-  const archive = executableTarArchive(probeContainerPath.slice("/tmp/".length), binary);
+  const archive = await loadProbeArchive();
   await dockerBufferBodyRequest(
     "PUT",
     `/containers/${encodeURIComponent(containerId)}/archive?path=${encodeURIComponent("/tmp")}`,

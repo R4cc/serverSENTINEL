@@ -1,105 +1,120 @@
-import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
+import { defaultConsoleLogLineLimit, maxConsoleLogLineLimit } from "../consoleLogs.js";
 
 const fragmentLimit = 16 * 1024;
+const dockerTimestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}Z /;
 
-/** Keep one second of overlap, including Docker's whole-second `since` boundary. */
+type DockerLogRecord = { second: number; timestamp: number };
+export type DockerLogCursor = { container: string; since: number };
+
+/** Pin the container ID: a replacement must not reuse an old cursor. */
+export function dockerLogFollowPath(container: string, cursor?: DockerLogCursor | null) {
+  const tail = cursor ? maxConsoleLogLineLimit : defaultConsoleLogLineLimit;
+  const since = cursor?.container === container ? `&since=${cursor.since}` : "";
+  return `/containers/${encodeURIComponent(container)}/logs?stdout=1&stderr=1&tail=${tail}&follow=1&timestamps=1${since}`;
+}
+
+/** Docker replays in the order it wrote, so counting records per timestamp is enough to skip what was already read. */
 export class DockerLogResume {
+  private container: string | undefined;
   private latest = 0;
-  private seen = new Map<string, { second: number; count: number }>();
+  private seen: number[] = [];
 
-  get since() { return Math.max(0, this.latest - 1); }
+  get cursor(): DockerLogCursor | undefined {
+    return this.container === undefined ? undefined : { container: this.container, since: this.since };
+  }
 
-  attachment(write: (text: string) => void) {
-    // Counts, rather than a set, preserve identical records sharing a nanosecond timestamp.
-    const replay = new Map([...this.seen].map(([key, value]) => [key, value.count]));
+  private get since() { return Math.max(0, this.latest - 1); }
+
+  private remember({ second, timestamp }: DockerLogRecord) {
+    if (second > this.latest) {
+      this.latest = second;
+      this.seen = this.seen.filter((seen) => seen >= this.since * 1e9);
+    }
+    if (this.seen.length >= 2 * maxConsoleLogLineLimit) this.seen = this.seen.slice(-maxConsoleLogLineLimit);
+    this.seen.push(timestamp);
+  }
+
+  attachment(container: string, write: (text: string) => void) {
+    if (container !== this.container) {
+      this.container = container;
+      this.latest = 0;
+      this.seen = [];
+    }
+    const replay = new Map<number, number>();
+    for (const timestamp of this.seen) replay.set(timestamp, (replay.get(timestamp) ?? 0) + 1);
     const decoder = new StringDecoder("utf8");
     let pending = "";
-    let record: { second: number; hash: ReturnType<typeof createHash> } | null | undefined;
-    let emitted: string[] = [];
-    let emittedBytes = 0;
-    const flushEmitted = () => {
-      if (!emitted.length) return;
-      const batch = emitted.length === 1 ? emitted[0] : emitted.join("");
-      emitted = [];
-      emittedBytes = 0;
-      write(batch);
+    let batch = "";
+    let record: DockerLogRecord | null | undefined;
+    let secondPrefix = "";
+    let second = NaN;
+
+    const flush = () => {
+      if (batch) write(batch);
+      batch = "";
     };
-    const pushEmitted = (segment: string) => {
-      if (!segment) return;
-      if (emittedBytes > 0 && emittedBytes + segment.length > fragmentLimit) {
-        flushEmitted();
-      }
-      if (segment.length >= fragmentLimit) {
-        write(segment);
-        return;
-      }
-      emitted.push(segment);
-      emittedBytes += segment.length;
+    const push = (text: string) => {
+      if (batch.length + text.length > fragmentLimit) flush();
+      batch += text;
     };
-    const emit = (line: string, complete: boolean) => {
-      let prefixLength = 0;
+    const emit = (text: string) => {
+      let body = text;
       if (record === undefined) {
-        const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{1,9}Z) /.exec(line);
-        const second = match ? Math.floor(Date.parse(match[1]) / 1000) : NaN;
-        record = Number.isFinite(second) ? { second, hash: createHash("sha256") } : null;
-        if (record) prefixLength = match![0].length;
-      }
-      if (!record) { pushEmitted(line); return; }
-      const { second, hash } = record;
-      // Hash deterministic fragments cumulatively without retaining the full record.
-      // Only clone the hash context when an incomplete fragment continues into the next read;
-      // complete lines discard `record` immediately, so digesting directly avoids an OpenSSL copy.
-      hash.update(line);
-      const key = (complete ? hash : hash.copy()).digest("hex");
-      const remaining = replay.get(key) ?? 0;
-      if (remaining > 0) { replay.set(key, remaining - 1); return; }
-      if (second > this.latest) {
-        this.latest = second;
-        for (const [oldKey, record] of this.seen) {
-          if (record.second < this.since) this.seen.delete(oldKey);
+        record = null;
+        if (dockerTimestampPattern.test(text)) {
+          const prefix = text.slice(0, 19);
+          if (prefix !== secondPrefix) {
+            secondPrefix = prefix;
+            second = Date.parse(`${prefix}Z`) / 1000;
+          }
+          const end = text.indexOf("Z ", 20);
+          if (Number.isFinite(second)) {
+            record = { second, timestamp: second * 1e9 + Number(text.slice(20, end).padEnd(9, "0")) };
+            body = text.slice(end + 2);
+          }
         }
       }
-      this.seen.set(key, { second, count: (this.seen.get(key)?.count ?? 0) + 1 });
-      // Bound memory even for a noisy workload. Eviction favors replay over losing output.
-      if (this.seen.size > 8192) this.seen.delete(this.seen.keys().next().value!);
-      pushEmitted(prefixLength ? line.slice(prefixLength) : line);
+      if (record) {
+        const remaining = replay.get(record.timestamp) ?? 0;
+        if (remaining > 0) {
+          replay.set(record.timestamp, remaining - 1);
+          return;
+        }
+        this.remember(record);
+      }
+      push(body);
     };
     const consume = (text: string) => {
-      if (!text) return;
-      pending = pending ? pending + text : text;
+      pending += text;
       let offset = 0;
-      const total = pending.length;
-      while (offset < total) {
+      while (offset < pending.length) {
         const newline = pending.indexOf("\n", offset);
         const complete = newline >= 0 && newline - offset < fragmentLimit;
-        if (!complete && total - offset < fragmentLimit) break;
+        if (!complete && pending.length - offset < fragmentLimit) break;
         let length = complete ? newline - offset + 1 : fragmentLimit;
-        // Never divide a surrogate pair, even when it straddles the fragment boundary.
         const last = pending.charCodeAt(offset + length - 1);
         if (!complete && last >= 0xd800 && last <= 0xdbff) length--;
-        emit(pending.slice(offset, offset + length), complete);
+        emit(pending.slice(offset, offset + length));
         offset += length;
         if (complete) record = undefined;
       }
-      pending = offset === total ? "" : offset > 0 ? pending.slice(offset) : pending;
+      pending = pending.slice(offset);
     };
     return {
-      write: (chunk: Buffer) => {
-        // Bound decoding and concatenation too, including a single oversized input chunk.
-        for (let offset = 0; offset < chunk.length; offset += fragmentLimit) {
-          consume(decoder.write(chunk.subarray(offset, offset + fragmentLimit)));
-        }
-        flushEmitted();
+      write: (chunk: Buffer | string) => {
+        consume(typeof chunk === "string" ? chunk : decoder.write(chunk));
+        flush();
       },
-      // Only clean EOF completes the buffered suffix. On failure it is replayed instead.
       end: () => {
         consume(decoder.end());
-        if (pending) emit(pending, true);
+        if (pending) emit(pending);
         pending = "";
         record = undefined;
-        flushEmitted();
+        flush();
       }
     };
   }
 }
+
+export type DockerLogAttachment = ReturnType<DockerLogResume["attachment"]>;

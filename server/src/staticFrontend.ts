@@ -9,10 +9,6 @@ export const htmlCacheControl = "no-cache, no-transform";
 export const immutableAssetCacheControl = "public, max-age=31536000, immutable";
 export const publicAssetCacheControl = "public, max-age=3600, must-revalidate";
 
-/**
- * A precompressed hit is served from a sibling `.br` file, so the path this sees carries the
- * encoding suffix. The policy belongs to the resource, not to the encoding it arrived in.
- */
 function withoutEncodingSuffix(path: string) {
   return path.replace(/\.(?:br|gz)$/, "");
 }
@@ -24,8 +20,7 @@ export function frontendCacheControl(webDist: string, path: string) {
   return relativePath.startsWith("assets/") ? immutableAssetCacheControl : publicAssetCacheControl;
 }
 
-export async function registerStaticFrontend(app: FastifyInstance) {
-  const webDist = resolve(dirname(fileURLToPath(import.meta.url)), "../../web/dist");
+export async function registerStaticFrontend(app: FastifyInstance, webDist = resolve(dirname(fileURLToPath(import.meta.url)), "../../web/dist")) {
   if (!existsSync(webDist)) return;
 
   await app.register(fastifyStatic, {
@@ -33,14 +28,9 @@ export async function registerStaticFrontend(app: FastifyInstance) {
     prefix: "/",
     wildcard: false,
     cacheControl: false,
-    // The build writes a maximum-quality `.br` beside every text asset. Serving it sends a smaller
-    // body than the request-time encoder can produce and spends no CPU doing it. Gzip-only clients
-    // fall back to the plain file, which `@fastify/compress` encodes on demand.
     preCompressed: true,
     setHeaders(reply, path) {
-      // HTML must revalidate and must not be transformed by Cloudflare, which also
-      // keeps Browser Insights injection disabled. Vite fingerprints /assets files,
-      // while stable public filenames retain a short, explicit cache lifetime.
+      // `no-transform` keeps Cloudflare from injecting scripts.
       reply.header("Cache-Control", frontendCacheControl(webDist, path));
     }
   });

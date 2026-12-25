@@ -59,8 +59,6 @@ export function registerScheduleRoutes(app: FastifyInstance, context: ScheduleRo
     const updatedSchedule = context.parseSchedule(request.body, existing);
     await withServerMutation(server.id, async () => { context.updateSchedule(server.id, updatedSchedule, updatedSchedule.updatedAt); });
     context.logInfo({ ...context.serverLogFields(server), scheduleId: updatedSchedule.id, enabled: updatedSchedule.enabled, action: "update_schedule" }, "Schedule updated");
-    // Projected rather than echoed: the parsed schedule carries the retained run history forward
-    // from the existing record, captured logs included.
     return context.publicSchedule(server.id, updatedSchedule);
   });
 
@@ -72,9 +70,7 @@ export function registerScheduleRoutes(app: FastifyInstance, context: ScheduleRo
     if (!existing) {
       return reply.code(404).send(apiErrorResponse("SCHEDULE_NOT_FOUND", "Schedule not found"));
     }
-    // Deleting the schedule takes away the only control that could have stopped its active run, so
-    // the run is cancelled first and the delete is refused outright when it cannot be. Both happen
-    // inside the mutation guard so a mutation refused there (an export in progress) cancels nothing.
+    // Cancel the active run first; nothing else could stop it afterwards.
     const deleted = await withServerMutation(server.id, async () => {
       if (!context.cancelActiveScheduleRunsForSchedule(server.id, scheduleId)) return false;
       context.deleteSchedule(server.id, scheduleId, new Date().toISOString());
@@ -87,9 +83,6 @@ export function registerScheduleRoutes(app: FastifyInstance, context: ScheduleRo
     return { ok: true };
   });
 
-  // Serves the captured console output that publicSchedule strips from every run list. The run
-  // details dialog is the only consumer, so the cost is paid once per opened run rather than on
-  // every app refresh.
   app.get<{ Params: { id: string; scheduleId: string; runId: string } }>("/api/servers/:id/schedules/:scheduleId/runs/:runId", async (request, reply) => {
     await context.requireRequestPermission(request, "schedules.view");
     await context.requireRequestPermission(request, "console.view");

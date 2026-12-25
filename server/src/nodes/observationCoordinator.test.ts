@@ -168,10 +168,8 @@ describe("RemoteObservationCoordinator", () => {
     for (let attempt = 0; attempt < 20 && calls.length === 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 1));
     expect(calls[0].every((item) => !item.sections.includes("overviewFiles"))).toBe(true);
 
-    // The first overview read misses and fetches on its own; that registers the interest.
     await coordinator.readMany(servers[0], ["status", "overviewFiles"], 11_000);
 
-    // `overviewFiles` rides the slow tick alongside players and logs, so drive ticks until one lands.
     const collectAll = (coordinator as unknown as { collectAll: () => Promise<void> }).collectAll.bind(coordinator);
     calls.length = 0;
     await collectAll();
@@ -388,16 +386,55 @@ describe("RemoteObservationCoordinator", () => {
       expect(overviewRequests).toHaveLength(1);
 
       coordinator.start();
-      // Advance past the 2-minute overviewInterest TTL so the poll cycle evicts cached overviewFiles.
       await vi.advanceTimersByTimeAsync(130_000);
       const countAfterExpiry = overviewRequests.length;
 
-      // Reading with an unbounded maxAgeMs must re-fetch because the cached entry was released.
       await expect(coordinator.read(observedServer, "overviewFiles", Number.MAX_SAFE_INTEGER)).resolves.toEqual({ serverProperties: "motd=hi\n" });
       expect(overviewRequests.length).toBe(countAfterExpiry + 1);
     } finally {
       coordinator.stop();
       vi.useRealTimers();
+    }
+  });
+
+  it("dispatches >32-server chunks concurrently and preserves cached logs across empty incremental deltas", async () => {
+    const servers = Array.from({ length: 65 }, (_, index) => server(index));
+    let active = 0;
+    let peakActive = 0;
+    const chunkSizes: number[] = [];
+    const connections = {
+      isConnected: () => true,
+      request: async (_node: ManagedNode, _command: string, payload: { items: Array<{ server: ManagedServer; logCursor?: unknown }> }) => {
+        chunkSizes.push(payload.items.length);
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return {
+          observedAt: new Date().toISOString(),
+          items: payload.items.map(({ server: observed, logCursor }) => ({
+            serverId: observed.id,
+            status: { docker: { running: true } },
+            logs: logCursor
+              ? { text: "", source: "logs/latest.log" as const, reset: false, cursor: logCursor }
+              : { text: `seed-${observed.id}\n`, source: "logs/latest.log" as const, reset: true, cursor: { source: "logs/latest.log" as const, identity: "1:1", offset: 10 } }
+          }))
+        };
+      }
+    } as unknown as PanelNodeConnections;
+    const coordinator = new RemoteObservationCoordinator({ readServers: async () => servers, lookupNode: async () => node(), connections, pollMs: 60_000 });
+    try {
+      const collectAll = (coordinator as unknown as { collectAll: () => Promise<void> }).collectAll.bind(coordinator);
+      await collectAll();
+      expect(chunkSizes).toEqual([32, 32, 1]);
+      expect(peakActive).toBeGreaterThan(1);
+      await expect(coordinator.read(servers[0], "logs", 60_000)).resolves.toEqual({ text: "seed-server-0\n", source: "logs/latest.log" });
+
+      await collectAll();
+      await collectAll();
+      await expect(coordinator.read(servers[0], "logs", 60_000)).resolves.toEqual({ text: "seed-server-0\n", source: "logs/latest.log" });
+    } finally {
+      coordinator.stop();
     }
   });
 });

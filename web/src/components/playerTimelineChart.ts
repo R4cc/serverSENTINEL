@@ -72,8 +72,6 @@ type PlayerTimelineChartItem = {
   durationLabel: string;
   startLabel: string | null;
   endLabel: string | null;
-  fullStartLabel: string | null;
-  fullEndLabel: string | null;
   reconnects: Array<{
     at: number;
     offlineMs: number;
@@ -88,19 +86,6 @@ type CartesianRect = {
   height: number;
 };
 
-type TextAlignment = "left" | "center" | "right";
-
-type PlayerTimelineLabelLayout = {
-  durationX: number;
-  showDuration: boolean;
-  startX: number;
-  startAlign: TextAlignment;
-  endX: number;
-  endAlign: TextAlignment;
-  showStart: boolean;
-  showEnd: boolean;
-};
-
 const playerTimelineRowHeight = 40;
 const playerTimelineAxisHeight = 30;
 const playerTimelineCollapsedLaneCount = 6;
@@ -109,6 +94,8 @@ export const playerTimelineReconnectWindowMs = 15 * 60_000;
 export const playerTimelineTimeDataZoomId = "player-timeline-time";
 export const playerTimelineRowsDataZoomId = "player-timeline-rows";
 export const playerTimelineRowsSliderId = "player-timeline-rows-slider";
+const playerTimelineNameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const playerTimelineIdCollator = new Intl.Collator();
 
 function playerTimelineKey(player: string) {
   return player.trim().toLocaleLowerCase();
@@ -119,7 +106,7 @@ function playerTimelineLaneKey(row: Pick<PlayerTimelineRow, "player" | "online">
 }
 
 export function playerTimelineLanes(rows: PlayerTimelineRow[]): PlayerTimelineLane[] {
-  const byName = (left: PlayerTimelineRow, right: PlayerTimelineRow) => left.player.localeCompare(right.player, undefined, { sensitivity: "base" });
+  const byName = (left: PlayerTimelineRow, right: PlayerTimelineRow) => playerTimelineNameCollator.compare(left.player, right.player);
   const onlineRows = rows.filter((row) => row.online).sort(byName);
   const offlineRows = rows.filter((row) => !row.online).sort(byName);
   return [
@@ -130,8 +117,6 @@ export function playerTimelineLanes(rows: PlayerTimelineRow[]): PlayerTimelineLa
   ];
 }
 
-// Collapsed keeps the section roughly as tall as a metric band; expanded grows to
-// the full roster so the common case never needs a scroll gesture inside the card.
 export function playerTimelineLaneWindowSize(laneCount: number, expanded = false) {
   const cap = expanded ? playerTimelineExpandedLaneCount : playerTimelineCollapsedLaneCount;
   return Math.max(1, Math.min(cap, laneCount || 1));
@@ -250,65 +235,16 @@ export function formatTimelineDuration(milliseconds: number) {
   return "<1m";
 }
 
-export function playerTimelineLabelLayout({
-  startX,
-  endX,
-  plotLeft,
-  plotRight,
-  durationWidth,
-  startWidth,
-  endWidth,
-  hasStart,
-  hasEnd
-}: {
+export function playerTimelineDurationLabel({ startX, endX, plotLeft, plotRight, width }: {
   startX: number;
   endX: number;
   plotLeft: number;
   plotRight: number;
-  durationWidth: number;
-  startWidth: number;
-  endWidth: number;
-  hasStart: boolean;
-  hasEnd: boolean;
-}): PlayerTimelineLabelLayout {
-  const segmentWidth = Math.max(0, endX - startX);
-  const durationHalfWidth = durationWidth / 2;
-  const showDuration = durationWidth <= plotRight - plotLeft;
-  const durationX = Math.max(plotLeft + durationHalfWidth, Math.min(plotRight - durationHalfWidth, (startX + endX) / 2));
-  const roomy = segmentWidth >= startWidth + endWidth + 20;
-
-  if (roomy) {
-    return {
-      durationX,
-      showDuration,
-      startX,
-      startAlign: startX - startWidth / 2 < plotLeft ? "left" : "center",
-      endX,
-      endAlign: endX + endWidth / 2 > plotRight ? "right" : "center",
-      showStart: hasStart,
-      showEnd: hasEnd
-    };
-  }
-
-  const startFitsOutside = hasStart && startX - startWidth - 7 >= plotLeft;
-  const endFitsOutside = hasEnd && endX + endWidth + 7 <= plotRight;
-  const startLabelX = startFitsOutside ? startX - 7 : startX;
-  const endLabelX = endFitsOutside ? endX + 7 : endX;
-  const startLabelRight = startFitsOutside ? startLabelX : startLabelX + startWidth;
-  const endLabelLeft = endFitsOutside ? endLabelX : endLabelX - endWidth;
-  const showEnd = hasEnd
-    && endLabelLeft >= plotLeft && (endFitsOutside ? endLabelX + endWidth : endLabelX) <= plotRight;
+  width: number;
+}) {
   return {
-    durationX,
-    showDuration,
-    startX: startLabelX,
-    startAlign: startFitsOutside ? "right" : "left",
-    endX: endLabelX,
-    endAlign: endFitsOutside ? "left" : "right",
-    showStart: hasStart && (startFitsOutside || !hasEnd)
-      && startLabelRight <= plotRight && (startFitsOutside ? startLabelX - startWidth : startLabelX) >= plotLeft
-      && (!showEnd || startLabelRight + 8 <= endLabelLeft),
-    showEnd
+    x: Math.max(plotLeft + width / 2, Math.min(plotRight - width / 2, (startX + endX) / 2)),
+    visible: width <= plotRight - plotLeft
   };
 }
 
@@ -320,7 +256,7 @@ export function playerTimelineChartItems(
 ): PlayerTimelineChartItem[] {
   return rows.flatMap((row, rowIndex) => {
     const sessionGroups = [...row.sessions]
-      .sort((left, right) => left.startedAt - right.startedAt || left.id.localeCompare(right.id))
+      .sort((left, right) => left.startedAt - right.startedAt || playerTimelineIdCollator.compare(left.id, right.id))
       .reduce<ServerTimelinePlayerSession[][]>((groups, session) => {
         const current = groups.at(-1);
         const previous = current?.at(-1);
@@ -403,8 +339,6 @@ export function playerTimelineChartItems(
         durationLabel,
         startLabel,
         endLabel,
-        fullStartLabel,
-        fullEndLabel,
         reconnects,
         accessibleLabel: `${row.player}: ${accessibleStart} – ${accessibleEnd}; ${durationLabel}${reconnectSummary}`
       }];
@@ -431,8 +365,6 @@ function rowChromeRenderItem(
     const color = lane.online ? palette.join : palette.leave;
 
     if (lane.kind === "group") {
-      // A section rule rather than a filled band: the tinted full-width blocks read
-      // as alerts and made the roster look busier than the metric bands beside it.
       const groupFont = `600 10px ${palette.fontFamily}`;
       const groupLabel = `${lane.label.toUpperCase()} · ${lane.count}`;
       const labelX = 22;
@@ -471,7 +403,6 @@ function rowChromeRenderItem(
     }
 
     const badgeRadius = Math.max(8, Math.min(11, bandHeight * 0.275));
-    // The overview roster rounds a 24px head by 4px; keep that ratio at this size.
     const badgeCornerRadius = Math.max(3, badgeRadius / 3);
     const badgeX = 22;
     const iconSize = badgeRadius * 1.28;
@@ -480,11 +411,7 @@ function rowChromeRenderItem(
     const iconY = y - iconSize / 2;
     const iconKind: PlayerEventIconKind = lane.online ? "player_joined" : "player_left";
     const headSource = playerHeadSource?.(lane.player);
-    // ECharts parses `pathData` once per element and keeps the parsed geometry when the
-    // string is unchanged, so sizing a glyph through the path shape leaves recycled rows
-    // drawing at the position they were first created at. Keep every glyph in the icon's
-    // own 24-unit space and move it with the group transform, which is applied on every
-    // render, so scrolling or expanding the roster cannot smear the icons.
+    // ECharts caches `pathData`; move glyphs with the transform instead.
     const iconScale = iconSize / 24;
     const iconChildren: CustomElementOption[] = headSource ? [] : [{
       type: "group",
@@ -525,8 +452,6 @@ function rowChromeRenderItem(
           silent: true
         },
         {
-          // Rounded square rather than a disc, so the frame matches the shape of the
-          // player head it holds and the roster tiles on the overview.
           type: "rect",
           shape: {
             x: badgeX - badgeRadius,
@@ -599,9 +524,6 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     const endClipped = item.endBoundary === "history-boundary" || rawEndX > plotRight;
     const open = item.endBoundary === "online" && rawEndX >= plotLeft && rawEndX <= plotRight;
     const durationFont = `600 11px ${palette.fontFamily}`;
-    // Start and end times are not drawn under the bar (they crowd neighbouring lanes); read them from the axis or the accessible label.
-    // Give neighboring sessions separate label space at long time ranges, so the
-    // duration label stays clear of them.
     const neighbors = adjacent.get(item);
     const labelLeft = neighbors?.previous
       ? Math.max(plotLeft, (api.coord([neighbors.previous.visibleEnd, item.laneKey])[0] + startX) / 2 + 4)
@@ -609,16 +531,12 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     const labelRight = neighbors?.next
       ? Math.min(plotRight, (endX + api.coord([neighbors.next.visibleStart, item.laneKey])[0]) / 2 - 4)
       : plotRight;
-    const labels = playerTimelineLabelLayout({
+    const durationLabel = playerTimelineDurationLabel({
       startX,
       endX,
       plotLeft: labelLeft,
       plotRight: labelRight,
-      durationWidth: format.getTextRect(item.durationLabel, durationFont).width + 10,
-      startWidth: 0,
-      endWidth: 0,
-      hasStart: false,
-      hasEnd: false
+      width: format.getTextRect(item.durationLabel, durationFont).width + 10
     });
     const children: CustomElementOption[] = [
       {
@@ -687,10 +605,10 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
       });
     }
 
-    if (labels.showDuration) children.push({
+    if (durationLabel.visible) children.push({
       type: "text",
       style: {
-        x: labels.durationX,
+        x: durationLabel.x,
         y: y - 6,
         text: item.durationLabel,
         align: "center",
@@ -799,8 +717,6 @@ export function buildPlayerTimelineChartOption({
         right: 8,
         top: playerTimelineAxisHeight + 4,
         bottom: 4,
-        // A thin, quiet track: at 12px in the muted text colour the thumb read as a stray
-        // grey block at the edge of the chart rather than as a scroll position.
         width: 5,
         showDataShadow: false,
         showDetail: false,
@@ -868,7 +784,7 @@ export function buildPlayerTimelineChartOption({
         data: items.map((item, index) => ({ name: item.accessibleLabel, value: [item.startedAt, item.endedAt, item.laneKey, index] })),
         silent: true,
         animation: false,
-        clip: true,
+        clip: false,
         z: 2
       },
       ...(nowVisible && visibleLaneKeys.size ? [{

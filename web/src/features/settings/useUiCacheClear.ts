@@ -54,10 +54,9 @@ async function deleteIndexedDatabase(name: string) {
   });
 }
 
-/** Best-effort fallback for browsers that ignore some Clear-Site-Data directives. */
 async function clearBrowserUiData() {
-  try { window.localStorage.clear(); } catch { /* Storage can be denied by browser policy. */ }
-  try { window.sessionStorage.clear(); } catch { /* Storage can be denied by browser policy. */ }
+  try { window.localStorage.clear(); } catch { }
+  try { window.sessionStorage.clear(); } catch { }
 
   const cleanup: Promise<unknown>[] = [];
   if (typeof window.caches !== "undefined") {
@@ -101,7 +100,6 @@ export function useUiCacheClear(inputs: {
     };
     setServerStatus("checking");
     void refreshStatus();
-    // A background tab cannot press the button, so it does not need to know whether it may.
     const interval = window.setInterval(() => {
       if (!document.hidden) void refreshStatus();
     }, 3_000);

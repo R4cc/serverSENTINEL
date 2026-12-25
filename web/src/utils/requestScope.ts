@@ -1,4 +1,3 @@
-/** Owns results for one UI lifetime, with optional latest-request lanes. */
 export function createRequestScope() {
   let generation = 0;
   const requests = new Map<string, symbol>();

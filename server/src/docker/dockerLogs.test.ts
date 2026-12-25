@@ -53,7 +53,6 @@ describe("Docker log decoding", () => {
     const second = Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0, 0, rest.length]), rest]);
     const decoder = new DockerLogTextDecoder();
 
-    // Decoding each frame on its own, as the node agent used to, corrupts both halves.
     const frameDecoder = new DockerLogDecoder();
     expect(frameDecoder.write(first).toString("utf8") + frameDecoder.write(second).toString("utf8")).toContain("\uFFFD");
 
@@ -68,5 +67,22 @@ describe("Docker log decoding", () => {
     const decoder = new DockerLogTextDecoder();
 
     expect(decoder.write(text.subarray(0, 1)) + decoder.write(text.subarray(1)) + decoder.end()).toBe("§aWelcome ✓\n");
+  });
+
+  it("decodes large frames fragmented into many small chunks without losing bytes", () => {
+    const payload = "x".repeat(256 * 1024) + "\n";
+    const frame = dockerLogFrame(1, payload);
+    const secondFrame = dockerLogFrame(2, "tail\n");
+    const stream = Buffer.concat([frame, secondFrame]);
+    const decoder = new DockerLogDecoder();
+    const outputs: Buffer[] = [];
+    for (let offset = 0; offset < stream.length; offset += 257) {
+      const piece = decoder.write(stream.subarray(offset, offset + 257));
+      if (piece.length) outputs.push(piece);
+    }
+    const flushed = decoder.flush();
+    if (flushed.length) outputs.push(flushed);
+
+    expect(Buffer.concat(outputs).toString("utf8")).toBe(payload + "tail\n");
   });
 });

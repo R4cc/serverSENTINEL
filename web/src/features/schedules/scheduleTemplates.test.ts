@@ -4,8 +4,6 @@ import { scheduleTemplateById, scheduleTemplates } from "./scheduleTemplates";
 import { scheduleValidationMessage } from "./scheduleWorkspaceHelpers";
 
 describe("schedule templates", () => {
-  // A template that cannot be saved is worse than no template: it fills the form and then fails on
-  // submit, so every one of them is held to the same validation the editor applies.
   it("produces a schedule the editor would accept", () => {
     for (const template of scheduleTemplates) {
       expect(cronExpressionError(template.cron), template.id).toBeNull();
@@ -34,6 +32,14 @@ describe("schedule templates", () => {
     for (const template of scheduleTemplates) {
       if (template.waitForPlayersToLeave) expect(template.onlyWhenNoPlayers, template.id).toBe(true);
     }
+  });
+
+  it("restarts at the time the nightly template promises, after its warnings", () => {
+    const template = scheduleTemplateById("nightly-restart")!;
+    const [minute, hour] = template.cron.split(" ").map(Number);
+    const delaySeconds = template.steps.reduce((total, step) => total + (step.delaySeconds ?? 0), 0);
+    expect(hour * 60 + minute + delaySeconds / 60).toBe(4 * 60);
+    expect(template.summary).toContain("04:00");
   });
 
   it("looks templates up by id", () => {

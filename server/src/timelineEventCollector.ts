@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ManagedServer, ServerEvent } from "./types.js";
-import type { TimelineEventsRepository } from "./storage/timelineEventsRepository.js";
+import { forEachLogLine } from "./servers/logEvents.js";
+import type { TimelineEventsRepository, TimelineLogPosition } from "./storage/timelineEventsRepository.js";
 
 type RecentLogs = { text?: string; source?: ServerEvent["source"] };
 
@@ -17,17 +18,6 @@ type TimelineEventCollectorOptions = {
 
 const futureEventToleranceMs = 5 * 60 * 1000;
 
-/**
- * A reader of the console output this collector has already fetched.
- *
- * The panel polls each server's recent log once, for the timeline. Anything else that needs the
- * same text — Player Insights reads the login lines out of it — subscribes here rather than
- * fetching it again, which is the difference between one node request per server and two.
- *
- * Observers are given what was read and nothing else: no control over the poll, no say in what is
- * parsed. Whatever they do with it is their business, including doing nothing at all while their
- * module is switched off, which is why unsubscribing is the whole of that gate.
- */
 export type ServerLogObserver = (input: {
   server: ManagedServer;
   text: string;
@@ -37,27 +27,40 @@ export type ServerLogObserver = (input: {
 
 function eventIdentity(event: ServerEvent) {
   return createHash("sha1")
-    .update([event.source, event.timestamp, event.signature, event.message, event.details ?? ""].join("\u0000"))
+    .update(`${event.source}\u0000${event.timestamp}\u0000${event.signature}\u0000${event.message}\u0000${event.details ?? ""}`)
     .digest("hex");
 }
 
 function eventKey(identity: string, occurrence: number) {
-  // Preserve the historic key for the common first occurrence so deploying this fix does not
-  // duplicate every retained event. Only genuinely repeated lines at the same instant gain a
-  // suffix, allowing join/leave/join sequences to survive as three distinct state changes.
   if (occurrence === 0) return identity;
   return `${identity}:${occurrence}`;
+}
+
+const anchorChars = 2_048;
+
+function completeLines(text: string) {
+  return text.slice(0, text.lastIndexOf("\n") + 1);
+}
+
+/** Where the text after the already processed `previous` starts. */
+export function unseenOffset(previous: string, text: string) {
+  const seen = completeLines(previous);
+  if (!seen) return 0;
+  if (text.startsWith(seen)) return seen.length;
+  const anchor = seen.slice(-anchorChars);
+  const index = text.indexOf(anchor);
+  return index === -1 ? 0 : index + anchor.length;
 }
 
 export class TimelineEventCollector {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly logObservers = new Set<ServerLogObserver>();
+  private readonly lastProcessed = new Map<string, TimelineLogPosition>();
   private interval: NodeJS.Timeout | undefined;
   private closed = false;
 
   constructor(private readonly options: TimelineEventCollectorOptions) {}
 
-  /** Subscribes to the console output this collector reads. Returns the unsubscribe. */
   observeLogs(observer: ServerLogObserver) {
     this.logObservers.add(observer);
     return () => {
@@ -77,6 +80,7 @@ export class TimelineEventCollector {
     this.closed = true;
     if (this.interval) clearInterval(this.interval);
     this.interval = undefined;
+    this.lastProcessed.clear();
   }
 
   async collectAll() {
@@ -84,6 +88,12 @@ export class TimelineEventCollector {
     try {
       const servers = await this.options.readServers();
       if (this.closed) return;
+      if (this.lastProcessed.size > 0) {
+        const activeIds = new Set(servers.map((server) => server.id));
+        for (const serverId of this.lastProcessed.keys()) {
+          if (!activeIds.has(serverId)) this.lastProcessed.delete(serverId);
+        }
+      }
       await Promise.allSettled(servers.map((server) => this.collectServer(server)));
       if (!this.closed) this.options.repository.prune(Date.now() - this.options.retentionMs);
     } catch (error) {
@@ -111,8 +121,6 @@ export class TimelineEventCollector {
       const text = typeof result?.text === "string" ? result.text : "";
       const source = result?.source === "logs/latest.log" ? "logs/latest.log" : "docker";
       const referenceDate = new Date();
-      // Before parsing, and never allowed to interfere with it: an observer that throws is its own
-      // problem, and must not cost this server its timeline events for the pass.
       for (const observer of this.logObservers) {
         if (!this.current(server.id)) return;
         try {
@@ -122,21 +130,32 @@ export class TimelineEventCollector {
         }
       }
       if (!this.current(server.id)) return;
+      const lastProcessed = this.lastProcessed.get(server.id) ?? this.options.repository.logPosition(server.id);
+      const previous = lastProcessed?.source === source ? lastProcessed.text : undefined;
+      if (previous === text) return;
+      // Time-only lines are dated to their latest occurrence, so recording a line again a day later would invent an event.
+      const recordFrom = previous === undefined ? 0 : unseenOffset(previous, text);
       const referenceTime = referenceDate.getTime();
       const cutoff = referenceTime - this.options.retentionMs;
+      const maxFuture = referenceTime + futureEventToleranceMs;
       const events: Array<{ eventKey: string; event: ServerEvent & { occurredAt: number } }> = [];
       const occurrences = new Map<string, number>();
-      text.split(/\r?\n/).forEach((line, index) => {
+
+      forEachLogLine(text, (line, index, offset) => {
         const event = this.options.parseLine(line, source, index, referenceDate);
         if (!event?.timestamp) return;
-        const occurredAt = new Date(event.timestamp).getTime();
-        if (!Number.isFinite(occurredAt) || occurredAt < cutoff || occurredAt > referenceTime + futureEventToleranceMs) return;
+        const occurredAt = Date.parse(event.timestamp);
+        if (!Number.isFinite(occurredAt) || occurredAt < cutoff || occurredAt > maxFuture) return;
         const baseKey = eventIdentity(event);
         const occurrence = occurrences.get(baseKey) ?? 0;
         occurrences.set(baseKey, occurrence + 1);
-        events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
+        if (offset >= recordFrom) events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
       });
+
       if (events.length > 0) this.options.repository.appendMany(server.id, events);
+      if (!this.current(server.id)) return;
+      this.options.repository.setLogPosition(server.id, { source, text: completeLines(text).slice(-anchorChars) });
+      this.lastProcessed.set(server.id, { source, text });
     } catch (error) {
       this.options.onError?.(error, server);
     }

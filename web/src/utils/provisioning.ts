@@ -1,6 +1,5 @@
 import type { GeneralJob, ManagedServer, OperationRecord } from "../types";
 
-/** The server a completed provision operation created, when it reported one. */
 export function serverFromOperation(operation: OperationRecord) {
   const result = operation.result;
   if (result && typeof result === "object" && "server" in result) {
@@ -9,10 +8,6 @@ export function serverFromOperation(operation: OperationRecord) {
   return undefined;
 }
 
-/**
- * Projects a provision operation onto the job card fields. A job stays
- * non-dismissible while it is still queued or running.
- */
 export function operationToProvisionActiveJob(operation: OperationRecord): Partial<GeneralJob> {
   return {
     id: operation.id,
@@ -22,5 +17,24 @@ export function operationToProvisionActiveJob(operation: OperationRecord): Parti
     error: operation.errorMessage,
     errorDetails: operation.logSummary,
     dismissible: operation.status !== "queued" && operation.status !== "running"
+  };
+}
+
+/** The fields that creating and editing a server send alike. */
+export function serverFormFields(form: FormData) {
+  return {
+    displayName: form.get("displayName"),
+    runtime: {
+      runtimeType: form.get("runtimeType") === "paper" ? "paper" : "fabric",
+      runtimeVersion: form.get("runtimeVersion") || undefined,
+      minecraftVersion: form.get("minecraftVersion"),
+      serverJar: form.get("serverJar")
+    },
+    dockerContainer: form.get("dockerContainer"),
+    dockerImage: form.get("dockerImage"),
+    dockerPorts: form.get("dockerPorts"),
+    javaArgs: form.get("javaArgs"),
+    serverPort: form.get("serverPort"),
+    queryPort: form.get("queryPort")
   };
 }

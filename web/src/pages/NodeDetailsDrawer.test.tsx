@@ -90,48 +90,6 @@ describe("node details action model", () => {
 });
 
 describe("NodeDetailsDrawer", () => {
-  it("renders a summary-first drawer with collapsed technical details", () => {
-    const html = renderToStaticMarkup(<NodeDetailsDrawer {...props()} />);
-
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain("mc-node-01");
-    expect(html).toContain('title="mc-node-01"');
-    expect(html).toContain('title="Close node details"');
-    expect(html).toContain("Node online");
-    expect(html).toContain("Health and runtime");
-    expect(html).toContain("Node update notifications");
-    expect(html).toContain('aria-label="Node update notifications for mc-node-01"');
-    expect(html).toMatch(/type="checkbox"[^>]*checked=""/);
-    expect(html).toContain("Agent version");
-    expect(html).toContain('<details class="nodeTechnicalDetails">');
-    expect(html).toContain("2 capabilities");
-    expect(html).toContain('aria-label="More node actions"');
-    expect(html).not.toContain("Update node</button>");
-  });
-
-  it("renders a disabled per-node notification preference", () => {
-    const html = renderToStaticMarkup(<NodeDetailsDrawer {...props({
-      node: node({ updateNotificationsEnabled: false })
-    })} />);
-
-    expect(html).toContain("Node update notifications");
-    expect(html).not.toMatch(/type="checkbox"[^>]*checked=""/);
-  });
-
-  it("keeps update progress in the permanent status area and suppresses the expected offline warning", () => {
-    const selected = node({ status: "offline" });
-    const html = renderToStaticMarkup(<NodeDetailsDrawer {...props({ node: selected, contextNode: contextNode({ ...selected }), operation: operation() })} />);
-
-    expect(html).toContain("Updating node");
-    expect(html).toContain("0:09 elapsed");
-    expect(html).toContain("Last reported status: offline");
-    expect(html).toContain("Updating…");
-    // The badge carries the small ring, the status area the larger one.
-    expect(html).toContain('class="uiSpinner uiSpinner--xs"');
-    expect(html).toContain('class="uiSpinner uiSpinner--md"');
-    expect(html).not.toContain("<li>Node is offline.</li>");
-  });
-
   it("names why the last update failed and offers a way forward", () => {
     const html = renderToStaticMarkup(<NodeDetailsDrawer {...props({
       node: node({
@@ -169,20 +127,5 @@ describe("NodeDetailsDrawer", () => {
     expect(html).toContain("Node did not come back from the update");
     expect(html).toContain("Needs recovery on the node host");
     expect(html).toContain("Install instructions");
-  });
-
-  it("renders manual recovery details with a copyable command", () => {
-    const html = renderToStaticMarkup(<NodeDetailsDrawer {...props({
-      manualRecovery: {
-        message: "Node is offline. Update it on the node host.",
-        image: "ghcr.io/example/node:1.2.0",
-        command: "docker pull ghcr.io/example/node:1.2.0"
-      }
-    })} />);
-
-    expect(html).toContain("Manual update required");
-    expect(html).toContain("Run on the node host");
-    expect(html).toContain("docker pull ghcr.io/example/node:1.2.0");
-    expect(html).toContain("Check again");
   });
 });

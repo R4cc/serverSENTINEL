@@ -3,10 +3,6 @@ import type { SortableTableFeatures } from "../utils/tableFeatures";
 import type { ReactNode } from "react";
 import { Button } from "./UiPrimitives";
 
-/**
- * `aria-sort` belongs on the header cell, not on the control inside it, so the
- * cell wrapper takes it and the button stays a plain button.
- */
 export function headerAriaSort<TData extends RowData, TValue>(header: Header<SortableTableFeatures, TData, TValue>) {
   if (!header.column.getCanSort()) return undefined;
   const sorted = header.column.getIsSorted();

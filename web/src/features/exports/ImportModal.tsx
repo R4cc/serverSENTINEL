@@ -21,8 +21,6 @@ export function ImportModal({
   const fileId = useId();
   const nodeId = useId();
   const validation = workspace.importValidation;
-  // The panel writes imported files to its own servers directory, so a remote node is never a valid
-  // destination; offering one would only fail after the whole archive was uploaded.
   const importNodes = nodes.filter((node) => node.isInternal);
   const canApply = Boolean(validation?.valid) && !workspace.importBusy;
   const portConflicts = validation?.warnings.filter((warning) => warning.code === "conflicting_port") ?? [];
@@ -107,8 +105,8 @@ export function ImportModal({
                 <li key={server.newId}>
                   <strong>{server.displayName}</strong>
                   <span>
-                    {server.fileCount} file(s) · {formatBytes(server.totalBytes)}
-                    {server.lockfileCount > 0 && ` · ${server.lockfileCount} mod/plugin re-download(s)`}
+                    {server.fileCount} {server.fileCount === 1 ? "file" : "files"} · {formatBytes(server.totalBytes)}
+                    {server.lockfileCount > 0 && ` · ${server.lockfileCount} mod or plugin ${server.lockfileCount === 1 ? "re-download" : "re-downloads"}`}
                   </span>
                 </li>
               ))}
@@ -145,8 +143,6 @@ export function ImportModal({
             tone="error"
             title="Import failed"
             message={workspace.importError}
-            // A failed import releases its upload; the selected file can be sent again without
-            // re-picking it (re-picking the same file does not fire a change event).
             action={workspace.importFile && !validation && !workspace.importBusy
               ? <Button variant="secondary" compact onClick={() => workspace.importFile && void workspace.uploadAndValidate(workspace.importFile, workspace.importTargetNodeId)}>Retry upload</Button>
               : undefined}

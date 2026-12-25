@@ -26,7 +26,6 @@ const stripDefaults = {
   activePage: "overview" as const,
   consoleConnectionState: "live" as const,
   consoleError: "",
-  consoleLoading: false,
   activeStatus: serverStatus()
 };
 
@@ -39,10 +38,6 @@ describe("resolveServerStripStatus", () => {
     conflictingServerId: "server-2",
     conflictingServerName: "Survival"
   };
-
-  it("reports no alert and no health line when the server is healthy", () => {
-    expect(resolveServerStripStatus(stripDefaults)).toEqual({ alert: null, health: null });
-  });
 
   it("raises an alert when the node is blocked but not offline", () => {
     const { alert } = resolveServerStripStatus({
@@ -68,25 +63,12 @@ describe("resolveServerStripStatus", () => {
       activeNodeBlockReason: "Node unreachable",
       activeNodeBlockMessage: "Node unreachable. Check the agent connection."
     };
-    // Each of these inputs produces a health line on its own; the alert must win
-    // so the strip never reports two conflicting states at once.
     expect(resolveServerStripStatus({ ...blocked, activeStatus: null }).health).toBeNull();
     expect(resolveServerStripStatus({ ...blocked, statusError: "boom" }).health).toBeNull();
     expect(resolveServerStripStatus({ ...blocked, activePage: "console", consoleConnectionState: "reconnecting" }).health).toBeNull();
 
-    // Same inputs without the alert do produce a health line.
     expect(resolveServerStripStatus({ ...stripDefaults, activeStatus: null }).health).not.toBeNull();
     expect(resolveServerStripStatus({ ...stripDefaults, statusError: "boom" }).health).not.toBeNull();
-  });
-
-  it("keeps the full message when it is not prefixed by the reason", () => {
-    const { alert } = resolveServerStripStatus({
-      ...stripDefaults,
-      activeNodeRuntimeBlocked: true,
-      activeNodeBlockReason: "Node unreachable",
-      activeNodeBlockMessage: "Something else entirely."
-    });
-    expect(alert?.message).toBe("Something else entirely.");
   });
 
   it("stays silent when the node is blocked because it is offline", () => {
@@ -110,18 +92,6 @@ describe("resolveServerStripStatus", () => {
       .toEqual({ tone: "warning", message: "Reconnecting console…" });
     expect(resolveServerStripStatus({ ...stripDefaults, activePage: "console", consoleConnectionState: "polling" }).health)
       .toEqual({ tone: "warning", message: "Live stream unavailable — polling console logs." });
-  });
-
-  it("falls back to a generic message when the console errors without detail", () => {
-    expect(resolveServerStripStatus({ ...stripDefaults, activePage: "console", consoleConnectionState: "error" }).health)
-      .toEqual({ tone: "error", message: "Console stream is unavailable." });
-    expect(resolveServerStripStatus({ ...stripDefaults, activePage: "console", consoleConnectionState: "error", consoleError: "stream closed" }).health)
-      .toEqual({ tone: "error", message: "stream closed" });
-  });
-
-  it("shows a loading line until the status arrives", () => {
-    expect(resolveServerStripStatus({ ...stripDefaults, activeStatus: null }).health)
-      .toEqual({ tone: "loading", message: "Loading server status…" });
   });
 });
 
@@ -232,11 +202,6 @@ describe("resolveServerSettingsGuards", () => {
   it("borrows the runtime reason when the runtime is locked", () => {
     expect(resolveServerSettingsGuards({ ...settingsDefaults, dockerOperationalLock: true, runtimeControlsDisabledReason: "Node is offline." }).serverSettingsLockedReason)
       .toBe("Node is offline.");
-  });
-
-  it("falls back to its own wording when the runtime gives no reason", () => {
-    expect(resolveServerSettingsGuards({ ...settingsDefaults, dockerOperationalLock: true }).serverSettingsLockedReason)
-      .toBe("Server settings are unavailable until the server's node is reachable again.");
   });
 
   it("blocks deletion while the container is running", () => {

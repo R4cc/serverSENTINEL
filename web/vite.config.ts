@@ -10,35 +10,21 @@ const backendWsTarget = backendTarget.replace(/^http/, "ws");
 
 const compressBrotli = promisify(brotliCompress);
 
-/**
- * Bundled dependencies that never change when the application does. Splitting each one out of the
- * chunk that imports it means a release only invalidates the application code: a returning visitor
- * keeps the cached copy of ECharts, xterm, and CodeMirror instead of re-downloading them, which is
- * most of the bundle. They stay behind the same lazy boundaries as before, because the chunk that
- * imports them is still only fetched when its page is.
- */
 function vendorChunk(id: string) {
   if (!/[\\/]node_modules[\\/]/.test(id)) return undefined;
   if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react-vendor";
   if (/[\\/]node_modules[\\/](echarts|zrender)[\\/]/.test(id)) return "echarts-vendor";
-  // The WebGL addon is imported dynamically so a browser without WebGL never downloads it.
-  // Grouping it with the rest of xterm would pull it back into the eager path.
+  // Keep the WebGL addon out of this chunk: it loads on demand.
   if (/[\\/]node_modules[\\/]@xterm[\\/](?!addon-webgl)/.test(id)) return "xterm-vendor";
-  // The grammars are imported on demand, one per file type, and are most of CodeMirror's weight.
-  // They have to stay outside the vendor chunk or every one of them loads with the editor again.
-  // Their own split is left to Rolldown: the grammars share dependencies with each other, and a
-  // forced grouping merges the shared ones back into a single download.
   if (/[\\/]node_modules[\\/](?:@codemirror[\\/](?:lang-|legacy-modes)|@lezer[\\/](?:javascript|markdown|json|yaml|html|css)[\\/])/.test(id)) {
     return undefined;
   }
-  // The React wrapper stays with lazy CodeEditor; forcing it here creates an eager cycle via React.
   if (/[\\/]node_modules[\\/](@codemirror|@lezer|style-mod|w3c-keyname|crelt)[\\/]/.test(id)) {
     return "codemirror-vendor";
   }
   return undefined;
 }
 
-/** Keeps the lazy editor out of Vite's initial dependency preloads. */
 function assertLazyCodeMirror(): Plugin {
   return {
     name: "serversentinel-assert-lazy-codemirror",
@@ -61,29 +47,12 @@ function assertLazyCodeMirror(): Plugin {
   };
 }
 
-/**
- * A chunk takes its name from the module it starts at, which for a dependency is whatever that
- * package calls its entry file — `dist`, `index.esm`, and so on. Naming those after the package
- * instead is what makes the build output, and a network panel during a slow load, readable.
- */
 function chunkName(moduleIds: readonly string[]) {
-  // Only a chunk that is entirely dependency code can be named after a package. A chunk holding
-  // application modules keeps whatever Rolldown derived from the source tree.
   const packages = moduleIds.map((id) => /[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/.exec(id)?.[1]);
   if (packages.length === 0 || packages.some((name) => name === undefined)) return undefined;
   return packages[0]!.replace("@", "").replace(/[\\/]/g, "-");
 }
 
-/**
- * Precompresses the emitted assets so modern browsers receive a stored `.br` body instead of
- * encoding one per request. Maximum-quality Brotli (11) runs in parallel at build time and shrinks
- * shipped JS/CSS bundles by ~7.5% beyond quality 9 at zero request-time CPU cost. Gzip-only
- * clients fall back to the plain asset and the server's response compressor instead of adding a
- * second copy of every compressed asset to the container image.
- *
- * Only text-shaped assets are worth it. Fonts and images are already compressed, and a second
- * pass over them adds files that are never smaller than the original.
- */
 function precompressAssets(): Plugin {
   const compressible = /\.(?:js|mjs|css|html|json|svg|txt|webmanifest|map)$/;
   return {
@@ -117,13 +86,6 @@ function precompressAssets(): Plugin {
   };
 }
 
-/**
- * The font faces are declared inside the stylesheet, so the browser cannot discover them until it
- * has downloaded and parsed 400 KiB of CSS — a full round trip after the request that would have
- * revealed them. Every weight declared here is on the first screen (body, labels, headings), so
- * announcing them in the markup lets them arrive alongside the stylesheet instead of after it,
- * which is what removes the fallback-to-Switzer swap.
- */
 function preloadFonts(base: string): Plugin {
   return {
     name: "serversentinel-preload-fonts",
@@ -132,9 +94,6 @@ function preloadFonts(base: string): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(html, ctx) {
-        // The flag font belongs to the lazy Players module and is injected only when that module
-        // loads. Preloading every emitted font pulled its 78 KiB onto Overview and Mods even though
-        // neither page can use it. Switzer is the only family needed by the initial shell.
         const fonts = Object.keys(ctx.bundle ?? {}).filter((fileName) => /(?:^|\/)switzer-[^/]+\.woff2$/i.test(fileName)).sort();
         return {
           html,
@@ -145,8 +104,6 @@ function preloadFonts(base: string): Plugin {
               as: "font",
               type: "font/woff2",
               href: `${base}${fileName}`,
-              // Fonts are fetched in CORS mode even same-origin, and a preload whose mode does not
-              // match the stylesheet's request is downloaded a second time rather than reused.
               crossorigin: ""
             },
             injectTo: "head-prepend" as const
@@ -162,7 +119,13 @@ export default defineConfig(({ command }) => ({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: vendorChunk,
+        codeSplitting: {
+          groups: [
+            { name: (id) => vendorChunk(id) ?? null },
+            // Everything the first paint needs, instead of a dozen tiny files the browser queues for.
+            { name: "shell", tags: ["$initial"] }
+          ]
+        },
         chunkFileNames(chunk) {
           const readableName = /^(?:dist|index|index\.esm|src)$/.test(chunk.name)
             ? chunkName(chunk.moduleIds) ?? chunk.name
@@ -177,8 +140,6 @@ export default defineConfig(({ command }) => ({
     proxy: {
       "/api": {
         target: backendTarget,
-        // Preserve the browser-facing Vite host so the backend's same-origin
-        // CSRF check can validate requests made through the development proxy.
         changeOrigin: false
       },
       "/ws": {

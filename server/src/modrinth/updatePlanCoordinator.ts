@@ -112,7 +112,6 @@ export class ModUpdatePlanCoordinator {
   refresh(server: ManagedServer, forceRefresh = true): Promise<ModUpdatePlan> {
     const pending = this.inFlight.get(server.id);
     if (pending) {
-      // A quick inventory warm-up cannot satisfy an explicit upstream check.
       if (forceRefresh && !this.scanModes.get(server.id)) {
         return pending.then(() => this.refresh(server), () => this.refresh(server));
       }
@@ -171,8 +170,6 @@ export class ModUpdatePlanCoordinator {
         for (const serverId of store.keys()) if (!activeIds.has(serverId)) store.delete(serverId);
       }
       for (const serverId of this.primed) if (!activeIds.has(serverId)) this.primed.delete(serverId);
-      // Warm missing inventories without a Modrinth burst, independently of the staggered checks.
-      // Persisted snapshots make subsequent boots and all browser visits simple cache reads.
       if (this.options.cache?.getInstalled) {
         for (const server of servers) {
           if (this.getInstalled(server.id) || this.primed.has(server.id)) continue;
@@ -195,15 +192,11 @@ export class ModUpdatePlanCoordinator {
               ? lastGeneratedAt + this.options.intervalMs : 0;
             return { server, dueAt: Math.max(dueAt, this.retries.get(server.id)?.eligibleAt ?? 0) };
           });
-        // Fairness is independent of the last successful timestamp: an offline server must not
-        // remain the oldest candidate forever and prevent healthy servers from being checked.
         const next = candidates.find((candidate) => candidate.dueAt <= now)
           ?? candidates.reduce((earliest, candidate) => candidate.dueAt < earliest.dueAt ? candidate : earliest);
 
         if (next.dueAt <= now) {
           this.nextServerIndex = (servers.indexOf(next.server) + 1) % servers.length;
-          // A full pass still spans the configured interval, avoiding a startup burst when several
-          // servers have no plan yet. Fresh persisted plans stay available and are not rechecked.
           delayMs = Math.max(1, Math.floor(this.options.intervalMs / servers.length));
           try {
             await this.refresh(next.server);
@@ -224,7 +217,6 @@ export class ModUpdatePlanCoordinator {
       this.options.onError?.(error);
     } finally {
       if (this.running && generation === this.generation) {
-        // Spread servers across the interval and never overlap background scans.
         this.interval = setTimeout(() => void this.refreshNext(generation), delayMs);
         this.interval.unref?.();
       }

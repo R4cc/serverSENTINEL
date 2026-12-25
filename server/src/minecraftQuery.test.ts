@@ -84,4 +84,9 @@ describe("Minecraft Query full-stat transport", () => {
     expect(() => parseMinecraftQueryPayload(fullPayload(3, ["Alex", "Steve"]))).toThrowError(MinecraftQueryError);
     expect(() => parseMinecraftQueryPayload(fullPayload(0, []))).not.toThrow();
   });
+
+  it("accepts a roster above the maximum, which operators may exceed", () => {
+    const names = Array.from({ length: 21 }, (_, index) => `Player${index}`);
+    expect(parseMinecraftQueryPayload(fullPayload(21, names))).toMatchObject({ playersOnline: 21, maxPlayers: 20, playerNames: names });
+  });
 });

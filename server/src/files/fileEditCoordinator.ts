@@ -1,4 +1,3 @@
-/** Serializes a file's saves and lease changes without holding a SQLite transaction across I/O. */
 export class FileEditCoordinator {
   private readonly tails = new Map<string, Promise<void>>();
 

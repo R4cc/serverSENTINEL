@@ -58,16 +58,6 @@ export function registerOperationsRoutes(app: FastifyInstance, context: Operatio
     return publicOperation(operation, user);
   });
 
-  /**
-   * Cancelling is destructive to work someone else started -- an in-flight provision, import, or
-   * export belongs to the user who requested it. The permission alone said nothing about ownership, so
-   * any account that could edit settings could abort another user's operation. The export download
-   * route already treats createdBy as an ownership boundary; this applies the same rule to the one
-   * operation endpoint that mutates state.
-   *
-   * Full-access administrators keep the ability to clear anyone's stuck operation, and operations with
-   * no recorded creator are system-initiated and stay administrator-only.
-   */
   app.post<{ Params: { id: string } }>("/api/operations/:id/cancel", context.destructiveRateLimit, async (request, reply) => {
     const operationId = validateOperationId(request.params.id);
     const existing = context.operations.find(operationId);

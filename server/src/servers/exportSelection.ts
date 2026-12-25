@@ -1,28 +1,15 @@
 import { EXPORT_CATEGORIES, serverRuntimeDefinition, type ExportCategory, type ExportContentStrategy, type ExportSelection } from "@serversentinel/contracts";
 import { config } from "../config.js";
-import { missingParentMessage, missingPathMessage } from "../core.js";
+import { compareNames, ConcurrencyGate, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
-import { parseFileListing } from "../files/fileService.js";
+import { parseFileListing, treeLister, type TreeLister } from "../files/downloads.js";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
 
 const defaultLevelName = "world";
 
-/**
- * A path that is simply absent is not an export failure -- a server that never had a `config/` or
- * `crash-reports/` folder has nothing to contribute. Every other error is real and must surface,
- * because swallowing it turns a disconnected node or an unreadable directory into a green export
- * with files silently missing.
- *
- * A remote node flattens filesystem errors into `command_failed` with the original message, so the
- * message is the only signal available for a node-side ENOENT. That covers two shapes: a raw errno
- * from the node's own filesystem, and the path-safety refusal the node raises before it ever calls
- * the filesystem -- which reports a missing path in the panel's own words and carries no errno once
- * it crosses the wire. Missing the second one failed the whole export over an absent `world_nether`,
- * which is simply how Fabric and vanilla lay out their dimensions.
- */
 export function isMissingPathError(error: unknown) {
   if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return true;
   const message = error instanceof Error ? error.message : "";
@@ -30,12 +17,6 @@ export function isMissingPathError(error: unknown) {
   return /ENOENT|no such file or directory/i.test(message);
 }
 
-/**
- * Most categories are a fixed set of paths under the server root. Three are resolved per server:
- * `content` against the runtime catalog, because Fabric keeps mods in `mods/` and Paper keeps plugins
- * in `plugins/`; `world` against `level-name`; and `panelSettings`, which is database rows and never
- * touches the filesystem.
- */
 type CategoryTargets = { files: readonly string[]; directories: readonly string[] };
 
 const staticCategoryTargets: Record<Exclude<ExportCategory, "content" | "panelSettings" | "world">, CategoryTargets> = {
@@ -51,27 +32,17 @@ const staticCategoryTargets: Record<Exclude<ExportCategory, "content" | "panelSe
   logs: { files: [], directories: ["logs", "crash-reports"] }
 };
 
-/**
- * Which folders hold this server's world.
- *
- * `level-name` renames the level folder, so a server configured with `level-name=survival` keeps
- * none of its data in `world/`. Paper and Spigot put the other dimensions in sibling `_nether` and
- * `_the_end` folders; Fabric and vanilla nest them inside the level folder, where the level entry
- * already covers them. The defaults stay in the list so a server whose properties cannot be read
- * still exports a conventional layout, and `worlds/` covers the Paper multi-world plugin convention.
- */
 export function worldDirectories(levelName: string | undefined) {
   const level = levelName?.trim() || defaultLevelName;
   const directories = [level, `${level}_nether`, `${level}_the_end`, defaultLevelName, `${defaultLevelName}_nether`, `${defaultLevelName}_the_end`, "worlds"];
   return [...new Set(directories)];
 }
 
-/**
- * Regenerable or re-downloadable, and large enough that including them would dominate an artifact
- * without ever being worth restoring. The server jar is covered by the runtime profile's artifact
- * metadata, so it is re-downloaded on import exactly the way provisioning downloads it.
- */
 const neverExported = new Set(["backups", "cache", "libraries", "versions"]);
+
+function exportableDirectories(directories: readonly string[]) {
+  return directories.filter((directory) => !neverExported.has(directory.toLowerCase()));
+}
 
 const exportMaxEntries = config.fileDownloadMaxEntries;
 const exportMaxDepth = 64;
@@ -104,7 +75,6 @@ export function normalizeExportSelection(value: unknown): ExportSelection {
   if (contentStrategy !== "lockfile" && contentStrategy !== "jars") {
     throw new Error("contentStrategy must be lockfile or jars");
   }
-  // Order by the canonical list so a manifest reads the same regardless of how the client sent it.
   return {
     categories: EXPORT_CATEGORIES.filter((category) => categories.includes(category)),
     contentStrategy: contentStrategy as ExportContentStrategy
@@ -112,9 +82,7 @@ export function normalizeExportSelection(value: unknown): ExportSelection {
 }
 
 type CollectedFile = {
-  /** Path relative to the server root, always forward-slashed. */
   relativePath: string;
-  /** Node-resolved absolute path, opened lazily when the archive streams. */
   sourcePath: string;
   size: number;
   modifiedAt?: string;
@@ -132,62 +100,62 @@ function assertWithinEntryBudget(count: number) {
   }
 }
 
+const fileValidationConcurrency = 32;
+const directoryWalkConcurrency = 8;
+const categoryWalkConcurrency = 4;
+
 async function collectDirectory(
   runtime: NodeRuntime,
   server: ManagedServer,
   publicPath: string,
   relativePath: string,
   collected: CollectedFile[],
-  depth: number
+  depth: number,
+  resolveGate: ConcurrencyGate,
+  list?: TreeLister
 ) {
   if (depth > exportMaxDepth) {
     throw new Error(`Export selection is nested deeper than ${exportMaxDepth} directories`);
   }
   let resolved: string;
   try {
-    resolved = await runtime.resolveExistingPath(server, publicPath);
+    resolved = await resolveGate.run(() => runtime.resolveExistingPath(server, publicPath));
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
   }
   let listing;
   try {
-    listing = parseFileListing(await runtime.listFiles(server, resolved));
+    list ??= await treeLister(runtime, server, resolved);
+    listing = await list(publicPath, resolved);
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
   }
   const files = listing.entries.filter((entry) => entry.type === "file");
-  // Validate every file, but overlap the local realpath calls instead of issuing them serially.
-  // Settle the whole batch before surfacing an error so no validation outlives the walk.
-  for (let offset = 0; offset < files.length; offset += 32) {
-    const batch = files.slice(offset, offset + 32);
-    const resolvedFiles = await Promise.allSettled(batch.map(async (entry) => runtime.resolveExistingPath(server, entry.path)));
-    for (let index = 0; index < batch.length; index += 1) {
-      const result = resolvedFiles[index];
-      if (result.status === "rejected") {
-        // Files deleted since the directory snapshot are genuinely gone.
-        if (isMissingPathError(result.reason)) continue;
-        throw result.reason;
-      }
-      const entry = batch[index];
-      collected.push({ relativePath: `${relativePath}/${entry.name}`, sourcePath: result.value, size: entry.size, modifiedAt: entry.modifiedAt });
-      assertWithinEntryBudget(collected.length);
+  const directories = listing.entries.filter((entry) => entry.type === "directory");
+
+  await mapWithConcurrency(files, fileValidationConcurrency, async (entry) => {
+    let sourcePath: string;
+    try {
+      sourcePath = await resolveGate.run(() => runtime.resolveExistingPath(server, entry.path));
+    } catch (error) {
+      if (isMissingPathError(error)) return;
+      throw error;
     }
-  }
-  for (const entry of listing.entries) {
-    if (entry.type === "directory") {
-      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1);
-    }
+    collected.push({ relativePath: `${relativePath}/${entry.name}`, sourcePath, size: entry.size, modifiedAt: entry.modifiedAt });
+    assertWithinEntryBudget(collected.length);
+  });
+
+  if (directories.length > 0) {
+    await mapWithConcurrency(directories, directoryWalkConcurrency, async (entry) => {
+      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate, list);
+    });
   }
 }
 
 type RootEntry = { size: number; modifiedAt?: string };
 
-/**
- * Root-level files are looked up against a single listing rather than one call each: size and mtime
- * are the only things needed, and the parent listing is the one shape both runtimes already agree on.
- */
 async function readRootEntries(runtime: NodeRuntime, server: ManagedServer) {
   const entries = new Map<string, RootEntry>();
   try {
@@ -196,8 +164,6 @@ async function readRootEntries(runtime: NodeRuntime, server: ManagedServer) {
       if (entry.type === "file") entries.set(entry.name, { size: entry.size, modifiedAt: entry.modifiedAt });
     }
   } catch (error) {
-    // A server directory that does not exist yet has nothing to export; anything else -- an offline
-    // node, an unreadable root -- would silently drop every root-level file, so it must surface.
     if (!isMissingPathError(error)) throw error;
   }
   return entries;
@@ -208,13 +174,14 @@ async function collectFile(
   server: ManagedServer,
   name: string,
   rootEntries: Map<string, RootEntry>,
-  collected: CollectedFile[]
+  collected: CollectedFile[],
+  resolveGate: ConcurrencyGate
 ) {
   const match = rootEntries.get(name);
   if (!match) return;
   let resolved: string;
   try {
-    resolved = await runtime.resolveExistingPath(server, name);
+    resolved = await resolveGate.run(() => runtime.resolveExistingPath(server, name));
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
@@ -223,11 +190,6 @@ async function collectFile(
   assertWithinEntryBudget(collected.length);
 }
 
-/**
- * Reads `level-name` so the world category can find a renamed level folder. A server without a
- * readable server.properties falls back to the conventional layout rather than failing the export --
- * the same file is also exported by the serverConfig category, so the name travels with the archive.
- */
 async function readLevelName(runtime: NodeRuntime, server: ManagedServer) {
   try {
     const target = await runtime.resolveExistingPath(server, "server.properties");
@@ -240,40 +202,54 @@ async function readLevelName(runtime: NodeRuntime, server: ManagedServer) {
   }
 }
 
-/**
- * Walks one server for the selected categories. `content` is collected here too so that a jars-mode
- * export and the size estimate both see the same files; lockfile mode drops the jars afterwards,
- * keeping only the ones Modrinth could not identify.
- */
 export async function collectServerCategories(
   runtime: NodeRuntime,
   server: ManagedServer,
   categories: readonly ExportCategory[]
 ): Promise<CollectedCategory[]> {
-  const results: CollectedCategory[] = [];
-  const needsRootEntries = categories.some((category) => categoryTargets(server, category).files.length > 0);
-  const rootEntries = needsRootEntries ? await readRootEntries(runtime, server) : new Map<string, RootEntry>();
-  const levelName = categories.includes("world") ? await readLevelName(runtime, server) : undefined;
-  for (const category of categories) {
-    if (category === "panelSettings") continue;
+  const activeCategories = categories.filter((category) => category !== "panelSettings");
+  const needsRootEntries = activeCategories.some((category) => categoryTargets(server, category).files.length > 0);
+  const needsLevelName = activeCategories.includes("world");
+  const resolveGate = new ConcurrencyGate(fileValidationConcurrency);
+  const [rootEntries, levelName] = await Promise.all([
+    needsRootEntries ? readRootEntries(runtime, server) : Promise.resolve(new Map<string, RootEntry>()),
+    needsLevelName ? readLevelName(runtime, server) : Promise.resolve(undefined)
+  ]);
+
+  return mapWithConcurrency(activeCategories, categoryWalkConcurrency, async (category) => {
     const targets = categoryTargets(server, category, levelName);
     const files: CollectedFile[] = [];
-    for (const name of targets.files) {
-      await collectFile(runtime, server, name, rootEntries, files);
-    }
-    for (const directory of targets.directories) {
-      if (neverExported.has(directory.toLowerCase())) continue;
-      await collectDirectory(runtime, server, `/${directory}`, directory, files, 0);
-    }
-    files.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
-    results.push({ category, files, totalBytes: files.reduce((total, file) => total + file.size, 0) });
-  }
-  return results;
+    const presentRootFiles = targets.files.filter((name) => rootEntries.has(name));
+
+    await Promise.all([
+      mapWithConcurrency(presentRootFiles, 16, async (name) => {
+        await collectFile(runtime, server, name, rootEntries, files, resolveGate);
+      }),
+      mapWithConcurrency(exportableDirectories(targets.directories), directoryWalkConcurrency, async (directory) => {
+        await collectDirectory(runtime, server, `/${directory}`, directory, files, 0, resolveGate);
+      })
+    ]);
+
+    files.sort((left, right) => compareNames(left.relativePath, right.relativePath));
+    return { category, files, totalBytes: files.reduce((total, file) => total + file.size, 0) };
+  });
 }
 
 export async function measureWorldSize(runtime: NodeRuntime, server: ManagedServer) {
-  const [world] = await collectServerCategories(runtime, server, ["world"]);
-  return world?.totalBytes ?? 0;
+  if (!runtime.directoryBytes) {
+    const [world] = await collectServerCategories(runtime, server, ["world"]);
+    return world?.totalBytes ?? 0;
+  }
+  const directories = exportableDirectories(worldDirectories(await readLevelName(runtime, server)));
+  const sizes = await Promise.all(directories.map(async (directory) => {
+    try {
+      return await runtime.directoryBytes!(server, await runtime.resolveExistingPath(server, `/${directory}`));
+    } catch (error) {
+      if (isMissingPathError(error)) return 0;
+      throw error;
+    }
+  }));
+  return sizes.reduce((total, size) => total + size, 0);
 }
 
 export function archiveEntriesForFiles(prefix: string, files: readonly CollectedFile[]): FileArchiveEntry[] {

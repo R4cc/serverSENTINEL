@@ -5,7 +5,10 @@ type PersistentServerEventsInput = {
   transientEvents?: readonly ServerEvent[];
   operations?: readonly OperationRecord[];
   scheduledRuns?: readonly ScheduledRun[];
+  now?: number;
 };
+
+const transientEventWindowMs = 60_000;
 
 function eventTime(event: ServerEvent) {
   if (!event.timestamp) return 0;
@@ -91,19 +94,17 @@ function automationEvent(run: ScheduledRun): ServerEvent {
   };
 }
 
-/**
- * Builds the Overview event history from durable panel data. The transient runtime response stays
- * in the merge so a just-written line can appear before the ten-second collector pass persists it.
- */
 export function persistentServerEvents({
   timelineEvents,
   transientEvents = [],
   operations = [],
-  scheduledRuns = []
+  scheduledRuns = [],
+  now = Date.now()
 }: PersistentServerEventsInput) {
   const events: ServerEvent[] = [
     ...timelineEvents,
-    ...transientEvents,
+    // Older lines are already recorded, and log times carry no date, so a quiet server's would be dated to today.
+    ...transientEvents.filter((event) => !event.timestamp || eventTime(event) >= now - transientEventWindowMs),
     ...operations.map(runtimeActionEvent).filter((event): event is ServerEvent => event !== null),
     ...scheduledRuns.map(automationEvent)
   ];

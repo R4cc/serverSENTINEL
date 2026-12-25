@@ -5,12 +5,6 @@ import { trimFormValue } from "../../utils/validation";
 import { errorMessage, setValidationNotice } from "../../utils/appHelpers";
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
 
-/**
- * The panel-level integration settings: the Modrinth API key, the MaxMind credentials that
- * authorize the GeoLite2 download, and the player heads integration. All three write straight to
- * the settings API; player-head responses carry the refreshed state back so no full app refresh is
- * needed. No credential is ever read back — the API only reports whether one is stored.
- */
 export function useIntegrationSettings(inputs: {
   canManageIntegrations: boolean;
   playerHeads: PlayerHeadsState;
@@ -50,11 +44,6 @@ export function useIntegrationSettings(inputs: {
     }
   }
 
-  /**
-   * The MaxMind account that authorizes the GeoLite2 download. Both halves are submitted together
-   * because MaxMind authenticates with the pair, and neither is ever read back: the API reports
-   * only whether a pair is stored.
-   */
   async function updateMaxmindCredentials(event: FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
     if (!canManageIntegrations || maxmindBusy) return false;
@@ -85,10 +74,6 @@ export function useIntegrationSettings(inputs: {
     }
   }
 
-  /**
-   * `onboarding` routes the failure into the onboarding prompt instead of a
-   * toast, so the first-run chooser can show the error inline and stay open.
-   */
   async function updatePlayerHeads(enabled: boolean, onboarding = false) {
     if (!canManageIntegrations || playerHeadsBusy) return false;
     setPlayerHeadsBusy(true);

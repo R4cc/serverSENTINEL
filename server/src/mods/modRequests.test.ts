@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runtimeForServer } from "../appServices.js";
+import { runtimeForServer, services } from "../appServices.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
 import { resetModrinthMetadataCachesForTests } from "../modrinth/compatibility.js";
 import { configureModrinthApiKeyProvider, resetModrinthClientStateForTests } from "../modrinth/modrinthClient.js";
-import { listModsWithPanelMetadata, updateModrinthMod } from "./modService.js";
+import { listModsWithPanelMetadata } from "./installedMods.js";
+import { updateModrinthMod } from "./modInstall.js";
+import { withTrackedModMutation } from "./modMutations.js";
 
 vi.mock("../appServices.js", () => ({ services: {}, runtimeForServer: vi.fn() }));
 
@@ -100,8 +102,6 @@ describe("managed content request counts", () => {
     expect(listMods.mock.calls.every(([, options]) => options.forceRefresh !== true)).toBe(true);
   });
 
-  // Another project's JAR at the target filename was taken for an already-installed copy of the
-  // update, and the mod being updated was deleted as its "duplicate".
   it("refuses an update whose target filename belongs to a different installed file", async () => {
     const removeMod = vi.fn();
     listMods.mockResolvedValue({ mods: [{ ...mods[0], sha1: "aaa" }, { ...mods[1], sha1: "bbb" }] });
@@ -115,5 +115,22 @@ describe("managed content request counts", () => {
     await expect(updateModrinthMod(server, { filename: "mod-0.jar", channel: "release" }))
       .rejects.toMatchObject({ statusCode: 409 });
     expect(removeMod).not.toHaveBeenCalled();
+  });
+
+  it("lists again after a change instead of joining a listing that started before it", async () => {
+    let finishOld!: (result: { mods: typeof mods }) => void;
+    listMods.mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
+      .mockResolvedValue({ mods: [] });
+    const updateModRestartChanges = vi.fn();
+    Object.assign(services, { serversRepository: { updateModRestartChanges }, operationsRepository: { listActive: () => [] }, exportCoordinator: { withMutation: (_id: string, action: () => unknown) => action() } });
+    const running = { ...server, restartRequiredModBaseline: [{ identity: "file:mod-0.jar", displayName: "mod-0.jar", filename: "mod-0.jar", enabled: true, sha1: "a" }] } as ManagedServer;
+    let old!: Promise<unknown>;
+
+    const change = withTrackedModMutation(running, async () => { old = listModsWithPanelMetadata(running); });
+    await vi.waitFor(() => expect(updateModRestartChanges).toHaveBeenCalled(), { timeout: 500 });
+    finishOld({ mods });
+    await Promise.all([change, old]);
+
+    expect(updateModRestartChanges.mock.calls[0][1]).toEqual([expect.objectContaining({ action: "removed" })]);
   });
 });

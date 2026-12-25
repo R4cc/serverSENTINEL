@@ -1,27 +1,3 @@
-/**
- * Guards the console behaviours that have regressed repeatedly and that unit tests cannot see,
- * because they are properties of what xterm actually draws and of where the caret actually sits.
- *
- * Each assertion here stands for a specific defect that shipped at least once:
- *
- * - The terminal drew its own prompt line and rewrote it on every keystroke and every batch of
- *   arriving output. A frame painted mid-rewrite showed the line erased with the caret at column 0,
- *   which reads as flicker and a cursor jumping left.
- * - Erasing only the cursor's row left one stale copy of the command per keystroke once the input
- *   wrapped, which a phone-width terminal does for any ordinary command.
- * - The console reconciled a snapshot against the live stream by comparing text, and cleared and
- *   redrew every row whenever that comparison failed.
- * - Leaving the console page and returning rebuilt the terminal from scratch.
- * - The command field accepted input while its native caret was explicitly made transparent.
- * - Copying selected command text abandoned the entire line instead of leaving it available.
- * - Ctrl+C could not copy the output at all: xterm draws its own selection, so nothing the browser
- *   can see is selected and its native copy has nothing to act on.
- * - The compact tablet shell added its header above a 100vh console and hid the command line.
- * - xterm exposed its disabled input helper as an invisible keyboard and screen-reader target.
- * - The visible DOM renderer was replaced by WebGL one second later, changing the log drawing
- *   width and making wrapped output resize after the user had started reading it.
- */
-
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness, waitForAppShell } from "./lib/demo-harness.mjs";
@@ -35,7 +11,6 @@ const { baseUrl } = harness;
 let browser;
 let rendererBrowser;
 
-/** Rows xterm has actually drawn, blank ones dropped so trailing viewport padding is not compared. */
 async function terminalRows(page) {
   return page.evaluate(() =>
     [...document.querySelectorAll(".minecraftTerminal .xterm-rows > div")]
@@ -57,14 +32,11 @@ async function openConsole(page, { mobile = false } = {}) {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await waitForAppShell(page);
   const consoleLink = page.getByRole("button", { name: /console/i }).first();
-  // The navigation starts collapsed on a phone.
   if (mobile && !await consoleLink.isVisible()) {
     await page.getByRole("button", { name: "Expand navigation" }).click();
   }
   await consoleLink.click();
   await page.locator(".minecraftTerminal .xterm-rows").first().waitFor();
-  // xterm renders its row elements before anything is written into them, so waiting on the elements
-  // alone lets the first assertion read a console that is merely still empty.
   await page.waitForFunction(() => [...document.querySelectorAll(".minecraftTerminal .xterm-rows > div")]
     .some((row) => row.textContent.trim().length > 0));
   await page.locator(".minecraftTerminal:not(.initializing)").waitFor();
@@ -74,8 +46,6 @@ async function openConsole(page, { mobile = false } = {}) {
 async function assertTerminalDrawsOutputOnly(page) {
   const rows = await terminalRows(page);
   assert(rows.length > 0, "The console drew no output at all");
-  // The command draft is empty here. A wrapped player chat line can legitimately begin with
-  // `>` (the closing player-name bracket), so only a bare prompt signals the input regression.
   const promptRows = rows.filter((row) => row.trim() === ">");
   assert.deepEqual(
     promptRows,
@@ -121,7 +91,6 @@ async function assertTerminalHasOnlyOneFrame(page) {
   );
 }
 
-/** Typing is the browser's business now: the output surface must not react to it at all. */
 async function assertTypingLeavesOutputAlone(page) {
   const before = await terminalRows(page);
   const input = page.locator(".consolePromptInput");
@@ -138,7 +107,6 @@ async function assertTypingLeavesOutputAlone(page) {
   assert.equal(caret.value, "say hello", `The command line lost keystrokes: ${JSON.stringify(caret.value)}`);
   assert.equal(caret.start, caret.value.length, `The caret left the end of the typed text: ${JSON.stringify(caret)}`);
 
-  // Long enough to wrap any terminal width this runs at, which is what used to duplicate rows.
   await input.fill("");
   await input.type(`say ${"abcdefghij".repeat(20)}`, { delay: 1 });
   assert.deepEqual(
@@ -149,16 +117,6 @@ async function assertTypingLeavesOutputAlone(page) {
   await input.fill("");
 }
 
-/**
- * New output lands after what was already there, and the command that produced it is part of the
- * record. Rows are compared by order rather than by index because the viewport scrolls once the
- * console outgrows it, which a phone does immediately.
- *
- * This deliberately does not try to detect a clear-and-redraw: rewriting the buffer produces the
- * same rows, so the two are indistinguishable once the frame has settled. What makes a redraw
- * unnecessary — resuming by sequence rather than by comparing text — is asserted in
- * `server/src/servers/consoleChannel.test.ts`, where it can be observed directly.
- */
 async function assertOutputIsAppendedInOrder(page) {
   const before = await terminalRows(page);
   const anchor = before[before.length - 1];
@@ -166,11 +124,8 @@ async function assertOutputIsAppendedInOrder(page) {
   await input.click();
   await input.type("list");
   await page.keyboard.press("Enter");
-  // Waits on the server's reply rather than on the echo, so a missing echo fails as an assertion
-  // that names the problem instead of as an anonymous timeout.
   await page.waitForFunction(
     () => [...document.querySelectorAll(".minecraftTerminal .xterm-rows > div")]
-      // Preserve spaces at soft-wrap boundaries (for example, "players " / "online").
       .map((row) => row.textContent)
       .join("")
       .replace(/\s+/g, " ")
@@ -197,9 +152,6 @@ async function assertJumpToBottomForUnseenOutput(page) {
   const input = page.locator(".consolePromptInput");
   assert.equal(await jump.count(), 0, "The jump-to-bottom action appeared before output was missed");
 
-  // A tall desktop can hold the demo's whole initial transcript. Add ordinary command output until
-  // there is enough history to move away from the live edge, without depending on xterm's private
-  // virtual-scrollbar DOM (which is not a native scrollTop container in xterm 6).
   for (let index = 0; index < 24; index += 1) {
     const marker = `scrollback filler ${index}`;
     await input.fill(`say ${marker}`);
@@ -240,7 +192,6 @@ async function assertJumpToBottomForUnseenOutput(page) {
   });
 }
 
-/** Arrow recall and Ctrl+C replace what a drawn prompt used to provide. */
 async function assertCommandLineShortcuts(page) {
   const input = page.locator(".consolePromptInput");
   await input.click();
@@ -249,8 +200,6 @@ async function assertCommandLineShortcuts(page) {
   await page.keyboard.press("ArrowDown");
   assert.equal(await input.inputValue(), "", "Arrow down did not return to the empty draft");
 
-  // Typing itself is exercised above. Establish this shortcut fixture atomically so a pending
-  // controlled-input commit cannot collapse the selection between selectText() and Ctrl+C.
   await input.fill("say copy me");
   await input.click();
   await input.selectText();
@@ -263,11 +212,6 @@ async function assertCommandLineShortcuts(page) {
   assert.equal(await input.inputValue(), "", "Ctrl+C did not abandon the line");
 }
 
-/**
- * Selecting output and pressing Ctrl+C copies it. The selection belongs to xterm rather than to the
- * document, so the browser's own copy sees nothing to act on and the keystroke used to fall through
- * to the command line, which read it as the shell key that abandons the line.
- */
 async function assertTerminalSelectionCopiesOnCtrlC(page) {
   const input = page.locator(".consolePromptInput");
   await input.click();
@@ -275,8 +219,6 @@ async function assertTerminalSelectionCopiesOnCtrlC(page) {
 
   const row = page.locator(".minecraftTerminal .xterm-rows > div").filter({ hasText: /\S/ }).first();
   const box = await row.boundingBox();
-  // Dragged rather than clicked, and kept inside one row: a triple click would take the whole
-  // logical line, which at this width may be wrapped across two of them.
   await page.mouse.move(box.x + 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + Math.min(160, box.width - 2), box.y + box.height / 2, { steps: 8 });
@@ -284,9 +226,6 @@ async function assertTerminalSelectionCopiesOnCtrlC(page) {
   const rowText = (await row.textContent()).replace(/ /g, " ");
   await page.keyboard.press("Control+c");
 
-  // Clipboard writes are asynchronous; Linux CI can still return the previous copy here.
-  // Wait for selected output, not merely a nonempty clipboard left by the shortcut test.
-  // Poll from Node: waitForFunction treats an async predicate's Promise as truthy.
   let copied = "";
   const deadline = Date.now() + 5_000;
   do {
@@ -305,6 +244,29 @@ async function assertTerminalSelectionCopiesOnCtrlC(page) {
     "Ctrl+C abandoned the command line instead of copying the console selection"
   );
   await input.fill("");
+}
+
+async function assertSwipeKeepsGliding(context) {
+  const { page, browserErrors } = await createConsolePage(context, { width: 390, height: 844 });
+  await openConsole(page, { mobile: true });
+  const input = page.locator(".consolePromptInput");
+  for (let index = 0; index < 60; index += 1) {
+    await input.fill(`say swipe filler ${index}`);
+    await page.keyboard.press("Enter");
+  }
+  await page.waitForFunction(() => document.querySelector(".minecraftTerminal .xterm-rows").textContent.includes("filler 59"));
+  const touch = await context.newCDPSession(page);
+  const send = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 150, y }] });
+  await send("touchStart", 300);
+  for (let y = 330; y <= 480; y += 30) await send("touchMove", y);
+  await send("touchEnd");
+  const released = await terminalRows(page);
+  await page.waitForFunction((firstRow) => {
+    const row = document.querySelector(".minecraftTerminal .xterm-rows > div").textContent.trimEnd();
+    return row !== firstRow;
+  }, released[0], { timeout: 3_000 });
+  assert.deepEqual(browserErrors, [], `Touch browser errors: ${browserErrors.join("\n")}`);
+  await page.close();
 }
 
 async function assertCompactLandscapeKeepsCommandLineVisible(page) {
@@ -329,11 +291,6 @@ async function assertCompactLandscapeKeepsCommandLineVisible(page) {
   assert(layout.terminalHeight > 0, `The compact landscape console collapsed its output: ${JSON.stringify(layout)}`);
 }
 
-/**
- * Output arriving while a command is half-typed must not disturb the command line. A demo restart
- * replaces the console outright, which is the strongest version of this: even the case that clears
- * the terminal must leave the input alone.
- */
 async function assertOutputDoesNotDisturbTheCommandLine(page) {
   const input = page.locator(".consolePromptInput");
   await input.click();
@@ -342,7 +299,6 @@ async function assertOutputDoesNotDisturbTheCommandLine(page) {
   const before = await commandCaret(page);
 
   await page.getByRole("button", { name: "Restart", exact: true }).click();
-  // The demo server has players online, so restarting asks before disconnecting them.
   const confirmRestart = page.getByRole("button", { name: "Restart server", exact: true });
   await confirmRestart.waitFor();
   await page.getByLabel("Reason for restarting").fill("Console input preservation smoke test");
@@ -359,12 +315,9 @@ async function assertOutputDoesNotDisturbTheCommandLine(page) {
   const after = await commandCaret(page);
   assert.equal(after.value, before.value, "Arriving console output changed what was typed in the command line");
   assert.equal(after.start, before.start, `Arriving console output moved the caret: ${JSON.stringify({ before, after })}`);
-  // Focus is deliberately not asserted: producing output here means clicking a control, which takes
-  // focus on its own, so a focus check would be measuring the click rather than the output.
   await input.fill("");
 }
 
-/** Browsing away and back must cost nothing: the same terminal, with the same rows still on it. */
 async function assertConsoleSurvivesNavigation(page) {
   const before = await terminalRows(page);
   await page.evaluate(() => {
@@ -398,7 +351,6 @@ async function createConsolePage(context, viewport) {
   return { page, browserErrors };
 }
 
-/** The renderer chosen for the first visible frame must remain the renderer after startup settles. */
 async function assertRendererIsStableAfterReveal(context) {
   const { page, browserErrors } = await createConsolePage(context, { width: 1440, height: 900 });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
@@ -406,7 +358,6 @@ async function assertRendererIsStableAfterReveal(context) {
   await page.getByRole("button", { name: /console/i }).first().click();
   await page.locator(".minecraftTerminal .xterm").waitFor({ state: "visible" });
   await page.locator(".consolePromptInput").waitFor();
-  // Let the renderer commit the dimensions selected during initialization before sampling it.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
   const initial = await page.evaluate(() => {
@@ -448,27 +399,18 @@ async function assertRendererIsStableAfterReveal(context) {
 }
 
 try {
-  // The GPU renderer draws into a canvas, where the drawn text cannot be read back. Forcing the DOM
-  // renderer exposes the rows xterm produced from its buffer, and every property asserted here —
-  // what was drawn, and whether it was appended to or replaced — belongs to the buffer rather than
-  // to the renderer. A defect specific to the WebGL path would not be caught here.
   browser = await launchBrowser(chromium, { args: ["--disable-webgl", "--disable-webgl2"] });
   const context = await browser.newContext({
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: "reduce",
-    // Reading the clipboard back is the only way to assert that Ctrl+C copied what was selected.
     permissions: ["clipboard-read", "clipboard-write"]
   });
-  // Exercise xterm's Linux selection mirror even when this smoke runs on Windows or macOS.
   await context.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { get: () => "Linux x86_64" });
   });
   await signInThroughApi(context, baseUrl);
 
-  // Between the phone and desktop shells, navigation sits above the workspace. A short landscape
-  // viewport must still leave the command line and output inside the visible area. Run this before
-  // the desktop restart scenario so it observes the demo's initial console history.
   const compactLandscape = await createConsolePage(context, { width: 844, height: 390 });
   await openConsole(compactLandscape.page, { mobile: true });
   await assertTerminalHelperIsNotInteractive(compactLandscape.page);
@@ -492,7 +434,6 @@ try {
   assert.deepEqual(desktop.browserErrors, [], `Desktop browser errors: ${desktop.browserErrors.join("\n")}`);
   await desktop.page.close();
 
-  // A phone wraps any ordinary command, which is where the duplicated rows showed up first.
   const mobile = await createConsolePage(context, { width: 390, height: 844 });
   await openConsole(mobile.page, { mobile: true });
   await assertTerminalDrawsOutputOnly(mobile.page);
@@ -503,14 +444,17 @@ try {
   assert.deepEqual(mobile.browserErrors, [], `Mobile browser errors: ${mobile.browserErrors.join("\n")}`);
   await mobile.page.close();
 
-  // Exercise the ordinary renderer path separately: the main behavioural suite disables WebGL so
-  // its text rows remain inspectable, but the delayed renderer swap only exists when WebGL works.
+  const touchContext = await browser.newContext({ locale: "en-US", timezoneId: "UTC", hasTouch: true, isMobile: true });
+  await signInThroughApi(touchContext, baseUrl);
+  await assertSwipeKeepsGliding(touchContext);
+  await touchContext.close();
+
   rendererBrowser = await launchBrowser(chromium);
   const rendererContext = await rendererBrowser.newContext({ locale: "en-US", timezoneId: "UTC" });
   await signInThroughApi(rendererContext, baseUrl);
   await assertRendererIsStableAfterReveal(rendererContext);
 
-  console.log("Console smoke passed: stable renderer, output-only terminal, usable command line, unseen-output jump, compact landscape layout, ordered output, and navigation survival.");
+  console.log("Console smoke passed: stable renderer, output-only terminal, usable command line, unseen-output jump, compact landscape layout, ordered output, touch glide, and navigation survival.");
 } finally {
   if (browser) await browser.close();
   if (rendererBrowser) await rendererBrowser.close();

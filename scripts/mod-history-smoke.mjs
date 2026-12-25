@@ -1,24 +1,15 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-mod-history-smoke-" });
 let browser;
 try {
   browser = await launchBrowser(chromium);
   for (const width of [1440, 900, 390, 320]) {
-    const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" });
-    await signInThroughApi(context, harness.baseUrl);
-    await context.addInitScript((theme) => localStorage.setItem("serversentinel-theme", theme), width === 900 || width === 320 ? "light" : "dark");
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(harness.baseUrl);
-    await page.locator(".appShell").waitFor();
-    const nav = page.locator('[data-nav-page="mods"]');
-    await nav.waitFor({ state: "attached" });
-    if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-    await nav.click();
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height: 1000, theme: width === 900 || width === 320 ? "light" : "dark" });
+    await openAppShell(page, harness.baseUrl);
+    await openWorkspace(page, "mods");
     await page.locator(".modsWorkspaceInstalled").waitFor();
     const toolbarMetrics = () => page.locator(".tabPage .uiToolbar").evaluate((toolbar) => {
       const button = toolbar.querySelector("button");
@@ -29,15 +20,12 @@ try {
     if (width > 720) assert.equal(await page.locator(".modsWorkspacePrimaryActions").getByRole("button", { name: "Update history", exact: true }).count(), 1);
     else await page.getByRole("button", { name: "More actions", exact: true }).waitFor();
     assert.equal(await page.locator(".modsWorkspaceTable").evaluate((table) => table.offsetWidth - table.clientWidth), 0, "Short mod lists must not reserve a blank scrollbar strip");
-    const schedulesNav = page.locator('[data-nav-page="schedule"]');
-    if (!await schedulesNav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-    await schedulesNav.click();
+    await openWorkspace(page, "schedule");
     await page.locator(".scheduleWorkspaceToolbar").waitFor();
     const schedulesToolbar = await toolbarMetrics();
     assert.equal(modsToolbar.buttonHeight, schedulesToolbar.buttonHeight, `Toolbar button heights differ at ${width}px`);
     if (width >= 1440) assert.deepEqual(modsToolbar, schedulesToolbar, "Desktop toolbar spacing must match across Mods and Schedules");
-    if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-    await nav.click();
+    await openWorkspace(page, "mods");
     await page.locator(".modsWorkspaceInstalled").waitFor();
     const overflowingButtons = await page.locator(".modsWorkspaceToolbar button").evaluateAll((buttons) => buttons.filter((button) => button.scrollWidth > button.clientWidth + 1).map((button) => button.textContent));
     assert.deepEqual(overflowingButtons, [], `Mods toolbar labels overflow at ${width}px`);
@@ -92,7 +80,6 @@ try {
     await requestRevert();
     await confirmRevert();
     await page.getByText(/action reverted\./).waitFor();
-    // More than one API page catches tables that only sort/filter the first batch.
     await back();
     for (let index = 0; index < 56; index++) {
       const control = page.locator('.modsWorkspaceInstalled input[type="checkbox"]').nth(index % 3);

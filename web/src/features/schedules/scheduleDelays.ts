@@ -17,11 +17,6 @@ export function scheduleDelayParts(seconds: number): { value: number; unit: Sche
   return { value: seconds, unit: "seconds" };
 }
 
-/**
- * How far each step sits from the scheduled start. The editor asks for the delay before a step,
- * which is relative to the step above it, but people build these thinking in absolute terms -- warn
- * at 04:00, warn again at 04:04, restart at 04:05 -- and had to add the delays up themselves.
- */
 export function scheduleStepOffsets(delaysSeconds: number[]) {
   let elapsed = 0;
   return delaysSeconds.map((delay) => {
@@ -30,10 +25,6 @@ export function scheduleStepOffsets(delaysSeconds: number[]) {
   });
 }
 
-/**
- * The compact form that sits beside a step number. It shares a row with the step's controls, so it
- * has to stay short enough not to steal width from them.
- */
 export function scheduleOffsetBadge(seconds: number) {
   return seconds <= 0 ? "start" : formatScheduleOffset(seconds);
 }

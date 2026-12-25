@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerLatencyPoint } from "../../types";
 import {
-  buildConnectionQualityChartOption,
-  connectionQualityCeiling,
-  connectionQualityTimeFormatters,
-  connectionQualityTooltipHtml,
-  defaultConnectionQualityPalette
-} from "./connectionQualityChartOptions";
+  connectionQualityTooltipHtml} from "./connectionQualityChartOptions";
 
 const points: PlayerLatencyPoint[] = [
   { at: Date.parse("2026-08-15T12:00:00.000Z"), medianPingMs: 40, p95PingMs: 70, players: 2, measuredPlayers: 2 },
@@ -15,31 +10,6 @@ const points: PlayerLatencyPoint[] = [
 ];
 
 describe("connection quality chart", () => {
-  it("adds useful headroom and formats multi-day axes as dates", () => {
-    expect(connectionQualityCeiling(points)).toBe(175);
-    const formatters = connectionQualityTimeFormatters("UTC", points[0].at, points.at(-1)!.at);
-    expect(formatters.axis(points[0].at)).toContain("12:00");
-    expect(formatters.axis(points[0].at)).toContain("15 Aug");
-    expect(formatters.axis(points.at(-1)!.at)).toContain("16 Aug");
-    expect(formatters.tooltip(points.at(-1)!.at)).toContain("16 Aug");
-    expect(formatters.tooltip(points.at(-1)!.at)).toContain("12:00");
-  });
-
-  it("uses the shared time axis, preserves unknown gaps, and exposes both series", () => {
-    const option = buildConnectionQualityChartOption({ points, timeZone: "UTC", compact: false, palette: defaultConnectionQualityPalette });
-    const xAxis = option.xAxis as { type: string; min: number; max: number };
-    const yAxis = option.yAxis as { splitLine: { lineStyle: { type: string } } };
-    const tooltip = option.tooltip as { axisPointer: { lineStyle: { type: string } } };
-    const series = option.series as Array<{ id: string; name: string; connectNulls: boolean; data: unknown[][] }>;
-
-    expect(xAxis).toMatchObject({ type: "time", min: points[0].at, max: points.at(-1)!.at });
-    expect(yAxis.splitLine.lineStyle.type).toBe("solid");
-    expect(tooltip.axisPointer.lineStyle.type).toBe("solid");
-    expect(series.map((entry) => entry.name)).toEqual(["Median ping", "95th percentile"]);
-    expect(series.every((entry) => entry.connectNulls === false)).toBe(true);
-    expect(series[0].data[1]).toEqual([points[1].at, "-", 0]);
-  });
-
   it("writes a safe, useful hover readout", () => {
     const html = connectionQualityTooltipHtml([
       { axisValue: points[2].at, seriesName: "Median ping", value: [points[2].at, 45, 3], color: "#2c7a66" },

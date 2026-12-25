@@ -8,7 +8,7 @@ type AppliedMigration = {
   name: string;
 };
 
-export const currentSchemaVersion = 25;
+export const currentSchemaVersion = 26;
 export const currentSchemaName = "current-schema-baseline";
 
 const applicationTableNames = [
@@ -50,9 +50,30 @@ const unchangedTableColumns: Readonly<Record<string, readonly string[]>> = {
 };
 const currentAppSettingsColumns = ["id", "modrinth_api_key", "player_heads_enabled", "player_heads_onboarding_completed", "maxmind_account_id", "maxmind_license_key"];
 const playerHeadCacheColumns = ["cache_key", "player_name", "png_bytes", "etag", "fetched_at", "refresh_after", "last_accessed_at"];
-const applicationIndexNames = ["sessions_user_id_idx", "servers_node_id_idx", "managed_ports_server_id_idx", "schedules_enabled_idx", "scheduled_runs_schedule_idx", "file_edit_leases_expiry_idx", "resource_stats_sampled_at_idx", "timeline_events_occurred_at_idx", "operations_created_at_idx", "operations_server_id_idx", "operations_status_idx", "player_geo_locations_last_seen_idx", "mod_history_server_sequence_idx"];
+const applicationIndexNames = [
+  "sessions_user_id_idx",
+  "sessions_created_at_idx",
+  "servers_node_id_idx",
+  "managed_ports_server_id_idx",
+  "schedules_enabled_idx",
+  "scheduled_runs_schedule_idx",
+  "scheduled_runs_server_ran_at_idx",
+  "file_edit_leases_expiry_idx",
+  "resource_stats_sampled_at_idx",
+  "timeline_events_occurred_at_idx",
+  "timeline_events_prune_idx",
+  "operations_created_at_idx",
+  "operations_server_id_idx",
+  "operations_status_idx",
+  "operations_server_status_idx",
+  "operations_finished_at_idx",
+  "player_head_cache_last_accessed_idx",
+  "player_geo_locations_last_seen_idx",
+  "player_geo_locations_prune_idx",
+  "mod_history_server_sequence_idx"
+];
 
-/** The oldest baseline this release can still upgrade; anything before it has to pass through 1.6.2. */
+/** Older databases must be opened with 1.6.2 first. */
 export const oldestSupportedSchemaVersion = 20;
 
 function createCurrentSchema(database: Database.Database) {
@@ -286,6 +307,7 @@ function createCurrentSchema(database: Database.Database) {
     );
     CREATE INDEX player_geo_locations_last_seen_idx ON player_geo_locations(server_id, last_seen_at);
   `);
+  createPerformanceIndexes(database);
 }
 
 function migrationHistory(database: Database.Database) {
@@ -405,16 +427,6 @@ function migrateSchema21(database: Database.Database) {
   }).immediate();
 }
 
-/**
- * Player geography becomes a history rather than a single latest place.
- *
- * The columns are unchanged; the primary key gains `first_seen_at` so a player who moves gains a
- * row instead of overwriting where they used to be. Existing rows carry over as the one run they
- * describe, which is exactly what was recorded: the place the player was seen at, from the first
- * time they were seen there. Nothing before that first observation is invented — history older
- * than the earliest row simply has no location, which is the honest reading of a table that never
- * stored one.
- */
 function migrateSchema22(database: Database.Database) {
   database.transaction(() => {
     database.exec(`
@@ -438,7 +450,6 @@ function migrateSchema22(database: Database.Database) {
   }).immediate();
 }
 
-/** Adds a bounded per-session RTT average without retaining any connection endpoint. */
 function migrateSchema23(database: Database.Database) {
   database.transaction(() => {
     database.exec(`
@@ -457,6 +468,18 @@ function createModHistoryTable(database: Database.Database) {
     entry_json TEXT NOT NULL,
     reverted_at TEXT
   ); CREATE INDEX mod_history_server_sequence_idx ON mod_history(server_id, sequence DESC)`);
+}
+
+function createPerformanceIndexes(database: Database.Database) {
+  database.exec(`
+    CREATE INDEX sessions_created_at_idx ON sessions(created_at);
+    CREATE INDEX scheduled_runs_server_ran_at_idx ON scheduled_runs(server_id, ran_at, id);
+    CREATE INDEX timeline_events_prune_idx ON timeline_events(occurred_at);
+    CREATE INDEX operations_server_status_idx ON operations(server_id, status, created_at DESC);
+    CREATE INDEX operations_finished_at_idx ON operations(finished_at DESC);
+    CREATE INDEX player_head_cache_last_accessed_idx ON player_head_cache(last_accessed_at, cache_key);
+    CREATE INDEX player_geo_locations_prune_idx ON player_geo_locations(last_seen_at);
+  `);
 }
 
 function initializeSchema(database: Database.Database) {
@@ -488,18 +511,16 @@ function initializeSchema(database: Database.Database) {
     return;
   }
 
-  // Each supported predecessor is upgraded step by step, so a data root that skipped a release
-  // still passes through every migration between it and the current baseline.
   const baseline = history.length === 1 && history[0].name === currentSchemaName ? history[0].version : undefined;
   if (baseline !== undefined && baseline >= oldestSupportedSchemaVersion && baseline < currentSchemaVersion) {
-    // Keep skipped-release upgrades atomic. The nested migration transactions use savepoints;
-    // their schema changes cannot commit before the entire layout passes and the final marker is set.
+    // One outer transaction, so an upgrade across several releases is atomic.
     database.transaction(() => {
       if (baseline <= 20) migrateSchema20(database);
       if (baseline <= 21) migrateSchema21(database);
       if (baseline <= 22) migrateSchema22(database);
       if (baseline <= 23) migrateSchema23(database);
       if (baseline <= 24) createModHistoryTable(database);
+      if (baseline <= 25) createPerformanceIndexes(database);
       assertCurrentSchemaLayout(database);
       recordCurrentSchema(database);
     }).immediate();
@@ -519,6 +540,8 @@ function initializeSchema(database: Database.Database) {
 export class StorageDatabase {
   readonly connection: Database.Database;
   readonly path: string;
+  private readonly runImmediateTransaction: (operation: (database: Database.Database) => unknown) => unknown;
+  private readonly statements = new WeakMap<TemplateStringsArray, Database.Statement>();
 
   constructor(path = config.databasePath) {
     this.path = path;
@@ -528,20 +551,24 @@ export class StorageDatabase {
     try {
       this.connection.pragma("foreign_keys = ON");
       this.connection.pragma("busy_timeout = 5000");
-      // Keep SQLite's native footprint bounded in low-memory containers: spill temporary B-trees
-      // to disk, disable mmap page-cache inflation, and cap the page cache (512 KiB for node
-      // agents that only store metadata rows, 1 MiB for panel/all-in-one).
-      this.connection.pragma("temp_store = FILE");
-      this.connection.pragma("mmap_size = 0");
+      this.connection.pragma("temp_store = MEMORY");
       if (config.runtimeMode === "node") {
-        this.connection.pragma("cache_size = -512");
+        this.connection.pragma("mmap_size = 0");
+        this.connection.pragma("cache_size = -2048");
       } else {
-        this.connection.pragma("cache_size = -1024");
+        this.connection.pragma("mmap_size = 33554432");
+        this.connection.pragma("cache_size = -8192");
       }
       initializeSchema(this.connection);
       this.connection.pragma("journal_mode = WAL");
-      this.connection.pragma("journal_size_limit = 4194304");
+      this.connection.pragma("synchronous = NORMAL");
+      this.connection.pragma("wal_autocheckpoint = 1000");
+      this.connection.pragma("journal_size_limit = 8388608");
+      this.connection.pragma("analysis_limit = 400");
       this.connection.pragma("shrink_memory");
+      this.runImmediateTransaction = this.connection.transaction(
+        (operation: (database: Database.Database) => unknown) => operation(this.connection)
+      ).immediate;
     } catch (error) {
       this.connection.close();
       throw error;
@@ -549,7 +576,7 @@ export class StorageDatabase {
   }
 
   transaction<T>(operation: (database: Database.Database) => T): T {
-    return this.connection.transaction(() => operation(this.connection)).immediate();
+    return this.runImmediateTransaction(operation) as T;
   }
 
   checkpointWal(mode: "PASSIVE" | "FULL" | "RESTART" | "TRUNCATE" = "PASSIVE") {
@@ -559,20 +586,29 @@ export class StorageDatabase {
     return this.connection.pragma("wal_checkpoint(PASSIVE)");
   }
 
+  /** Prepared once per call site. Taking a tagged template without values keeps runtime data out of SQL text. */
+  sql<Parameters extends unknown[], Row = unknown>(text: TemplateStringsArray) {
+    let statement = this.statements.get(text);
+    if (!statement) {
+      statement = this.connection.prepare(text[0]);
+      this.statements.set(text, statement);
+    }
+    return statement as Database.Statement<Parameters, Row>;
+  }
+
   metadata(key: string) {
-    const row = this.connection.prepare<[string], { value: string }>("SELECT value FROM storage_metadata WHERE key = ?").get(key);
-    return row?.value;
+    return this.sql<[string], string>`SELECT value FROM storage_metadata WHERE key = ?`.pluck(true).get(key);
   }
 
   deleteMetadata(key: string) {
-    this.connection.prepare("DELETE FROM storage_metadata WHERE key = ?").run(key);
+    this.sql<[string]>`DELETE FROM storage_metadata WHERE key = ?`.run(key);
   }
 
   setMetadata(key: string, value: string) {
-    this.connection.prepare(`
+    this.sql<[string, string]>`
       INSERT INTO storage_metadata (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(key, value);
+    `.run(key, value);
   }
 
   shrinkMemory() {
@@ -583,6 +619,11 @@ export class StorageDatabase {
 
   close() {
     if (this.connection.open) {
+      try {
+        this.connection.pragma("optimize");
+      } catch {
+        // Only refreshes planner statistics; another process holding the write lock makes it throw.
+      }
       this.checkpointWal("PASSIVE");
       this.connection.close();
     }

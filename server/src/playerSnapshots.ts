@@ -50,7 +50,7 @@ function unavailable(code: PlayerSnapshotErrorCode, message: string, attemptedAt
 }
 
 function validTimestamp(value: unknown) {
-  return typeof value === "string" && !Number.isNaN(new Date(value).getTime());
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
 const allowedUnavailableCodes = new Set<PlayerSnapshotErrorCode>([
@@ -96,14 +96,22 @@ function normalizeObservation(value: unknown): PlayerObservation {
     || !validTimestamp(observation.sampledAt)) {
     throw new Error("Node returned an invalid complete player snapshot");
   }
-  const names = (observation.names as string[]).map((name) => name.trim());
-  if (names.some((name) => !name) || new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
-    throw new Error("Node returned invalid player names");
+  const rawNames = observation.names as unknown[];
+  const names = new Array<string>(rawNames.length);
+  const seenLower = new Set<string>();
+  for (let index = 0; index < rawNames.length; index += 1) {
+    const raw = rawNames[index];
+    if (typeof raw !== "string") throw new Error("Node returned an invalid complete player snapshot");
+    const trimmed = raw.trim();
+    if (!trimmed) throw new Error("Node returned invalid player names");
+    const lower = trimmed.toLowerCase();
+    if (seenLower.has(lower)) throw new Error("Node returned invalid player names");
+    seenLower.add(lower);
+    names[index] = trimmed;
   }
   const maxPlayers = observation.maxPlayers === null || Number.isSafeInteger(observation.maxPlayers)
     ? observation.maxPlayers as number | null
     : null;
-  if (maxPlayers !== null && maxPlayers < observation.online) throw new Error("Node returned an invalid maximum player count");
   return {
     state: "live",
     instanceId: observation.instanceId,
@@ -233,7 +241,7 @@ export class PlayerSnapshotCoordinator {
     instanceId?: string
   ) {
     const verified = this.verifiedByServer.get(serverId);
-    const verifiedAt = verified ? new Date(verified.sampledAt).getTime() : Number.NaN;
+    const verifiedAt = verified ? Date.parse(verified.sampledAt) : Number.NaN;
     const sameInstance = !instanceId || verified?.instanceId === instanceId;
     if (verified && sameInstance && this.now() - verifiedAt <= this.options.staleMs) {
       return this.store(serverId, {

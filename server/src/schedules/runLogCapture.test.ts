@@ -40,4 +40,18 @@ describe("scheduled command log capture", () => {
     expect(result.logs?.[0]).toBe("line-10");
     expect(result.logs?.at(-1)).toBe("line-69");
   });
+
+  it("finds exact longest overlap across repeated patterns in large shifted log windows", () => {
+    expect(captureScheduledCommandLogs("a\nb\na\nb\n", "a\nb\nc\n")).toEqual({
+      logCaptureStatus: "captured",
+      logs: ["c"]
+    });
+    const shared = Array.from({ length: 500 }, (_, i) => `tick-${i % 7}-${i}`);
+    const before = ["dropped-1", "dropped-2", ...shared].join("\n") + "\n";
+    const after = [...shared, "after-cmd-1", "after-cmd-2"].join("\n") + "\n";
+    expect(captureScheduledCommandLogs(before, after)).toEqual({
+      logCaptureStatus: "captured",
+      logs: ["after-cmd-1", "after-cmd-2"]
+    });
+  });
 });

@@ -7,15 +7,18 @@ import { durationSince, logInfo, logOperationFailure, logWarn } from "../logging
 import { optionalStrictBoolean } from "../http/validation.js";
 import { ensureManagedServerDirectory, readServers } from "./store.js";
 import { allocateQueryPort, assertUniqueDockerHostPorts, dockerPortsWithManagedEntries, findExistingServerPortConflict, findProvisionPortConflict, normalizeManagedPorts, portConflictMessage, queryPortEntry, type CreateServerInput } from "./ports.js";
-import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, ensureDockerContainer, inspectDockerContainer, minecraftContainerNetworkingConfig, readLatestServerLog, removeManagedDockerContainer, sendDockerStdinCommand, updateServerProperties } from "../runtime/local/dockerContainers.js";
+import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, removeManagedDockerContainer, sendDockerStdinCommand } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer, minecraftContainerNetworkingConfig } from "../runtime/managedContainer.js";
+import { readLatestServerLog } from "../consoleLogs.js";
+import { updateServerProperties } from "../runtime/local/configurationFiles.js";
 import { serverLogFields } from "./serverLogFields.js";
 import { dockerAvailable } from "../docker/dockerClient.js";
 import { publicServerStatus } from "./publicViews.js";
-import { streamDockerLogs, streamLatestServerLog } from "./overview.js";
+import { streamDockerLogs, streamLatestServerLog } from "./localConsole.js";
 import type { ConsoleUpstream } from "./consoleChannel.js";
 import { basename, dirname } from "node:path";
-import { copyServerFile, createServerFolder, deleteServerEntry, fileUploadSizeLimit, listServerDirectory, moveServerEntry, previewServerFile, publicZipExtractionPlan, readServerTextFile, renameServerEntry, resolveUploadTarget, writeRuntimeUpload, writeServerTextFile } from "../runtime/local/fileService.js";
-import { filePreviewSizeLimit, fileZipLimits, toPublicPath } from "../files/fileService.js";
+import { copyServerFile, createServerFolder, deleteServerEntry, fileUploadSizeLimit, listServerDirectory, moveServerEntry, previewServerFile, publicZipExtractionPlan, readServerTextFile, renameServerEntry, resolveUploadTarget, toPublicServerPath, writeRuntimeUpload, writeServerTextFile } from "../runtime/local/fileService.js";
+import { filePreviewSizeLimit, fileZipLimits } from "../files/fileService.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
 import { extractZipArchive, planZipExtraction } from "../zipArchive.js";
 import { deleteModIcon } from "../mods/icons.js";
@@ -64,9 +67,7 @@ export async function localUpdateServer(serverId: string, input: unknown) {
     const { runtimeProfile, dockerContainer, dockerImage, javaArgs, serverPort, requestedDockerPorts, startOnNodeStart } = plan;
     const currentQueryPort = current.managedPorts?.find((port) => port.type === "query")?.externalPort;
     const queryPortInput = body.queryPort?.trim() || (currentQueryPort ? String(currentQueryPort) : undefined);
-    const queryPort = queryPortInput
-      ? allocateQueryPort(servers, current.nodeId, requestedDockerPorts || "", queryPortInput, { ignoreServerId: current.id })
-      : allocateQueryPort(servers, current.nodeId, requestedDockerPorts || "", undefined, { ignoreServerId: current.id });
+    const queryPort = allocateQueryPort(servers, current.nodeId, requestedDockerPorts || "", queryPortInput, { ignoreServerId: current.id });
     const managedPorts = normalizeManagedPorts(requestedDockerPorts || "", [queryPortEntry(queryPort)]);
     const dockerPorts = dockerPortsWithManagedEntries(requestedDockerPorts || "", managedPorts);
     if (dockerPorts) assertUniqueDockerHostPorts(dockerPorts);
@@ -99,16 +100,8 @@ export async function localUpdateServer(serverId: string, input: unknown) {
     if (jarChanged) {
       await downloadServerJar(updated);
     }
-    // Persisted before the container work, because the jar on disk is already the new one. Leaving
-    // this to the end meant a failure below (an image that will not pull, a bound host port) kept
-    // the panel describing the old runtime, and the next start rebuilt a container for that old
-    // profile around the new jar.
+    // Persist first: the jar on disk is already the new one.
     services.serversRepository.replaceMetadata(updated);
-    if (containerConfigChanged && dockerAvailable() && !status.running) {
-      const networkingConfig = minecraftContainerNetworkingConfig(await inspectDockerContainer(current).catch(() => null));
-      await removeManagedDockerContainer(current);
-      await ensureDockerContainer(updated, networkingConfig);
-    }
     await writeVersionMetadataFile(updated);
     if (serverPort || queryPort !== currentQueryPort) {
       await updateServerProperties(updated, {
@@ -116,6 +109,11 @@ export async function localUpdateServer(serverId: string, input: unknown) {
         "enable-query": "true",
         "query.port": String(queryPort)
       });
+    }
+    if (containerConfigChanged && dockerAvailable()) {
+      const networkingConfig = minecraftContainerNetworkingConfig(await inspectDockerContainer(current).catch(() => null));
+      await removeManagedDockerContainer(current);
+      await ensureDockerContainer(updated, networkingConfig);
     }
 
     updatedServer = updated;
@@ -162,11 +160,12 @@ export async function localDeleteServer(server: ManagedServer, input: unknown) {
 }
 
 export async function localServerStatus(server: ManagedServer) {
-  const [latestLogPath, docker] = await Promise.all([
+  const [latestLogPath, dockerResult] = await Promise.all([
     validateExistingInsideServer(server, "logs/latest.log").catch(() => ""),
-    dockerStatus(server)
+    dockerStatusWithInspect(server)
   ]);
-  const commandInput = await dockerCommandInputCapability(server, docker);
+  const { status: docker, details } = dockerResult;
+  const commandInput = await dockerCommandInputCapability(server, docker, details);
   return publicServerStatus({
     server,
     docker,
@@ -180,7 +179,7 @@ export async function localServerStatus(server: ManagedServer) {
 export async function localSendConsoleCommand(server: ManagedServer, command: unknown) {
   const startedAt = Date.now();
   try {
-    const result = await sendDockerStdinCommand(server, typeof command === "string" ? command : "");
+    const result = await sendDockerStdinCommand(server, command);
     logInfo({ ...serverLogFields(server), action: "send_console_command", commandsCount: 1, durationMs: durationSince(startedAt), status: "succeeded" }, "Console command sent");
     return result;
   } catch (error) {
@@ -189,15 +188,9 @@ export async function localSendConsoleCommand(server: ManagedServer, command: un
   }
 }
 
-/**
- * Attaches this server's output to its console buffer and hands back the detach. One follow serves
- * every viewer of the server, so this runs when the first of them arrives rather than per viewer.
- */
-export async function localStreamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
-  if (dockerControlConfigured(server) && dockerAvailable()) {
-    return streamDockerLogs(server, upstream) ?? (() => {});
-  }
-  return streamLatestServerLog(server, upstream);
+export function localStreamConsole(server: ManagedServer, upstream: ConsoleUpstream) {
+  const stream = dockerControlConfigured(server) && dockerAvailable() ? streamDockerLogs : streamLatestServerLog;
+  return stream(server, upstream);
 }
 
 export async function localServerLogs(server: ManagedServer, lineLimit?: number) {
@@ -216,8 +209,6 @@ export async function localPreviewFile(server: ManagedServer, target: string) {
 }
 
 export async function localDownloadFile(_server: ManagedServer, target: string) {
-  // Size and stream come from the same open handle, so the announced Content-Length matches the bytes
-  // sent and a symlink swapped in after validation cannot redirect the read outside the server root.
   const { stream, size } = await openContainedReadStream(target);
   return { filename: basename(target), size, stream };
 }
@@ -227,7 +218,7 @@ export async function localDownloadArchive(_server: ManagedServer, entries: File
   return {
     filename,
     size,
-    stream: createZipArchiveStream(entries)
+    stream: createZipArchiveStream(entries, undefined, { sizesMayChange: true, readAhead: () => true })
   };
 }
 
@@ -237,7 +228,7 @@ export async function localPlanArchiveExtraction(server: ManagedServer, archiveP
 
 export async function localExtractArchive(server: ManagedServer, archivePath: string, destinationPath: string, conflictPolicy: "replace" | "skip", report?: (progress: number, task: string) => void) {
   const result = await extractZipArchive({ archivePath, destinationPath, conflictPolicy, limits: fileZipLimits, report });
-  return { ...result, destinationPath: toPublicPath(server, result.destinationPath) };
+  return { ...result, destinationPath: toPublicServerPath(server, result.destinationPath) };
 }
 
 export async function localReadEditableFile(server: ManagedServer, target: string) {
@@ -268,26 +259,26 @@ export async function localUploadFile(server: ManagedServer, parent: string, fil
     allowEmpty: true,
     label: "Uploaded file content"
   });
-  const path = toPublicPath(server, target);
+  const path = toPublicServerPath(server, target);
   logInfo({ ...serverLogFields(server), path, size, action: "upload_file" }, "Server file uploaded");
   return { ok: true, path, size };
 }
 
 export async function localRenameFile(server: ManagedServer, source: string, name: unknown) {
   const result = await renameServerEntry(server, source, name);
-  logInfo({ ...serverLogFields(server), fromPath: toPublicPath(server, source), path: result.path, action: "rename_file" }, "Server file renamed");
+  logInfo({ ...serverLogFields(server), fromPath: toPublicServerPath(server, source), path: result.path, action: "rename_file" }, "Server file renamed");
   return result;
 }
 
 export async function localMoveFile(server: ManagedServer, source: string, destinationParent: string) {
   const result = await moveServerEntry(server, source, destinationParent);
-  logInfo({ ...serverLogFields(server), fromPath: toPublicPath(server, source), path: result.path, action: "move_file" }, "Server file moved");
+  logInfo({ ...serverLogFields(server), fromPath: toPublicServerPath(server, source), path: result.path, action: "move_file" }, "Server file moved");
   return result;
 }
 
 export async function localDuplicateFile(server: ManagedServer, source: string, name: unknown) {
   const result = await copyServerFile(server, source, dirname(source), name);
-  logInfo({ ...serverLogFields(server), fromPath: toPublicPath(server, source), path: result.path, action: "duplicate_file" }, "Server file duplicated");
+  logInfo({ ...serverLogFields(server), fromPath: toPublicServerPath(server, source), path: result.path, action: "duplicate_file" }, "Server file duplicated");
   return result;
 }
 

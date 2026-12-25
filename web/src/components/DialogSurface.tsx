@@ -17,7 +17,6 @@ export function DialogSurface({
   children
 }: {
   className: string;
-  /** Editing and detail workflows share a viewport-sized mobile surface. */
   mobileFullscreen?: boolean;
   labelledBy: string;
   describedBy?: string;
@@ -25,11 +24,8 @@ export function DialogSurface({
   onKeyDown?: KeyboardEventHandler<HTMLElement>;
   initialFocusRef?: RefObject<HTMLElement | null>;
   allowDocumentScrollOnPhone?: boolean;
-  /** Wraps the dialog in `.modalBackdrop`; pass a string to add a modifier class. Drawers omit it. */
   backdrop?: true | string;
-  /** When false, Escape and a backdrop click leave the dialog open (e.g. while a save is running). */
   dismissible?: boolean;
-  /** Overrides `dismissible` for backdrop clicks only, for dialogs that close on Escape but not on click-outside. */
   backdropDismiss?: boolean;
   children: ReactNode;
 }) {
@@ -69,6 +65,5 @@ export function DialogSurface({
       {surface}
     </div>
   );
-  // Fixed overlays belong outside page stacking contexts and clipped scroll containers.
   return typeof document === "undefined" ? overlay : createPortal(overlay, document.body);
 }

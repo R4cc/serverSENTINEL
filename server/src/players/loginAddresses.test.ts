@@ -10,7 +10,6 @@ describe("Minecraft login address parsing", () => {
       referenceDate
     );
     expect(login).toMatchObject({ player: "SullyTheSnak", address: "203.0.113.5", port: 51234 });
-    // The instant is whatever the shared line parser resolves the runtime-zone wall time to.
     expect(Number.isFinite(Date.parse(login!.at!))).toBe(true);
   });
 
@@ -53,6 +52,19 @@ describe("Minecraft login address parsing", () => {
       "[12:00:00] [Server thread/INFO]: NoobMiner[/198.51.100.7:1234] logged in with entity id 43"
     ].join("\n");
     expect(parsePlayerLoginAddresses(text, referenceDate).map((login) => login.player)).toEqual(["AlexIsHodde", "NoobMiner"]);
+  });
+
+  it("handles CRLF line endings, noisy windows, and duplicate keywords on one line", () => {
+    const noise = Array.from({ length: 500 }, (_, i) => `[11:50:00] [Server thread/INFO]: Chat message #${i}`);
+    const text = [
+      ...noise,
+      "[11:59:00] [Server thread/INFO]: DoubleCheck[/203.0.113.9:5555] logged in with entity id 7 (logged in)",
+      ...noise
+    ].join("\r\n");
+    expect(parsePlayerLoginAddresses(text, referenceDate)).toEqual([
+      expect.objectContaining({ player: "DoubleCheck", address: "203.0.113.9", port: 5555 })
+    ]);
+    expect(parsePlayerLoginAddresses(noise.join("\n"), referenceDate)).toEqual([]);
   });
 
   describe("endpoint parsing", () => {

@@ -27,9 +27,6 @@ export const timelineChartInitOptions = {
   renderer: "svg" as const
 };
 
-// Resource data, theme colors, and container size can all settle during the
-// initial render. Apply each complete option synchronously so a resize cannot
-// overtake a deferred full replacement and leave one of the enabled series out.
 export const timelineChartSetOptionOptions = {
   replaceMerge: ["grid", "xAxis", "yAxis", "dataZoom", "series"],
   lazyUpdate: false,
@@ -152,10 +149,6 @@ export function createChartInputActivityTracker(onStart: () => void, onFinish: (
   };
 }
 
-/**
- * Memoized: a chart's render is only its container, but its parents re-render on pointer hover and
- * live ticks, and the option effect below is the only thing that should react to them.
- */
 export const EChartsCanvas = memo(EChartsCanvasContent);
 
 function EChartsCanvasContent({
@@ -209,9 +202,6 @@ function EChartsCanvasContent({
       if (!claimed) inputActivity.wheel();
     };
     chart.on("datazoom", handleDataZoom);
-    // Let the shared timeline wheel router claim horizontal pan and modified
-    // zoom gestures before ECharts' inside-zoom handlers see them. Unclaimed
-    // vertical wheel input continues to ECharts for player-row scrolling.
     container.addEventListener("wheel", handleWheel, { passive: false, capture: true });
     const renderer = chart.getZr();
     const interactionTracker = createChartInteractionTracker(inputActivity.pointerStart, inputActivity.pointerFinish);
@@ -219,10 +209,16 @@ function EChartsCanvasContent({
     renderer.on("mousemove", interactionTracker.pointerMove);
     renderer.on("mouseup", interactionTracker.pointerUp);
     renderer.on("globalout", interactionTracker.pointerOut);
-    // A chart that is hidden rather than unmounted reports a zero-sized box. Resizing to that
-    // throws away the laid-out chart and forces a full rebuild when it comes back into view.
+    let lastWidth = container.clientWidth;
+    let lastHeight = container.clientHeight;
     const resizeObserver = new ResizeObserver(() => {
-      if (container.clientWidth > 0 && container.clientHeight > 0) chart.resize();
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      chart.resize();
     });
     resizeObserver.observe(container);
 

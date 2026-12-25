@@ -3,15 +3,6 @@ import type { ManagedServer, Notify } from "../../types";
 import { PlayersPage } from "../../pages/PlayersPage";
 import { usePlayersWorkspace } from "./usePlayersWorkspace";
 
-/**
- * The Player Insights module's entire browser surface: its workspace state and its page, behind one
- * dynamic import. The shell never references either directly, so a visitor who cannot reach the
- * module — because the installation switched it off, or because their account lacks `players.view`
- * — never downloads this chunk, and never downloads the bundled world outline with it.
- *
- * Nothing outside the module reads this state, so unlike managed content it is mounted with its
- * page rather than for the whole server visit.
- */
 export type PlayersModuleProps = {
   activeServer: ManagedServer | null;
   activeServerIsDemo: boolean;
@@ -19,7 +10,6 @@ export type PlayersModuleProps = {
   serverRunning: boolean;
   canManage: boolean;
   playerHeadsEnabled: boolean;
-  /** Phone layout, passed straight through to the chart geometry. */
   compactLayout: boolean;
   notify: Notify;
   handleStaleSession(error: unknown): boolean;

@@ -8,12 +8,6 @@ import type { ManagedContentTerminology } from "./contentTerminology";
 
 type MissingDependency = NonNullable<InstalledMod["dependencyHealth"]>["missing"][number];
 
-/**
- * The installed-list marker for a library: it names the mod that pulled it in and goes there. A
- * library several mods share opens a menu of them instead, so every link still lands on a mod and
- * never on a summary the reader then has to search. It turns to a warning when the library is off
- * while something enabled still needs it, the one state where the link explains a failure.
- */
 export function RequiredByChip({ mod, requiredBy, terminology, onOpen }: {
   mod: InstalledMod;
   requiredBy: InstalledMod[];
@@ -66,11 +60,6 @@ export function RequiredByChip({ mod, requiredBy, terminology, onOpen }: {
   );
 }
 
-/**
- * Both directions of a mod's dependencies in its details drawer. Every installed entry opens that
- * mod's details in place, so the drawer doubles as a way to walk from a mod to its libraries and
- * back without returning to the list.
- */
 export function ModDependencySection({ mod, links, missing, terminology, onOpen }: {
   mod: InstalledMod;
   links: ModDependencyLinks;
@@ -78,8 +67,6 @@ export function ModDependencySection({ mod, links, missing, terminology, onOpen 
   terminology: Pick<ManagedContentTerminology, "singular" | "plural">;
   onOpen: (mod: InstalledMod) => void;
 }) {
-  // A missing dependency that is only switched off is still an installed mod, so it is shown once,
-  // as a linked row with its disabled state, rather than again as an unresolved gap.
   const unresolved = missing.filter((dependency) => !links.requires.some((installed) => (
     (dependency.projectId && installed.modrinth?.projectId === dependency.projectId)
     || (dependency.versionId && installed.modrinth?.versionId === dependency.versionId)

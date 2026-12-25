@@ -2,7 +2,8 @@ import { type Stats, constants as fsConstants } from "node:fs";
 import { lstat, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
+import { httpError } from "./http/errors.js";
 
 export type ServerPathScope = {
   serverDir: string;
@@ -26,23 +27,20 @@ function assertPathInside(root: string, target: string, message: string) {
   const normalizedRoot = normalizedPath(root);
   const normalizedTarget = normalizedPath(target);
   if (normalizedTarget !== normalizedRoot && !normalizedTarget.startsWith(normalizedRoot + sep)) {
-    throw new Error(message);
+    throw httpError(400, message, { code: "UNSAFE_PATH" });
   }
 }
 
-/**
- * A node flattens filesystem errors onto the wire as `command_failed` and keeps only the message, so
- * the panel cannot read `ENOENT` off an error a node raised. Callers that tolerate a missing path
- * match these instead of the prose, which keeps the two ends from drifting apart.
- */
 export const missingPathMessage = "Path does not exist inside the managed server directory";
 export const missingParentMessage = "Parent directory does not exist inside the managed server directory";
 export const inaccessibleServerRootMessage = "Managed server root directory is not accessible";
 
 function pathSafetyError(message: string, code?: string) {
-  const error = new Error(message) as NodeJS.ErrnoException;
-  if (code) error.code = code;
-  return error;
+  return httpError(code === "ENOENT" ? 404 : code === "EFBIG" ? 413 : 400, message, { code });
+}
+
+function inaccessibleServerRoot() {
+  return Object.assign(new Error(inaccessibleServerRootMessage), { code: "ENOENT" });
 }
 
 function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string) {
@@ -52,39 +50,123 @@ function ensureResolvedInsideServer(server: ServerPathScope, targetPath: string)
   return target;
 }
 
-async function realServerDir(server: ServerPathScope) {
-  try {
-    if ((await lstat(server.serverDir)).isSymbolicLink()) {
-      throw pathSafetyError("Managed server root cannot be a symbolic link", "ELOOP");
+export const bulkStreamHighWaterMark = 256 * 1024;
+/** Up to this size, reading a file in one call is cheaper than setting up a stream for it. */
+export const wholeFileReadBytes = 64 * 1024;
+
+const nameCollator = new Intl.Collator();
+
+export function compareNames(left: string, right: string) {
+  return nameCollator.compare(left, right);
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  let failed = false;
+  let firstError: unknown;
+
+  const runWorker = async () => {
+    while (!failed) {
+      const index = nextIndex;
+      if (index >= items.length) return;
+      nextIndex = index + 1;
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
+      }
     }
-    return await realpath(server.serverDir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw error;
-    throw pathSafetyError(inaccessibleServerRootMessage, "ENOENT");
+  };
+
+  await Promise.all(Array.from({ length: limit }, runWorker));
+  if (failed) throw firstError;
+  return results;
+}
+
+export class ConcurrencyGate {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly limit: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active >= this.limit) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    this.active += 1;
+    try {
+      return await task();
+    } finally {
+      this.active -= 1;
+      const next = this.waiters.shift();
+      if (next) next();
+    }
   }
 }
 
+// Only lookups still in flight are shared, so a root swapped afterwards is always seen.
+const realServerDirLookups = new Map<string, Promise<string>>();
+
+function realServerDir(server: ServerPathScope) {
+  const pending = realServerDirLookups.get(server.serverDir);
+  if (pending) return pending;
+  const lookup = resolveRealServerDir(server).finally(() => realServerDirLookups.delete(server.serverDir));
+  realServerDirLookups.set(server.serverDir, lookup);
+  return lookup;
+}
+
+async function resolveRealServerDir(server: ServerPathScope) {
+  const [linkResult, realResult] = await Promise.allSettled([
+    lstat(server.serverDir),
+    realpath(server.serverDir)
+  ]);
+  if (linkResult.status === "rejected") {
+    throw inaccessibleServerRoot();
+  }
+  if (linkResult.value.isSymbolicLink()) {
+    throw pathSafetyError("Managed server root cannot be a symbolic link", "ELOOP");
+  }
+  if (realResult.status === "rejected") {
+    throw inaccessibleServerRoot();
+  }
+  return realResult.value;
+}
+
 async function ensureWritableTargetInsideServer(server: ServerPathScope, target: string) {
-  const serverDir = await realServerDir(server);
-  let realParent: string;
-  try {
-    realParent = await realpath(dirname(target));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+  const [serverDirResult, realParentResult, targetStatResult] = await Promise.allSettled([
+    realServerDir(server),
+    realpath(dirname(target)),
+    lstat(target)
+  ]);
+  if (serverDirResult.status === "rejected") throw serverDirResult.reason;
+  const serverDir = serverDirResult.value;
+  if (realParentResult.status === "rejected") {
+    if ((realParentResult.reason as NodeJS.ErrnoException).code === "ENOENT") {
       throw pathSafetyError(missingParentMessage, "ENOENT");
     }
-    throw error;
+    throw realParentResult.reason;
   }
+  const realParent = realParentResult.value;
   if (normalizedPath(realParent) !== normalizedPath(serverDir)) {
     assertPathInside(serverDir, realParent, "Path escapes the managed server directory through a symlink");
   }
-  try {
-    const targetStat = await lstat(target);
-    if (targetStat.isSymbolicLink()) {
+  if (targetStatResult.status === "fulfilled") {
+    if (targetStatResult.value.isSymbolicLink()) {
       throw pathSafetyError("Refusing to write through a symbolic link inside the managed server directory");
     }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  } else if ((targetStatResult.reason as NodeJS.ErrnoException).code !== "ENOENT") {
+    throw targetStatResult.reason;
   }
   return target;
 }
@@ -96,24 +178,21 @@ export async function validateExistingInsideServer(server: ServerPathScope, user
 
 export async function validateExistingResolvedInsideServer(server: ServerPathScope, targetPath: string) {
   const target = ensureResolvedInsideServer(server, targetPath);
-  const serverDir = await realServerDir(server);
-  let realTarget: string;
-  try {
-    realTarget = await realpath(target);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+  const [serverDirResult, realTargetResult] = await Promise.allSettled([
+    realServerDir(server),
+    realpath(target)
+  ]);
+  if (serverDirResult.status === "rejected") throw serverDirResult.reason;
+  if (realTargetResult.status === "rejected") {
+    if ((realTargetResult.reason as NodeJS.ErrnoException).code === "ENOENT") {
       throw pathSafetyError(missingPathMessage, "ENOENT");
     }
-    throw error;
+    throw realTargetResult.reason;
   }
-  assertPathInside(serverDir, realTarget, "Path escapes the managed server directory through a symlink");
+  assertPathInside(serverDirResult.value, realTargetResult.value, "Path escapes the managed server directory through a symlink");
   return target;
 }
 
-/**
- * Toggling `example.jar` to `example.jar.disabled` used a plain rename, which silently replaces a
- * different JAR already sitting at the destination. Refuse instead of destroying it.
- */
 export async function renameContentFileWithoutOverwrite(source: string, target: string) {
   const existing = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
@@ -135,7 +214,6 @@ export async function ensureWritableResolvedInsideServer(server: ServerPathScope
   return ensureWritableTargetInsideServer(server, target);
 }
 
-/** Publishes runtime bytes by replacement, without following symlinks or overwriting a linked inode. */
 export async function writeContainedFile(server: ServerPathScope, userPath: string, content: string | Buffer) {
   const target = await ensureWritableInsideServer(server, userPath);
   const current = await lstat(target).catch((error: NodeJS.ErrnoException) => {
@@ -160,25 +238,11 @@ export async function writeContainedFile(server: ServerPathScope, userPath: stri
   }
 }
 
-/**
- * Containment validation and the filesystem call that follows are two separate resolutions of the same
- * pathname, and a managed workload has write access inside its own server root. Between the two it can
- * replace the final component with a symlink, so the panel validates one inode and reads another.
- *
- * These helpers close that window by resolving the path exactly once: open the file, then answer every
- * later question (size, type, contents) from the resulting handle. `O_NOFOLLOW` additionally refuses a
- * final-component symlink outright; it is POSIX-only, and the panel image is Linux, so on Windows the
- * single-resolution property still holds while the explicit refusal does not.
- *
- * An ancestor *directory* swapped between validation and open is not covered — that needs per-component
- * `openat`, which Node does not expose. `validateExistingInsideServer` still realpath-checks ancestors,
- * so this narrows the window to a directory rename racing a single open.
- */
+/** The workload can swap a path for a symlink between check and use, so open without following links. */
 const openNoFollowSupported = typeof fsConstants.O_NOFOLLOW === "number";
 
 function noFollowReadFlags() {
-  // A workload can replace a log or configuration file with a FIFO. Opening it must not
-  // occupy a worker indefinitely before the caller gets a chance to reject its type.
+  // The path may be a FIFO; opening it must not block.
   return fsConstants.O_RDONLY | (openNoFollowSupported ? fsConstants.O_NOFOLLOW : 0) | (fsConstants.O_NONBLOCK ?? 0);
 }
 
@@ -186,27 +250,20 @@ function symlinkRefusal(): never {
   throw pathSafetyError("Refusing to read through a symbolic link inside the managed server directory", "ELOOP");
 }
 
-/**
- * The opened inode is not a regular file. Either the path was swapped for a directory or device node
- * after validation, or the caller was handed something it should not read in the first place.
- */
 function notRegularFileRefusal(): never {
   throw pathSafetyError("Path inside the managed server directory is not a regular file", "EINVAL");
 }
 
-/** Opens a validated path without following a final-component symlink. Caller must close the handle. */
 export async function openContainedFile(target: string): Promise<FileHandle> {
   try {
     return await open(target, noFollowReadFlags());
   } catch (error) {
-    // Linux reports ELOOP for O_NOFOLLOW on a symlink; some filesystems report EMLINK.
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "EMLINK") symlinkRefusal();
     throw error;
   }
 }
 
-/** Reads a validated path in one resolution, enforcing `maxBytes` against the opened inode's own size. */
 export async function readContainedFile(target: string, maxBytes?: number): Promise<Buffer> {
   const handle = await openContainedFile(target);
   try {
@@ -219,12 +276,18 @@ export async function readContainedFile(target: string, maxBytes?: number): Prom
     const chunks: Buffer[] = [];
     let size = 0;
     while (size <= maxBytes) {
-      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes - size + 1));
+      const remaining = maxBytes - size + 1;
+      const hint = size === 0 && stats.size > 0 ? Math.min(stats.size + 1, bulkStreamHighWaterMark) : bulkStreamHighWaterMark;
+      const buffer = Buffer.allocUnsafe(Math.min(hint, remaining));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (!bytesRead) return Buffer.concat(chunks, size);
+      if (!bytesRead) {
+        if (chunks.length === 0) return Buffer.alloc(0);
+        if (chunks.length === 1) return chunks[0];
+        return Buffer.concat(chunks, size);
+      }
       size += bytesRead;
       if (size > maxBytes) throw pathSafetyError(`File is larger than the ${maxBytes} byte limit`, "EFBIG");
-      chunks.push(buffer.subarray(0, bytesRead));
+      chunks.push(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
     }
     throw pathSafetyError(`File is larger than the ${maxBytes} byte limit`, "EFBIG");
   } finally {
@@ -232,23 +295,29 @@ export async function readContainedFile(target: string, maxBytes?: number): Prom
   }
 }
 
-/**
- * Opens a validated path for streaming and reports the size of the inode actually opened, so callers
- * enforce download limits against the bytes they are about to send rather than a prior `stat`.
- */
 export async function openContainedReadStream(target: string): Promise<{ stream: Readable; size: number; mtime: Date }> {
   const handle = await openContainedFile(target);
   let stats: Stats;
   try {
     stats = await handle.stat();
     if (!stats.isFile()) notRegularFileRefusal();
+    if (stats.size > 0 && stats.size <= wholeFileReadBytes) {
+      const buffer = Buffer.allocUnsafe(stats.size);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead === buffer.length) {
+        await handle.close();
+        return { stream: Readable.from(buffer, { objectMode: false }), size: stats.size, mtime: stats.mtime };
+      }
+    }
   } catch (error) {
     await handle.close();
     throw error;
   }
-  // The stream owns the handle and closes it when it ends or is destroyed, so the descriptor is never
-  // reopened by name and never double-closed.
-  return { stream: handle.createReadStream(), size: stats.size, mtime: stats.mtime };
+  const stream = handle.createReadStream({
+    highWaterMark: bulkStreamHighWaterMark,
+    ...(stats.size > 0 ? { start: 0, end: stats.size - 1 } : {})
+  });
+  return { stream, size: stats.size, mtime: stats.mtime };
 }
 
 export function normalizePublicFilePath(path: string) {
@@ -260,7 +329,7 @@ export function normalizePublicFilePath(path: string) {
   }
   if (path === "/") return "/";
   if (path.endsWith("/")) {
-    throw new Error("File path must not have a trailing slash");
+    throw httpError(400, "File path must not have a trailing slash", { code: "VALIDATION_ERROR" });
   }
   const segments = path.slice(1).split("/");
   if (segments.some((segment) => !segment || segment === "." || segment === "..")) {

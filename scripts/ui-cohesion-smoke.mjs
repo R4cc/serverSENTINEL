@@ -1,23 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { createBrowserPool, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { createBrowserPool, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from "./lib/demo-harness.mjs";
 import { checkSpacing, checkBannerVariants } from "./lib/ui-spacing.mjs";
 
 let harness;
 const screenshots = process.env.UI_COHESION_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 
-async function navigate(page, name) {
-  const target = page.locator(`[data-nav-page="${name}"]`);
-  // Optional module navigation mounts after the shell while settings load.
-  // Check its responsive visibility only after the item exists.
-  await target.waitFor({ state: "attached" });
-  if (!await target.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-  await checkSpacing(page, `${name} navigation`);
-  await target.click();
-  await page.locator(`.workspacePage-${name}`).waitFor();
-}
+const navigate = (page, name) => openWorkspace(page, name, () => checkSpacing(page, `${name} navigation`));
 
 async function checkOverflow(page) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Page overflows horizontally");
@@ -28,7 +19,6 @@ async function snapshot(page, name) {
   if (screenshots) await page.screenshot({ path: `${screenshots}/${name}.png`, fullPage: !/dialog|editor/.test(name) });
 }
 
-// Layers that float above the page (dialogs, drawers) are glass.
 async function checkGlassPanel(panel) {
   assert(await panel.evaluate(element => {
     const style = getComputedStyle(element);
@@ -38,7 +28,6 @@ async function checkGlassPanel(panel) {
   }), "Floating layer lost its shared glass material");
 }
 
-// Surfaces in the page body are flat: the shared panel primitive, with no backdrop treatment.
 async function checkPagePanel(panel) {
   assert(await panel.evaluate(element => {
     const style = getComputedStyle(element);
@@ -98,22 +87,14 @@ async function checkDialog(page, dialog, phone) {
 const browsers = createBrowserPool();
 try {
   for (const width of [1440, 768, 390, 320]) {
-    // Fresh server state per viewport avoids aggregating every case into the
-    // production rate limiter. Keep the more expensive browser processes warm.
     await harness?.stop();
     harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-ui-cohesion-" });
     for (const theme of ["light", "dark"]) {
       const browser = await browsers.get(width === 320 ? webkit : chromium);
       const phone = width <= 720;
-      const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: phone, reducedMotion: "reduce" });
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, hasTouch: phone });
       try {
-        await context.addInitScript(theme => localStorage.setItem("serversentinel-theme", theme), theme);
-        await signInThroughApi(context, harness.baseUrl);
-        const page = await context.newPage();
-        const errors = [];
-        page.on("pageerror", error => errors.push(error.message));
-        await page.goto(harness.baseUrl);
-        await page.locator(".appShell").waitFor();
+        await openAppShell(page, harness.baseUrl);
         const label = `${width}-${theme}`;
         if (width > 1100) {
           await page.getByRole("button", { name: "Collapse navigation" }).click();
@@ -212,8 +193,6 @@ try {
         await file.dblclick();
         const editor = page.getByRole("dialog", { name: "server.properties", exact: true });
         await editor.locator(".cm-editor").waitFor();
-        // The file editor shares the dialog shell but is deliberately opaque: it is a workspace
-        // wide enough to cover the sidebar, and translucency lets the page show through it.
         assert(await editor.evaluate(element => element.classList.contains("uiGlassSurface--modal")), "File editor lost the shared dialog shell");
         await checkDialog(page, editor, phone);
         assert(await editor.locator(".fileEditorRestrictionReason").isVisible(), "Editing restriction is not visible");
