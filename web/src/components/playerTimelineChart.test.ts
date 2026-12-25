@@ -283,7 +283,7 @@ describe("player timeline ECharts option", () => {
 
     expect(series.map((entry) => entry.type)).toEqual(["custom", "custom", "custom"]);
     expect(series[0]).toMatchObject({ id: "player-row-chrome", coordinateSystem: "cartesian2d", silent: true, clip: false });
-    expect(series[1]).toMatchObject({ id: "player-sessions", coordinateSystem: "cartesian2d", silent: true, clip: true });
+    expect(series[1]).toMatchObject({ id: "player-sessions", coordinateSystem: "cartesian2d", silent: true, clip: false });
     expect(typeof series[1].renderItem).toBe("function");
     expect(dataZoom).toMatchObject({ id: playerTimelineTimeDataZoomId, startValue: viewport.from, endValue: viewport.to, filterMode: "weakFilter" });
     expect((option.dataZoom as Array<Record<string, unknown>>).map((zoom) => zoom.id)).toEqual([

@@ -684,9 +684,11 @@ export function RuntimeWizardStep({
                 <span className="runtimeLoaderCopy">
                   <span>
                     <strong>{candidate.displayName}</strong>
-                    <mark className={`settingsStatus ${candidate.managedProvisioning ? "ready" : "neutral"}`}>
-                      {candidate.managedProvisioning ? selected ? "Selected" : "Available" : "Planned"}
-                    </mark>
+                    {!selected && (
+                      <mark className={`settingsStatus ${candidate.managedProvisioning ? "ready" : "neutral"}`}>
+                        {candidate.managedProvisioning ? "Available" : "Planned"}
+                      </mark>
+                    )}
                   </span>
                   <small>{candidate.description}</small>
                 </span>
@@ -911,7 +913,6 @@ function ResourcesNetworkWizardStep({
                 max={maximumHeapGb}
                 onChange={onMinimumHeapChange}
               />
-              <span className="memoryHeapDivider" aria-hidden="true">/</span>
               <MemoryNumberInput
                 id="create-maximum-heap"
                 label="Maximum heap (Xmx)"
@@ -923,7 +924,7 @@ function ResourcesNetworkWizardStep({
             </div>
           </div>
           <div className="memoryRangeMeta">
-            <span>Recommended: {memoryBounds.recommendedMin} GB - {memoryBounds.recommendedMax} GB</span>
+            <span>Recommended: {memoryBounds.recommendedMin}–{memoryBounds.recommendedMax} GB</span>
             <span>Total available: {memoryBounds.max} GB</span>
           </div>
           <input type="hidden" name="javaArgs" value={javaArgs} />
@@ -936,14 +937,14 @@ function ResourcesNetworkWizardStep({
           <div className="networkPortGrid">
             <ProtocolInput
               id="create-server-port"
-            name="serverPort"
-            label="Server port"
-            helper="The port players use to join your server."
-            protocol="TCP"
-            value={serverPort}
+              name="serverPort"
+              label="Server port"
+              helper="The port players use to join your server."
+              protocol="TCP"
+              value={serverPort}
               invalid={!serverPortValid || portConflict || serverPortInUse}
               error={!serverPortValid
-                ? `Use ${minServerPort}-${maxServerPort}.`
+                ? `Use ${minServerPort}–${maxServerPort}.`
                 : serverPortInUse
                   ? `${serverPort}/tcp is already used on this node.`
                   : portConflict
@@ -955,16 +956,16 @@ function ResourcesNetworkWizardStep({
               id="create-query-port"
               name="queryPort"
               label="Query port"
-            helper="Lets Overview show who is online."
-            protocol="UDP"
-            value={queryPort}
+              helper="Lets Overview show who is online."
+              protocol="UDP"
+              value={queryPort}
               invalid={!queryPortValid || portConflict || queryPortInUse}
               error={!queryPortValid
-                ? `Use ${minServerPort}-${maxServerPort}.`
+                ? `Use ${minServerPort}–${maxServerPort}.`
                 : queryPortInUse
                   ? `${queryPort}/udp is already used on this node.`
                   : portConflict
-                    ? "Must differ from server port."
+                    ? "Must differ from Server port."
                     : ""}
               onChange={onQueryPortChange}
             />
@@ -1009,15 +1010,8 @@ function ResourcesNetworkWizardStep({
 
         <details className="resourceDisclosure advancedResourceDisclosure">
           <summary>
-            <span className="advancedResourceIcon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
-                <path d="m19 13.5.1-1.5-.1-1.5 1.8-1.4-1.8-3.1-2.2.9a7.5 7.5 0 0 0-2.2-1.3L14.2 3h-4.4l-.4 2.6A7.5 7.5 0 0 0 7.2 6.9L5 6 3.2 9.1 5 10.5 4.9 12l.1 1.5-1.8 1.4L5 18l2.2-.9c.7.6 1.4 1 2.2 1.3l.4 2.6h4.4l.4-2.6c.8-.3 1.5-.7 2.2-1.3L19 18l1.8-3.1Z" />
-              </svg>
-            </span>
-            <span>
-              <strong>Advanced settings <em>(optional)</em></strong>
-            </span>
+            <strong>Advanced settings <em>(optional)</em></strong>
+            <AppIcon name="chevronDown" />
           </summary>
           <div className="advancedResourceBody">
             <div className="advancedResourceGrid">
@@ -1146,9 +1140,7 @@ function AdditionalPortBindingsPanel({
   return (
     <section className={`resourceDisclosure additionalPortsDisclosure ${open ? "open" : ""}`} aria-labelledby="additional-ports-title">
       <button type="button" className="resourceDisclosureSummary" onClick={() => onOpenChange(!open)} aria-expanded={open}>
-        <span>
-          <strong id="additional-ports-title">Additional port bindings <em>(optional)</em></strong>
-        </span>
+        <strong id="additional-ports-title">Additional port bindings <em>(optional)</em></strong>
         <AppIcon name={open ? "chevronUp" : "chevronDown"} />
       </button>
       {open && (
