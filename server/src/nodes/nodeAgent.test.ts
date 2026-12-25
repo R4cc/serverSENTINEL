@@ -5,9 +5,11 @@ import http from "node:http";
 import type WebSocket from "ws";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import type { ManagedServer, ServerRuntimeProfile } from "../types.js";
 import { managedContainerLabels } from "../runtime/containerLabels.js";
 import { config } from "../config.js";
+import { nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted } from "./protocol.js";
 import { readZipEntryBuffer } from "../zipArchive.js";
 
 let tempRoot: string;
@@ -42,6 +44,73 @@ describe("node reconnect backoff", () => {
     expect(hooks.nodeReconnectDelayMs(4, () => 1)).toBe(16_000);
     expect(hooks.nodeReconnectDelayMs(20, () => 1)).toBe(30_000);
     expect(hooks.nodeReconnectDelayMs(20, () => 0)).toBe(15_000);
+  });
+});
+
+describe("node folder trees", () => {
+  type Tree = { listings: Array<{ path: string; entries: Array<{ name: string; type: string }> }> };
+
+  it("lists a folder and everything below it without following links", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(join(root, "world", "region"), { recursive: true });
+    await writeFile(join(root, "world", "region", "r.0.0.mca"), "chunk");
+    await writeFile(join(tempRoot, "secret.txt"), "secret");
+    await symlink(tempRoot, join(root, "world", "outside"));
+
+    const tree = await hooks.handleCommand("files.tree", { server, path: "world" }) as Tree;
+
+    expect(tree.listings.map((listing) => [listing.path, listing.entries.map((entry) => `${entry.type}:${entry.name}`)])).toEqual([
+      ["/world", ["directory:region", "file:outside"]],
+      ["/world/region", ["file:r.0.0.mca"]]
+    ]);
+    expect(tree.listings[0]).toEqual(await hooks.handleCommand("files.list", { server, path: "world" }));
+    await expect(hooks.handleCommand("files.tree", { server, path: "world/outside" })).rejects.toThrow("through a symlink");
+    await expect(hooks.handleCommand("files.tree", { server, path: "../other" })).rejects.toThrow("Invalid relative path");
+    await expect(hooks.handleCommand("files.tree", { server, path: "world_nether" })).rejects.toThrow("Path does not exist");
+  });
+});
+
+describe("node file bundles", () => {
+  async function bundle(server: ManagedServer, paths: unknown, maxBytes = 1024 * 1024) {
+    const { stream } = await hooks.prepareBinaryDownload({
+      type: "transferStart", id: "00000000-0000-4000-8000-000000000003", direction: "download", command: "files.bundle", payload: { server, paths }, maxBytes
+    });
+    const body = await buffer(stream);
+    const files: Array<string | undefined> = [];
+    for (let offset = 0; offset < body.byteLength;) {
+      const length = body.readUInt32LE(offset);
+      offset += 4;
+      files.push(length === nodeProtocolBundleOmitted ? undefined : body.toString("utf8", offset, offset += length));
+    }
+    return files;
+  }
+
+  it("returns files in order and leaves out what it must not or cannot read", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(join(root, "folder"), { recursive: true });
+    await writeFile(join(root, "a.txt"), "first");
+    await writeFile(join(root, "empty.txt"), "");
+    await writeFile(join(root, "large.bin"), Buffer.alloc(nodeProtocolBundleFileBytes + 1));
+    await writeFile(join(tempRoot, "secret.txt"), "secret");
+    await symlink(join(tempRoot, "secret.txt"), join(root, "outside.txt"));
+    await symlink(join(root, "a.txt"), join(root, "inside.txt"));
+    await symlink(tempRoot, join(root, "outside"));
+
+    expect(await bundle(server, ["a.txt", "missing.txt", "outside.txt", "inside.txt", "outside/secret.txt", "../../secret.txt", "folder", "large.bin", 7, "empty.txt", "a.txt"]))
+      .toEqual(["first", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "", "first"]);
+  });
+
+  it("stays within the size and file limits of the request", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "a.txt"), "first");
+
+    expect(await bundle(server, ["a.txt", "a.txt"], 4 + 4 + 5)).toEqual(["first", undefined]);
+    await expect(bundle(server, Array.from({ length: nodeProtocolBundleMaxFiles + 1 }, () => "a.txt"))).rejects.toThrow("Bundle paths are invalid");
+    await expect(bundle(server, "a.txt")).rejects.toThrow("Bundle paths are invalid");
   });
 });
 

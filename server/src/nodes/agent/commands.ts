@@ -12,7 +12,7 @@ import type { NodeCapability } from "../protocol.js";
 import { playerObservation, removeManagedContainer, resourceStats, restartServer, runtimeStatus, startServer, stopServer } from "./containers.js";
 import { contentCommand, installContent, listContent, removeContent, toggleContent } from "./content.js";
 import { effectiveServer } from "./effectiveServer.js";
-import { copyFile, createFolder, deleteFile, listFiles, moveFile, planArchiveExtraction, readFile, renameFile, writeFile } from "./files.js";
+import { copyFile, createFolder, deleteFile, listFiles, listTree, moveFile, planArchiveExtraction, readFile, renameFile, writeFile } from "./files.js";
 import { observeServers, readRecentServerLogs } from "./observation.js";
 import { isMutableConfigurationPath, serverRoot } from "./paths.js";
 import { prepareNodeRemoval, prepareNodeRestart, prepareNodeUpdate } from "./selfUpdate.js";
@@ -37,6 +37,7 @@ const readCommands: CommandTable<ServerCommand> = {
   "server.storage": async (server) => storageSpaceForPath(await serverRoot(server)),
   "server.logs.recent": (server, payload) => readRecentServerLogs(server, payload?.limit === undefined ? undefined : consoleLogLineLimit(payload.limit)),
   "files.list": listFiles,
+  "files.tree": listTree,
   "files.read": readFile,
   "files.archive.plan": planArchiveExtraction,
   "mods.list": contentCommand("mods", listContent),

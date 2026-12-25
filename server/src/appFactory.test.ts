@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -472,6 +472,16 @@ describe("Fastify application factory", () => {
       expect((await app.inject({
         method: "POST", url: `${base}/files/download/intent`, headers: { cookie }, payload: { paths: ["/world"] }
       })).statusCode).toBe(400);
+      const file = join(serverDir, "world", "test.txt");
+      await rm(file);
+      expect((await app.inject({ method: "GET", url: urls[1], headers: { cookie } })).statusCode).toBe(404);
+      await writeFile(join(dataDir, "outside.txt"), "secret");
+      await symlink(join(dataDir, "outside.txt"), file);
+      const swapped = await app.inject({ method: "GET", url: urls[1], headers: { cookie } });
+      expect(swapped.statusCode).toBe(400);
+      expect(swapped.body).toContain("through a symlink");
+      await rm(file);
+      await writeFile(file, content);
       const user = services.usersRepository.list()[0];
       services.usersRepository.create({ ...user, id: "backup-admin", username: "backup-admin" });
       services.usersRepository.updateById(user.id, (current) => ({ ...current, rolePreset: "custom", permissions: [] }));
@@ -481,7 +491,7 @@ describe("Fastify application factory", () => {
     } finally {
       await app.close();
     }
-  });
+  }, 20_000);
 
   it("queues export preflight failures instead of holding the create request open", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "serversentinel-export-preflight-"));

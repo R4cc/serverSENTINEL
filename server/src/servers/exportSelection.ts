@@ -1,9 +1,9 @@
 import { EXPORT_CATEGORIES, serverRuntimeDefinition, type ExportCategory, type ExportContentStrategy, type ExportSelection } from "@serversentinel/contracts";
 import { config } from "../config.js";
-import { compareNames, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
+import { compareNames, ConcurrencyGate, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
-import { parseFileListing } from "../files/downloads.js";
+import { parseFileListing, treeLister, type TreeLister } from "../files/downloads.js";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
@@ -104,27 +104,6 @@ const fileValidationConcurrency = 32;
 const directoryWalkConcurrency = 8;
 const categoryWalkConcurrency = 4;
 
-class ConcurrencyGate {
-  private active = 0;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(private readonly limit: number) {}
-
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.active >= this.limit) {
-      await new Promise<void>((resolve) => this.waiters.push(resolve));
-    }
-    this.active += 1;
-    try {
-      return await task();
-    } finally {
-      this.active -= 1;
-      const next = this.waiters.shift();
-      if (next) next();
-    }
-  }
-}
-
 async function collectDirectory(
   runtime: NodeRuntime,
   server: ManagedServer,
@@ -132,7 +111,8 @@ async function collectDirectory(
   relativePath: string,
   collected: CollectedFile[],
   depth: number,
-  resolveGate: ConcurrencyGate
+  resolveGate: ConcurrencyGate,
+  list?: TreeLister
 ) {
   if (depth > exportMaxDepth) {
     throw new Error(`Export selection is nested deeper than ${exportMaxDepth} directories`);
@@ -146,7 +126,8 @@ async function collectDirectory(
   }
   let listing;
   try {
-    listing = parseFileListing(await runtime.listFiles(server, resolved));
+    list ??= await treeLister(runtime, server, resolved);
+    listing = await list(publicPath, resolved);
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
@@ -168,7 +149,7 @@ async function collectDirectory(
 
   if (directories.length > 0) {
     await mapWithConcurrency(directories, directoryWalkConcurrency, async (entry) => {
-      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate);
+      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate, list);
     });
   }
 }

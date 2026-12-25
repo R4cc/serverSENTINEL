@@ -95,6 +95,17 @@ export function parseFileListing(value: unknown) {
   return { path: normalizePublicFilePath(listing.path), entries };
 }
 
+/** Lists folders below `target`, from one reply for the whole tree where the node can give one. */
+export async function treeLister(runtime: NodeRuntime, server: ManagedServer, target: string) {
+  const known = new Map((await runtime.listTree?.(server, target) ?? []).map((value) => {
+    const listing = parseFileListing(value);
+    return [listing.path, listing];
+  }));
+  return async (path: string, resolved: string) => known.get(path) ?? parseFileListing(await runtime.listFiles(server, resolved));
+}
+
+export type TreeLister = Awaited<ReturnType<typeof treeLister>>;
+
 async function localDownloadSelection(server: ManagedServer, target: string): Promise<DownloadSelection> {
   const targetStat = await lstat(target);
   if (targetStat.isSymbolicLink()) {
@@ -112,25 +123,35 @@ async function localDownloadSelection(server: ManagedServer, target: string): Pr
   };
 }
 
-async function remoteDownloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string): Promise<DownloadSelection> {
+type ParentListings = Map<string, Promise<ReturnType<typeof parseFileListing>>>;
+
+async function remoteDownloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string, parents: ParentListings): Promise<DownloadSelection> {
   const publicPath = normalizePublicFilePath(runtime.publicPath(server, target));
   try {
     await runtime.listFiles(server, target);
     return { name: publicPathName(publicPath), path: publicPath, target, type: "directory", size: 0 };
   } catch {
     const parentPath = publicPathParent(publicPath);
-    const parentTarget = await runtime.resolveExistingPath(server, parentPath);
-    const parentListing = parseFileListing(await runtime.listFiles(server, parentTarget));
-    const entry = parentListing.entries.find((candidate) => candidate.path === publicPath);
+    let parent = parents.get(parentPath);
+    if (!parent) {
+      parent = runtime.resolveExistingPath(server, parentPath).then((path) => runtime.listFiles(server, path)).then(parseFileListing);
+      parents.set(parentPath, parent);
+    }
+    const entry = (await parent).entries.find((candidate) => candidate.path === publicPath);
     if (!entry || entry.type !== "file") throw new Error("Only files and folders can be downloaded");
     return { ...entry, target, name: publicPathName(publicPath) };
   }
 }
 
-export async function downloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string): Promise<DownloadSelection> {
+export async function downloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string, parents: ParentListings = new Map()): Promise<DownloadSelection> {
   return server.nodeId === localNodeId
     ? localDownloadSelection(server, target)
-    : remoteDownloadSelection(runtime, server, target);
+    : remoteDownloadSelection(runtime, server, target, parents);
+}
+
+export function downloadSelections(runtime: NodeRuntime, server: ManagedServer, targets: string[]) {
+  const parents: ParentListings = new Map();
+  return mapWithConcurrency(targets, archiveEntryResolveConcurrency, (target) => downloadSelection(runtime, server, target, parents));
 }
 
 export function dedupeDownloadSelections(selections: DownloadSelection[]) {
@@ -186,7 +207,8 @@ export async function collectArchiveEntries(
   total: { size: number },
   depth = 0,
   state: ArchiveCollectionState = { checkedPermissions: new Map(), budgetCount: entries.length },
-  verifiedNonSymlink = false
+  verifiedNonSymlink = false,
+  list?: TreeLister
 ) {
   const addFile = (file: DownloadSelection, fileArchivePath: string) => {
     total.size += file.size;
@@ -208,7 +230,8 @@ export async function collectArchiveEntries(
   }
 
   entries.push({ sourcePath: selection.target, archivePath, type: "directory", size: 0, modifiedAt: selection.modifiedAt });
-  const listing = parseFileListing(await runtime.listFiles(server, selection.target));
+  list ??= await treeLister(runtime, server, selection.target);
+  const listing = await list(selection.path, selection.target);
   if (listing.entries.length > 0 && depth + 1 > fileDownloadMaxDepth) {
     throw new Error(`Download selection is nested deeper than ${fileDownloadMaxDepth} directories`);
   }
@@ -229,7 +252,7 @@ export async function collectArchiveEntries(
 
   const directories = children.filter((child) => child.selection.type === "directory");
   await mapWithConcurrency(directories, archiveDirectoryConcurrency, (child) =>
-    collectArchiveEntries(request, runtime, server, child.selection, child.archivePath, child.nested, total, depth + 1, state, isLocal));
+    collectArchiveEntries(request, runtime, server, child.selection, child.archivePath, child.nested, total, depth + 1, state, isLocal, list));
 
   for (const child of children) {
     if (child.selection.type === "directory") {

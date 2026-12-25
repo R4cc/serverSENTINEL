@@ -1,13 +1,16 @@
 import { serverConfigurationFingerprint, type AppliedServerUpdate } from "./serverUpdateRecovery.js";
 import { serverMutations } from "../servers/mutationCoordinator.js";
 import { basename, dirname } from "node:path";
+import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
+import { ConcurrencyGate, missingPathMessage } from "../core.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
 import type { ManagedNode, ManagedServer, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
 import type { ServersRepository } from "../storage/serversRepository.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolControlMessageMaxBytes, type ServerObservationSection } from "./protocol.js";
+import { compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolControlMessageMaxBytes, type ServerObservationSection } from "./protocol.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { ExportArchiveDownloadResult, FileDownloadResult, ModIconResult, NodeRuntime, RuntimeAction, RuntimeProgressReporter, RuntimeUploadSource } from "./types.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
@@ -45,6 +48,11 @@ const lifecycleTimeoutMs = {
   stop: lifecycleCommandTimeoutMs,
   restart: lifecycleCommandTimeoutMs + provisioningCommandTimeoutMs
 } satisfies Record<RuntimeAction, number>;
+/** Folder walks fan out per level, and a node refuses its 65th active command. */
+const listingConcurrency = 32;
+const bundleTargetBytes = 4 * 1024 * 1024;
+/** Leaves room for files that grew since they were listed. */
+const bundleMaxBytes = 2 * bundleTargetBytes;
 const retryableStreamErrors = new Set(["node_offline", "node_overloaded", "stream_failed"]);
 
 function normalizeRemotePath(path: string) {
@@ -64,11 +72,24 @@ function publicRemotePath(path: string) {
   return normalized === "." ? "/" : `/${normalized}`;
 }
 
+/** The run of small files that starts at `index`. */
+function bundlePaths(files: ReadonlyArray<Pick<FileArchiveEntry, "sourcePath" | "size">>, index: number) {
+  const paths: string[] = [];
+  let bytes = 0;
+  for (const { sourcePath, size } of files.slice(index, index + nodeProtocolBundleMaxFiles)) {
+    bytes += size;
+    if (size > nodeProtocolBundleFileBytes || bytes > bundleTargetBytes) break;
+    paths.push(sourcePath);
+  }
+  return paths;
+}
+
 export class RemoteNodeRuntime implements NodeRuntime {
   private readonly lookupNode: RemoteNodeRuntimeOptions["lookupNode"];
   private readonly connections: RemoteNodeRuntimeOptions["connections"];
   private readonly observations: RemoteNodeRuntimeOptions["observations"];
   private readonly servers: RemoteNodeRuntimeOptions["servers"];
+  private readonly listings = new ConcurrencyGate(listingConcurrency);
 
   constructor(readonly nodeId: string, options: RemoteNodeRuntimeOptions) {
     this.lookupNode = options.lookupNode;
@@ -365,8 +386,17 @@ export class RemoteNodeRuntime implements NodeRuntime {
     return basename(absolutePath).toLowerCase() === "server.properties";
   }
 
-  listFiles(server: ManagedServer, target: string) {
-    return this.command(server, "files.list", { path: normalizeRemotePath(target) });
+  async listFiles(server: ManagedServer, target: string) {
+    return this.listings.run(() => this.command(server, "files.list", { path: normalizeRemotePath(target) }));
+  }
+
+  async listTree(server: ManagedServer, target: string) {
+    const node = this.connections.connectedNode(server.nodeId);
+    if (!node || !nodeAdvertisesCapability(node, "files.tree")) return [];
+    const tree = await this.command(server, "files.tree", { path: normalizeRemotePath(target) }).catch((error: Error) => {
+      if (error.message === missingPathMessage) throw error;
+    }) as { listings?: unknown } | undefined;
+    return Array.isArray(tree?.listings) ? tree.listings : [];
   }
 
   previewFile(server: ManagedServer, target: string) {
@@ -388,15 +418,49 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async downloadArchive(server: ManagedServer, entries: FileArchiveEntry[], filename: string): Promise<FileDownloadResult> {
-    const size = entries.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0);
+    const files = entries.filter((entry) => entry.type === "file");
+    const size = files.reduce((total, entry) => total + entry.size, 0);
+    const open = this.fileOpener(server, files);
     return {
       filename,
       size,
-      stream: createZipArchiveStream(entries, async (entry) => {
-        const download = await this.downloadFile(server, entry.sourcePath);
-        return download.stream;
-      }, { sizesMayChange: true })
+      stream: createZipArchiveStream(entries, (entry) => open(entry.sourcePath), { sizesMayChange: true })
     };
+  }
+
+  fileOpener(server: ManagedServer, files: ReadonlyArray<Pick<FileArchiveEntry, "sourcePath" | "size">>) {
+    const positions = new Map(files.map((file, index) => [file.sourcePath, index]));
+    let bundle = new Map<string, Buffer | undefined>();
+    return async (sourcePath: string) => {
+      if (!bundle.has(sourcePath)) {
+        const paths = bundlePaths(files, positions.get(sourcePath) ?? files.length);
+        if (paths.length > 1) bundle = await this.downloadBundle(server, paths);
+      }
+      const content = bundle.get(sourcePath);
+      bundle.delete(sourcePath);
+      return content ? Readable.from(content, { objectMode: false }) : (await this.downloadFile(server, sourcePath)).stream;
+    };
+  }
+
+  /** A file without content here has to be downloaded on its own, which also reports why it cannot be read. */
+  private async downloadBundle(server: ManagedServer, paths: string[]) {
+    const files = new Map<string, Buffer | undefined>(paths.map((path) => [path, undefined]));
+    const node = this.binaryTransferNode(server);
+    if (!nodeAdvertisesCapability(node, "files.bundle")) return files;
+    try {
+      const request = { server: compactNodeServerSpec(server), paths: paths.map(normalizeRemotePath) };
+      const { stream } = await this.connections.download(node, "files.bundle", request, bundleMaxBytes + paths.length * 4, transferCommandTimeoutMs, false);
+      const body = await buffer(stream);
+      let offset = 0;
+      for (const path of paths) {
+        const length = body.readUInt32LE(offset);
+        offset += 4;
+        if (length === nodeProtocolBundleOmitted) continue;
+        if (offset + length > body.byteLength) break;
+        files.set(path, body.subarray(offset, offset += length));
+      }
+    } catch { }
+    return files;
   }
 
   planArchiveExtraction(server: ManagedServer, archivePath: string, destinationPath: string) {
