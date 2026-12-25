@@ -11,6 +11,13 @@ export function heartbeatFailureEndsEditing(error: unknown, sinceRenewedMs: numb
   return !isTransientFailure(error) || sinceRenewedMs >= leaseSafeForMs;
 }
 
+/** The editor works on \n only, so a Windows file is converted on open and back on save. */
+export function editorDocument(content: string) {
+  const text = content.replace(/\r\n/g, "\n");
+  const windows = text !== content && !/(^|[^\r])\n/.test(content);
+  return { text, lineEnding: windows ? "\r\n" as const : "\n" as const };
+}
+
 export function fileEditBlockedReason(path: string, serverRequiresStoppedForMutableConfig: boolean, stoppedServerMutationMessage: string) {
   return serverRequiresStoppedForMutableConfig && isServerPropertiesPath(path) ? stoppedServerMutationMessage : "";
 }
