@@ -449,7 +449,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
     if (!nodeAdvertisesCapability(node, "files.bundle")) return files;
     try {
       const request = { server: compactNodeServerSpec(server), paths: paths.map(normalizeRemotePath) };
-      const { stream } = await this.connections.download(node, "files.bundle", request, bundleMaxBytes + paths.length * 4, transferCommandTimeoutMs, false);
+      const { stream } = await this.connections.download(node, "files.bundle", request, bundleMaxBytes + paths.length * 4, fileTransferTimeoutMs, false);
       const body = await buffer(stream);
       let offset = 0;
       for (const path of paths) {
