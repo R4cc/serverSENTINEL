@@ -16,7 +16,7 @@ import { buildServerOverview } from "../servers/overview.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { runtimeResultRunning } from "../runtime/runningState.js";
 import { config } from "../config.js";
-import { validateServerId } from "../http/validation.js";
+import { optionalStrictBoolean, validateServerId } from "../http/validation.js";
 import type { DockerLogAttachment } from "../docker/dockerLogResume.js";
 import type { ConsoleFailure, ConsoleUpstream } from "../servers/consoleChannel.js";
 import { consoleFailure, followConsole } from "../servers/consoleFollower.js";
@@ -26,18 +26,17 @@ type RemoteNodeRuntimeOptions = {
   lookupNode: (nodeId: string) => Promise<ManagedNode | undefined>;
   connections: PanelNodeConnections;
   observations: Pick<RemoteObservationCoordinator, "read" | "readMany" | "invalidate">;
-  servers: Pick<ServersRepository, "create" | "replaceMetadata" | "delete" | "findForRuntime">;
+  servers: Pick<ServersRepository, "create" | "replaceMetadata" | "delete" | "findForRuntime" | "listForRuntime">;
 };
 type ContentOperation = "list" | "enableDisable" | "remove" | "upload" | "install";
 
 const defaultRemoteCommandTimeoutMs = 15_000;
 const provisioningCommandTimeoutMs = 10 * 60 * 1000;
-const transferCommandTimeoutMs = 2 * 60 * 1000;
 const modsListCommandTimeoutMs = 30_000;
 const modrinthCommandTimeoutMs = 5 * 60 * 1000;
 const archiveCommandTimeoutMs = 30 * 60 * 1000;
 const exportTransferTimeoutMs = 6 * 60 * 60 * 1000;
-const fileDownloadTransferTimeoutMs = exportTransferTimeoutMs;
+const fileTransferTimeoutMs = exportTransferTimeoutMs;
 const unlimitedTransferBytes = Number.MAX_SAFE_INTEGER;
 const lifecycleCommandTimeoutMs = Math.max(defaultRemoteCommandTimeoutMs, (config.minecraftStopTimeoutSeconds + 30) * 1_000);
 /** Starting may first replace the container, which can pull a new Java image. */
@@ -104,7 +103,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   private async upload(server: ManagedServer, command: "files.upload" | "mods.upload" | "content.upload", payload: Record<string, unknown>, content: RuntimeUploadSource) {
     const node = this.binaryTransferNode(server);
     if (content.size === undefined) throw new Error("Streamed uploads require a declared size");
-    return this.connections.upload(node, command, { server: compactNodeServerSpec(server), ...payload }, content.stream, content.size, transferCommandTimeoutMs);
+    return this.connections.upload(node, command, { server: compactNodeServerSpec(server), ...payload }, content.stream, content.size, fileTransferTimeoutMs);
   }
 
   private contentCommand<T extends ContentOperation>(server: ManagedServer, operation: T) {
@@ -132,6 +131,10 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async createServer(input: unknown): Promise<ManagedServer> {
+    const displayName = (input as { displayName?: string } | undefined)?.displayName?.trim().toLowerCase();
+    if (displayName && this.servers.listForRuntime().some((server) => server.displayName.toLowerCase() === displayName)) {
+      throw new Error("A managed server with this display name already exists");
+    }
     const result = await this.command({ id: "pending", nodeId: this.nodeId } as ManagedServer, "server.create", { input }, provisioningCommandTimeoutMs) as ManagedServer;
     const bound = this.bindServerIdentity(result);
     const server: ManagedServer = {
@@ -184,7 +187,10 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async deleteServer(server: ManagedServer, input: unknown) {
-    const result = await this.command(server, "server.delete", { input }, provisioningCommandTimeoutMs);
+    const { confirmName, deleteFiles } = (input ?? {}) as { confirmName?: unknown; deleteFiles?: unknown };
+    if (confirmName !== server.displayName) throw new Error(`Type "${server.displayName}" to confirm deletion`);
+    const checked = { confirmName, deleteFiles: optionalStrictBoolean(deleteFiles, "deleteFiles", false) };
+    const result = await this.command(server, "server.delete", { input: checked }, provisioningCommandTimeoutMs);
     this.servers.delete(server.id);
     return result;
   }
@@ -368,7 +374,7 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult> {
-    const download = await this.connections.download(this.binaryTransferNode(server), "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileDownloadTransferTimeoutMs);
+    const download = await this.connections.download(this.binaryTransferNode(server), "files.download", { server: compactNodeServerSpec(server), path: normalizeRemotePath(target) }, unlimitedTransferBytes, fileTransferTimeoutMs);
     if (download.size === undefined) throw new Error("Node omitted file download size");
     return { ...download, size: download.size };
   }

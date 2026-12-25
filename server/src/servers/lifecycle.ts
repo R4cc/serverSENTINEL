@@ -161,7 +161,8 @@ export async function restartServerGracefully(server: ManagedServer) {
       return await restartAfterIntentRecorded(server);
     } catch (error) {
       const observed = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
-      if (observed === true) {
+      // An unreachable node says nothing about the server, and a restart means it should be running.
+      if (observed !== false) {
         setRuntimeLifecycle(server, { runtimeIntent: "running", restartPhase: undefined });
         services.runtimeStateCoordinator?.noteRunning(server.id);
       } else {

@@ -1,5 +1,10 @@
-import type { ServerTimelineEvent } from "../types.js";
+import type { ServerEvent, ServerTimelineEvent } from "../types.js";
 import type { StorageDatabase } from "./database.js";
+
+/** The end of the log text whose events are already recorded. */
+export type TimelineLogPosition = { source: ServerEvent["source"]; text: string };
+
+export const timelineLogPositionKey = "timeline-log-position:";
 
 const parseTimelineEvent = (json: string) => JSON.parse(json) as ServerTimelineEvent;
 
@@ -28,6 +33,15 @@ export class TimelineEventsRepository {
         statement.run(serverId, eventKey, event.occurredAt, JSON.stringify(event));
       }
     });
+  }
+
+  logPosition(serverId: string) {
+    const value = this.storage.metadata(`${timelineLogPositionKey}${serverId}`);
+    return value === undefined ? undefined : JSON.parse(value) as TimelineLogPosition;
+  }
+
+  setLogPosition(serverId: string, position: TimelineLogPosition) {
+    this.storage.setMetadata(`${timelineLogPositionKey}${serverId}`, JSON.stringify(position));
   }
 
   prune(cutoff: number) {

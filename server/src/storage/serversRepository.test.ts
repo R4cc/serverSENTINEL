@@ -528,6 +528,7 @@ describe("ServersRepository", () => {
     servers.create(managedServer());
     storage.setMetadata("mod-installed-snapshot:server-id", "[]");
     storage.setMetadata("server-configuration-revision:server-id", "revision");
+    storage.setMetadata("timeline-log-position:server-id", "{}");
 
     expect(() => nodes.deleteWithServers("node-id", false)).toThrow("Cannot delete a node while servers are assigned to it");
     expect(nodes.list()).toHaveLength(1);

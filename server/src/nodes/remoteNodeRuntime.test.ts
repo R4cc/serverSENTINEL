@@ -100,6 +100,7 @@ function remoteRuntime(node: ManagedNode, connections: PanelNodeConnections, rec
       create: vi.fn(),
       delete: vi.fn(),
       findForRuntime: () => stored,
+      listForRuntime: () => stored ? [stored] : [],
       replaceMetadata: (server) => {
         records.persist?.(server);
         stored = server;
@@ -108,7 +109,7 @@ function remoteRuntime(node: ManagedNode, connections: PanelNodeConnections, rec
   });
 }
 
-function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}) {
+function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}, records: Parameters<typeof remoteRuntime>[2] = {}) {
   const calls: Array<{ command: string; timeoutMs?: number; requireSize?: boolean }> = [];
   const node = { ...testNode(), ...nodeOverrides };
   const connections = {
@@ -127,7 +128,7 @@ function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Part
       return result;
     },
   } as unknown as PanelNodeConnections;
-  const runtime = remoteRuntime(node, connections);
+  const runtime = remoteRuntime(node, connections, records);
   return { runtime, calls };
 }
 
@@ -521,13 +522,32 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(created).not.toHaveProperty("portConflictUnresolved");
   });
 
+  it("rejects a display name another server already uses before the node creates anything", async () => {
+    const { runtime, calls } = runtimeWithRecorder(testServer(), {}, { stored: testServer() });
+
+    await expect(runtime.createServer({ displayName: " survival " })).rejects.toThrow("A managed server with this display name already exists");
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    [{ deleteFiles: true }, 'Type "Survival" to confirm deletion'],
+    [{ confirmName: "Creative", deleteFiles: true }, 'Type "Survival" to confirm deletion'],
+    [undefined, 'Type "Survival" to confirm deletion'],
+    [{ confirmName: "Survival", deleteFiles: "false" }, "deleteFiles must be a boolean"]
+  ])("does not ask the node to delete a server for the unconfirmed input %j", async (input, message) => {
+    const { runtime, calls } = runtimeWithRecorder();
+
+    await expect(runtime.deleteServer(testServer(), input)).rejects.toThrow(message);
+    expect(calls).toEqual([]);
+  });
+
   it("lets commands that may pull an image or walk a large world outlive the default request timeout", async () => {
     const { runtime, calls } = runtimeWithRecorder({ docker: { running: true } });
     const imagePullMs = 600_000;
 
     await runtime.lifecycle(testServer(), "start");
     await runtime.lifecycle(testServer(), "restart");
-    await runtime.deleteServer(testServer(), { deleteFiles: true });
+    await runtime.deleteServer(testServer(), { confirmName: "Survival", deleteFiles: true });
     await runtime.duplicateFile(testServer(), "world.zip", "copy.zip");
     await runtime.deleteFile(testServer(), "world", true);
 
@@ -549,8 +569,8 @@ describe("RemoteNodeRuntime command timeouts", () => {
 
     expect(calls).toEqual([
       { command: "files.download", timeoutMs: 6 * 60 * 60 * 1000 },
-      { command: "files.upload", timeoutMs: 120_000 },
-      { command: "mods.upload", timeoutMs: 120_000 },
+      { command: "files.upload", timeoutMs: 6 * 60 * 60 * 1000 },
+      { command: "mods.upload", timeoutMs: 6 * 60 * 60 * 1000 },
       { command: "mods.list", timeoutMs: 30_000 },
       { command: "mods.install", timeoutMs: 300_000 }
     ]);
