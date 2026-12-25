@@ -193,15 +193,11 @@ export class ServersRepository {
   }
 
   private scheduleRuns(serverId: string, scheduleId: string) {
-    return this.storage.sql<[string, string], RunRow>`
-      SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at,
-        CASE
-          WHEN json_type(details_json, '$.steps') = 'array' THEN json_set(details_json, '$.steps', json((
-            SELECT json_group_array(json_remove(value, '$.logs')) FROM json_each(details_json, '$.steps')
-          ))) ELSE details_json END AS details_json
-      FROM (SELECT * FROM scheduled_runs WHERE server_id = ? AND schedule_id = ? ORDER BY ran_at DESC, id DESC LIMIT 25)
-      ORDER BY ran_at DESC, id DESC
+    const runs = this.storage.sql<[string, string], RunRow>`
+      SELECT * FROM scheduled_runs WHERE server_id = ? AND schedule_id = ? ORDER BY ran_at DESC, id DESC LIMIT 25
     `.all(serverId, scheduleId).map(runFromRow);
+    for (const run of runs) for (const step of run.details?.steps ?? []) delete step.logs;
+    return runs;
   }
 
   findScheduledRun(serverId: string, scheduleId: string, runId: string): ScheduledRun | undefined {
