@@ -18,6 +18,7 @@ A large release for speed, the console and reliability. Update your nodes too: r
 - **Settings:** Saving server settings no longer rounds heap sizes given in megabytes, and Java arguments that are too long say so.
 - **Interface:** Better contrast, larger touch targets and more consistent buttons, fields and dropdowns. Text and buttons are no longer cut off on phones and tablets, reloading keeps the selected server, and errors show their real reason.
 - **Security:** Request checks can no longer be bypassed with an encoded path, sign-in is checked before a request body is read, and signing out clears everything the page had loaded.
+- **Dependencies:** Updated Fastify and its plugins, `ws`, Vite, TypeScript, the CodeMirror editor and the icon packages.
 
 ## 26.12.9 - 2026-12-09
 

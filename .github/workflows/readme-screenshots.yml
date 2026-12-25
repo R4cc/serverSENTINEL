@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 20
     container:
       # Must track the playwright devDependency; the image ships only its own browser build.
-      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
     steps:
       - name: Checkout dev
@@ -48,7 +48,7 @@ jobs:
       - name: Install native build tools
         run: |
           apt-get update
-          apt-get install --yes --no-install-recommends build-essential
+          apt-get install --yes --no-install-recommends build-essential python3
 
       - name: Install dependencies
         run: npm ci
@@ -62,7 +62,7 @@ jobs:
 
       - name: Create or update screenshot pull request
         id: pull-request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           branch: automation/readme-screenshots
           base: dev

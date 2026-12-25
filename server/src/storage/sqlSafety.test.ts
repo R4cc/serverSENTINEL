@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { computeLineStarts, createScanner, SyntaxKind } from "typescript/unstable/ast";
+import { computeLineStarts, createScanner, SyntaxKind } from "typescript/ast";
 import { describe, expect, it } from "vitest";
 
 const storageDirectory = fileURLToPath(new URL(".", import.meta.url));
