@@ -3,7 +3,7 @@ import { ArrowDown } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import type { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { terminalPreferenceOptions, type ConsoleFontSize, type ConsoleScrollback } from "../features/settings/settingsPreferences";
 import type { ConsoleLogStore } from "../utils/consolePipeline";
@@ -64,8 +64,12 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     let revealListener: { dispose(): void } | undefined;
     // xterm loses the bottom while a resize settles, so hold on to it until the user scrolls.
     let pinnedToBottom = false;
+    let reading: ReturnType<typeof holdReadingPosition> | undefined;
     let fitFrame = 0;
-    let pinFrame = 0;
+    let settleFrame = 0;
+    let hidden = false;
+    let changedWhileHidden = false;
+    let concealed = false;
 
     const atBottom = () => terminal.buffer.active.viewportY >= terminal.buffer.active.baseY;
     const unpin = () => { pinnedToBottom = false; };
@@ -73,7 +77,12 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       container.addEventListener(gesture, unpin, { passive: true, capture: true, signal });
     }
     terminal.onScroll(() => {
-      if (atBottom()) setNewOutputAvailable(false);
+      if (!reading && atBottom()) setNewOutputAvailable(false);
+    });
+    terminal.onRender(() => {
+      if (!concealed || settleFrame) return;
+      concealed = false;
+      container.style.visibility = "";
     });
 
     const writer = new ConsoleTerminalWriter(terminal, (replaced, generation) => {
@@ -92,7 +101,9 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       terminal.refresh(0, terminal.rows - 1);
     });
     const writeNewLines = () => {
-      if (started) writer.update(logStore, logStore.generation);
+      if (!started) return;
+      changedWhileHidden ||= hidden;
+      writer.update(logStore, logStore.generation);
     };
     const unsubscribe = logStore.subscribe(writeNewLines);
 
@@ -111,17 +122,28 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     const fit = () => {
       if (!container.clientWidth || !container.clientHeight) return false;
       const { rows, cols } = terminal;
-      const wasAtBottom = pinnedToBottom || atBottom();
-      fitAddon.fit();
-      if (rows === terminal.rows && cols === terminal.cols) return true;
-      if (wasAtBottom || atBottom()) {
-        pinnedToBottom = true;
-        setNewOutputAvailable(false);
-        window.cancelAnimationFrame(pinFrame);
-        pinFrame = window.requestAnimationFrame(() => {
-          if (pinnedToBottom) terminal.scrollToBottom();
-        });
+      const next = fitAddon.proposeDimensions();
+      if (!next || (rows === next.rows && cols === next.cols)) return true;
+      if (!reading) {
+        pinnedToBottom ||= atBottom();
+        if (!pinnedToBottom) reading = holdReadingPosition(terminal);
       }
+      fitAddon.fit();
+      reading?.rewrapped();
+      reading?.restore();
+      window.cancelAnimationFrame(settleFrame);
+      settleFrame = window.requestAnimationFrame(() => {
+        settleFrame = 0;
+        reading?.restore();
+        reading?.dispose();
+        reading = undefined;
+        pinnedToBottom ||= atBottom();
+        if (pinnedToBottom) {
+          terminal.scrollToBottom();
+          setNewOutputAvailable(false);
+        }
+        terminal.refresh(0, terminal.rows - 1);
+      });
       return true;
     };
     const start = () => {
@@ -142,7 +164,22 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       });
     };
     scheduleFitRef.current = scheduleFit;
-    const resizeObserver = new ResizeObserver(scheduleFit);
+    const resizeObserver = new ResizeObserver(() => {
+      const returned = hidden;
+      hidden = !container.clientWidth || !container.clientHeight;
+      if (hidden || !returned || !started) {
+        scheduleFit();
+        return;
+      }
+      fit();
+      // xterm does not draw while hidden, so what it shows now is from before.
+      if (changedWhileHidden || settleFrame) {
+        concealed = true;
+        container.style.visibility = "hidden";
+        terminal.refresh(0, terminal.rows - 1);
+      }
+      changedWhileHidden = false;
+    });
     resizeObserver.observe(container);
 
     const themeObserver = new MutationObserver(() => {
@@ -161,7 +198,7 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       listeners.abort();
       unsubscribe();
       window.cancelAnimationFrame(fitFrame);
-      window.cancelAnimationFrame(pinFrame);
+      window.cancelAnimationFrame(settleFrame);
       writer.dispose();
       resizeObserver.disconnect();
       themeObserver.disconnect();
@@ -200,6 +237,36 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
     </div>
   );
 });
+
+/** xterm keeps the row number when lines rewrap, which moves the reader to other lines. */
+function holdReadingPosition(terminal: Terminal) {
+  const buffer = terminal.buffer.active;
+  const isWrapped = (row: number) => buffer.getLine(row)?.isWrapped === true;
+  let start = buffer.viewportY;
+  while (start > 0 && isWrapped(start)) start -= 1;
+  const columns = (buffer.viewportY - start) * terminal.cols;
+  // Counted from the end, because xterm miscounts its markers when rewrapping overflows the scrollback.
+  let linesBelow = 0;
+  for (let row = buffer.baseY + buffer.cursorY; row > start; row -= 1) if (!isWrapped(row)) linesBelow += 1;
+  let marker: IMarker | undefined;
+
+  return {
+    rewrapped() {
+      const end = buffer.baseY + buffer.cursorY;
+      let row = end;
+      for (let left = linesBelow; row > 0 && (isWrapped(row) || left > 0); row -= 1) if (!isWrapped(row)) left -= 1;
+      marker?.dispose();
+      marker = terminal.registerMarker(row - end);
+    },
+    restore() {
+      const row = Math.max(0, marker?.line ?? 0) + Math.floor(columns / terminal.cols);
+      // The first scroll starts from xterm's outdated scroll offset and can miss.
+      terminal.scrollToLine(row);
+      terminal.scrollToLine(row);
+    },
+    dispose: () => marker?.dispose()
+  };
+}
 
 function scrollByTouch(container: HTMLElement, terminal: Terminal, signal: AbortSignal) {
   let touchY: number | null = null;

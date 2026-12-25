@@ -85,7 +85,8 @@ export class ConsoleSession {
     this.target = target;
     if (target.serverId !== previous.serverId) {
       this.disconnect();
-      this.adoptEpoch("");
+      this.cursor = { epoch: "", since: 0 };
+      this.store.reset();
       this.set({ connection: "connecting", error: "", readyServerId: "", sending: this.sending.has(target.serverId) });
     }
     if (target.blocked) {
@@ -93,6 +94,8 @@ export class ConsoleSession {
     } else if (previous.blocked) {
       this.set({ connection: "connecting", error: "" });
     }
+    // What is stored goes stale from here, so the next visit waits for the lines it missed.
+    if (previous.streaming && !target.streaming) this.set({ readyServerId: "" });
     if (!this.streaming) this.disconnect();
     else if (!this.socket && this.retryTimer === undefined) this.connect();
   }
@@ -304,11 +307,6 @@ export class ConsoleSession {
     return new URLSearchParams({ ...params, ...(epoch && { epoch, since: String(since) }) });
   }
 
-  private adoptEpoch(epoch: string) {
-    this.cursor = { epoch, since: 0 };
-    this.store.reset();
-  }
-
   private applyBacklog(backlog: ConsoleBacklog) {
     if (backlog.truncated) this.print(["[serverSENTINEL] Older console output was dropped while this viewer was away."]);
     this.ingest(backlog.epoch, backlog.lines);
@@ -317,11 +315,14 @@ export class ConsoleSession {
   }
 
   private ingest(epoch: string, lines: ConsoleLine[]) {
-    if (epoch !== this.cursor.epoch) this.adoptEpoch(epoch);
+    const replaced = epoch !== this.cursor.epoch;
+    if (replaced) this.cursor = { epoch, since: 0 };
     const start = consoleLineStart(lines, this.cursor.since);
-    if (start === lines.length) return;
-    this.cursor.since = lines[lines.length - 1].seq;
-    this.store.enqueue(lines.slice(Math.max(start, lines.length - this.store.limit)).map((line) => this.displayLine(line.text)));
+    if (start === lines.length && !replaced) return;
+    this.cursor.since = lines.at(-1)?.seq ?? 0;
+    const added = lines.slice(Math.max(start, lines.length - this.store.limit)).map((line) => this.displayLine(line.text));
+    if (replaced) this.store.replace(added);
+    else this.store.enqueue(added);
   }
 
   private displayLine(text: string): ConsoleLine {

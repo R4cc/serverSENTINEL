@@ -35,7 +35,7 @@ describe("console terminal delivery", () => {
     writer.update([{ seq: 1, text: "same\n" }], 1);
     writer.update([{ seq: 1, text: "same\n" }, { seq: 2, text: "same\n" }], 1);
     drain();
-    expect(writes).toEqual(["\x1bc\x1b[?2026hsame\r\n\x1b[?2026l", "same\r\n\x1b[?2026l"]);
+    expect(writes).toEqual(["\x1b[?2026h\x1b[m\x1b[H\x1b[2J\x1b[3Jsame\r\n\x1b[?2026l", "same\r\n\x1b[?2026l"]);
     writer.update([{ seq: 2, text: "same\n" }], 1);
     expect(idle).toEqual([true]);
     expect(writes).toHaveLength(2);
@@ -59,7 +59,7 @@ describe("console terminal delivery", () => {
     expect(writes).toHaveLength(1);
     finish();
     drain();
-    expect(writes[1]).toBe("\x1bc\x1b[?2026hlatest\r\n\x1b[?2026l");
+    expect(writes[1]).toBe("\x1b[?2026h\x1b[m\x1b[H\x1b[2J\x1b[3Jlatest\r\n\x1b[?2026l");
     expect(writes.join("")).not.toContain("discarded");
     expect(writes.join("")).not.toContain("replacement");
     expect(idle).toEqual([true]);
@@ -69,7 +69,7 @@ describe("console terminal delivery", () => {
     const { writer, writes, idle, finish, drain } = fixture();
     writer.update([], 1);
     drain();
-    expect(writes).toEqual(["\x1bc\x1b[?2026h\x1b[?2026l"]);
+    expect(writes).toEqual(["\x1b[?2026h\x1b[m\x1b[H\x1b[2J\x1b[3J\x1b[?2026l"]);
     expect(idle).toEqual([true]);
     writer.update([{ seq: 1, text: "late\n" }], 1);
     writer.dispose();
@@ -85,7 +85,7 @@ describe("console terminal delivery", () => {
     store.replace([{ seq: 1, text: "one\n" }, { seq: 2, text: "two\n" }]);
     writer.update(store, store.generation);
     drain();
-    expect(writes).toEqual(["\x1bc\x1b[?2026hone\r\ntwo\r\n\x1b[?2026l"]);
+    expect(writes).toEqual(["\x1b[?2026h\x1b[m\x1b[H\x1b[2J\x1b[3Jone\r\ntwo\r\n\x1b[?2026l"]);
     expect(idle).toEqual([true]);
 
     store.appendImmediate([{ seq: 3, text: "three\n" }, { seq: 4, text: "four\n" }]);

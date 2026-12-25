@@ -6,6 +6,8 @@ type Output = { write(text: string, complete: () => void): void };
 
 // xterm parses a whole write in one task, so this bounds how long the page can freeze.
 const chunkCharacters = 256 * 1024;
+// Unlike a full reset, this leaves the old output on screen until the new output is complete.
+const replaceOutput = "\x1b[?2026h\x1b[m\x1b[H\x1b[2J\x1b[3J";
 
 export class ConsoleTerminalWriter {
   private entries: ConsoleLineSequence<ConsoleLine> = [];
@@ -46,7 +48,7 @@ export class ConsoleTerminalWriter {
       chunk += line.text;
       this.sequence = line.seq;
     }
-    const begin = this.resetPending ? "\x1bc\x1b[?2026h" : "";
+    const begin = this.resetPending ? replaceOutput : "";
     const end = this.replacing && next === entries.length ? "\x1b[?2026l" : "";
     this.resetPending = false;
     this.writing = true;

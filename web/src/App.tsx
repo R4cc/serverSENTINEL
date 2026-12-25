@@ -275,6 +275,10 @@ export default function App() {
     activeServerUsesInternalNode,
     activeServerDockerSocketMounted
   } = useServerContext({ appState, activeServerId, status, demoMode, demoSchedules });
+  // Keep mounted: rebuilding the terminal re-parses the whole scrollback.
+  if (!isServerWorkspacePage(activePage)) consoleTabServerIdRef.current = "";
+  else if (activePage === "console" && activeServer) consoleTabServerIdRef.current = activeServer.id;
+  const consoleTabMounted = Boolean(activeServer) && consoleTabServerIdRef.current === activeServer?.id;
   const {
     session: consoleSession,
     connection: consoleConnectionState,
@@ -283,7 +287,7 @@ export default function App() {
     sending: commandSending
   } = useConsoleSession({
     serverId: activeServer?.id ?? "",
-    streaming: activePage === "console" && !activeServerIsDemo,
+    streaming: consoleTabMounted && !activeServerIsDemo,
     blocked: !activeNodeRuntimeBlocked ? null : activeNode.status === "offline" ? "offline" : "error",
     blockedMessage: activeNodeBlockMessage,
     scrollback: consoleScrollback,
@@ -614,14 +618,7 @@ export default function App() {
     && Boolean(activeStatus?.commandInputAvailable);
 
   // Leaving the workspace unmounts both tabs, so a return to another page must not rebuild them hidden.
-  if (!isServerWorkspacePage(activePage)) {
-    consoleTabServerIdRef.current = "";
-    overviewTabServerIdRef.current = "";
-  }
-  // Keep mounted: rebuilding the terminal re-parses the whole scrollback.
-  if (activePage === "console" && activeServer) consoleTabServerIdRef.current = activeServer.id;
-  const consoleTabMounted = Boolean(activeServer) && consoleTabServerIdRef.current === activeServer?.id;
-
+  if (!isServerWorkspacePage(activePage)) overviewTabServerIdRef.current = "";
   if (activePage === "overview" && activeServer) overviewTabServerIdRef.current = activeServer.id;
   const overviewTabMounted = Boolean(activeServer) && overviewTabServerIdRef.current === activeServer?.id;
   if ((activePage === "overview" || activePage === "mods" || activePage === "files") && activeServer) {

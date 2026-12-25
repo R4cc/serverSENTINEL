@@ -85,7 +85,7 @@ describe("console stream", () => {
     expect(events.statusChanged).toHaveBeenCalledExactlyOnceWith("one");
   });
 
-  it("closes away from the console and resumes without a gap, a repeat or a redraw", () => {
+  it("closes when the console does and resumes without a gap, a repeat or old output first", () => {
     open();
     goLive(1, 2);
     const generation = session.store.generation;
@@ -95,6 +95,7 @@ describe("console stream", () => {
     const left = FakeSocket.last;
     open({ streaming: false });
     expect(left.closed).toBe(true);
+    expect(session.getSnapshot().readyServerId).toBe("");
     left.frame({ type: "log", epoch: "a", lines: [line(3)] });
     open();
     expect(FakeSocket.all).toHaveLength(2);
@@ -103,7 +104,17 @@ describe("console stream", () => {
 
     expect(output()).toEqual(["line 1", "line 2", "line 3", "line 4"]);
     expect(session.store.generation).toBe(generation);
-    expect(states).toEqual([]);
+    expect(new Set(states)).toEqual(new Set(["live"]));
+    expect(session.getSnapshot().readyServerId).toBe("one");
+  });
+
+  it("swaps in a new history without an empty step", () => {
+    open();
+    goLive(1, 2);
+    const lengths: number[] = [];
+    session.store.subscribe(() => lengths.push(session.store.length));
+    backlogFrame("b", 1, 2, 3);
+    expect(lengths).toEqual([3]);
   });
 
   it("starts over when the server's history is a new one", () => {

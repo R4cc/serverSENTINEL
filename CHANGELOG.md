@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.18 - 2026-12-25
+
+- **Console:** Returning to the console no longer shows old lines and then jumps to the newest ones. It keeps receiving output while you are on another page of the same server, and coming back from Settings or Nodes shows the output once it is up to date.
+- **Console:** If you have scrolled up, resizing the window or rotating your phone keeps you at the lines you were reading.
+- **Console:** The output no longer goes blank for a moment when the panel starts a new console history.
+
 ## 26.12.17 - 2026-12-25
 
 A maintenance release. The code behind servers, nodes, mods, exports and the web interface was simplified, with about 2,000 fewer lines. The protocol between panel and nodes is unchanged.
