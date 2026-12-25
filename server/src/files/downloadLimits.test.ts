@@ -185,6 +185,31 @@ describe("archive download limits", () => {
     ]);
   });
 
+  it("looks up a selection from one remote folder with one listing of that folder", async () => {
+    const { downloadSelections } = await import("./downloads.js");
+    const listed: string[] = [];
+    const names = Array.from({ length: 40 }, (_, index) => `mod-${index}.jar`);
+    const runtime = {
+      publicPath: (_server: unknown, path: string) => `/${path}`,
+      resolveExistingPath: async (_server: unknown, path: string) => path.replace(/^\//, ""),
+      listFiles: async (_server: unknown, target: string) => {
+        listed.push(target);
+        if (target === "mods") return { path: "/mods", entries: names.map((name, size) => ({ name, path: `/mods/${name}`, type: "file", size })) };
+        if (target === "mods/config") return { path: "/mods/config", entries: [] };
+        throw new Error("Path is not a directory");
+      }
+    } as never;
+
+    const selections = await downloadSelections(runtime, remoteServer, [...names.map((name) => `mods/${name}`), "mods/config"]);
+
+    expect(selections.map(({ path, type, size }) => [path, type, size])).toEqual([
+      ...names.map((name, size) => [`/mods/${name}`, "file", size]),
+      ["/mods/config", "directory", 0]
+    ]);
+    expect(listed.filter((path) => path === "mods")).toHaveLength(1);
+    await expect(downloadSelections(runtime, remoteServer, ["mods/mod-1.jar", "mods/gone.jar"])).rejects.toThrow("Only files and folders can be downloaded");
+  });
+
   it("caches per-permission checks across large directories instead of re-authorizing every file", async () => {
     const { collectArchiveEntries } = await import("./downloads.js");
     const entries: unknown[] = [];

@@ -12,7 +12,7 @@ import { requireRequestPermission } from "../auth/sessionService.js";
 import { getServer } from "../servers/store.js";
 import { operationErrorMessage, requireServerStoppedForMutableConfiguration } from "../servers/lifecycle.js";
 import { assertFileRevision, fileContentRevision, fileEditLockPath, fileLeaseOwner, fileRenamePermission, fileRevisionConflict, publicFileEditLease, readFileWithRevision, requireFilePathPermission } from "../files/fileService.js";
-import { createArchiveDownload, dedupeDownloadSelections, downloadSelection, fileDownloadIntentMode, findArchiveDownload, prepareDownload, type DownloadSelection } from "../files/downloads.js";
+import { createArchiveDownload, dedupeDownloadSelections, downloadSelection, downloadSelections, fileDownloadIntentMode, findArchiveDownload, prepareDownload } from "../files/downloads.js";
 import { withTrackedModMutation } from "../mods/modMutations.js";
 import { fileUploadSizeLimit, safeFileManagerName } from "../runtime/local/fileService.js";
 import { localNodeId } from "../nodes/nodeService.js";
@@ -214,14 +214,14 @@ app.post<{ Params: { id: string }; Body: { paths?: unknown } }>("/api/servers/:i
   if (rawPaths.length < 1) badRequest("At least one file or folder path is required", { code: "VALIDATION_ERROR" });
   if (rawPaths.length > 200) badRequest("A download selection is limited to 200 items", { code: "VALIDATION_ERROR" });
 
-  const selections: DownloadSelection[] = [];
+  const targets: string[] = [];
   for (const rawPath of rawPaths) {
     if (typeof rawPath !== "string") badRequest("Download paths must be strings", { code: "VALIDATION_ERROR" });
     const target = await runtime.resolveExistingPath(server, rawPath);
     await requireFilePathPermission(request, runtime, server, target, "files.download");
-    selections.push(await downloadSelection(runtime, server, target));
+    targets.push(target);
   }
-  const deduped = dedupeDownloadSelections(selections);
+  const deduped = dedupeDownloadSelections(await downloadSelections(runtime, server, targets));
   const fileOnly = deduped.every((entry) => entry.type === "file");
   const selectedFileCount = deduped.filter((entry) => entry.type === "file").length;
   const selectedFileSize = deduped.reduce((total, entry) => total + (entry.type === "file" ? entry.size : 0), 0);

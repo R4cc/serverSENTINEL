@@ -123,25 +123,35 @@ async function localDownloadSelection(server: ManagedServer, target: string): Pr
   };
 }
 
-async function remoteDownloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string): Promise<DownloadSelection> {
+type ParentListings = Map<string, Promise<ReturnType<typeof parseFileListing>>>;
+
+async function remoteDownloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string, parents: ParentListings): Promise<DownloadSelection> {
   const publicPath = normalizePublicFilePath(runtime.publicPath(server, target));
   try {
     await runtime.listFiles(server, target);
     return { name: publicPathName(publicPath), path: publicPath, target, type: "directory", size: 0 };
   } catch {
     const parentPath = publicPathParent(publicPath);
-    const parentTarget = await runtime.resolveExistingPath(server, parentPath);
-    const parentListing = parseFileListing(await runtime.listFiles(server, parentTarget));
-    const entry = parentListing.entries.find((candidate) => candidate.path === publicPath);
+    let parent = parents.get(parentPath);
+    if (!parent) {
+      parent = runtime.resolveExistingPath(server, parentPath).then((path) => runtime.listFiles(server, path)).then(parseFileListing);
+      parents.set(parentPath, parent);
+    }
+    const entry = (await parent).entries.find((candidate) => candidate.path === publicPath);
     if (!entry || entry.type !== "file") throw new Error("Only files and folders can be downloaded");
     return { ...entry, target, name: publicPathName(publicPath) };
   }
 }
 
-export async function downloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string): Promise<DownloadSelection> {
+export async function downloadSelection(runtime: NodeRuntime, server: ManagedServer, target: string, parents: ParentListings = new Map()): Promise<DownloadSelection> {
   return server.nodeId === localNodeId
     ? localDownloadSelection(server, target)
-    : remoteDownloadSelection(runtime, server, target);
+    : remoteDownloadSelection(runtime, server, target, parents);
+}
+
+export function downloadSelections(runtime: NodeRuntime, server: ManagedServer, targets: string[]) {
+  const parents: ParentListings = new Map();
+  return mapWithConcurrency(targets, archiveEntryResolveConcurrency, (target) => downloadSelection(runtime, server, target, parents));
 }
 
 export function dedupeDownloadSelections(selections: DownloadSelection[]) {
