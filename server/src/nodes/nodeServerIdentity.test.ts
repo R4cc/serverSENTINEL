@@ -41,7 +41,8 @@ function runtimeReturning(response: unknown) {
       create: (server) => { persisted.push(server); },
       replaceMetadata: (server) => { updated.push(server); },
       delete: vi.fn(),
-      findForRuntime: () => undefined
+      findForRuntime: () => undefined,
+      listForRuntime: () => []
     }
   });
   vi.spyOn(runtime as unknown as { command: () => Promise<unknown> }, "command").mockResolvedValue(response);

@@ -100,6 +100,7 @@ function remoteRuntime(node: ManagedNode, connections: PanelNodeConnections, rec
       create: vi.fn(),
       delete: vi.fn(),
       findForRuntime: () => stored,
+      listForRuntime: () => stored ? [stored] : [],
       replaceMetadata: (server) => {
         records.persist?.(server);
         stored = server;
@@ -108,7 +109,7 @@ function remoteRuntime(node: ManagedNode, connections: PanelNodeConnections, rec
   });
 }
 
-function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}) {
+function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Partial<ManagedNode> = {}, records: Parameters<typeof remoteRuntime>[2] = {}) {
   const calls: Array<{ command: string; timeoutMs?: number; requireSize?: boolean }> = [];
   const node = { ...testNode(), ...nodeOverrides };
   const connections = {
@@ -127,7 +128,7 @@ function runtimeWithRecorder(result: unknown = { ok: true }, nodeOverrides: Part
       return result;
     },
   } as unknown as PanelNodeConnections;
-  const runtime = remoteRuntime(node, connections);
+  const runtime = remoteRuntime(node, connections, records);
   return { runtime, calls };
 }
 
@@ -519,6 +520,13 @@ describe("RemoteNodeRuntime command timeouts", () => {
     expect(created).not.toHaveProperty("schedules");
     expect(created).not.toHaveProperty("restartRequiredSince");
     expect(created).not.toHaveProperty("portConflictUnresolved");
+  });
+
+  it("rejects a display name another server already uses before the node creates anything", async () => {
+    const { runtime, calls } = runtimeWithRecorder(testServer(), {}, { stored: testServer() });
+
+    await expect(runtime.createServer({ displayName: " survival " })).rejects.toThrow("A managed server with this display name already exists");
+    expect(calls).toEqual([]);
   });
 
   it.each([

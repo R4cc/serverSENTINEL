@@ -26,7 +26,7 @@ type RemoteNodeRuntimeOptions = {
   lookupNode: (nodeId: string) => Promise<ManagedNode | undefined>;
   connections: PanelNodeConnections;
   observations: Pick<RemoteObservationCoordinator, "read" | "readMany" | "invalidate">;
-  servers: Pick<ServersRepository, "create" | "replaceMetadata" | "delete" | "findForRuntime">;
+  servers: Pick<ServersRepository, "create" | "replaceMetadata" | "delete" | "findForRuntime" | "listForRuntime">;
 };
 type ContentOperation = "list" | "enableDisable" | "remove" | "upload" | "install";
 
@@ -131,6 +131,10 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   async createServer(input: unknown): Promise<ManagedServer> {
+    const displayName = (input as { displayName?: string } | undefined)?.displayName?.trim().toLowerCase();
+    if (displayName && this.servers.listForRuntime().some((server) => server.displayName.toLowerCase() === displayName)) {
+      throw new Error("A managed server with this display name already exists");
+    }
     const result = await this.command({ id: "pending", nodeId: this.nodeId } as ManagedServer, "server.create", { input }, provisioningCommandTimeoutMs) as ManagedServer;
     const bound = this.bindServerIdentity(result);
     const server: ManagedServer = {
