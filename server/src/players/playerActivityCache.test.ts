@@ -23,7 +23,7 @@ describe("cached player activity", () => {
       a: [sample(base, 99), sample(base + 5_000, 4), sample(base + 9_000, 2), sample(base + 10_000), sample(base + 15_000, 0), sample(base + 65_000, 7)],
       b: [sample(base + 7_000, 6), sample(base + 15_000, 3)]
     };
-    for (const [id, samples] of Object.entries(history)) for (const entry of samples) repository.append(id, entry, 0);
+    for (const [id, samples] of Object.entries(history)) for (const entry of samples) repository.append(id, entry);
     const read = vi.spyOn(repository, "activitySamples");
     const cache = new PlayerActivityCache(repository);
     const now = base + 70_000;
@@ -33,7 +33,7 @@ describe("cached player activity", () => {
     read.mockClear();
     const cached = await cache.hours(["a", "b"], "UTC", 68_000, now + 59_999);
     expect(read).not.toHaveBeenCalled();
-    repository.append("a", sample(now + 60_000, 12), 0);
+    repository.append("a", sample(now + 60_000, 12));
     expect(await cache.hours(["a", "b"], "UTC", 68_000, now + 60_000)).not.toEqual(cached);
     expect(read).toHaveBeenCalledTimes(2);
     expect(repository.listRange("a", base + 15_000, base + 65_000)).toHaveLength(2);

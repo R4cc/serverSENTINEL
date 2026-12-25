@@ -17,7 +17,7 @@ function repositoryWith(history: Record<string, ResourceStatsSample[]>) {
   const repository = new ResourceStatsRepository(storage);
   for (const [id, samples] of Object.entries(history)) {
     storage.connection.prepare("INSERT INTO servers (id, node_id, display_name, server_dir, runtime_profile_json, created_at, updated_at) VALUES (?, 'local', ?, ?, '{}', '', '')").run(id, id, id);
-    for (const entry of samples) repository.append(id, entry, 0);
+    for (const entry of samples) repository.append(id, entry);
   }
   return repository;
 }
