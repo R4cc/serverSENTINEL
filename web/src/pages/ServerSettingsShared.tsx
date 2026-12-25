@@ -89,6 +89,7 @@ export function MemoryNumberInput({
 
   return (
     <label className="memoryNumberField" htmlFor={id}>
+      <span className="memoryNumberLabel">{label}</span>
       <span className="memoryNumberInputWrap">
         <input
           id={id}
@@ -101,7 +102,6 @@ export function MemoryNumberInput({
         />
         <strong>GB</strong>
       </span>
-      <small>{label}</small>
     </label>
   );
 }

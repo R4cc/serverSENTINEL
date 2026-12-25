@@ -31,7 +31,7 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
       {dockerDisconnected && (
         <Banner
           tone="error"
-          title="Docker integration is not connected."
+          title="Docker integration is not connected"
           message="Local server controls are paused. Connect Docker in Settings, or add a remote node that is online and ready."
         />
       )}
@@ -51,7 +51,7 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
         </Banner>
       )}
 
-      {notice && activePage !== "files" && <Banner tone="info" title={notice} />}
+      {notice && notice !== appLoadError && activePage !== "files" && <Banner tone="info" title={notice} />}
 
       {showApplicationLoading && shouldShowApplicationLoadingSkeleton(activePage) && (
         <Fragment key="application-loading">
@@ -64,7 +64,7 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
         <InlineState
           tone="error"
           title="Could not load application state"
-          message={`${appLoadError} Check that the serverSENTINEL backend is reachable, then try again.`}
+          message={`${appLoadError.replace(/\.$/, "")}. Check that the serverSENTINEL backend is reachable, then try again.`}
           actionLabel="Retry"
           onAction={onRetryAppLoad}
           busy={appRefreshing}

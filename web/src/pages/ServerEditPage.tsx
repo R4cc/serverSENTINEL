@@ -368,7 +368,7 @@ export function ServerEditForm({
                     </div>
                   </div>
                   <div className="memoryRangeMeta">
-                    <span>Recommended <strong>{memoryBounds.recommendedMin}-{memoryBounds.recommendedMax} GB</strong></span>
+                    <span>Recommended <strong>{memoryBounds.recommendedMin}–{memoryBounds.recommendedMax} GB</strong></span>
                     <span>Host capacity <strong>{memoryBounds.max} GB</strong></span>
                   </div>
                   {memoryWarning && (
@@ -472,6 +472,7 @@ export function ServerEditForm({
           <div className="propertiesSaveDock uiGlassSurface uiGlassSurface--floating" aria-live="polite">
             <div className="propertiesSaveDockCopy">
               <strong>Unsaved changes</strong>
+              {(!serverPortValid || !queryPortValid || portConflict) && <span>Fix the port errors to save.</span>}
             </div>
             <div className="propertiesActionButtons">
               <Button variant="secondary" onClick={resetFormState} disabled={saving}>

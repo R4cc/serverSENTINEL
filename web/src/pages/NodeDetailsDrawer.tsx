@@ -7,6 +7,7 @@ import type { NodeUpdateFailureStage } from "@serversentinel/contracts";
 import type { ContextNode, NodeView, NodeManualRecovery, NodeOperation } from "../types";
 import { formatAdaptiveBytes } from "../utils/format";
 import { nodeBlockReason, nodeDataPathLabel, nodeDockerLabel, nodeJoinTokenExpired, nodeWarnings } from "../utils/nodes";
+import { nodeStatusText } from "./serverSettingsHelpers";
 
 type PrimaryActionKind = "operation" | "check" | "rotate-token" | "install" | "update" | null;
 
@@ -262,7 +263,7 @@ export function NodeDetailsDrawer({
               <h2 id="node-details-title" title={node.name}>{node.name}</h2>
               <StatusBadge tone={operation?.phase === "waiting" ? "accent" : operation?.phase === "timed-out" ? "danger" : node.status === "online" ? "success" : node.status === "offline" ? "danger" : "neutral"}>
                 {operation?.phase === "waiting" && <Spinner size="xs" />}
-                {operation?.phase === "waiting" ? operation.kind === "update" ? "Updating" : "Restarting" : operation?.phase === "timed-out" ? "Attention" : node.status}
+                {operation?.phase === "waiting" ? operation.kind === "update" ? "Updating" : "Restarting" : operation?.phase === "timed-out" ? "Attention" : nodeStatusText(node)}
               </StatusBadge>
             </div>
             <p id="node-details-description">{node.isInternal ? "Internal panel node" : "Remote node"}</p>

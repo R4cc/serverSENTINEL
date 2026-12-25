@@ -111,7 +111,7 @@ describe("SettingsPage", () => {
     expect(html).not.toContain("12 hours");
     expect((html.match(/class="uiHelpTooltip"/g) ?? [])).toHaveLength(3);
     expect((html.match(/role="tooltip"/g) ?? [])).toHaveLength(3);
-    expect(html).toContain('aria-label="About Modrinth API key"');
+    expect(html).toContain('aria-label="About Modrinth"');
     expect(html).toContain('aria-label="About MaxMind GeoLite2"');
     expect(html).toContain('aria-label="About Player heads"');
     expect(html).toContain('class="uiStatusBadge uiStatusBadge--neutral">Optional</span>');

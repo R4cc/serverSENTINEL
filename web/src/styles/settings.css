@@ -162,9 +162,6 @@
 .settingsModuleGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 0;
-  padding: var(--space-2) var(--space-5) var(--space-4);
 }
 
 .settingsModuleDemoCallout {
@@ -185,7 +182,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  padding: var(--space-3) 0;
+  padding: var(--space-3) var(--space-5);
   text-align: left;
   white-space: normal;
   box-shadow: none;
@@ -193,18 +190,14 @@
   transition: background var(--control-transition);
 }
 
-.settingsModuleCard.is-enabled {
-  background: transparent;
+.settingsModuleCard:last-child {
+  border-bottom: 0;
 }
 
 .settingsModuleCard:hover:not(:disabled) {
   background: var(--fill-subtle);
   color: var(--text);
   transform: none;
-}
-
-.settingsModuleCard.is-enabled:hover:not(:disabled) {
-  background: var(--fill-subtle);
 }
 
 .settingsModuleCard:active:not(:disabled) {
@@ -214,11 +207,6 @@
 .settingsModuleCard:disabled {
   cursor: not-allowed;
   opacity: 1;
-}
-
-.settingsModuleCard.is-disabled {
-  border-color: var(--border-row);
-  background: transparent;
 }
 
 .settingsModuleCardIcon {
@@ -260,22 +248,23 @@
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  background: var(--surface-raised);
+  background: var(--control-off-edge);
   box-shadow: var(--shadow-xs);
 }
 
 .settingsModuleCard.is-enabled .settingsModuleCardSwitch {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--control-on-fill);
+  background: var(--control-on-fill);
 }
 
 .settingsModuleCard.is-enabled .settingsModuleCardSwitch > span {
   transform: translateX(20px);
+  background: var(--swiss-white);
 }
 
 .settingsModuleCard:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .settingsModuleCardCopy {
@@ -342,6 +331,7 @@
   display: inline-flex;
   align-items: center;
   height: 1lh;
+  margin-inline: -6px;
 }
 
 .settingsHubRowCopy strong {
@@ -403,7 +393,7 @@
 
 .settingsHubPreferenceExample {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   line-height: 1.4;
   text-align: left;
 }
@@ -441,7 +431,7 @@
   flex: 0 0 46px;
   display: flex;
   align-items: center;
-  border: 1px solid var(--border-row);
+  border: 1px solid var(--control-off-edge);
   border-radius: 999px;
   background: var(--surface-muted);
   padding: 3px;
@@ -484,7 +474,7 @@
 }
 
 .settingsHubIntegrationRow {
-  align-items: center;
+  align-items: start;
   grid-template-columns: minmax(260px, 1fr) minmax(360px, 620px);
 }
 
@@ -663,7 +653,6 @@
 
 .settingsHubHealth div,
 .settingsHubFacts dd,
-.settingsHubTechnical > div,
 .settingsHubDemoCallout > div {
   display: grid;
   gap: 4px;
@@ -682,28 +671,29 @@
   line-height: 1.45;
 }
 
-.settingsHubFacts {
+.settingsHubFacts,
+.settingsHubTechnical {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-5) var(--space-4);
   margin: 0;
+  border-bottom: 1px solid var(--border-row);
+  padding: var(--space-2) 0 var(--space-5);
 }
 
-.settingsHubFacts > div {
+.settingsHubFacts > div,
+.settingsHubTechnical > div {
   min-width: 0;
-  min-height: 80px;
   display: grid;
   align-content: start;
-  gap: var(--space-2);
-  border-bottom: 1px solid var(--border-row);
-  padding: var(--space-3) 0;
+  gap: 6px;
 }
 
-.settingsHubFacts dt {
+.settingsHubFacts dt,
+.settingsHubTechnical strong {
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
-  letter-spacing: 0;
 }
 
 .settingsHubFacts dd {
@@ -719,37 +709,12 @@
 
 .settingsHubFacts dd > span:not(.uiStatusBadge) {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   line-height: 1.35;
 }
 
 .settingsHubFacts .uiStatusBadge {
   justify-self: start;
-}
-
-.settingsHubTechnical {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  overflow: hidden;
-  border-bottom: 1px solid var(--border-row);
-}
-
-.settingsHubTechnical > div {
-  min-width: 0;
-  padding: var(--space-3) var(--space-4);
-}
-
-.settingsHubTechnical > div + div {
-  border-left: 1px solid var(--border-row);
-}
-
-.settingsHubTechnical > div:first-child {
-  padding-left: 0;
-}
-
-.settingsHubTechnical strong {
-  color: var(--text-muted);
-  font-size: 11px;
 }
 
 .settingsHubTechnical span,
@@ -780,24 +745,16 @@
   background: color-mix(in srgb, var(--sentinel-warning) 7%, var(--surface-raised));
 }
 
-@media (max-width: 1120px) {
-  .settingsHubFacts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 560px), (pointer: coarse) {
+  .settingsHubRowTitle .uiHelpTooltip {
+    margin-inline: -14px;
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1120px) {
+  .settingsHubFacts,
   .settingsHubTechnical {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settingsHubTechnical > div + div {
-    border-top: 1px solid var(--border-row);
-    border-left: 0;
-  }
-
-  .settingsHubTechnical > div {
-    padding-inline: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -821,13 +778,12 @@
     min-height: 44px;
   }
 
-  .settingsModuleGrid {
-    grid-template-columns: minmax(0, 1fr);
-    padding: var(--space-3);
+  .settingsModuleCard {
+    padding-inline: var(--space-4);
   }
 
   .settingsModuleDemoCallout {
-    margin: var(--space-3) var(--space-3) 0;
+    margin: var(--space-4) var(--space-4) 0;
   }
 
   .settingsHubRow {
@@ -837,8 +793,8 @@
     padding: var(--space-4);
   }
 
-  .settingsHubIntegrationRow {
-    grid-template-columns: minmax(0, 1fr);
+  .settingsHubRow:has(> .settingsHubControl > .settingsHubToggle) {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .settingsHubControl {
@@ -871,9 +827,8 @@
     width: 100%;
   }
 
-  .settingsHubToggle {
-    width: 100%;
-    justify-content: flex-start;
+  .settingsHubControl > .settingsHubToggle {
+    flex-direction: row-reverse;
   }
 
   .settingsHubToggle > span:last-child {
@@ -890,14 +845,6 @@
 
   .settingsHubUsers .usersSettings {
     padding: var(--space-4);
-  }
-
-  .settingsHubFacts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .settingsHubFacts > div {
-    min-height: 80px;
   }
 
   .settingsHubDemoCallout {
@@ -1029,15 +976,6 @@
 
   .keyFormActions,
   .settingsHubIntegrationRow .keyFormActions {
-    width: 100%;
-  }
-
-  .keyFormActions .uiButton,
-  .keyFormConfigured .uiButton {
-    width: 100%;
-  }
-
-  .settingsHubIntegrationRow .keyFormActions > .uiButton {
     width: 100%;
   }
 

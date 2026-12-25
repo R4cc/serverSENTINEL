@@ -76,6 +76,10 @@ export function AddModsWorkflow(props: Props) {
           <SearchField className="modsAddSearchControl" inputRef={searchInputRef} label={`Search Modrinth for ${terminology.plural}`} placeholder={`Search by ${terminology.singular} name…`} value={props.query} onChange={props.onQueryChange} disabled={!props.configured || props.versionsUnknown} />
           <span className="modsSearchActivity" aria-live="polite">{props.searching ? "Searching…" : props.query.trim() ? `${props.formatNumber(props.total)} ${props.total === 1 ? "result" : "results"}` : ""}</span>
         </div>
+        <label className="modsCompatibilityToggle">
+          <input type="checkbox" checked={props.showIncompatibleResults} onChange={(event) => props.onShowIncompatibleResultsChange(event.target.checked)} disabled={!props.configured || props.versionsUnknown} />
+          <span><strong>Show incompatible {terminology.plural}</strong></span>
+        </label>
         {props.showIncompatibleResults ? (
           <Banner
             tone="warning"
@@ -85,10 +89,6 @@ export function AddModsWorkflow(props: Props) {
             message={`These ${terminology.plural} may fail to load or crash the server. Install only if you know the ${terminology.singular} works anyway.`}
           />
         ) : null}
-        <label className="modsCompatibilityToggle">
-          <input type="checkbox" checked={props.showIncompatibleResults} onChange={(event) => props.onShowIncompatibleResultsChange(event.target.checked)} disabled={!props.configured || props.versionsUnknown} />
-          <span><strong>Show incompatible {terminology.plural}</strong></span>
-        </label>
         {!props.configured && <InlineState tone="error" title="Modrinth is not configured" message={`Add a Modrinth API key in Settings to search and install ${terminology.plural}.`} />}
         {props.versionsUnknown && <InlineState tone="error" title="Server version unknown" message={props.contextMessage} />}
         {props.error && <InlineState tone="error" title="Search failed" message={props.error} actionLabel="Refresh" onAction={props.onRetrySearch} busy={props.searching} />}

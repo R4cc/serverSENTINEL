@@ -173,7 +173,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiPanelHeader--compact h3 { font-size: var(--type-card-title-size); }
 .uiPanelHeader p,
 .uiPanelHeaderCopy p { margin: 0; color: var(--text-muted); font-size: var(--type-helper-size); font-weight: var(--weight-body); line-height: 1.45; }
-.uiPanelHeaderCopy:has(.uiPanelHeaderTitle [class$="SectionIcon"]) > p { margin-left: calc(32px + var(--space-3)); }
+.uiPanelHeaderCopy:has(.uiPanelHeaderTitle [class$="SectionIcon"]) > p { margin-top: -6px; margin-left: calc(32px + var(--space-3)); }
 .uiPanelHeaderActions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 
 .uiHelpTooltip {
@@ -255,6 +255,10 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 
 .uiFormField { min-width: 0; display: grid; align-content: start; gap: var(--space-2); }
 .uiFormFieldLabelRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.uiFormFieldLabelRow .uiHelpTooltip { margin-block: -5px; }
+@media (max-width: 560px), (pointer: coarse) {
+  .uiFormFieldLabelRow .uiHelpTooltip { margin-block: -8px; }
+}
 .uiFormFieldLabel { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; color: var(--text); font-size: var(--type-form-label-size); font-weight: var(--weight-strong); }
 .uiFormFieldRequired { color: var(--text-soft); font-size: var(--type-badge-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-badge); }
 .uiFormFieldDescription,
@@ -373,7 +377,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiEmptyState { display: grid; place-items: center; gap: var(--space-2); min-height: 160px; border: var(--border-subtle) dashed var(--border-muted); border-radius: var(--radius-md); padding: var(--space-5); background: var(--surface-inset); color: var(--text-muted); text-align: center; }
 .uiEmptyState--compact { min-height: 96px; padding: var(--space-4); }
 .uiEmptyState strong { color: var(--text); font-size: var(--type-row-title-size); font-weight: var(--weight-strong); }
-.uiEmptyState span { max-width: 58ch; color: var(--text-muted); font-size: var(--type-helper-size); line-height: 1.5; }
+.uiEmptyState span { max-width: 58ch; text-wrap: balance; color: var(--text-muted); font-size: var(--type-helper-size); line-height: 1.5; }
 
 .inlineState:not(.uiBanner) { min-height: 64px; border-color: var(--border-row); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); background: var(--surface-raised); box-shadow: none; }
 .inlineState:not(.uiBanner) > div > strong { color: var(--text); font-size: var(--type-row-title-size); font-weight: var(--weight-strong); letter-spacing: var(--tracking-ui); line-height: 1.35; text-transform: none; }
@@ -474,6 +478,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   display: grid;
   min-width: 190px;
   overflow: hidden;
+  padding: var(--space-1);
   border: var(--border-subtle) solid var(--surface-border);
   border-radius: var(--radius-md);
   background: var(--glass-surface-menu);
@@ -501,9 +506,9 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .actionMenuNote {
   width: 0;
   min-width: 100%;
-  margin: 0;
+  margin: var(--space-1) 0 0;
   border-top: 1px solid var(--border-row);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   line-height: 1.4;
@@ -511,7 +516,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 [role="dialog"][tabindex="-1"]:focus { outline: none; }
 .actionMenuSeparator {
   height: 1px;
-  margin: var(--space-1) var(--space-2);
+  margin: var(--space-1);
   background: var(--border-row);
 }
 .actionMenuItem {
@@ -522,8 +527,8 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   justify-content: flex-start;
   gap: var(--space-2);
   border: 0;
-  border-radius: 0;
-  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
   background: transparent;
   color: var(--text);
   font-size: var(--type-button-size);
@@ -627,12 +632,11 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   to { transform: translateX(100%); }
 }
 
-.authLoadingSkeleton { min-height: 420px; }
 .authSkeletonTitle { width: 190px; height: 24px; }
-.authSkeletonFields { display: grid; gap: var(--space-2); margin-top: var(--space-5); }
+.authSkeletonFields { display: grid; gap: var(--space-2); }
 .authSkeletonLabel { width: 80px; height: 12px; margin-top: var(--space-2); }
-.authSkeletonInput { width: 100%; height: 42px; }
-.authSkeletonButton { width: 100%; height: 42px; margin-top: var(--space-3); }
+.authSkeletonInput { width: 100%; height: var(--control-input-height); }
+.authSkeletonButton { width: 100%; height: var(--control-height); margin-top: var(--space-3); }
 .applicationLoadingSkeleton { width: 100%; min-height: min(560px, calc(100vh - 238px)); overflow: auto; }
 .workspaceServerPage > .tabPage.applicationLoadingSkeleton { flex: 1 1 0; height: auto; min-height: 0; overflow: auto; }
 .activeServerStripLoadingSkeleton { min-height: 74px; }
@@ -640,7 +644,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .activeServerStripLoadingSkeleton .serverStripLoadingTitle { width: min(180px, 48vw); height: 16px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingBadge { width: 64px; height: 22px; border-radius: 999px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingMeta { width: min(240px, 54vw); height: 11px; }
-.activeServerStripLoadingSkeleton .serverStripLoadingButton { display: block; width: 86px; height: var(--control-height); }
+.activeServerStripLoadingSkeleton .serverStripLoadingButton { width: 108px; height: var(--control-height); }
 .activeServerStripLoadingSkeleton .serverStripLoadingIconButton { display: block; width: var(--control-height); height: var(--control-height); }
 .featurePageLoadingSkeleton { width: 100%; min-height: min(560px, calc(100vh - 238px)); align-content: stretch; }
 .applicationSkeletonSummary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); }
@@ -651,12 +655,12 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   gap: var(--space-3);
   height: 82px;
   padding: var(--space-3);
-  border: var(--border-strong) solid var(--border);
+  border: var(--border-subtle) solid var(--border-panel);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
-.applicationSkeletonWideTile { display: none; }
-.applicationSkeletonPanel { display: grid; align-content: start; gap: var(--space-3); min-height: 320px; border: var(--border-strong) solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--surface); }
+.applicationSkeletonTile.applicationSkeletonWideTile { display: none; }
+.applicationSkeletonPanel { display: grid; align-content: start; gap: var(--space-3); min-height: 320px; border: var(--border-subtle) solid var(--border-panel); border-radius: var(--radius-md); padding: var(--space-4); background: var(--surface-raised); }
 .applicationSkeletonHeading { width: min(240px, 45%); height: 22px; margin-bottom: var(--space-2); }
 .applicationSkeletonRow { height: 42px; }
 .applicationSkeletonButton { width: 116px; height: var(--control-height); }
@@ -743,9 +747,9 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  border: var(--border-strong) solid var(--border);
+  border: var(--border-subtle) solid var(--border-panel);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 .applicationConsoleHeader { flex: 0 0 auto; min-height: 68px; padding: var(--space-4); border-bottom: var(--border-subtle) solid var(--border-row); }
 .applicationConsoleHeader .applicationSkeletonHeading { margin: 0; }
@@ -795,12 +799,13 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 
 @media (min-width: 981px) {
   .applicationSkeletonSummary { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .applicationSkeletonWideTile { display: block; }
+  .applicationSkeletonTile.applicationSkeletonWideTile { display: grid; }
+  .applicationOverviewPanelGrid > .applicationOverviewTimelinePanel { min-height: 720px; }
+  .applicationOverviewPlayersPanel { display: none; }
   .applicationOverviewPanelGrid {
     grid-template-areas:
       "timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline"
-      "players players players players players mods mods mods mods mods mods mods"
-      "players players players players players automation automation automation automation automation automation automation"
+      "mods mods mods mods mods mods automation automation automation automation automation automation"
       "events events events events events events events events events events events events";
   }
 }
@@ -891,19 +896,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   min-height: var(--control-height-compact);
 }
 
-
-.uiButton:hover:not(:disabled),
-.runtimeControlButton:hover:not(:disabled),
-.iconButton:hover:not(:disabled),
-.iconOnlyButton:hover:not(:disabled),
-.textLinkButton:hover:not(:disabled),
-.iconDangerButton:hover:not(:disabled),
-.fileBreadcrumbs button:hover:not(:disabled),
-.modsWorkspaceUpdate button:hover:not(:disabled),
-.modsWorkspaceIdentity:hover:not(:disabled),
-.modsVersionList button:hover:not(:disabled) {
-  transform: none;
-}
 
 .runtimeControlButton {
   box-shadow: none;
@@ -1119,7 +1111,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiSearchField > svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }
 .uiSearchField input { width: 100%; min-width: 0; border: 0; background: transparent; box-shadow: none; padding-inline: 0; }
 .uiSearchField input::-webkit-search-cancel-button { appearance: none; }
-.uiSearchField:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.uiSearchField:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .uiSearchField input:focus-visible { outline: none; }
 .uiSearchField .uiButton svg { width: 16px; height: 16px; }
 

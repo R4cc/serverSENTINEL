@@ -764,14 +764,14 @@ export function SchedulePage({
               <section className="scheduleEditorSection scheduleDetailsSection" aria-labelledby="schedule-details-heading">
                 <div className="scheduleEditorSectionHeader">
                   <div className="scheduleEditorSectionTitle"><span className="scheduleEditorSectionIndex" aria-hidden="true"><Clock3 /></span><div><h3 id="schedule-details-heading">Timing</h3></div></div>
-                  <span className="scheduleEditorMeta">Timezone: {scheduleTimeZone}</span>
+                  <span className="scheduleEditorMeta">Time zone: {scheduleTimeZone}</span>
                 </div>
                 <div className="userModalFields scheduleEditFields">
-                  <label>
+                  <label className="scheduleField">
                     Name
                     <input name="name" value={nameValue} onChange={(event) => setNameValue(event.target.value)} placeholder="Nightly maintenance" required maxLength={80} />
                   </label>
-                  <label className="scheduleRepeatField">
+                  <label className="scheduleField">
                     Repeat
                     <select
                       value={schedulePlan.mode}
@@ -789,7 +789,7 @@ export function SchedulePage({
 
                 <div className="scheduleRepeatControls">
                   {schedulePlan.mode === "minutes" || schedulePlan.mode === "hours" ? (
-                    <label className="scheduleRepeatInterval">
+                    <label className="scheduleField scheduleRepeatInterval">
                       <span>{schedulePlan.mode === "minutes" ? "Minutes between runs" : "Hours between runs"}</span>
                       <input
                         type="number"
@@ -803,7 +803,7 @@ export function SchedulePage({
                   ) : null}
 
                   {schedulePlan.mode === "daily" || schedulePlan.mode === "weekly" ? (
-                    <label className="scheduleRepeatTime">
+                    <label className="scheduleField scheduleRepeatTime">
                       <span>Time of day</span>
                       <input
                         type="time"
@@ -818,7 +818,7 @@ export function SchedulePage({
                   ) : null}
 
                   {schedulePlan.mode === "weekly" && (
-                    <fieldset className="scheduleWeekdayPicker">
+                    <fieldset className="scheduleField scheduleWeekdayPicker">
                       <legend>Days</legend>
                       <div className="scheduleWeekdayChoices">
                         {weekdayChoices.map((choice) => {
@@ -847,7 +847,7 @@ export function SchedulePage({
                   )}
 
                   {schedulePlan.mode === "advanced" && (
-                    <label className="scheduleCronField">
+                    <label className="scheduleField scheduleCronField">
                       <span className="scheduleFieldLabelWithHelp">Cron expression <HelpTooltip label="cron expression">Use five fields in {scheduleTimeZone}: minute, hour, day, month, and weekday.</HelpTooltip></span>
                       <input
                         value={cronValue}
@@ -916,7 +916,7 @@ export function SchedulePage({
                           </div>
                         </div>
                         <div className="scheduleStepFields">
-                          <label className="scheduleStepType">
+                          <label className="scheduleField scheduleStepType">
                             <span>Type</span>
                             <select
                               value={draft.type === "command" ? "command" : draft.procedure}
@@ -934,19 +934,19 @@ export function SchedulePage({
                             </select>
                           </label>
                           {draft.type === "command" ? (
-                            <label className="scheduleStepValue">
+                            <label className="scheduleField">
                               <span>Command</span>
                               <input value={draft.command} onChange={(event) => setStepDrafts((steps) => steps.map((step) => step.id === draft.id ? { ...step, command: event.target.value } : step))} placeholder={index === 0 ? "say Restarting in 5 minutes" : "save-all"} required title="Use one console command per step." />
                             </label>
                           ) : (
-                            <div className="scheduleStepValue scheduleStepProcedure">
+                            <div className="scheduleStepProcedure">
                               <AppIcon name="server" />
                               <strong>{draft.procedure === "stop"
                                 ? stepDrafts[index + 1]?.type === "action" && stepDrafts[index + 1].procedure === "start" ? "Continues with Start" : "Leaves server stopped"
                                 : index < stepDrafts.length - 1 ? "Waits for startup" : "Lifecycle action"}</strong>
                             </div>
                           )}
-                          <label className="scheduleCommandDelay">
+                          <label className="scheduleField scheduleCommandDelay">
                             <span>Delay before step</span>
                             <span className="scheduleDelayControls">
                               <input type="number" min="0" max="604800" step="1" value={draft.delayValue} onChange={(event) => setStepDrafts((steps) => steps.map((step) => step.id === draft.id ? { ...step, delayValue: Number(event.target.value) } : step))} required aria-label={`Delay before step ${index + 1}`} />

@@ -3,6 +3,7 @@ import { SortHeaderButton, TablePagination, headerAriaSort } from "../../compone
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flexRender, useTable, type ColumnDef, type SortingState } from "@tanstack/react-table";
 import { sortableTableFeatures, type SortableTableFeatures } from "../../utils/tableFeatures";
+import { AppIcon } from "../../components/FileTypeIcon";
 import { SearchField } from "../../components/SearchField";
 import type { ModHistoryEntry, ModHistoryResponse } from "@serversentinel/contracts";
 import { api } from "../../api";
@@ -136,8 +137,8 @@ export function ModHistoryPage({ serverId, terminology, installedMods = [], lock
   }, [serverId, locked, requestConfirmation, formatDate, onChanged, handleStaleSession]);
 
   return <section className="tabPage modHistoryPage layoutWide">
-    <Toolbar primary={<Button variant="secondary" onClick={onBack} disabled={busy}>Back to {terminology.plural}</Button>}
-      secondary={<Button variant="secondary" disabled={loading || busy} onClick={() => { setError(""); setRevision((value) => value + 1); }}>Refresh history</Button>} />
+    <Toolbar primary={<Button variant="secondary" onClick={onBack} disabled={busy}><AppIcon name="chevronLeft" /> Back to {terminology.plural}</Button>}
+      secondary={<Button variant="secondary" disabled={loading || busy} onClick={() => { setError(""); setRevision((value) => value + 1); }}><AppIcon name="refresh" /> Refresh history</Button>} />
     <div className="modHistoryHeading"><h2 ref={heading} tabIndex={-1}>{terminology.singularTitle} update history</h2></div>
     {loadError && <InlineState tone="error" title="Could not load history" message={loadError} actionLabel="Retry" onAction={() => { setError(""); setRevision((value) => value + 1); }} busy={loading || busy} />}
     {error && <InlineState tone="error" title="Revert failed" message={error} />}
