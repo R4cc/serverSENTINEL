@@ -142,9 +142,10 @@ export async function prepareBinaryDownload(message: NodeTransferStartMessage) {
     const manifestBuffer = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
     entries.unshift({ sourcePath: EXPORT_MANIFEST_ENTRY, archivePath: EXPORT_MANIFEST_ENTRY, type: "file", size: manifestBuffer.byteLength });
     const { createZipArchiveStream, safeArchiveFilename } = await import("../../downloadArchive.js");
+    const root = await serverRoot(server);
     const stream = createZipArchiveStream(entries, async (entry) => {
       if (entry.archivePath === EXPORT_MANIFEST_ENTRY) return Readable.from([manifestBuffer]);
-      return (await openContainedReadStream(await inside(server, entry.sourcePath))).stream;
+      return (await openContainedReadStream(await inside(server, entry.sourcePath, true, root))).stream;
     }, { compressionLevel: exportArchiveCompressionLevel, readAhead: () => true });
     return { filename: safeArchiveFilename(String(payload.filename ?? "serversentinel-export.zip")), size: undefined, stream };
   }

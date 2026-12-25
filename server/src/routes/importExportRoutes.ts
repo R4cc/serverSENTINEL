@@ -172,7 +172,7 @@ app.get<{ Params: { operationId: string } }>("/api/exports/:operationId/download
   reply.header("content-type", "application/zip");
   reply.header("content-disposition", `attachment; filename="${result.artifact?.filename ?? exportArtifactFilename(operation.id)}"`);
   if (result.artifact?.size) reply.header("content-length", String(result.artifact.size));
-  return reply.send(createReadStream(artifactPath, { highWaterMark: bulkStreamHighWaterMark }));
+  return reply.send(createReadStream(artifactPath, { highWaterMark: 4 * bulkStreamHighWaterMark }));
 });
 
 app.delete<{ Params: { operationId: string } }>("/api/exports/:operationId", destructiveRateLimit, async (request, reply) => {

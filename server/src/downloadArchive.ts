@@ -1,7 +1,9 @@
+import { availableParallelism } from "node:os";
 import { basename } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { crc32, createDeflateRaw, deflateRawSync } from "node:zlib";
+import { promisify } from "node:util";
+import { constants as zlibConstants, crc32, deflateRaw, deflateRawSync } from "node:zlib";
 import { bulkStreamHighWaterMark, openContainedReadStream, wholeFileReadBytes } from "./core.js";
 
 export type FileArchiveEntry = {
@@ -39,6 +41,30 @@ type ZipArchiveStreamOptions = {
 
 const readAheadMembers = 8;
 
+const deflateBlockBytes = 1024 * 1024;
+/** Below this, handing a member to the thread pool costs more than compressing it here. */
+const inlineDeflateBytes = 16 * 1024;
+/** Leaves one of the four pool threads to file reads and the rest of the panel. */
+const deflateLanes = Math.min(availableParallelism(), 3);
+const strategySampleBytes = 16 * 1024;
+/** An empty final block, closing a member made of blocks that each end on a byte boundary. */
+const deflateEnd = Buffer.from([0x03, 0x00]);
+const deflateRawAsync = promisify(deflateRaw);
+
+/** One independently compressed part of a member; concatenated parts form a single deflate stream. */
+async function deflateBlock(block: Buffer, level: number) {
+  const runLength = { level, strategy: zlibConstants.Z_RLE, memLevel: 9 };
+  const start = Math.max(0, (block.byteLength - strategySampleBytes) >> 1);
+  const sample = block.subarray(start, start + strategySampleBytes);
+  // Region chunks are already deflated: only their padding shrinks, which run-length matching finds 3x faster.
+  const [matched, runs] = await Promise.all([deflateRawAsync(sample, { level }), deflateRawAsync(sample, runLength)]);
+  return deflateRawAsync(block, {
+    ...(runs.byteLength <= matched.byteLength * 1.02 ? runLength : { level }),
+    finishFlush: zlibConstants.Z_SYNC_FLUSH,
+    chunkSize: block.byteLength + 1024
+  });
+}
+
 const LOCAL_FILE_HEADER_FIXED_SIZE = 30;
 const DATA_DESCRIPTOR_SIZE = 16;
 const ZIP64_DATA_DESCRIPTOR_SIZE = 24;
@@ -74,6 +100,8 @@ type ArchiveMember = {
   uncompressedSize: number;
   offset: number;
 };
+
+type ArchiveStep = { wait?: boolean; run: () => Buffer | Promise<Buffer> };
 
 function resolveCompressionLevel(entry: FileArchiveEntry, options: ZipArchiveStreamOptions) {
   if (entry.type === "directory" || entry.size === 0) return 0;
@@ -287,85 +315,106 @@ export function createZipArchiveStream(
     let written = 0;
     let pending: Buffer[] = [];
     let pendingBytes = 0;
-    const queue = (chunk: Buffer) => {
-      written += chunk.byteLength;
-      pending.push(chunk);
-      pendingBytes += chunk.byteLength;
-    };
     const takePending = () => {
       const chunk = pending.length === 1 ? pending[0] : Buffer.concat(pending, pendingBytes);
       pending = [];
       pendingBytes = 0;
       return chunk;
     };
+    const emit = function* (chunk: Buffer) {
+      if (chunk.byteLength >= bulkStreamHighWaterMark && pendingBytes) yield takePending();
+      written += chunk.byteLength;
+      pending.push(chunk);
+      pendingBytes += chunk.byteLength;
+      if (pendingBytes >= bulkStreamHighWaterMark) yield takePending();
+    };
+
+    const steps: ArchiveStep[] = [];
+    let heldBytes = 0;
+    const addBody = (member: ArchiveMember, packed: Buffer | Promise<Buffer>, inputBytes: number) => {
+      const wait = !Buffer.isBuffer(packed);
+      if (wait) packed.catch(() => undefined);
+      heldBytes += inputBytes;
+      steps.push({
+        wait,
+        run: async () => {
+          const chunk = await packed;
+          heldBytes -= inputBytes;
+          member.compressedSize += chunk.byteLength;
+          return chunk;
+        }
+      });
+    };
+    // Members leave in order, while up to `limit` bytes behind the oldest one are still being compressed.
+    const drain = async function* (limit = deflateLanes * deflateBlockBytes) {
+      while (steps.length && (!steps[0].wait || heldBytes >= limit)) yield* emit(await steps.shift()!.run());
+    };
 
     for (const member of members) {
-      if (pendingBytes >= bulkStreamHighWaterMark) yield takePending();
       if (output.destroyed) return;
-      member.offset = written;
-      queue(buildLocalFileHeader(member));
-      if (member.isDirectory) continue;
+      steps.push({ run: () => {
+        member.offset = written;
+        return buildLocalFileHeader(member);
+      } });
+      if (member.isDirectory) {
+        yield* drain();
+        continue;
+      }
 
       const opened = source = await openNext();
-      // Unhandled, a member failing outside the loops below would exit the process.
+      // Unhandled, a member failing outside the loop below would exit the process.
       opened.on("error", () => undefined);
       if (output.destroyed) {
         opened.destroy();
         return;
       }
-      const measured = (async function* () {
-        for await (const raw of opened as AsyncIterable<Buffer | string>) {
-          const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
-          member.crc = crc32(chunk, member.crc);
-          member.uncompressedSize += chunk.byteLength;
-          onInputBytes?.(chunk.byteLength);
-          yield chunk;
-        }
-      })();
-      const head: Buffer[] = [];
-      let complete = false;
-      while (!complete && member.uncompressedSize <= wholeFileReadBytes) {
-        const next = await measured.next();
-        if (next.done) complete = true;
-        else head.push(next.value);
-      }
-      if (complete) {
-        // Setting up a compressor stream costs more than compressing a small member in one call.
-        const body = Buffer.concat(head);
-        const packed = member.compressionLevel === 0 ? body : deflateRawSync(body, { level: member.compressionLevel });
-        member.compressedSize = packed.byteLength;
-        queue(packed);
-      } else {
-        yield takePending();
-        const rest = async function* () {
-          yield* head.splice(0);
-          yield* measured;
-        };
-        let body: AsyncIterable<Buffer> = rest();
-        if (member.compressionLevel !== 0) {
-          const deflate = createDeflateRaw({ level: member.compressionLevel, chunkSize: bulkStreamHighWaterMark });
-          pipeline(rest, deflate).catch(() => undefined);
-          body = deflate;
-        }
-        for await (const chunk of body) {
-          member.compressedSize += chunk.byteLength;
-          written += chunk.byteLength;
-          yield chunk;
-        }
+      const level = member.compressionLevel;
+      const blockBytes = level === 0 ? 1 : deflateBlockBytes;
+      let block: Buffer[] = [];
+      let heldBlockBytes = 0;
+      let split = false;
+      const takeBlock = () => {
+        const taken = block.length === 1 ? block[0] : Buffer.concat(block, heldBlockBytes);
+        block = [];
+        heldBlockBytes = 0;
+        return taken;
+      };
+      for await (const raw of opened as AsyncIterable<Buffer | string>) {
+        const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+        member.crc = crc32(chunk, member.crc);
+        member.uncompressedSize += chunk.byteLength;
+        onInputBytes?.(chunk.byteLength);
+        block.push(chunk);
+        heldBlockBytes += chunk.byteLength;
+        if (heldBlockBytes < blockBytes) continue;
+        const full = takeBlock();
+        addBody(member, level === 0 ? full : deflateBlock(full, level), full.byteLength);
+        split = true;
+        yield* drain();
       }
       if (member.expectedSize !== undefined && member.uncompressedSize !== member.expectedSize) {
         throw new Error("file data stream has unexpected number of bytes");
       }
-      queue(buildDataDescriptor(member));
+      if (level !== 0) {
+        const rest = takeBlock();
+        if (!split && rest.byteLength <= inlineDeflateBytes) {
+          addBody(member, deflateRawSync(rest, { level }), rest.byteLength);
+        } else {
+          if (rest.byteLength) addBody(member, deflateBlock(rest, level), rest.byteLength);
+          addBody(member, deflateEnd, 0);
+        }
+      }
+      steps.push({ run: () => buildDataDescriptor(member) });
+      yield* drain();
     }
+    yield* drain(0);
 
     const centralDirectoryOffset = written;
     for (let index = 0; index < members.length; index += 1000) {
-      queue(Buffer.concat(members.slice(index, index + 1000).map(buildCentralDirectoryRecord)));
-      if (pendingBytes >= bulkStreamHighWaterMark) yield takePending();
+      yield* emit(Buffer.concat(members.slice(index, index + 1000).map(buildCentralDirectoryRecord)));
     }
-    queue(buildEndOfCentralDirectory(members.length, written - centralDirectoryOffset, centralDirectoryOffset, written));
-    yield takePending();
+    yield* emit(buildEndOfCentralDirectory(members.length, written - centralDirectoryOffset, centralDirectoryOffset, written));
+    if (pendingBytes) yield takePending();
   }
 
   pipeline(archive, output).catch(() => undefined);

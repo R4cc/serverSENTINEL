@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -133,6 +134,38 @@ describe("exportCompression and streaming ZIP writer", () => {
     expect(extracted.extractedFiles).toBe(payloads.size);
     for (const [relativePath, expected] of payloads) {
       expect(await readFile(join(destination, ...relativePath.split("/")))).toEqual(expected);
+    }
+  });
+
+  it("splits large members into blocks without changing their content, order, or compression", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "blocks.zip");
+    const mebibyte = 1024 * 1024;
+    const sectors = Array.from({ length: 700 }, () => Buffer.concat([randomBytes(2500), Buffer.alloc(1596)]));
+    const contents: Record<string, Buffer> = {
+      "logs/latest.log": Buffer.from("[Server thread/INFO]: Saved the game\n".repeat(90_000)),
+      "world/region/r.0.0.mca": Buffer.concat(sectors),
+      "mods/large.jar": randomBytes(5 * mebibyte),
+      "world/exact.dat": Buffer.alloc(2 * mebibyte, "ab"),
+      "empty.txt": Buffer.alloc(0),
+      "small.txt": Buffer.from("small")
+    };
+    const entries = Object.entries(contents).map(([name, content]): FileArchiveEntry => ({ sourcePath: name, archivePath: name, type: "file", size: content.byteLength }));
+    await pipeline(
+      createZipArchiveStream(entries, async (entry) => {
+        const content = contents[entry.sourcePath];
+        return Readable.from(Array.from({ length: Math.ceil(content.byteLength / 200_000) }, (_, index) => content.subarray(index * 200_000, (index + 1) * 200_000)));
+      }, { compressionLevel: exportArchiveCompressionLevel }),
+      createWriteStream(archivePath)
+    );
+
+    const methods = await readZipMethods(archivePath);
+    expect([...methods.keys()]).toEqual(Object.keys(contents));
+    expect(methods.get("logs/latest.log")!.compressedSize).toBeLessThan(contents["logs/latest.log"].byteLength * 0.05);
+    expect(methods.get("world/region/r.0.0.mca")!.compressedSize).toBeLessThan(contents["world/region/r.0.0.mca"].byteLength * 0.65);
+    const limits = { maxEntries: 10, maxExpandedBytes: 64 * mebibyte };
+    for (const [name, content] of Object.entries(contents)) {
+      expect((await readZipEntryBuffer(archivePath, name, 16 * mebibyte, limits)).equals(content), name).toBe(true);
     }
   });
 
