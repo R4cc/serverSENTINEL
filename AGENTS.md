@@ -1,12 +1,12 @@
 # Branches
 
-- Work on `dev`. Never commit or push to `main`; releases go through a `dev` to `main` pull request with a regular merge commit.
+- Always work directly on `dev` and push changes once done. Never commit or push to `main`; releases go through a `dev` to `main` pull request with a regular merge commit.
 - Do not change branch rules, required checks, or deployment restrictions unless asked.
 
 # Versions
 
-- Each batch of shipped behavior changes gets one bump of `YY.M.N`: raise `N`, or restart at `1` in a new month. Tests, docs, tooling, comments, and pure refactors get none.
-- Update all manifests, `package-lock.json`, the `@serversentinel/contracts` pins, `server/src/buildInfo.ts`, `web/src/app/appConfig.ts`, `docker/Dockerfile`, and `CHANGELOG.md`. `npm run check:versions` verifies it.
+- Do not bump versions automatically; only bump when the user explicitly asks.
+- When bumping, use `YY.M.N` (raise `N`, or restart at `1` in a new month) and update all manifests, `package-lock.json`, the `@serversentinel/contracts` pins, `server/src/buildInfo.ts`, `web/src/app/appConfig.ts`, `docker/Dockerfile`, and `CHANGELOG.md`. `npm run check:versions` verifies it.
 
 # Checks
 
