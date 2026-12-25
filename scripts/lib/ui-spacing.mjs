@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 export async function checkSpacing(page, label) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const result = await page.evaluate(() => {
+    // A turning icon measures larger than it is.
+    const spinning = document.getAnimations().filter(animation => animation.effect.getComputedTiming().iterations === Infinity);
+    for (const animation of spinning) {
+      animation.pause();
+      animation.currentTime = 0;
+    }
     const issues = [];
     let icons = 0;
     let banners = 0;
@@ -72,6 +78,7 @@ export async function checkSpacing(page, label) {
       if (banner.scrollWidth > banner.clientWidth + 1) issues.push(`Banner overflows: ${banner.className}`);
     }
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push("Document overflows horizontally");
+    for (const animation of spinning) animation.play();
     return { icons, banners, issues: [...new Set(issues)] };
   });
   assert.deepEqual(result.issues, [], `${label}: ${result.issues.join("; ")}`);
