@@ -5,6 +5,7 @@ import {
   isValidServerPort,
   maxServerPort,
   minServerPort,
+  parseJavaMemoryArgs,
   totalMemoryGb
 } from "../utils/format";
 
@@ -231,6 +232,9 @@ export function findAvailablePort(usedKeys: Set<string>, protocol: "tcp" | "udp"
 }
 
 export function wizardJavaArgs(minimumHeapGb: number, maximumHeapGb: number, currentArgs = "") {
+  const { xmsGb, xmxGb } = parseJavaMemoryArgs(currentArgs);
+  // Rewriting would round sizes given in megabytes.
+  if (xmsGb === minimumHeapGb && xmxGb === maximumHeapGb && currentArgs.match(/(^|\s)-Xm[sx]/g)?.length === 2) return currentArgs;
   const withoutMemory = currentArgs
     .replace(/(^|\s)-Xms\S+/g, "")
     .replace(/(^|\s)-Xmx\S+/g, "")
