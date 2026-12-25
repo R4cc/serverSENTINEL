@@ -45,6 +45,30 @@ describe("node reconnect backoff", () => {
   });
 });
 
+describe("node folder trees", () => {
+  type Tree = { listings: Array<{ path: string; entries: Array<{ name: string; type: string }> }> };
+
+  it("lists a folder and everything below it without following links", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(join(root, "world", "region"), { recursive: true });
+    await writeFile(join(root, "world", "region", "r.0.0.mca"), "chunk");
+    await writeFile(join(tempRoot, "secret.txt"), "secret");
+    await symlink(tempRoot, join(root, "world", "outside"));
+
+    const tree = await hooks.handleCommand("files.tree", { server, path: "world" }) as Tree;
+
+    expect(tree.listings.map((listing) => [listing.path, listing.entries.map((entry) => `${entry.type}:${entry.name}`)])).toEqual([
+      ["/world", ["directory:region", "file:outside"]],
+      ["/world/region", ["file:r.0.0.mca"]]
+    ]);
+    expect(tree.listings[0]).toEqual(await hooks.handleCommand("files.list", { server, path: "world" }));
+    await expect(hooks.handleCommand("files.tree", { server, path: "world/outside" })).rejects.toThrow("through a symlink");
+    await expect(hooks.handleCommand("files.tree", { server, path: "../other" })).rejects.toThrow("Invalid relative path");
+    await expect(hooks.handleCommand("files.tree", { server, path: "world_nether" })).rejects.toThrow("Path does not exist");
+  });
+});
+
 describe("node lifecycle action exclusion", () => {
   it("does not start a cancelled observation batch", async () => {
     const controller = new AbortController();

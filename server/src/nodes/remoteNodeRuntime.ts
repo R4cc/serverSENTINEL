@@ -2,7 +2,7 @@ import { serverConfigurationFingerprint, type AppliedServerUpdate } from "./serv
 import { serverMutations } from "../servers/mutationCoordinator.js";
 import { basename, dirname } from "node:path";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
-import { ConcurrencyGate } from "../core.js";
+import { ConcurrencyGate, missingPathMessage } from "../core.js";
 import { createZipArchiveStream, type FileArchiveEntry } from "../downloadArchive.js";
 import type { ManagedNode, ManagedServer, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
@@ -365,6 +365,15 @@ export class RemoteNodeRuntime implements NodeRuntime {
 
   async listFiles(server: ManagedServer, target: string) {
     return this.listings.run(() => this.command(server, "files.list", { path: normalizeRemotePath(target) }));
+  }
+
+  async listTree(server: ManagedServer, target: string) {
+    const node = this.connections.connectedNode(server.nodeId);
+    if (!node || !nodeAdvertisesCapability(node, "files.tree")) return [];
+    const tree = await this.command(server, "files.tree", { path: normalizeRemotePath(target) }).catch((error: Error) => {
+      if (error.message === missingPathMessage) throw error;
+    }) as { listings?: unknown } | undefined;
+    return Array.isArray(tree?.listings) ? tree.listings : [];
   }
 
   previewFile(server: ManagedServer, target: string) {

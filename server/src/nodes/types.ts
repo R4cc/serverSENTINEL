@@ -50,6 +50,8 @@ export type NodeRuntime = {
   isModsPath(server: ManagedServer, absolutePath: string): boolean;
   isServerSettingsFile(server: ManagedServer, absolutePath: string): boolean;
   listFiles(server: ManagedServer, target: string): Promise<unknown>;
+  /** Listings of a folder and folders below it, possibly not all of them. */
+  listTree?(server: ManagedServer, target: string): Promise<unknown[]>;
   directoryBytes?(server: ManagedServer, target: string): Promise<number>;
   previewFile(server: ManagedServer, target: string): Promise<unknown>;
   downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult>;

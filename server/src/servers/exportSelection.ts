@@ -3,7 +3,7 @@ import { config } from "../config.js";
 import { compareNames, ConcurrencyGate, mapWithConcurrency, missingParentMessage, missingPathMessage } from "../core.js";
 import { runtimeTarget } from "../runtime/profile.js";
 import { parseServerProperties } from "../runtime/serverProperties.js";
-import { parseFileListing } from "../files/downloads.js";
+import { parseFileListing, treeLister, type TreeLister } from "../files/downloads.js";
 import type { FileArchiveEntry } from "../downloadArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
@@ -111,7 +111,8 @@ async function collectDirectory(
   relativePath: string,
   collected: CollectedFile[],
   depth: number,
-  resolveGate: ConcurrencyGate
+  resolveGate: ConcurrencyGate,
+  list?: TreeLister
 ) {
   if (depth > exportMaxDepth) {
     throw new Error(`Export selection is nested deeper than ${exportMaxDepth} directories`);
@@ -125,7 +126,8 @@ async function collectDirectory(
   }
   let listing;
   try {
-    listing = parseFileListing(await runtime.listFiles(server, resolved));
+    list ??= await treeLister(runtime, server, resolved);
+    listing = await list(publicPath, resolved);
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
@@ -147,7 +149,7 @@ async function collectDirectory(
 
   if (directories.length > 0) {
     await mapWithConcurrency(directories, directoryWalkConcurrency, async (entry) => {
-      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate);
+      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate, list);
     });
   }
 }

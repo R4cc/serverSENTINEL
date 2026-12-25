@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { missingPathMessage } from "../core.js";
 import { describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
@@ -206,6 +207,44 @@ describe("RemoteNodeRuntime folder walks", () => {
 
     expect(peak).toBeGreaterThan(8);
     expect(peak).toBeLessThan(nodeProtocolMaxActiveRequests);
+  });
+});
+
+describe("RemoteNodeRuntime folder trees", () => {
+  const listings: Record<string, unknown> = {
+    config: { path: "/config", entries: [{ name: "a", path: "/config/a", type: "directory", size: 0 }, { name: "b", path: "/config/b", type: "directory", size: 0 }] },
+    "config/a": { path: "/config/a", entries: [{ name: "a.toml", path: "/config/a/a.toml", type: "file", size: 3 }] },
+    "config/b": { path: "/config/b", entries: [{ name: "b.toml", path: "/config/b/b.toml", type: "file", size: 4 }] }
+  };
+
+  async function collect(tree: () => unknown, overrides: Partial<ManagedNode> = {}) {
+    const node = { ...testNode(), ...overrides };
+    const commands: string[] = [];
+    const connections = {
+      connectedNode: () => node,
+      request: async (_node: ManagedNode, command: string, payload: { path: string }) => {
+        if (!listings[payload.path]) throw new Error(missingPathMessage);
+        commands.push(`${command} ${payload.path}`);
+        return command === "files.tree" ? tree() : listings[payload.path];
+      }
+    } as unknown as PanelNodeConnections;
+    const [config] = await collectServerCategories(remoteRuntime(node, connections), testServer(), ["modConfig"]);
+    expect(config.files.map((file) => [file.relativePath, file.size])).toEqual([["config/a/a.toml", 3], ["config/b/b.toml", 4]]);
+    return commands;
+  }
+
+  it("collects a folder from one reply", async () => {
+    expect(await collect(() => ({ listings: Object.values(listings) }))).toEqual(["files.tree config"]);
+  });
+
+  it("asks for the folders a reply left out", async () => {
+    expect(await collect(() => ({ listings: [listings.config, listings["config/a"]] }))).toEqual(["files.tree config", "files.list config/b"]);
+  });
+
+  it("walks folder by folder on an older node, and when the tree cannot be read", async () => {
+    const walk = ["files.list config", "files.list config/a", "files.list config/b"];
+    expect(await collect(() => undefined, { capabilities: nodeCapabilities.filter((capability) => capability !== "files.tree") })).toEqual(walk);
+    expect(await collect(() => { throw new Error("The node's reply exceeded the protocol message limit"); })).toEqual(["files.tree config", ...walk]);
   });
 });
 

@@ -33,6 +33,7 @@ export const nodeCapabilities = [
   "server.console.send",
   "server.console.stream",
   "files.list",
+  "files.tree",
   "files.read",
   "files.write",
   "files.upload",

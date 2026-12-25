@@ -1,6 +1,7 @@
 import { basename, posix } from "node:path";
 import type WebSocket from "ws";
 import { config } from "../../config.js";
+import { mapWithConcurrency } from "../../core.js";
 import { detailedErrorMessage } from "../../logging.js";
 import {
   copyServerFile,
@@ -34,6 +35,38 @@ async function serverScope(server: ManagedServer) {
 
 export async function listFiles(server: ManagedServer, payload: any) {
   return listServerDirectory(await serverScope(server), await inside(server, payload?.path), { status: () => "managed" });
+}
+
+/** About 2 MiB in one message, so that a slow uplink still gets its heartbeats through in time. */
+const treeMaxEntries = 10_000;
+const treeMaxMs = 5_000;
+
+/** The listings of a folder and those below it. The panel asks for any left out one by one. */
+export async function listTree(server: ManagedServer, payload: any) {
+  const scope = await serverScope(server);
+  const root = safeRelative(payload?.path);
+  const listings = [await listFiles(server, { path: root })];
+  const deadline = Date.now() + treeMaxMs;
+  let entries = listings[0].entries.length;
+  let folders = childFolders(listings[0]);
+  while (folders.length) {
+    const found = await mapWithConcurrency(folders, 8, async (path) => {
+      if (entries >= treeMaxEntries || Date.now() >= deadline) return undefined;
+      const listing = await inside(server, path, true, scope.serverDir)
+        .then((target) => listServerDirectory(scope, target, { status: () => "managed" }))
+        .catch(() => undefined);
+      entries += listing?.entries.length ?? 0;
+      return listing;
+    });
+    const listed = found.filter((listing) => listing !== undefined);
+    listings.push(...listed);
+    folders = listed.flatMap(childFolders);
+  }
+  return { listings };
+}
+
+function childFolders(listing: Awaited<ReturnType<typeof listFiles>>) {
+  return listing.entries.filter((entry) => entry.type === "directory").map((entry) => entry.path.slice(1));
 }
 
 export async function readFile(server: ManagedServer, payload: any) {

@@ -95,6 +95,17 @@ export function parseFileListing(value: unknown) {
   return { path: normalizePublicFilePath(listing.path), entries };
 }
 
+/** Lists folders below `target`, from one reply for the whole tree where the node can give one. */
+export async function treeLister(runtime: NodeRuntime, server: ManagedServer, target: string) {
+  const known = new Map((await runtime.listTree?.(server, target) ?? []).map((value) => {
+    const listing = parseFileListing(value);
+    return [listing.path, listing];
+  }));
+  return async (path: string, resolved: string) => known.get(path) ?? parseFileListing(await runtime.listFiles(server, resolved));
+}
+
+export type TreeLister = Awaited<ReturnType<typeof treeLister>>;
+
 async function localDownloadSelection(server: ManagedServer, target: string): Promise<DownloadSelection> {
   const targetStat = await lstat(target);
   if (targetStat.isSymbolicLink()) {
@@ -186,7 +197,8 @@ export async function collectArchiveEntries(
   total: { size: number },
   depth = 0,
   state: ArchiveCollectionState = { checkedPermissions: new Map(), budgetCount: entries.length },
-  verifiedNonSymlink = false
+  verifiedNonSymlink = false,
+  list?: TreeLister
 ) {
   const addFile = (file: DownloadSelection, fileArchivePath: string) => {
     total.size += file.size;
@@ -208,7 +220,8 @@ export async function collectArchiveEntries(
   }
 
   entries.push({ sourcePath: selection.target, archivePath, type: "directory", size: 0, modifiedAt: selection.modifiedAt });
-  const listing = parseFileListing(await runtime.listFiles(server, selection.target));
+  list ??= await treeLister(runtime, server, selection.target);
+  const listing = await list(selection.path, selection.target);
   if (listing.entries.length > 0 && depth + 1 > fileDownloadMaxDepth) {
     throw new Error(`Download selection is nested deeper than ${fileDownloadMaxDepth} directories`);
   }
@@ -229,7 +242,7 @@ export async function collectArchiveEntries(
 
   const directories = children.filter((child) => child.selection.type === "directory");
   await mapWithConcurrency(directories, archiveDirectoryConcurrency, (child) =>
-    collectArchiveEntries(request, runtime, server, child.selection, child.archivePath, child.nested, total, depth + 1, state, isLocal));
+    collectArchiveEntries(request, runtime, server, child.selection, child.archivePath, child.nested, total, depth + 1, state, isLocal, list));
 
   for (const child of children) {
     if (child.selection.type === "directory") {
