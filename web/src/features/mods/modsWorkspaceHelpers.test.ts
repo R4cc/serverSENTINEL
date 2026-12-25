@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstalledMod, ModrinthInstallVersion, ModrinthInstallVersionsResponse } from "../../types";
-import { buildModrinthSearchPath, fallbackReleaseChannel, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
+import { buildModrinthSearchPath, fallbackReleaseChannel, findDetailsMod, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
 
 function response(): ModrinthInstallVersionsResponse {
   return {
@@ -17,6 +17,24 @@ describe("Mods workspace helpers", () => {
     const enabled = { filename: "manual.jar" } as InstalledMod;
     const disabled = { filename: "manual.jar.disabled" } as InstalledMod;
     expect(installedModKey(enabled)).toBe(installedModKey(disabled));
+  });
+
+  it("opens the chosen jar when two jars come from the same project", () => {
+    const jar = (filename: string) => ({ filename, modrinth: { projectId: "sodium" } }) as InstalledMod;
+    const [older, newer] = [jar("sodium-1.0.jar"), jar("sodium-2.0.jar")];
+
+    expect(findDetailsMod([older, newer], newer)).toBe(newer);
+    expect(findDetailsMod([older, jar("sodium-2.0.jar.disabled")], newer)?.filename).toBe("sodium-2.0.jar.disabled");
+  });
+
+  it("follows a jar to its new file name after an update, unless another copy makes that a guess", () => {
+    const jar = (filename: string) => ({ filename, modrinth: { projectId: "sodium" } }) as InstalledMod;
+    const opened = jar("sodium-1.0.jar");
+    const updated = jar("sodium-2.0.jar");
+
+    expect(findDetailsMod([updated], opened)).toBe(updated);
+    expect(findDetailsMod([updated, jar("sodium-0.9.jar")], opened)).toBeNull();
+    expect(findDetailsMod([updated], null)).toBeNull();
   });
 
   it("excludes required dependencies that are already installed", () => {
