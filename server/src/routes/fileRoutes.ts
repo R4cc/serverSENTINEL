@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { stat } from "node:fs/promises";
 import { runtimeForServer, services } from "../appServices.js";
+import { mapWithConcurrency } from "../core.js";
 
 import { destructiveRateLimit } from "../http/rateLimits.js";
 import { badRequest, operationInProgress, throwHttp } from "../http/errors.js";
@@ -256,10 +257,10 @@ app.get<{ Params: { id: string; token: string } }>("/api/servers/:id/files/downl
   if (!prepared) throwHttp(410, "This download has expired. Start it again.", { code: "DOWNLOAD_EXPIRED" });
   const server = await getServer(request.params.id);
   const runtime = runtimeForServer(server);
-  for (const entry of prepared.entries) {
+  await mapWithConcurrency(prepared.entries, 32, async (entry) => {
     const target = await runtime.resolveExistingPath(server, entry.sourcePath);
     await requireFilePathPermission(request, runtime, server, target, "files.download");
-  }
+  });
   const download = await runtime.downloadArchive(server, prepared.entries, prepared.filename);
   return reply
     .header("Content-Type", "application/zip")
