@@ -107,7 +107,7 @@ export function minecraftContainerNetworkingConfig(existing?: NetworkInspect, fa
     ?? (networks.length ? { EndpointsConfig: Object.fromEntries(networks.map((name) => [name, {}])) } : undefined);
 }
 
-// Releases up to 26.12.12 copied the panel's or node's own names and address, and recreation carries them over.
+// Releases up to 26.12.9 copied the panel's or node's own names and address, and recreation carries them over.
 export function withoutCallerIdentity(networking: DockerNetworkingConfig, caller?: NetworkInspect): DockerNetworkingConfig {
   return {
     EndpointsConfig: Object.fromEntries(Object.entries(networking.EndpointsConfig).map(([name, endpoint]) => {

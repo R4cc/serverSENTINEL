@@ -1,94 +1,23 @@
 # Changelog
 
-## 26.12.18 - 2026-12-25
+## 26.12.10 - 2026-12-25
 
-- **Console:** Returning to the console no longer shows old lines and then jumps to the newest ones. It keeps receiving output while you are on another page of the same server, and coming back from Settings or Nodes shows the output once it is up to date.
-- **Console:** If you have scrolled up, resizing the window or rotating your phone keeps you at the lines you were reading.
-- **Console:** The output no longer goes blank for a moment when the panel starts a new console history.
+A large release for speed, the console and reliability. Update your nodes too: remote consoles and the faster remote file handling need the new version on both sides. Stopped Minecraft containers are recreated on their next start to pick up new Java options; world files are not touched.
 
-## 26.12.17 - 2026-12-25
-
-A maintenance release. The code behind servers, nodes, mods, exports and the web interface was simplified, with about 2,000 fewer lines. The protocol between panel and nodes is unchanged.
-
-- **Nodes:** The panel and remote nodes now start, stop and monitor servers with the same code instead of two copies. When a node refuses an upload, the panel stops sending it at once.
-- **Mods:** Opening an install review while more search results were loading no longer leaves the search stuck.
-- **Exports:** A failed download from a remote node is always closed, even if its target folder cannot be created.
-- **Signing out:** Signing out clears everything the page had loaded, as an expired session already did.
-
-## 26.12.16 - 2026-12-24
-
-A visual polish release. Nothing moves to a new place and no features change.
-
-- **Controls:** Button and field labels no longer run words together, fields show one focus ring instead of two, and all dropdowns share one arrow. Buttons respond when pressed, menu items fit their menu, and toast close buttons are easier to hit.
-- **Readability:** Small labels, badges and error texts have more contrast, and the smallest timeline text is larger. A starting server is amber everywhere.
-- **Overview:** Grouped timeline markers no longer overlap, the end marker of an open session is no longer cut in half, and loading placeholders match the layout that replaces them. A failed load is reported once instead of twice.
-- **Mods:** Switches and version buttons no longer run off the edge on medium-sized windows, long version numbers wrap instead of being cut, and the update history fits on tablets.
-- **Files:** Tablets show more files, long folder names in the path end in "…", and the list for choosing an extraction folder is a plain list instead of a stack of blue buttons. On phones, the editor no longer shifts when you start typing.
-- **Settings and properties:** Rows, switches and facts line up, and the save bar says when a port error is blocking it. Memory and port fields have the same height as the others.
-- **Nodes and schedules:** Node status is written out properly, empty nodes no longer show a box inside a box, and the schedule editor uses one field style with all seven weekdays in one row on phones.
-- **Creating a server:** The steps span the full width and keep their names on tablets, and an invalid port is outlined in red.
-- **Export and import:** Export rows stay on one line and buttons are no longer cut off on phones.
-
-## 26.12.15 - 2026-12-24
-
-A console release. Update your nodes too: the fixes for remote servers restarting need the new version on both sides.
-
-- **Live output:** The console of a server on another node keeps following it through stops and restarts, without repeating or losing lines. A slow connection catches up instead of skipping output, and one broken viewer no longer stops the others.
-- **History:** A newly opened console starts with up to 5,000 lines instead of 200.
-- **Reconnecting:** Lost connections are noticed within about 25 seconds, and the console reconnects as soon as your device wakes up or is back online. When Docker or a node is unavailable, it retries at growing intervals and no longer flickers between states.
-- **Commands:** A failed command comes back to the prompt with the real reason. A short interruption no longer clears what you are typing, Enter while another command is sending queues the next one, and two commands in quick succession no longer block each other. Control characters are rejected, because Ctrl+C would have stopped the server.
-- **Display:** Colors no longer run into the following lines, text such as `R&D` and links with `&` stay intact, dark colors are readable, and copied or downloaded output is free of color codes. An empty console says so instead of staying black.
-- **Phones:** Scrolling keeps its momentum, and the prompt no longer triggers zoom in landscape.
-- **Speed:** The page freezes about half as long while loading 25,000 lines, and the panel needs about a quarter of the processor time for large bursts of output.
-
-## 26.12.14 - 2026-12-24
-
-A second performance release, which also corrects problems introduced by the first one in 26.12.12.
-
-- **Monitoring:** One unresponsive node can no longer stop the panel from monitoring every other server, and a server you just stopped is no longer started again from an outdated record. Docker is asked less often when several parts of the panel need the same answer.
-- **Timeline:** Opening, moving or refreshing a seven-day timeline no longer freezes the panel for about half a second.
-- **Mods:** Checking for updates asks Modrinth in bulk. In a test with 300 mods it took 2 seconds instead of 90.
-- **Exports, downloads and ZIP extraction:** Servers with many small files are packed about three times and unpacked about twice as fast. Export estimates no longer reuse file sizes from a server that started meanwhile.
-- **Web interface:** The overview loads sooner, switching pages no longer reloads parts you cannot see, and the live timeline redraws half as often. Schedule countdowns are right as soon as you return to a hidden tab.
-- **Memory:** Busy consoles need about half the panel memory. Large exports may briefly use about 65 MB more.
-
-## 26.12.13 - 2026-12-24
-
-A bug-fix release. Stopped Minecraft containers are recreated on their next start to pick up corrected Java options; world files are not touched.
-
-- **Starting and stopping:** Fixed Java options added in 26.12.10 that kept some servers from starting, mainly with small heaps, custom G1 or experimental flags, or Java agents. A node no longer kills a running server without saving when it replaces its container, servers whose container was deleted start again, and remote starts, large copies and deletes are no longer reported as failed after 15 seconds. Docker start and stop requests no longer fail on a reused connection.
-- **Networking:** New and recreated Minecraft containers no longer copy the panel's or node's own network names and static address.
-- **Nodes:** Failed node updates and server creations are reported and cleaned up. A late connection no longer uses up the join token, and deleting a node removes the data it left behind.
-- **Schedules:** Predicted runs are right across clock changes, malformed cron fields are rejected, and player checks work for stopped servers and after a restart inside a run. The nightly restart template restarts at 04:00 instead of 04:05.
-- **Import, export and files:** Servers with edited settings or Start and Stop schedules can be imported again, and an import restores the exact server JAR that was exported. Downloads survive files that grow meanwhile, and extracting a ZIP replaces each file in one step.
-- **Mods:** Large JARs are no longer cut off after 15 seconds. Fixed required dependencies being skipped or installed twice, wrong restart notices, mod checks that never finished after a Modrinth outage, and more than 100 safe updates failing at once.
-- **Players and timeline:** The player list survives servers above their player limit and brief Docker errors, ping and location fill in on quiet servers, and chat messages or old log lines no longer create timeline events.
-- **Editing files:** Unsaved edits and the open folder survive a short node outage or missed heartbeat, the browser asks before closing a page with unsaved edits, and finished uploads no longer pull you back to another folder.
-- **Web interface:** Reloading keeps the selected server, status is fresh after every action, background jobs survive a failed status check, and a failed sign-out says so. Errors show their real reason instead of "Internal server error". Heap sizes can be typed normally, the ping chart labels no longer overlap, and labels, spacing and small-screen layouts are more consistent.
-- **Security:** Request checks can no longer be bypassed with an encoded path, sign-in is checked before a request body is read, and reverse proxies that forward `ws` or an explicit default port are accepted.
-
-## 26.12.12 - 2026-12-24
-
-- Broad speed and throughput improvements across storage, streaming, archives, mods, players, schedules, and the web interface:
-  - **Storage, auth & HTTP:** Tuned SQLite WAL pragmas (`synchronous=NORMAL`, `temp_store=MEMORY`, bounded mmap/cache), added 7 composite/pruning indexes (schema 26), cached prepared statements across repositories, buffered player head access-time touches, sped up session cookie lookup and user hydration, added in-memory SPA fallback serving, and cached icon extension lookups.
-  - **Docker, console & node pipeline:** Added a keep-alive Unix socket HTTP agent for Docker API requests, eliminated O(n²) buffer copies in Docker log demultiplexing, switched the panel console buffer to a bounded growing ring buffer with serialize-once multi-viewer fan-out, bounded fleet polling concurrency, and reduced remote node observation syscalls and protocol allocations.
-  - **Files, archives & import/export:** Replaced `yazl` with a hardware-accelerated (`zlib.crc32`) streaming ZIP/ZIP64 writer with 256 KiB buffers and smarter store-vs-deflate compression, parallelized ZIP extraction and directory/export tree scanning with bounded concurrency, and overlapped multi-server import/export operations.
-  - **Mods, Modrinth, players & schedules:** Deduplicated in-flight JAR hashes and Modrinth lookups, batched icon project metadata and dependency prefetches, parallelized multi-dependency JAR installs and mod history archival, added an in-memory LRU cache for player heads, switched TAR extraction and login log scanning to zero-copy/fast-scan paths, and cached schedule cron/timezone evaluations per minute.
-  - **Web frontend:** Moved console log ingestion to an imperative ring-buffer store so live log bursts no longer re-render the app shell or prompt, added safe in-flight `GET` request deduplication, memoized hot tables/charts and shared `Intl` collators/formatters, and reduced redundant ECharts resize and timeline diff work.
-
-## 26.12.11 - 2026-12-22
-
-- Fixed servers that could not start on hosts that refuse the network and open-file tuning added in 26.12.10, such as rootless Docker or older kernels. Docker often reports this only when the container starts, so the panel and nodes now recreate the container without the tuning at that point too.
-- Fixed custom Docker images being mistaken for a recent Java version because of a number in their tag, such as `ubuntu:22.04`. An older Java in such an image was given a startup flag it does not know and refused to start.
-- Java arguments that are too long now say so instead of reporting unsafe shell characters, and a launch option that Java ignores is no longer added.
-
-## 26.12.10 - 2026-12-10
-
-- Optimized Minecraft server runtime performance, startup speed, connectivity, and latency sensitivity across both local and remote nodes:
-  - Added heap-adaptive Aikar G1GC defaults, matched `-Xms4G -Xmx4G` initial memory defaults, `-XX:+PerfDisableSharedMem` Docker safepoint I/O protection, `-XX:+DisableExplicitGC`, `-XX:+UseStringDeduplication`, `-XX:+UseNUMA`, `-Djava.net.preferIPv4Addresses=true`, and JDK 19+ Dynamic AppCDS caching (`cache/.serversentinel-cds.jsa`) while preserving all operator JVM overrides and raising the Java arguments limit to 2048 characters.
-  - Applied container-level Linux network sysctl tuning (`somaxconn`, TCP keepalive, fast FIN cleanup, `tcp_slow_start_after_idle=0`) and raised `nofile` limits to 65536 with automatic fallback on restricted Docker daemons.
-  - Provisioned new Minecraft servers with `use-native-transport=true`, `sync-chunk-writes=false`, `network-compression-threshold=256`, and `region-file-compression=lz4` on Minecraft 1.20.5+.
-  - Reduced container startup, restart, and monitoring overhead by switching Docker stats polling to non-blocking `one-shot=true` with per-container CPU delta tracking, removing duplicate container inspects, shortening start/restart stability polling, caching the TCP RTT probe archive, and adding dual-stack IPv4/IPv6 Minecraft Query with fail-fast route errors and per-instance preferred-endpoint caching.
+- **Speed of the panel:** Seven-day charts, world size, player activity and schedules load faster, long mod and file lists appear right away, and the web interface starts with fewer requests. The panel writes about 40% less to disk while it records statistics, and one unresponsive node no longer stops it from monitoring other servers.
+- **Exports, downloads and ZIP files:** Exports are compressed on several processor cores, and servers with many small files are packed and unpacked much faster. Estimates and downloads from remote nodes need far fewer requests, and estimates no longer fail for servers with many folders. Large exports may briefly use more memory.
+- **Console:** It opens with up to 5,000 lines instead of 200, follows remote servers through restarts without losing lines, and reconnects by itself when your device wakes up. It keeps receiving output while you are on another page, and scrolling back stays where you were reading. A failed command comes back to the prompt with the real reason, and copied or downloaded output is free of color codes.
+- **Minecraft performance:** New Java memory defaults, faster Java startup and network tuning, with your own Java options kept. New servers use faster world compression on Minecraft 1.20.5 and later. Hosts that refuse the tuning, such as rootless Docker, start servers without it.
+- **Starting and stopping:** A node no longer kills a running server without saving when it replaces its container. Servers whose container was deleted start again, remote starts are no longer reported as failed after 15 seconds, and a server stays wanted when its node drops during a restart. A running start, stop or restart is only shown on its own server.
+- **Nodes:** Failed node updates and server creations are reported and cleaned up. A duplicate server name is refused before a node creates anything, deleting a server on a node checks the confirmation, and deleting a node removes the data it left behind. Minecraft containers no longer copy the panel's or node's network names and address.
+- **Mods:** Checking 300 mods for updates takes seconds instead of more than a minute, and still finishes when a mod was removed from Modrinth. Fixed required dependencies being skipped or installed twice, beta jars being downgraded by **Update all**, and actions hitting the wrong file when two jars belong to the same mod.
+- **Files:** Large uploads to remote nodes are no longer cut off after two minutes, and editing keeps Windows line endings. Unsaved edits survive a short node outage, and extracting a ZIP replaces each file in one step.
+- **Import:** Servers with edited settings or Start and Stop schedules can be imported again, and an import restores the exact server JAR that was exported.
+- **Schedules:** Predicted runs are right across clock changes, player checks work for stopped servers, and runs that stop or start the server are recorded correctly. The nightly restart template restarts at 04:00 instead of 04:05.
+- **Timeline and players:** Restarting the panel or reading a quiet server's log no longer creates events or logins on the wrong day. The player list survives servers above their player limit and brief Docker errors.
+- **Settings:** Saving server settings no longer rounds heap sizes given in megabytes, and Java arguments that are too long say so.
+- **Interface:** Better contrast, larger touch targets and more consistent buttons, fields and dropdowns. Text and buttons are no longer cut off on phones and tablets, reloading keeps the selected server, and errors show their real reason.
+- **Security:** Request checks can no longer be bypassed with an encoded path, sign-in is checked before a request body is read, and signing out clears everything the page had loaded.
 
 ## 26.12.9 - 2026-12-09
 
