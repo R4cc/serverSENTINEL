@@ -7,7 +7,7 @@ import { hashesForSha1, metadataForVersion, modsFromListResult, remoteModMetadat
 import { errorLogFields, logWarn } from "../logging.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { ModHashCache } from "../modHashCache.js";
-import { fetchProjects, fetchVersions, fetchVersionsByHash, minecraftVersionsInclude, normalizeReleaseChannel } from "../modrinth/compatibility.js";
+import { fetchProjects, fetchVersions, fetchVersionsByHash, minecraftVersionsInclude, normalizeReleaseChannel, versionChannel, widerReleaseChannel } from "../modrinth/compatibility.js";
 import { assessRequiredModDependencies } from "../modrinth/dependencyHealth.js";
 import { createModUpdatePlan } from "../modrinth/updatePlan.js";
 import type { ModUpdateScan } from "../modrinth/updatePlanCoordinator.js";
@@ -64,6 +64,11 @@ function installedModCompatibility(server: ManagedServer, metadata?: InstalledMo
   return result("compatible", "Compatibility verified for this server.");
 }
 
+/** A jar added by hand starts on the release channel, which must not offer an older release for its beta. */
+function followedChannel(channel?: ReleaseChannel, metadata?: InstalledModMetadata | null) {
+  return widerReleaseChannel(normalizeReleaseChannel(channel), versionChannel(metadata?.versionType));
+}
+
 /** Only unknown server-side support is a judgement call; everything else needs a different version. */
 export function installedModReviewCanBeAcknowledged(server: ManagedServer, metadata: InstalledModMetadata) {
   if (metadata.serverSide !== "unknown" || metadata.reviewAcknowledgedVersionId === metadata.versionId) return false;
@@ -96,7 +101,7 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
     return { ...base, mods: base.mods.map((mod) => {
       const preference = prefs[String(mod.filename)];
       const metadata = preference?.modrinth ?? remoteModMetadata(mod.modrinth);
-      return { ...mod, preferredChannel: normalizeReleaseChannel(preference?.channel),
+      return { ...mod, preferredChannel: followedChannel(preference?.channel, metadata),
         modrinth: metadata, compatibility: installedModCompatibility(server, metadata) };
     }) };
   }
@@ -116,7 +121,6 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
     const filename = typeof mod.filename === "string" ? mod.filename : "";
     const sha1 = sha1Of(mod);
     const preference = prefs[filename];
-    const preferredChannel = normalizeReleaseChannel(preference?.channel);
     const known = remoteModMetadata(mod.modrinth) ?? preference?.modrinth;
     const version = versions.get(sha1);
     const projectId = version?.project_id ?? known?.projectId;
@@ -139,13 +143,13 @@ async function reconcileRemoteInstalledMods(server: ManagedServer, result: unkno
       metadata = { ...metadata, iconUrl: modrinthIconProxyUrl(project.icon_url) };
     }
     if (metadata) {
-      const next = { channel: preferredChannel, modrinth: metadata };
+      const next = { channel: normalizeReleaseChannel(preference?.channel), modrinth: metadata };
       if (!samePreference(preference, next)) {
         prefs[filename] = next;
         prefsModified = true;
       }
     }
-    return { mod, sha1, preferredChannel, metadata };
+    return { mod, sha1, preferredChannel: followedChannel(preference?.channel, metadata), metadata };
   });
   const lookupUpdate = await prepareUpdateLookup(server, resolved.map(({ sha1, preferredChannel, metadata }) => ({ sha1, channel: preferredChannel, metadata })), { forceRefresh: true });
 
@@ -278,15 +282,15 @@ export async function localListMods(server: ManagedServer, options: ModListOptio
   if (options.forceRefresh) {
     prefsModified = await identifyLocalMods(server, files, prefs);
     lookupUpdate = await prepareUpdateLookup(server, files.map(({ filename, sha1 }) => ({
-      sha1, channel: normalizeReleaseChannel(prefs[filename]?.channel), metadata: prefs[filename]?.modrinth
+      sha1, channel: followedChannel(prefs[filename]?.channel, prefs[filename]?.modrinth), metadata: prefs[filename]?.modrinth
     })), { forceRefresh: true });
     iconDirIndex = await createModIconDirIndex(server);
     const missingIcons = files.filter(({ filename }) => !hasIndexedModIcon(iconDirIndex!, filename));
     await fetchProjects(missingIcons.map(({ filename }) => prefs[filename]?.modrinth?.projectId ?? "")).catch(() => undefined);
   }
   const mods = await mapWithProgress(files, options.onProgress, async ({ filename, stats, sha1 }) => {
-    const preferredChannel = normalizeReleaseChannel(prefs[filename]?.channel);
     const metadata = prefs[filename]?.modrinth;
+    const preferredChannel = followedChannel(prefs[filename]?.channel, metadata);
     const iconUrl = iconDirIndex && await ensureModrinthIconForFile(server, filename, metadata, iconDirIndex);
     return {
       filename,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { publicSchedule, scheduledRunSummary } from "./store.js";
+import { normalizeManagedServer, publicSchedule, scheduledRunSummary } from "./store.js";
 import type { ScheduledExecution, ScheduledRun } from "../types.js";
 
 const scheduleId = "22222222-2222-2222-2222-222222222222";
@@ -52,6 +52,35 @@ function schedule(recentRuns: ScheduledRun[]): ScheduledExecution {
     recentRuns
   };
 }
+
+describe("saved schedule runs", () => {
+  it.each(["restart", "stop", "start"] as const)("reads back a run with a %s step", (procedure) => {
+    const saved = run("run-1");
+    saved.details!.steps![1].procedure = procedure;
+    const server = normalizeManagedServer({
+      id: "11111111-1111-1111-1111-111111111111",
+      nodeId: "remote-node",
+      displayName: "Survival",
+      serverDir: "/data/servers/survival",
+      runtimeProfile: {
+        minecraftVersion: "1.21.1",
+        runtimeType: "fabric",
+        runtimeVersion: "0.16.0",
+        javaMajorVersion: 21,
+        jarProvider: "mcjars",
+        jarArtifact: { filename: "fabric-server-launch.jar" },
+        compatibilityStatus: "compatible",
+        resolvedAt: "2026-01-01T00:00:00.000Z"
+      },
+      dockerContainer: "survival",
+      javaArgs: "-Xmx1G",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      schedules: [schedule([saved])]
+    });
+    expect(server.schedules?.[0].recentRuns?.[0].details?.steps?.[1].procedure).toBe(procedure);
+  });
+});
 
 describe("scheduled run projections", () => {
   it("drops captured console output but keeps every other step field", () => {

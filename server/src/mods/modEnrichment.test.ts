@@ -12,8 +12,10 @@ import { StorageDatabase } from "../storage/database.js";
 import { ModPreferencesRepository } from "../storage/modPreferencesRepository.js";
 import type { ManagedServer, ModPreference, ModrinthVersion } from "../types.js";
 import { buildModUpdatePlan, listModsWithPanelMetadata, localListMods } from "./installedMods.js";
-import { localInstallMod } from "./modInstall.js";
+import { installMissingDependencies, localInstallMod } from "./modInstall.js";
 import { createModUpdatePlan } from "../modrinth/updatePlan.js";
+import { ModUpdatePlanCoordinator } from "../modrinth/updatePlanCoordinator.js";
+import { httpError } from "../http/errors.js";
 import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import * as core from "../core.js";
 import { Readable } from "node:stream";
@@ -184,6 +186,37 @@ describe("local batched mod identification", () => {
     expect(lookedUp.sort()).toEqual(["/v2/project/project-2/version", "/v2/project/project-3/version"]);
   });
 
+  it("does not offer an older release as the update for a beta jar added by hand", async () => {
+    const { hash } = await addJar(0);
+    const beta = { ...versions.get(hash)!, version_number: "2-beta", version_type: "beta" as const, date_published: "2026-05-01T00:00:00Z" };
+    versions.set(hash, beta);
+    versions.set("older-release", { ...beta, id: "older-release", version_number: "1", version_type: "release", date_published: "2026-01-01T00:00:00Z", files: [{ ...beta.files[0], hashes: { sha1: "f".repeat(40) } }] });
+    vi.mocked(runtimeForServer).mockReturnValue({ listMods: localListMods } as unknown as NodeRuntime);
+
+    const plan = await buildModUpdatePlan(server, { forceRefresh: true });
+
+    expect(plan.updates[0]).toMatchObject({ currentVersion: "2-beta", targetVersion: "2-beta", status: "up_to_date", channel: "beta" });
+  });
+
+  it("keeps checking the other mods once a project is deleted from Modrinth", async () => {
+    const { hash: deleted } = await addJar(0);
+    await addJar(1);
+    const coordinator = new ModUpdatePlanCoordinator({ intervalMs: 60_000, readServers: async () => [server], buildPlan: buildModUpdatePlan });
+    vi.mocked(runtimeForServer).mockReturnValue({ listMods: localListMods } as unknown as NodeRuntime);
+    await coordinator.refresh(server);
+
+    versions.delete(deleted);
+    resetModrinthMetadataCachesForTests();
+    vi.mocked(modrinthFetch).mockImplementation(async (url, options) => {
+      if (new URL(url).pathname === "/v2/project/project-0/version") throw httpError(424, "Modrinth request failed: 404 Not Found", { details: { upstreamStatus: 404 } });
+      if (new URL(url).pathname === "/v2/versions") return new Response("[]");
+      return respond(url, options);
+    });
+    const plan = await coordinator.refresh(server);
+
+    expect(plan.updates.map(({ filename, status }) => [filename, status])).toEqual([["mod-0.jar", "blocked"], ["mod-1.jar", "up_to_date"]]);
+  });
+
   it("leaves unknown jars unmanaged without repeating individual identification", async () => {
     await addJar(0);
     await addJar(1, false);
@@ -244,6 +277,21 @@ describe("local Modrinth installs", () => {
     await localInstallMod(server, { projectId: "root" });
 
     expect((await readdir(join(directory, "mods"))).sort()).toEqual(expect.arrayContaining(["library.jar", "root.jar"]));
+  });
+
+  it("installs the missing dependencies of a beta jar added by hand", async () => {
+    versions.get("root")!.version_type = "beta";
+    await writeFile(join(directory, "mods", "root.jar"), jar);
+    versions.set(createHash("sha1").update(jar).digest("hex"), versions.get("root")!);
+    const install = vi.mocked(modrinthFetch).getMockImplementation()!;
+    vi.mocked(modrinthFetch).mockImplementation(async (url, options) => {
+      if (new URL(url).pathname !== "/v2/versions") return install(url, options);
+      const ids = JSON.parse(new URL(url).searchParams.get("ids")!) as string[];
+      return new Response(JSON.stringify([...versions.values()].filter((version) => ids.includes(version.id))));
+    });
+    vi.mocked(runtimeForServer).mockReturnValue({ listMods: localListMods, installMod: localInstallMod } as unknown as NodeRuntime);
+
+    await expect(installMissingDependencies(server, "root.jar")).resolves.toMatchObject({ installed: [{ filename: "library.jar" }] });
   });
 
   it("does not install a second copy next to a disabled one", async () => {

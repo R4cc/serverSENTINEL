@@ -42,7 +42,8 @@ function completeLines(text: string) {
   return text.slice(0, text.lastIndexOf("\n") + 1);
 }
 
-function unseenOffset(previous: string, text: string) {
+/** Where the text after the already processed `previous` starts. */
+export function unseenOffset(previous: string, text: string) {
   const seen = completeLines(previous);
   if (!seen) return 0;
   if (text.startsWith(seen)) return seen.length;

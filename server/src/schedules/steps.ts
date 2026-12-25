@@ -3,6 +3,10 @@ import type { ScheduleProcedure, ScheduleStep } from "../types.js";
 
 const scheduleProcedures: ScheduleProcedure[] = ["restart", "stop", "start"];
 
+export function isScheduleProcedure(value: unknown): value is ScheduleProcedure {
+  return scheduleProcedures.includes(value as ScheduleProcedure);
+}
+
 function sanitizeCommands(commands: unknown) {
   if (!Array.isArray(commands)) {
     throw new Error("At least one command is required");
@@ -34,10 +38,10 @@ export function sanitizeScheduleSteps(steps: unknown): ScheduleStep[] {
       return { type: "command", command, delaySeconds: delaySeconds as number };
     }
     if (step.type === "action") {
-      if (!scheduleProcedures.includes(step.procedure as ScheduleProcedure)) {
+      if (!isScheduleProcedure(step.procedure)) {
         throw new Error(`Unsupported schedule action procedure at step ${index + 1}`);
       }
-      return { type: "action", procedure: step.procedure as ScheduleProcedure, delaySeconds: delaySeconds as number };
+      return { type: "action", procedure: step.procedure, delaySeconds: delaySeconds as number };
     }
     throw new Error(`Step ${index + 1} type must be command or action`);
   });
