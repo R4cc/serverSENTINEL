@@ -31,10 +31,7 @@ export type ModsModuleProps = {
   activePage: ActivePage;
   activeServer: ManagedServer | undefined;
   activeServerIsDemo: boolean;
-  activeServerUsesInternalNode: boolean;
   activeNodeRuntimeBlocked: boolean;
-  activeNodeBlockMessage: string;
-  demoMode: boolean;
   demoInstalledMods: InstalledMod[];
   setDemoInstalledMods: Dispatch<SetStateAction<InstalledMod[]>>;
   modrinthConfigured: boolean;
@@ -87,10 +84,7 @@ export const ModsModule = memo(function ModsModule(props: ModsModuleProps) {
     activeServer: props.activeServer,
     activePage: props.activePage,
     activeServerIsDemo: props.activeServerIsDemo,
-    activeServerUsesInternalNode: props.activeServerUsesInternalNode,
     activeNodeRuntimeBlocked: props.activeNodeRuntimeBlocked,
-    activeNodeBlockMessage: props.activeNodeBlockMessage,
-    demoMode: props.demoMode,
     demoInstalledMods: props.demoInstalledMods,
     setDemoInstalledMods: props.setDemoInstalledMods,
     modrinthConfigured: props.modrinthConfigured,

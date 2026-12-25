@@ -1,36 +1,29 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-loading-smoke-" });
 let browser;
 try {
   browser = await launchBrowser(chromium);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-  await signInThroughApi(context, harness.baseUrl);
-  const headers = { "X-Requested-With": "XMLHttpRequest" };
-  const session = await (await context.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-  const base = await (await context.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
-  const servers = ["Alpha", "Beta"].map((name, index) => ({
-    id: `loading-${index}`, displayName: name, nodeId: "local", nodeName: "Panel Host",
-    directoryLabel: `/test/${name}`, storageName: name.toLowerCase(), schedules: [],
-    runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", javaMajorVersion: 21 },
-    dockerContainer: name.toLowerCase(), dockerImage: "test", hasDockerContainer: true,
-    javaArgs: "-Xmx2G", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
-  }));
-  const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready" }];
-  const app = { ...base, servers, nodes, currentUser: session.user, dockerSocketMounted: true };
+  const { context, page, errors: pageErrors } = await openSignedInContext(browser, harness.baseUrl, { width: 1440, height: 1000 });
+  const servers = ["Alpha", "Beta"].map((displayName, index) => serverFixture({ id: `loading-${index}`, displayName, storageName: displayName.toLowerCase() }));
+  const { session, app, nodes } = await panelFixture(context, harness.baseUrl, servers);
   let storageMode = "ok", storageDelay = 0, filesDelay = 0, fileRevision = 1;
   let fileFailure = false;
+  let sessionEnded = false;
   let storageRequests = 0, fileRequests = 0;
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", error => pageErrors.push(error.message));
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const json = (body, status = 200) => route.fulfill({ status, json: body });
-    if (path === "/api/auth/session") return json({ ...session, demo: false });
+    if (path === "/api/auth/login") {
+      sessionEnded = false;
+      return route.continue();
+    }
+    if (sessionEnded) return json({ error: { message: "Authentication required" } }, 401);
+    if (path === "/api/auth/session") return json(session);
     if (path === "/api/app") return json(app);
     if (path === "/api/nodes") return json({ nodes });
     if (path.endsWith("/storage")) {
@@ -151,8 +144,20 @@ try {
   await page.reload();
   await page.locator(".overviewPage").waitFor();
   assert.equal(await page.getByText("1 GiB", { exact: true }).count(), 0);
+
+  sessionEnded = true;
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.getByText("Session ended", { exact: true }).waitFor();
+  assert.equal(await page.locator(".overviewPage").count(), 0, "an ended session must hide server data");
+  assert.equal(await page.evaluate(() => localStorage.getItem("serversentinel-signed-in")), null, "the next visit must start at sign-in");
+  await page.getByLabel("Username").fill("demo");
+  await page.getByLabel("Password").fill("demo");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator(".overviewPage").waitFor();
+  assert.equal(await page.getByText("Session ended", { exact: true }).count(), 0);
   assert.deepEqual(pageErrors, []);
-  console.log("Loading smoke passed: 3 reactivation events -> 1 read; cached storage before a 1200ms response; retained rows and empty states; folder/server races; failure recovery; account and permission isolation.");
+  console.log("Loading smoke passed: 3 reactivation events -> 1 read; cached storage before a 1200ms response; retained rows and empty states; folder/server races; failure recovery; account and permission isolation; ended session and sign-in.");
 } finally {
   await browser?.close();
   await harness.stop();

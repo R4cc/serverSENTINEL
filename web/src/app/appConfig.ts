@@ -59,14 +59,7 @@ export function shouldShowInitialOverviewLoading(loading: boolean, eventCount: n
   return loading && eventCount === 0 && activityFieldCount === 0;
 }
 
-export function readStoredDemoMode(storage: Storage = window.localStorage, enabled = true) {
-  if (!enabled) {
-    try {
-      storage.removeItem(demoLocalStorageKey);
-    } catch {
-    }
-    return false;
-  }
+export function readStoredDemoMode(storage: Storage = window.localStorage) {
   try {
     return storage.getItem(demoLocalStorageKey) === "true";
   } catch {
@@ -74,12 +67,8 @@ export function readStoredDemoMode(storage: Storage = window.localStorage, enabl
   }
 }
 
-export function writeStoredDemoMode(value: boolean, storage: Storage = window.localStorage, enabled = true) {
+export function writeStoredDemoMode(value: boolean, storage: Storage = window.localStorage) {
   try {
-    if (!enabled) {
-      storage.removeItem(demoLocalStorageKey);
-      return;
-    }
     storage.setItem(demoLocalStorageKey, String(value));
   } catch {
   }

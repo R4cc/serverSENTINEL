@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-schedules-ui-" });
 const screenshots = process.env.SCHEDULES_SCREENSHOTS;
@@ -85,15 +85,7 @@ try {
   ]) {
     const browser = await launchBrowser(engine);
     try {
-      const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      await context.addInitScript(theme => {
-        localStorage.setItem("serversentinel-theme", theme);
-        localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "schedule", savedAt: Date.now() }));
-      }, theme);
-      await signInThroughApi(context, harness.baseUrl);
-      const page = await context.newPage();
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, activePage: "schedule" });
       await page.route("**/api/servers/**/schedules**", route => {
         assert.equal(route.request().method(), "GET", "Demo made a schedule mutation request");
         return route.continue();

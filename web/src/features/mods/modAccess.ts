@@ -1,7 +1,7 @@
 import type { GeneralJob, ServerStatus } from "../../types";
 import type { ManagedContentTerminology } from "./contentTerminology";
 
-export type ModAccessConditions = {
+type ModAccessConditions = {
   isProvisioning: boolean;
   dockerOperationalLock: boolean;
   canManageMods: boolean;

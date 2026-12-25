@@ -88,14 +88,26 @@ export function useUsersWorkspace({
     void loadUsers();
   }, [activePage, authSession?.authenticated, canViewUsers, demoMode, scope]);
 
+  async function runChange(change: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await change();
+      return true;
+    } catch (changeError) {
+      if (!handleStaleSession(changeError)) notify("error", (changeError as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManageUsers || busy) return;
     const formElement = event.currentTarget;
     const values = createUserFormValues(new FormData(formElement));
     if (setValidationNotice(formElement, values.errors, (message) => notify("error", message))) return;
-    setBusy(true);
-    try {
+    await runChange(async () => {
       await api<PublicUser>("/api/users", {
         method: "POST",
         body: JSON.stringify({
@@ -109,12 +121,7 @@ export function useUsersWorkspace({
       setEditingUser(null);
       notify("success", "User account created");
       await loadUsers();
-    } catch (createError) {
-      if (handleStaleSession(createError)) return;
-      notify("error", (createError as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function updateUser(event: FormEvent<HTMLFormElement>, user: PublicUser) {
@@ -133,8 +140,7 @@ export function useUsersWorkspace({
       });
       if (!confirmed) return;
     }
-    setBusy(true);
-    try {
+    await runChange(async () => {
       await api<PublicUser>(`/api/users/${user.id}`, {
         method: "PUT",
         body: JSON.stringify({
@@ -149,12 +155,7 @@ export function useUsersWorkspace({
       if (authSession?.user?.id === user.id) {
         await refreshAuth();
       }
-    } catch (updateError) {
-      if (handleStaleSession(updateError)) return;
-      notify("error", (updateError as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function resetUserPassword(event: FormEvent<HTMLFormElement>, user: PublicUser) {
@@ -163,22 +164,14 @@ export function useUsersWorkspace({
     const formElement = event.currentTarget;
     const values = resetPasswordFormValues(new FormData(formElement));
     if (setValidationNotice(formElement, values.errors, (message) => notify("error", message))) return false;
-    setBusy(true);
-    try {
+    return runChange(async () => {
       await api<PublicUser>(`/api/users/${user.id}`, {
         method: "PUT",
         body: JSON.stringify({ password: values.password })
       });
       formElement.reset();
       notify("success", `Password reset for ${user.username}`);
-      return true;
-    } catch (resetError) {
-      if (handleStaleSession(resetError)) return false;
-      notify("error", (resetError as Error).message);
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function deleteUser(user: PublicUser) {
@@ -191,20 +184,14 @@ export function useUsersWorkspace({
       variant: "critical"
     });
     if (!confirmed) return;
-    setBusy(true);
-    try {
+    await runChange(async () => {
       await api(`/api/users/${user.id}`, { method: "DELETE" });
       notify("success", `Deleted ${user.username}`);
       await loadUsers();
       if (authSession?.user?.id === user.id) {
         await logout();
       }
-    } catch (deleteError) {
-      if (handleStaleSession(deleteError)) return;
-      notify("error", (deleteError as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return {

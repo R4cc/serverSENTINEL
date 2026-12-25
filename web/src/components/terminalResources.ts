@@ -16,7 +16,7 @@ export function loadMinecraftTerminalModule() {
   });
 }
 
-export function loadTerminalFonts() {
+function loadTerminalFonts() {
   if (fonts) return fonts;
   if (!document.fonts) return Promise.resolve();
   const family = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace";

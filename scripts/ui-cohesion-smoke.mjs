@@ -1,21 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
-import { createBrowserPool, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { createBrowserPool, openAppShell, openSignedInContext, openWorkspace, startDemoHarness } from "./lib/demo-harness.mjs";
 import { checkSpacing, checkBannerVariants } from "./lib/ui-spacing.mjs";
 
 let harness;
 const screenshots = process.env.UI_COHESION_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 
-async function navigate(page, name) {
-  const target = page.locator(`[data-nav-page="${name}"]`);
-  await target.waitFor({ state: "attached" });
-  if (!await target.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
-  await checkSpacing(page, `${name} navigation`);
-  await target.click();
-  await page.locator(`.workspacePage-${name}`).waitFor();
-}
+const navigate = (page, name) => openWorkspace(page, name, () => checkSpacing(page, `${name} navigation`));
 
 async function checkOverflow(page) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Page overflows horizontally");
@@ -99,15 +92,9 @@ try {
     for (const theme of ["light", "dark"]) {
       const browser = await browsers.get(width === 320 ? webkit : chromium);
       const phone = width <= 720;
-      const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: phone, reducedMotion: "reduce" });
+      const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, hasTouch: phone });
       try {
-        await context.addInitScript(theme => localStorage.setItem("serversentinel-theme", theme), theme);
-        await signInThroughApi(context, harness.baseUrl);
-        const page = await context.newPage();
-        const errors = [];
-        page.on("pageerror", error => errors.push(error.message));
-        await page.goto(harness.baseUrl);
-        await page.locator(".appShell").waitFor();
+        await openAppShell(page, harness.baseUrl);
         const label = `${width}-${theme}`;
         if (width > 1100) {
           await page.getByRole("button", { name: "Collapse navigation" }).click();

@@ -1,31 +1,21 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
-import { build } from "vite";
 import { chromium } from "playwright";
-import { launchBrowser, startDemoHarness, repositoryRoot } from "./lib/demo-harness.mjs";
+import { launchBrowser, startDemoHarness } from "./lib/demo-harness.mjs";
+import { bundleFixture } from "./lib/fixture-page.mjs";
 
-const root = resolve(repositoryRoot, "web").replaceAll("\\", "/");
-const bundle = await build({
-  configFile: false, root, logLevel: "error",
-  plugins: [{ name: "toast-fixture", resolveId: id => id === "virtual:toast-fixture" ? id : undefined,
-    load: id => id === "virtual:toast-fixture" ? `
+const { js, css } = await bundleFixture({ source: `
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {toast} from 'sonner';
-      import {ToastProgress} from '${root}/src/components/ToastProgress.tsx';
-      import {AppToaster} from '${root}/src/components/AppToaster.tsx';
-      import '${root}/src/styles.css';
+      import {ToastProgress} from './web/src/components/ToastProgress.tsx';
+      import {AppToaster} from './web/src/components/AppToaster.tsx';
+      import './web/src/styles.css';
       createRoot(document.getElementById('root')).render(React.createElement(AppToaster, {darkMode: false}));
       window.report = (progress, status = 'running', id = 'job') => {
         const options = {id, duration: Infinity, description: React.createElement(ToastProgress, {key: id, progress, status}, 'example-mod.jar — Downloading')};
         toast[status === 'succeeded' ? 'success' : status === 'failed' ? 'error' : 'loading']('Updating mod', options);
       };
-    ` : undefined }],
-  build: { write: false, rollupOptions: { input: "virtual:toast-fixture" } }
-});
-const output = bundle.output;
-const js = output.find(item => item.type === "chunk" && item.isEntry).code;
-const css = output.filter(item => item.type === "asset" && item.fileName.endsWith(".css")).map(item => item.source).join("\n");
+` });
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-toast-smoke-" });
 let browser;
 try {

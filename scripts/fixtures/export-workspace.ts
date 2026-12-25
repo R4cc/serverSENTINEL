@@ -1,14 +1,9 @@
 import { createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "./fetch-queue";
 import { useExportWorkspace } from "../../web/src/features/exports/useExportWorkspace";
 
 const target = window as any;
-const pending: Array<{ path: string; method: string; resolve: (response: Response) => void }> = [];
-window.fetch = (path, init) => new Promise((resolve) => {
-  pending.push({ path: String(path), method: init?.method ?? "GET", resolve });
-});
-target.pending = pending;
-target.reply = (index: number, body: unknown, status = 200) => pending[index].resolve(new Response(JSON.stringify(body), { status }));
 const noop = () => {};
 const confirm = () => new Promise<boolean>((resolve) => { target.confirm = resolve; });
 function Harness() {

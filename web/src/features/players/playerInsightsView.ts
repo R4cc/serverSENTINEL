@@ -32,7 +32,7 @@ const westernAsiaCodes = new Set(["AM", "AZ", "BH", "CY", "GE", "IQ", "IR", "IL"
 const eastAsiaCodes = new Set(["CN", "HK", "JP", "MO", "MN", "KP", "KR", "TW"]);
 const playerMapCollator = new Intl.Collator();
 
-export function playerMapRegion(location: PlayerLocation | undefined) {
+function playerMapRegion(location: PlayerLocation | undefined) {
   if (!location) return "Nearby locations";
   if (location.continentCode !== "AS" && location.continent !== "Asia") return location.continent ?? location.country ?? "Nearby locations";
   const code = location.countryCode ?? "";
@@ -226,7 +226,7 @@ export function playerMapArc(
   };
 }
 
-export function clampPlayerMapPoint(
+function clampPlayerMapPoint(
   point: { x: number; y: number },
   renderedScale: number,
   extentsPx: { left: number; right: number; top: number; bottom: number },

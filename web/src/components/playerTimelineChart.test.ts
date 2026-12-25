@@ -4,7 +4,7 @@ import {
   buildPlayerTimelineChartOption,
   playerTimelineChartItems,
   playerTimelineLanePositionFromZoom,
-  playerTimelineLabelLayout,
+  playerTimelineDurationLabel,
   playerTimelineLanes,
   movePlayerTimelineLaneWindow,
   playerTimelineReconnectWindowMs,
@@ -153,11 +153,13 @@ describe("player timeline chart items", () => {
 
 describe("player timeline label placement", () => {
   it("omits labels when neighboring sessions leave insufficient space", () => {
-    const layout = playerTimelineLabelLayout({
-      startX: 100, endX: 103, plotLeft: 99, plotRight: 104,
-      durationWidth: 30, startWidth: 64, endWidth: 24, hasStart: true, hasEnd: true
-    });
-    expect(layout).toMatchObject({ showDuration: false, showStart: false, showEnd: false });
+    expect(playerTimelineDurationLabel({ startX: 100, endX: 103, plotLeft: 99, plotRight: 104, width: 30 }).visible).toBe(false);
+  });
+  it("centers the duration on its session but keeps it inside the free space", () => {
+    const place = (startX: number, endX: number) => playerTimelineDurationLabel({ startX, endX, plotLeft: 100, plotRight: 300, width: 40 });
+    expect(place(180, 240)).toEqual({ x: 210, visible: true });
+    expect(place(100, 104).x).toBe(120);
+    expect(place(296, 300).x).toBe(280);
   });
 });
 

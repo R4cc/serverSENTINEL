@@ -5,7 +5,6 @@ import {
   buildTimelineChartOption,
   clampTimelineWindow,
   cpuAxisMaximum,
-  memoryAxisMaximum,
   memoryAxisBounds,
   dataZoomWindow,
   defaultTimelinePalette,
@@ -15,7 +14,7 @@ import {
   timelineQueryWindow,
   timelineRetentionMs,
   timelineMetricBandGrid,
-  timelineTooltipHtml
+  timelineHoverTooltipHtml
 } from "./serverTimelineChart";
 
 const enabled: Record<SeriesKey, boolean> = {
@@ -77,45 +76,50 @@ describe("server timeline chart windows", () => {
 });
 
 describe("server timeline ECharts option", () => {
-  it("assigns distinct axes, retains nulls as gaps, and configures modified-wheel zoom", () => {
-    const option = buildTimelineChartOption({
+  it("gives each band its own axis, retains nulls as gaps, and configures modified-wheel zoom", () => {
+    const band = (seriesKeys: Parameters<typeof buildTimelineChartOption>[0]["seriesKeys"]) => buildTimelineChartOption({
       samples: [sample],
       query: { from: 0, to: 20_000 },
       viewport: { from: 5_000, to: 15_000 },
-      enabled,
       clusters,
       palette: defaultTimelinePalette,
       formatTime: String,
       formatShortTime: (value) => `short:${value}`,
-      now: 12_000
+      now: 12_000,
+      grid: timelineMetricBandGrid,
+      seriesKeys
     }) as {
       animation: boolean;
-      yAxis: unknown[];
+      yAxis: Array<{ id: string }>;
       dataZoom: Array<{ startValue: number; endValue: number; zoomOnMouseWheel: string }>;
       xAxis: { axisLabel: { formatter: (value: number) => string } };
       series: Array<{ id: string; yAxisId: string; data: Array<[number, number | string]>; symbol?: string; silent?: boolean; smooth?: number; smoothMonotone?: string; connectNulls?: boolean; lineStyle?: { type?: string }; emphasis?: { disabled: boolean }; markLine?: { data: Array<{ lineStyle: { type: string; width: number } }> } }>;
     };
-    expect(option.animation).toBe(false);
-    expect(option).not.toHaveProperty("tooltip");
-    expect(option.yAxis).toHaveLength(3);
-    expect(option.dataZoom[0]).toMatchObject({ startValue: 5_000, endValue: 15_000, zoomOnMouseWheel: "ctrl" });
-    expect(option.series.find((series) => series.id === "memoryUsageBytes")?.data).toEqual([[10_000, 768]]);
-    expect(option.series.find((series) => series.id === "memoryUsageBytes")?.yAxisId).toBe("timeline-memory-axis");
-    expect(option.series.find((series) => series.id === "cpuUtilizationPercent")?.connectNulls).toBe(false);
-    expect(option.series.find((series) => series.id === "cpuUtilizationPercent")).toMatchObject({ symbol: "none", silent: true, smooth: 0.24, smoothMonotone: "x" });
-    expect(option.series.find((series) => series.id === "cpuUtilizationPercent")?.emphasis).toEqual({ disabled: true });
-    expect(option.series.find((series) => series.id === "memoryUsageBytes")?.lineStyle?.type).toBe("solid");
-    expect(option.series.find((series) => series.id === "timeline-annotations")?.markLine?.data).toHaveLength(1);
-    expect(option.series.find((series) => series.id === "timeline-annotations")?.markLine?.data[0].lineStyle.type).toBe("dashed");
-    expect(option.xAxis.axisLabel.formatter(10_000)).toBe("10000");
-  });
-
-  it("uses the configured memory limit as a normal zero-based chart maximum", () => {
-    const samples = [
-      { ...sample, sampledAt: 10_000, memoryUsageBytes: 600, memoryLimitBytes: 1_024 },
-      { ...sample, sampledAt: 20_000, memoryUsageBytes: 700, memoryLimitBytes: 1_024 }
-    ];
-    expect(memoryAxisMaximum(samples)).toBe(1_024);
+    const cpu = band(["cpuUtilizationPercent"]);
+    const memory = band(["memoryUsageBytes"]);
+    const network = band(["networkRxBytesPerSecond", "networkTxBytesPerSecond"]);
+    expect(cpu.animation).toBe(false);
+    expect(cpu).not.toHaveProperty("tooltip");
+    expect([cpu, memory, network, band(["playersOnline"])].map((option) => option.yAxis.map((axis) => axis.id)))
+      .toEqual([["timeline-cpu-axis"], ["timeline-memory-axis"], ["timeline-network-axis"], ["timeline-players-axis"]]);
+    expect(network.series.map((series) => [series.id, series.yAxisId])).toEqual([
+      ["networkRxBytesPerSecond", "timeline-network-axis"],
+      ["networkTxBytesPerSecond", "timeline-network-axis"],
+      ["timeline-annotations", "timeline-network-axis"]
+    ]);
+    expect(cpu.dataZoom[0]).toMatchObject({ startValue: 5_000, endValue: 15_000, zoomOnMouseWheel: "ctrl" });
+    const memorySeries = memory.series.find((series) => series.id === "memoryUsageBytes");
+    expect(memorySeries?.data).toEqual([[10_000, 768]]);
+    expect(memorySeries?.yAxisId).toBe("timeline-memory-axis");
+    expect(memorySeries?.lineStyle?.type).toBe("solid");
+    const cpuSeries = cpu.series.find((series) => series.id === "cpuUtilizationPercent");
+    expect(cpuSeries?.connectNulls).toBe(false);
+    expect(cpuSeries).toMatchObject({ symbol: "none", silent: true, smooth: 0.24, smoothMonotone: "x" });
+    expect(cpuSeries?.emphasis).toEqual({ disabled: true });
+    const annotations = cpu.series.find((series) => series.id === "timeline-annotations");
+    expect(annotations?.markLine?.data).toHaveLength(1);
+    expect(annotations?.markLine?.data[0].lineStyle.type).toBe("dashed");
+    expect(cpu.xAxis.axisLabel.formatter(10_000)).toBe("10000");
   });
 
   it("keeps plotting memory usage when the Docker memory limit is unavailable", () => {
@@ -127,13 +131,12 @@ describe("server timeline ECharts option", () => {
       samples: withoutLimit,
       query: { from: 0, to: 30_000 },
       viewport: { from: 0, to: 30_000 },
-      enabled,
       clusters: [],
       palette: defaultTimelinePalette,
       formatTime: String,
       formatShortTime: String,
       now: 40_000,
-      gridOverride: timelineMetricBandGrid,
+      grid: timelineMetricBandGrid,
       seriesKeys: ["memoryUsageBytes"]
     }) as { yAxis: Array<{ min: number; max: number; interval?: number }>; series: Array<{ id: string; data: Array<[number, number]> }> };
     expect(option.yAxis[0].min).toBeGreaterThan(0);
@@ -142,10 +145,6 @@ describe("server timeline ECharts option", () => {
     expect(interval).toBeGreaterThan(0);
     expect(Number.isInteger(Math.round((max - min) / interval * 1e9) / 1e9)).toBe(true);
     expect(option.series.find((series) => series.id === "memoryUsageBytes")?.data).toEqual([[10_000, 700], [20_000, 800]]);
-  });
-
-  it("adds headroom when usage exceeds the reported memory limit", () => {
-    expect(memoryAxisMaximum([{ ...sample, memoryUsageBytes: 1_200, memoryLimitBytes: 1_000 }])).toBeGreaterThan(1_200);
   });
 
   it("scales separate CPU and memory bands from visible samples only", () => {
@@ -160,7 +159,7 @@ describe("server timeline ECharts option", () => {
   });
 
   it("escapes event text rendered into the HTML tooltip", () => {
-    const html = timelineTooltipHtml([{ axisValue: 10_000, seriesId: "cpuUtilizationPercent", seriesName: "CPU", value: [10_000, 12.5] }], clusters, 10_000, String);
+    const html = timelineHoverTooltipHtml(10_000, [sample], enabled, clusters, 10_000, String);
     expect(html).toContain("&lt;Server&gt; started &amp; recovered");
     expect(html).not.toContain("<Server>");
     expect(escapeTimelineHtml('"server"')).toBe("&quot;server&quot;");

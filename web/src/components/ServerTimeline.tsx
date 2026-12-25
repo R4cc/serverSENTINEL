@@ -1296,15 +1296,14 @@ export function ServerTimeline({
     samples: data?.samples ?? [],
     query,
     viewport,
-    enabled,
     clusters,
     palette,
     formatTime,
     formatShortTime,
     now: clockNow,
-    gridOverride: metricGrid,
+    grid: metricGrid,
     seriesKeys: band.series
-  })])), [clockNow, clusters, data?.samples, enabled, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
+  })])), [clockNow, clusters, data?.samples, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
 
   return (
     <section ref={panelRef} className="panel serverTimelinePanel" aria-busy={loading}>

@@ -199,29 +199,19 @@ export function useFileEditorSession({
     setFileSaving(false);
   }
 
-  function closeEditor() {
-    resetEditorState();
-    setDiscardEditorRequest(null);
-  }
-
   function requestCloseEditor() {
     if (dirty) {
       setDiscardEditorRequest({ action: "close" });
       return;
     }
-    closeEditor();
+    resetEditorState();
   }
 
   function discardEditorChanges() {
     const request = discardEditorRequest;
-    setDiscardEditorRequest(null);
     if (!request) return;
-    if (request.action === "close") {
-      closeEditor();
-      return;
-    }
     resetEditorState();
-    void openFile(request.path, true);
+    if (request.action === "switch") void openFile(request.path, true);
   }
 
   async function openFile(path: string, discardConfirmed = false) {
@@ -417,10 +407,6 @@ export function useFileEditorSession({
     }
   }
 
-  function cancelFileEdit() {
-    requestCloseEditor();
-  }
-
   return {
     state: {
       selectedPath,
@@ -443,11 +429,10 @@ export function useFileEditorSession({
       openFile,
       saveFile,
       enterFileEditMode,
-      cancelFileEdit,
+      cancelFileEdit: requestCloseEditor,
       requestCloseEditor,
       discardEditorChanges,
       resetEditorState,
-      setSelectedPath: (path: string) => { void openFile(path, true); },
       setEditorText,
       setDiscardEditorRequest
     }

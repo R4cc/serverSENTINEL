@@ -43,7 +43,7 @@ function getTimeZoneFormatters(timeZone: string): CachedTimeZoneFormatters {
   return created;
 }
 
-export function connectionQualityLatencyAxis(points: readonly PlayerLatencyPoint[]) {
+function connectionQualityLatencyAxis(points: readonly PlayerLatencyPoint[]) {
   let maxValue = Number.NEGATIVE_INFINITY;
   for (let index = 0; index < points.length; index += 1) {
     const point = points[index];
@@ -59,7 +59,7 @@ export function connectionQualityLatencyAxis(points: readonly PlayerLatencyPoint
   return { max: Math.ceil(target / interval) * interval, interval };
 }
 
-export function connectionQualityTimeFormatters(timeZone: string, from: number, to: number) {
+function connectionQualityTimeFormatters(timeZone: string, from: number, to: number) {
   const span = to - from;
   const { date, time, tooltip } = getTimeZoneFormatters(timeZone);
   return {

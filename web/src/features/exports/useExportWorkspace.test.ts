@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { exportRequestPayload, exportStatePollInterval, sameServerExportState, smallerImportUploadChunk, type ServerExportState } from "./useExportWorkspace";
+import { exportRequestPayload, exportStatePollInterval, sameServerExportState, type ServerExportState } from "./useExportWorkspace";
+import { smallerImportUploadChunk } from "./useServerImport";
 
 const state = (status?: NonNullable<ServerExportState["latest"]>["status"]): ServerExportState => ({
   latest: status ? {

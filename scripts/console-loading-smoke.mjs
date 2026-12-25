@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
 let harness;
 const browser = await launchBrowser(chromium, { args: ["--disable-webgl", "--disable-webgl2"] });
@@ -16,21 +17,12 @@ try {
     const signedIn = await browser.newContext();
     await signInThroughApi(signedIn, harness.baseUrl);
     const storageState = await signedIn.storageState();
-    const headers = { "X-Requested-With": "XMLHttpRequest" };
-    const session = await (await signedIn.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-    const base = await (await signedIn.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
+    const server = serverFixture({ id: "console-loading", displayName: "Console loading", storageName: "console" });
+    const beta = { ...server, id: "console-beta", displayName: "Beta" };
+    const { session, app, nodes } = await panelFixture(signedIn, harness.baseUrl, [server, beta]);
     await signedIn.close();
     for (let repeat = 0; repeat < Number(process.env.CONSOLE_LOADING_REPEATS || 3); repeat++) {
       const context = await browser.newContext({ storageState, viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      const server = {
-        id: "console-loading", displayName: "Console loading", nodeId: "local", nodeName: "Panel Host",
-        directoryLabel: "/test/console", storageName: "console", schedules: [],
-        runtimeProfile: { minecraftVersion: "1.21.4", runtimeType: "fabric", javaMajorVersion: 21 },
-        dockerContainer: "console", dockerImage: "test", hasDockerContainer: true,
-        javaArgs: "-Xmx2G", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
-      };
-      const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready" }];
-      const beta = { ...server, id: "console-beta", displayName: "Beta" };
       const page = await context.newPage();
       const errors = [];
       const failedRequests = [];
@@ -79,8 +71,8 @@ try {
       await page.route("**/api/**", async route => {
         const path = new URL(route.request().url()).pathname;
         const json = body => route.fulfill({ json: body });
-        if (path === "/api/auth/session") return json({ ...session, demo: false });
-        if (path === "/api/app") return json({ ...base, servers: [server, beta], nodes, currentUser: session.user, dockerSocketMounted: true });
+        if (path === "/api/auth/session") return json(session);
+        if (path === "/api/app") return json(app);
         if (path === "/api/nodes") return json({ nodes });
         if (path.endsWith("/status")) return json({ server: path.includes(beta.id) ? beta : server, docker: { configured: true, available: true, controllable: true, running: serverRunning, state: serverRunning ? "running" : "exited" }, lifecycle: { state: serverRunning ? "running" : "stopped", intent: "running" }, commandInputAvailable: serverRunning, fileLogsAvailable: true });
         if (path.endsWith("/events")) {

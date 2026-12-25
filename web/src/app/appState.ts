@@ -1,11 +1,4 @@
-import { writeStoredValue } from "../utils/browserStorage";
 import { useEffect, useState } from "react";
-import { demoFixtures, demoFixturesLoaded } from "../demoRuntime";
-import { readModsDemoFixture } from "../features/mods/modsDemoFixtures";
-import { readScheduleDemoFixture } from "../features/schedules/scheduleDemoFixtures";
-import type { DisplayTimeZonePreference, InstalledMod, RegionalFormatPreference, ScheduledExecution, ThemePreference } from "../types";
-import { readDisplayTimeZonePreference, readRegionalFormatPreference, readRelativeTimestampsPreference, readThemePreference } from "../utils/format";
-import { readStoredDemoMode, writeStoredDemoMode } from "./appConfig";
 import { contrastStorageKey, readContrast, readTranslucency, translucencyStorageKey } from "../features/settings/appearancePreferences";
 import {
   clearStoredCommandHistory,
@@ -16,28 +9,28 @@ import {
   readConsoleHistoryEnabled,
   readConsoleScrollback
 } from "../features/settings/settingsPreferences";
+import { writeStoredValue } from "../utils/browserStorage";
+import { readDisplayTimeZonePreference, readRegionalFormatPreference, readRelativeTimestampsPreference, readThemePreference } from "../utils/format";
+import { demoLocalStorageKey, readStoredDemoMode } from "./appConfig";
 
+function useStoredPreference<T>(key: string, read: () => T) {
+  const [value, setValue] = useState(() => read());
+  useEffect(() => writeStoredValue(key, String(value)), [key, value]);
+  return [value, setValue] as const;
+}
 
 export function usePreferencesState() {
-  const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference());
-  const [translucency, setTranslucency] = useState(() => readTranslucency());
-  const [contrast, setContrast] = useState(() => readContrast());
-  const [demoMode, setDemoMode] = useState(() => readStoredDemoMode());
-  const [regionalFormatPreference, setRegionalFormatPreference] = useState<RegionalFormatPreference>(() => readRegionalFormatPreference());
-  const [displayTimeZonePreference, setDisplayTimeZonePreference] = useState<DisplayTimeZonePreference>(() => readDisplayTimeZonePreference());
-  const [relativeTimestamps, setRelativeTimestamps] = useState(() => readRelativeTimestampsPreference());
-  const [rememberConsoleHistory, setRememberConsoleHistory] = useState(() => readConsoleHistoryEnabled());
-  const [consoleFontSize, setConsoleFontSize] = useState(() => readConsoleFontSize());
-  const [consoleScrollback, setConsoleScrollback] = useState(() => readConsoleScrollback());
-  const [demoRunning, setDemoRunning] = useState(true);
-  const [demoFiles, setDemoFiles] = useState<Record<string, string>>(() => demoFixturesLoaded() ? { ...demoFixtures().initialDemoFiles } : {});
-  const [demoInstalledMods, setDemoInstalledMods] = useState<InstalledMod[]>(() => demoFixturesLoaded() ? demoFixtures().modsForDemoFixture(readModsDemoFixture()) : []);
-  const [demoSchedules, setDemoSchedules] = useState<ScheduledExecution[]>(() => demoFixturesLoaded() ? demoFixtures().schedulesForDemoFixture(readScheduleDemoFixture()) : []);
+  const [themePreference, setThemePreference] = useStoredPreference("serversentinel-theme", readThemePreference);
+  const [translucency, setTranslucency] = useStoredPreference(translucencyStorageKey, readTranslucency);
+  const [contrast, setContrast] = useStoredPreference(contrastStorageKey, readContrast);
+  const [demoMode, setDemoMode] = useStoredPreference(demoLocalStorageKey, readStoredDemoMode);
+  const [regionalFormatPreference, setRegionalFormatPreference] = useStoredPreference("serversentinel-regional-format", readRegionalFormatPreference);
+  const [displayTimeZonePreference, setDisplayTimeZonePreference] = useStoredPreference("serversentinel-display-time-zone", readDisplayTimeZonePreference);
+  const [relativeTimestamps, setRelativeTimestamps] = useStoredPreference("serversentinel-relative-timestamps", readRelativeTimestampsPreference);
+  const [rememberConsoleHistory, setRememberConsoleHistory] = useStoredPreference(consoleHistoryStorageKey, readConsoleHistoryEnabled);
+  const [consoleFontSize, setConsoleFontSize] = useStoredPreference(consoleFontSizeStorageKey, readConsoleFontSize);
+  const [consoleScrollback, setConsoleScrollback] = useStoredPreference(consoleScrollbackStorageKey, readConsoleScrollback);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
-
-  useEffect(() => {
-    writeStoredDemoMode(demoMode);
-  }, [demoMode]);
 
   useEffect(() => {
     const query = window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -49,48 +42,8 @@ export function usePreferencesState() {
   }, []);
 
   useEffect(() => {
-    writeStoredValue("serversentinel-theme", themePreference);
-  }, [themePreference]);
-
-  useEffect(() => {
-    writeStoredValue(translucencyStorageKey, String(translucency));
-  }, [translucency]);
-
-  useEffect(() => {
-    writeStoredValue(contrastStorageKey, String(contrast));
-  }, [contrast]);
-
-  useEffect(() => {
-    writeStoredValue("serversentinel-regional-format", regionalFormatPreference);
-  }, [regionalFormatPreference]);
-
-  useEffect(() => {
-    writeStoredValue("serversentinel-display-time-zone", displayTimeZonePreference);
-  }, [displayTimeZonePreference]);
-
-  useEffect(() => {
-    writeStoredValue("serversentinel-relative-timestamps", String(relativeTimestamps));
-  }, [relativeTimestamps]);
-
-  useEffect(() => {
-    writeStoredValue(consoleHistoryStorageKey, String(rememberConsoleHistory));
     if (!rememberConsoleHistory) clearStoredCommandHistory();
   }, [rememberConsoleHistory]);
-
-  useEffect(() => {
-    writeStoredValue(consoleFontSizeStorageKey, String(consoleFontSize));
-  }, [consoleFontSize]);
-
-  useEffect(() => {
-    writeStoredValue(consoleScrollbackStorageKey, String(consoleScrollback));
-  }, [consoleScrollback]);
-
-  function resetDemoState() {
-    setDemoRunning(true);
-    setDemoFiles({ ...demoFixtures().initialDemoFiles });
-    setDemoInstalledMods(demoFixtures().modsForDemoFixture(readModsDemoFixture()));
-    setDemoSchedules(demoFixtures().schedulesForDemoFixture(readScheduleDemoFixture()));
-  }
 
   return {
     themePreference,
@@ -113,15 +66,6 @@ export function usePreferencesState() {
     setConsoleFontSize,
     consoleScrollback,
     setConsoleScrollback,
-    demoRunning,
-    setDemoRunning,
-    demoFiles,
-    setDemoFiles,
-    demoInstalledMods,
-    setDemoInstalledMods,
-    demoSchedules,
-    setDemoSchedules,
-    resetDemoState,
     systemDark
   };
 }

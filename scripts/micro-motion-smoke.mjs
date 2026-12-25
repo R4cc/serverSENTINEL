@@ -1,20 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openAppShell, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-micro-motion-" });
 let browser;
 try {
   browser = await launchBrowser(chromium);
   for (const width of [1440, 390]) for (const theme of ["light", "dark"]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-    await context.addInitScript(theme => localStorage.setItem("serversentinel-theme", theme), theme);
-    await signInThroughApi(context, harness.baseUrl);
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
-    await page.goto(harness.baseUrl);
-    await page.locator(".appShell").waitFor();
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme });
+    await openAppShell(page, harness.baseUrl);
     const nav = page.locator('[data-nav-page="nodes"]');
     if (!await nav.isVisible()) await page.getByRole("button", { name: "Expand navigation" }).click();
 

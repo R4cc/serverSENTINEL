@@ -3,7 +3,7 @@ import { api } from "../../api";
 import type { ManagedServer, Notify, PlayerInsightsResponse } from "../../types";
 import { errorMessage } from "../../utils/appHelpers";
 import { sameJsonValue } from "../../utils/deepEqual";
-import { subscribeToPageReactivation } from "../../app/pageReactivation";
+import { refreshWhileVisible } from "../../app/pageReactivation";
 import { demoPlayerInsights } from "./playersDemoFixtures";
 import { rangeWindowMs, type PlayerInsightsRange } from "./playerInsightsView";
 
@@ -88,14 +88,7 @@ export function usePlayersWorkspace(inputs: {
     const firstLoadForServer = loadedServerRef.current !== `${serverId}:${range}`;
     loadedServerRef.current = `${serverId}:${range}`;
     void load({ showLoading: firstLoadForServer });
-    const interval = window.setInterval(() => {
-      if (!document.hidden) void load();
-    }, refreshIntervalMs);
-    const unsubscribe = subscribeToPageReactivation(() => void load());
-    return () => {
-      window.clearInterval(interval);
-      unsubscribe();
-    };
+    return refreshWhileVisible(() => void load(), refreshIntervalMs);
   }, [inputs.active, serverId, range, load]);
 
   const saveServerAddress = useCallback(async (address: string) => {

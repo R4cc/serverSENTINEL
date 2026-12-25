@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
-import { launchBrowser, signInThroughApi, startDemoHarness } from "./lib/demo-harness.mjs";
+import { launchBrowser, openSignedInContext, startDemoHarness } from "./lib/demo-harness.mjs";
+import { panelFixture, serverFixture } from "./lib/panel-fixture.mjs";
 
 const harness = await startDemoHarness({ dataDirectoryPrefix: "serversentinel-version-switch-" });
 const screenshotDirectory = process.env.VERSION_SWITCH_SCREENSHOTS;
@@ -53,37 +54,22 @@ async function capture(page, name) {
 const browser = await launchBrowser(chromium);
 try {
   for (const [width, theme] of [[1440, "dark"], [1024, "light"], [390, "dark"], [320, "light"]]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-    await context.addInitScript((theme) => {
-      localStorage.setItem("serversentinel-theme", theme);
-      localStorage.setItem("serversentinel-active-page", JSON.stringify({ value: "properties", savedAt: Date.now() }));
-      localStorage.setItem("serversentinel-active-server", JSON.stringify({ value: "switch-fixture", savedAt: Date.now() }));
-    }, theme);
-    await signInThroughApi(context, harness.baseUrl);
-    const headers = { "X-Requested-With": "XMLHttpRequest" };
-    const session = await (await context.request.get(`${harness.baseUrl}/api/auth/session`, { headers })).json();
-    const base = await (await context.request.get(`${harness.baseUrl}/api/app`, { headers })).json();
-    const now = new Date().toISOString();
-    const server = {
-      id: "switch-fixture", displayName: "Survival", nodeId: "local", nodeName: "Panel Host",
-      directoryLabel: "/test/survival", storageName: "survival", schedules: [],
-      runtimeProfile: { minecraftVersion: "1.21.1", runtimeType: "fabric", runtimeVersion: "0.16.0", javaMajorVersion: 21, jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
-      dockerContainer: "survival", dockerImage: "eclipse-temurin:21-jre", hasDockerContainer: true,
-      dockerPorts: "25565:25565/tcp,25566:25566/udp", javaArgs: "-Xms2G -Xmx4G", startOnNodeStart: false, createdAt: now, updatedAt: now
-    };
-    const nodes = [{ id: "local", name: "Panel Host", type: "local", status: "online", isInternal: true, dockerStatus: "available", dataPathStatus: "ready", totalMemory: 32 * 1024 ** 3 }];
+    const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, theme, activePage: "properties", activeServer: "switch-fixture" });
+    const server = serverFixture({
+      id: "switch-fixture", displayName: "Survival", storageName: "survival",
+      runtimeProfile: { minecraftVersion: "1.21.1", runtimeVersion: "0.16.0", jarProvider: "mcjars", jarArtifact: { filename: "fabric-server-launch.jar" }, compatibilityStatus: "compatible" },
+      dockerImage: "eclipse-temurin:21-jre", dockerPorts: "25565:25565/tcp,25566:25566/udp", javaArgs: "-Xms2G -Xmx4G", startOnNodeStart: false
+    });
+    const { session, app, nodes } = await panelFixture(context, harness.baseUrl, [server]);
     const requests = { plan: [], apply: [] };
     let releaseMinecraftVersions;
     const minecraftVersionsReady = new Promise((resolve) => { releaseMinecraftVersions = resolve; });
     let releaseApply;
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       const json = (body, status = 200) => route.fulfill({ status, json: body });
-      if (path === "/api/auth/session") return json({ ...session, demo: false });
-      if (path === "/api/app") return json({ ...base, servers: [server], nodes, currentUser: session.user, dockerSocketMounted: true });
+      if (path === "/api/auth/session") return json(session);
+      if (path === "/api/app") return json(app);
       if (path === "/api/nodes") return json({ nodes });
       if (path.endsWith("/status")) return json({ server, docker: { configured: true, available: true, controllable: true, running: false, state: "exited" }, lifecycle: { state: "stopped", intent: "stopped" }, fileLogsAvailable: true });
       if (path.endsWith("/exports")) return json({ latest: null, artifact: null });

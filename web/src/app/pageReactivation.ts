@@ -31,3 +31,15 @@ export function subscribeToPageReactivation(
     targets.documentTarget.removeEventListener("visibilitychange", refreshWhenVisible);
   };
 }
+
+/** Calls `refresh` every `intervalMs` while the page is visible, and with `reactivated` when it comes back. */
+export function refreshWhileVisible(refresh: (reactivated: boolean) => void, intervalMs: number) {
+  const interval = window.setInterval(() => {
+    if (!document.hidden) refresh(false);
+  }, intervalMs);
+  const unsubscribe = subscribeToPageReactivation(() => refresh(true));
+  return () => {
+    window.clearInterval(interval);
+    unsubscribe();
+  };
+}

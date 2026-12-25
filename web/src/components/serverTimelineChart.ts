@@ -3,7 +3,7 @@ import type { ServerTimelineResourcePoint } from "../types";
 import type { MarkerCluster, SeriesKey, TimelineWindow } from "./timelineTypes";
 
 export const timelineRetentionMs = 7 * 24 * 60 * 60 * 1000;
-export const timelineChartGrid = { left: 56, right: 24, top: 48, bottom: 38 } as const;
+export const timelineChartGrid = { top: 48 } as const;
 export const timelineMetricBandGrid = { left: 220, right: 24, top: 22, bottom: 34 } as const;
 const timelineTimeDataZoomId = "timeline-inside";
 
@@ -65,38 +65,6 @@ export function buildTimelineTimeDataZoomOption({
   };
 }
 
-function timelineChartGridForEnabled(enabled: Record<SeriesKey, boolean>, top: number = timelineChartGrid.top) {
-  const cpu = enabled.cpuUtilizationPercent;
-  const memory = enabled.memoryUsageBytes;
-  const network = enabled.networkRxBytesPerSecond || enabled.networkTxBytesPerSecond;
-  const players = enabled.playersOnline;
-  const visibleRightAxes = Number(memory) + Number(network) + Number(players);
-  return {
-    ...timelineChartGrid,
-    top,
-    left: cpu ? 56 : 24,
-    right: visibleRightAxes === 3 ? 180 : visibleRightAxes === 2 ? 128 : visibleRightAxes === 1 ? 76 : 24
-  };
-}
-
-export function memoryAxisMaximum(samples: ServerTimelineResourcePoint[]) {
-  let observed = 0;
-  let capacity = 0;
-  for (let index = 0; index < samples.length; index += 1) {
-    const sample = samples[index];
-    const usage = sample.memoryUsageBytes;
-    if (typeof usage === "number" && Number.isFinite(usage) && usage > observed) observed = usage;
-    const limit = sample.memoryLimitBytes;
-    if (typeof limit === "number" && Number.isFinite(limit) && limit > capacity) capacity = limit;
-  }
-  const target = Math.max(capacity, observed * 1.1);
-  if (target <= 0) return 1;
-  const gibibyte = 1024 ** 3;
-  const mebibyte = 1024 ** 2;
-  const step = target >= gibibyte ? gibibyte : target >= mebibyte ? 64 * mebibyte : Math.max(1, 2 ** Math.floor(Math.log2(target)));
-  return Math.ceil(target / step) * step;
-}
-
 function visibleMetricRange(
   samples: ServerTimelineResourcePoint[],
   key: "cpuUtilizationPercent" | "memoryUsageBytes",
@@ -152,16 +120,15 @@ export function memoryAxisBounds(samples: ServerTimelineResourcePoint[], viewpor
   return { min, max: Math.max(max, min + step), interval: step };
 }
 
-export const timelineMetricBucketTarget = 80;
+const timelineMetricBucketTarget = 80;
 
-export type TimelineMetricBucket = { at: number; average: number; min: number; max: number };
+type TimelineMetricBucket = { at: number; average: number; min: number; max: number };
 
-export function bucketTimelineMetric(
+function bucketTimelineMetric(
   samples: ServerTimelineResourcePoint[],
   key: "cpuUtilizationPercent" | "memoryUsageBytes",
   viewport: TimelineWindow,
-  query: TimelineWindow,
-  target = timelineMetricBucketTarget
+  query: TimelineWindow
 ): Array<TimelineMetricBucket | { at: number; gap: true }> | undefined {
   const span = Math.max(1, viewport.to - viewport.from);
   let visible = 0;
@@ -169,8 +136,8 @@ export function bucketTimelineMetric(
     const sampledAt = samples[index].sampledAt;
     if (sampledAt >= viewport.from && sampledAt <= viewport.to) visible += 1;
   }
-  if (visible <= target * 1.5) return undefined;
-  const width = span / target;
+  if (visible <= timelineMetricBucketTarget * 1.5) return undefined;
+  const width = span / timelineMetricBucketTarget;
   const buckets = new Map<number, { sum: number; count: number; min: number; max: number }>();
   for (const sample of samples) {
     if (sample.sampledAt < query.from || sample.sampledAt > query.to) continue;
@@ -329,49 +296,7 @@ export function formatTimelineMetric(key: SeriesKey, value: number) {
   return `${formatBytes(value)}/s`;
 }
 
-type TooltipEntry = {
-  axisValue?: unknown;
-  seriesId?: unknown;
-  seriesName?: unknown;
-  value?: unknown;
-  color?: unknown;
-  detail?: string;
-};
-
-const timelineTooltipSeriesIds = new Set<string>([
-  "cpuUtilizationPercent",
-  "memoryUsageBytes",
-  "networkRxBytesPerSecond",
-  "networkTxBytesPerSecond",
-  "playersOnline"
-]);
-
-export function timelineTooltipHtml(
-  rawEntries: unknown,
-  clusters: MarkerCluster[],
-  span: number,
-  formatDate: (value: string | number | Date) => string
-) {
-  const entries = (Array.isArray(rawEntries) ? rawEntries : [rawEntries]) as TooltipEntry[];
-  const timestamp = Number(entries[0]?.axisValue ?? (Array.isArray(entries[0]?.value) ? entries[0].value[0] : NaN));
-  if (!Number.isFinite(timestamp)) return "";
-  const rows = entries.flatMap((entry) => {
-    const key = String(entry.seriesId ?? "") as SeriesKey;
-    if (!timelineTooltipSeriesIds.has(key)) return [];
-    const pair = Array.isArray(entry.value) ? entry.value : [];
-    const value = Number(pair[1]);
-    if (!Number.isFinite(value)) return [];
-    const detail = entry.detail ? ` <small>${escapeTimelineHtml(entry.detail)}</small>` : "";
-    return [`<span><i class="timelineTooltipSwatch series-${escapeTimelineHtml(key)}"></i>${escapeTimelineHtml(entry.seriesName)}: ${escapeTimelineHtml(formatTimelineMetric(key, value))}${detail}</span>`];
-  });
-  const nearby = clusters
-    .filter((cluster) => Math.abs(cluster.occurredAt - timestamp) <= span / 80)
-    .flatMap((cluster) => cluster.markers)
-    .map((marker) => `<span class="timelineTooltipEvent">${escapeTimelineHtml(marker.label)}</span>`);
-  return `<div class="serverTimelineTooltip"><strong>${escapeTimelineHtml(formatDate(timestamp))}</strong>${rows.join("")}${nearby.join("")}</div>`;
-}
-
-export function nearestTimelineSample(samples: ServerTimelineResourcePoint[], timestamp: number) {
+function nearestTimelineSample(samples: ServerTimelineResourcePoint[], timestamp: number) {
   if (!samples.length) return undefined;
   let low = 0;
   let high = samples.length - 1;
@@ -385,6 +310,14 @@ export function nearestTimelineSample(samples: ServerTimelineResourcePoint[], ti
   return Math.abs(before.sampledAt - timestamp) <= Math.abs(after.sampledAt - timestamp) ? before : after;
 }
 
+const metricNames: Record<SeriesKey, string> = {
+  cpuUtilizationPercent: "CPU",
+  memoryUsageBytes: "Memory",
+  networkRxBytesPerSecond: "Network in",
+  networkTxBytesPerSecond: "Network out",
+  playersOnline: "Players"
+};
+
 export function timelineHoverTooltipHtml(
   timestamp: number,
   samples: ServerTimelineResourcePoint[],
@@ -394,159 +327,82 @@ export function timelineHoverTooltipHtml(
   formatDate: (value: string | number | Date) => string
 ) {
   const sample = nearestTimelineSample(samples, timestamp);
-  const tooltipTimestamp = sample?.sampledAt ?? timestamp;
-  const names: Record<SeriesKey, string> = {
-    cpuUtilizationPercent: "CPU",
-    memoryUsageBytes: "Memory",
-    networkRxBytesPerSecond: "Network in",
-    networkTxBytesPerSecond: "Network out",
-    playersOnline: "Players"
-  };
-  const entries: TooltipEntry[] = (Object.keys(names) as SeriesKey[]).flatMap((key) => {
+  const sampledAt = sample?.sampledAt ?? timestamp;
+  const rows = (Object.keys(metricNames) as SeriesKey[]).flatMap((key) => {
     const value = sample?.[key];
     if ((key !== "playersOnline" && !enabled[key]) || typeof value !== "number" || !Number.isFinite(value)) return [];
-    const detail = key === "memoryUsageBytes" && typeof sample?.memoryLimitBytes === "number" && sample.memoryLimitBytes > 0
-      ? `Limit ${formatBytes(sample.memoryLimitBytes)}`
-      : undefined;
-    return [{ axisValue: tooltipTimestamp, seriesId: key, seriesName: names[key], value: [tooltipTimestamp, value], detail }];
+    const limit = key === "memoryUsageBytes" ? sample?.memoryLimitBytes : undefined;
+    const detail = limit && limit > 0 ? ` <small>${escapeTimelineHtml(`Limit ${formatBytes(limit)}`)}</small>` : "";
+    return [`<span><i class="timelineTooltipSwatch series-${key}"></i>${metricNames[key]}: ${escapeTimelineHtml(formatTimelineMetric(key, value))}${detail}</span>`];
   });
-  return timelineTooltipHtml(entries.length ? entries : [{ axisValue: tooltipTimestamp }], clusters, span, formatDate);
+  const nearby = clusters
+    .filter((cluster) => Math.abs(cluster.occurredAt - sampledAt) <= span / 80)
+    .flatMap((cluster) => cluster.markers)
+    .map((marker) => `<span class="timelineTooltipEvent">${escapeTimelineHtml(marker.label)}</span>`);
+  return `<div class="serverTimelineTooltip"><strong>${escapeTimelineHtml(formatDate(sampledAt))}</strong>${rows.join("")}${nearby.join("")}</div>`;
 }
 
+function metricBandAxis(key: SeriesKey, samples: ServerTimelineResourcePoint[], viewport: TimelineWindow, palette: TimelinePalette) {
+  const axis = (id: string, options: Record<string, unknown>, formatter: (value: number) => string) => ({
+    id,
+    type: "value",
+    position: "left",
+    min: 0,
+    axisLine: { show: true, lineStyle: { color: palette.border } },
+    axisTick: { show: false },
+    axisLabel: { color: palette.textMuted, formatter },
+    splitLine: { show: false },
+    ...options
+  });
+  if (key === "cpuUtilizationPercent") return axis("timeline-cpu-axis", {
+    max: cpuAxisMaximum(samples, viewport),
+    splitNumber: 4,
+    splitLine: { lineStyle: { color: palette.border, type: "dashed", opacity: 0.7 } }
+  }, (value) => `${value.toFixed(0)}%`);
+  if (key === "memoryUsageBytes") return axis("timeline-memory-axis", {
+    ...memoryAxisBounds(samples, viewport),
+    axisLine: { show: true, lineStyle: { color: palette.memory, opacity: 0.6 } },
+    splitLine: { lineStyle: { color: palette.border, type: "dashed", opacity: 0.55 } }
+  }, formatBytes);
+  if (key === "playersOnline") return axis("timeline-players-axis", { minInterval: 1 }, (value) => `${Math.round(value)}`);
+  return axis("timeline-network-axis", {}, (value) => `${formatBytes(value)}/s`);
+}
+
+/** Options for one metric band. The series in `seriesKeys` share the band's axis. */
 export function buildTimelineChartOption({
   samples,
   query,
   viewport,
-  enabled,
   clusters,
   palette,
   formatTime,
   formatShortTime,
   now,
-  gridTop,
-  gridOverride,
+  grid,
   seriesKeys
 }: {
   samples: ServerTimelineResourcePoint[];
   query: TimelineWindow;
   viewport: TimelineWindow;
-  enabled: Record<SeriesKey, boolean>;
   clusters: MarkerCluster[];
   palette: TimelinePalette;
   formatTime: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
   now: number;
-  gridTop?: number;
-  gridOverride?: { left: number; right: number; top: number; bottom: number };
-  seriesKeys?: SeriesKey[];
+  grid: { left: number; right: number; top: number; bottom: number };
+  seriesKeys: SeriesKey[];
 }): EChartsCoreOption {
-  const grid = gridOverride ?? timelineChartGridForEnabled(enabled, gridTop);
-  const visible = new Set(seriesKeys ?? Object.keys(enabled).filter((key) => enabled[key as SeriesKey]) as SeriesKey[]);
-  const cpuEnabled = enabled.cpuUtilizationPercent && visible.has("cpuUtilizationPercent");
-  const memoryEnabled = enabled.memoryUsageBytes && visible.has("memoryUsageBytes");
-  const networkEnabled = (enabled.networkRxBytesPerSecond && visible.has("networkRxBytesPerSecond"))
-    || (enabled.networkTxBytesPerSecond && visible.has("networkTxBytesPerSecond"));
-  const playersEnabled = enabled.playersOnline && visible.has("playersOnline");
-  const separateBand = Boolean(gridOverride);
-  const separateMemoryBounds = separateBand && memoryEnabled ? memoryAxisBounds(samples, viewport) : undefined;
-  const yAxis: Array<Record<string, unknown>> = [];
-  let cpuAxis = "";
-  let memoryAxis = "";
-  let networkAxis = "";
-  let playersAxis = "";
-  let rightAxisOffset = 0;
-  if (cpuEnabled) {
-    cpuAxis = "timeline-cpu-axis";
-    yAxis.push({
-      id: cpuAxis,
-      type: "value",
-      position: "left",
-      min: 0,
-      max: separateBand ? cpuAxisMaximum(samples, viewport) : 100,
-      splitNumber: 4,
-      name: separateBand ? "" : "CPU",
-      nameTextStyle: { color: palette.textMuted, fontSize: 10, padding: [0, 0, 4, 0] },
-      axisLine: { show: true, lineStyle: { color: palette.border } },
-      axisTick: { show: false },
-      axisLabel: { color: palette.textMuted, formatter: (value: number) => `${value.toFixed(0)}%` },
-      splitLine: { lineStyle: { color: palette.border, type: "dashed", opacity: 0.7 } }
-    });
-  }
-  if (memoryEnabled) {
-    memoryAxis = "timeline-memory-axis";
-    yAxis.push({
-      id: memoryAxis,
-      type: "value",
-      position: separateBand ? "left" : "right",
-      offset: rightAxisOffset,
-      min: separateMemoryBounds?.min ?? 0,
-      max: separateMemoryBounds?.max ?? memoryAxisMaximum(samples),
-      ...(separateMemoryBounds ? { interval: separateMemoryBounds.interval } : { splitNumber: 4 }),
-      name: separateBand ? "" : "Memory",
-      nameTextStyle: { color: palette.memory, fontSize: 10, padding: [0, 0, 4, 0] },
-      axisLine: { show: true, lineStyle: { color: palette.memory, opacity: 0.6 } },
-      axisTick: { show: false },
-      axisLabel: { color: palette.textMuted, formatter: (value: number) => formatBytes(value) },
-      splitLine: { lineStyle: { color: palette.border, type: "dashed", opacity: 0.55 } }
-    });
-    rightAxisOffset += 52;
-  }
-  if (playersEnabled) {
-    playersAxis = "timeline-players-axis";
-    yAxis.push({
-      id: playersAxis,
-      type: "value",
-      position: separateBand ? "left" : "right",
-      offset: rightAxisOffset,
-      min: 0,
-      minInterval: 1,
-      name: separateBand ? "" : "Players",
-      nameTextStyle: { color: palette.textMuted, fontSize: 10, padding: [0, 0, 4, 0] },
-      axisLine: { show: true, lineStyle: { color: palette.border } },
-      axisTick: { show: false },
-      axisLabel: { color: palette.textMuted, formatter: (value: number) => `${Math.round(value)}` },
-      splitLine: { show: false }
-    });
-    rightAxisOffset += 48;
-  }
-  if (networkEnabled) {
-    networkAxis = "timeline-network-axis";
-    yAxis.push({
-      id: networkAxis,
-      type: "value",
-      position: separateBand ? "left" : "right",
-      offset: rightAxisOffset,
-      min: 0,
-      name: separateBand ? "" : "Network",
-      nameTextStyle: { color: palette.textMuted, fontSize: 10, padding: [0, 0, 4, 0] },
-      axisLine: { show: true, lineStyle: { color: palette.border } },
-      axisTick: { show: false },
-      axisLabel: { color: palette.textMuted, formatter: (value: number) => `${formatBytes(value)}/s` },
-      splitLine: { show: false }
-    });
-  }
-  const emptyAxis = "timeline-empty-axis";
-  if (!yAxis.length) yAxis.push({ id: emptyAxis, type: "value", show: false, min: 0, max: 1 });
-  const annotationAxis = cpuAxis || memoryAxis || playersAxis || networkAxis || emptyAxis;
-  const metricSeries: Array<{ key: SeriesKey; name: string; yAxisId: string; color: string; width: number; opacity: number; dash?: "solid" | "dashed"; step?: "end" }> = [
-    { key: "cpuUtilizationPercent", name: "CPU", yAxisId: cpuAxis, color: palette.cpu, width: 2.4, opacity: 0.96 },
-    { key: "memoryUsageBytes", name: "Memory", yAxisId: memoryAxis, color: palette.memory, width: 2.2, opacity: 0.9 },
-    { key: "networkRxBytesPerSecond", name: "Network in", yAxisId: networkAxis, color: palette.networkIn, width: 1.25, opacity: 0.52 },
-    { key: "networkTxBytesPerSecond", name: "Network out", yAxisId: networkAxis, color: palette.networkOut, width: 1.25, opacity: 0.52 },
-    { key: "playersOnline", name: "Players", yAxisId: playersAxis, color: palette.players, width: 1.6, opacity: 0.72, step: "end" }
+  const yAxis = metricBandAxis(seriesKeys[0], samples, viewport, palette);
+  const metricSeries: Array<{ key: SeriesKey; color: string; width: number; opacity: number; step?: "end" }> = [
+    { key: "cpuUtilizationPercent", color: palette.cpu, width: 2.4, opacity: 0.96 },
+    { key: "memoryUsageBytes", color: palette.memory, width: 2.2, opacity: 0.9 },
+    { key: "networkRxBytesPerSecond", color: palette.networkIn, width: 1.25, opacity: 0.52 },
+    { key: "networkTxBytesPerSecond", color: palette.networkOut, width: 1.25, opacity: 0.52 },
+    { key: "playersOnline", color: palette.players, width: 1.6, opacity: 0.72, step: "end" }
   ];
-  const markerLines: Array<{
-    xAxis: number;
-    lineStyle: { color: string; type: "solid" | "dashed"; width: number; opacity: number };
-    label: { show: boolean; formatter?: string; color?: string; position?: string };
-  }> = [];
-  if (now >= viewport.from && now <= viewport.to) {
-    markerLines.push({
-      xAxis: now,
-      lineStyle: { color: palette.accent, type: "dashed", width: 1.5, opacity: 0.8 },
-      label: { show: false }
-    });
-  }
+  const nowLine = now >= viewport.from && now <= viewport.to
+    ? [{ xAxis: now, lineStyle: { color: palette.accent, type: "dashed" as const, width: 1.5, opacity: 0.8 }, label: { show: false } }]
+    : [];
 
   return {
     animation: false,
@@ -564,19 +420,19 @@ export function buildTimelineChartOption({
       formatTime,
       formatShortTime
     }),
-    yAxis,
+    yAxis: [yAxis],
     dataZoom: [buildTimelineTimeDataZoomOption({ viewport })],
     series: [
-      ...metricSeries.filter((series) => enabled[series.key] && visible.has(series.key)).flatMap((series) => {
+      ...metricSeries.filter((series) => seriesKeys.includes(series.key)).flatMap((series) => {
         const buckets = series.key === "cpuUtilizationPercent" || series.key === "memoryUsageBytes"
           ? bucketTimelineMetric(samples, series.key, viewport, query)
           : undefined;
-        const band = buckets ? metricEnvelopeSeries(series.key, series.yAxisId, series.color, buckets) : [];
+        const band = buckets ? metricEnvelopeSeries(series.key, yAxis.id, series.color, buckets) : [];
         return [...band, {
         id: series.key,
-        name: series.name,
+        name: metricNames[series.key],
         type: "line" as const,
-        yAxisId: series.yAxisId,
+        yAxisId: yAxis.id,
         data: buckets
           ? buckets.map((bucket) => "gap" in bucket ? [bucket.at, "-"] : [bucket.at, bucket.average])
           : samples.map((sample) => [sample.sampledAt, sample[series.key] ?? "-"]),
@@ -587,7 +443,7 @@ export function buildTimelineChartOption({
         step: series.step,
         connectNulls: false,
         silent: true,
-        lineStyle: { color: series.color, width: series.width, opacity: series.opacity, type: series.dash ?? "solid", cap: "round", join: "round" },
+        lineStyle: { color: series.color, width: series.width, opacity: series.opacity, type: "solid", cap: "round", join: "round" },
         itemStyle: { color: series.color },
         emphasis: { disabled: true },
         animation: false
@@ -597,7 +453,7 @@ export function buildTimelineChartOption({
         id: "timeline-annotations",
         name: "Timeline annotations",
         type: "line",
-        yAxisId: annotationAxis,
+        yAxisId: yAxis.id,
         data: [[query.from, 0], [query.to, 0]],
         showSymbol: false,
         silent: true,
@@ -607,7 +463,7 @@ export function buildTimelineChartOption({
           silent: true,
           symbol: ["none", "none"],
           animation: false,
-          data: markerLines
+          data: nowLine
         }
       }
     ]
