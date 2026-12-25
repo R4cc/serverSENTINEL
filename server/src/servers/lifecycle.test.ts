@@ -17,7 +17,9 @@ vi.mock("../appServices.js", () => ({
 vi.mock("./serverLogFields.js", () => ({ serverLogFields: () => ({}) }));
 
 import { restartServerGracefully, startServerWithIntent } from "./lifecycle.js";
+import { services } from "../appServices.js";
 import { withModMutationLock } from "../mods/managedContent.js";
+import { RuntimeStateCoordinator } from "../runtimeStateCoordinator.js";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -62,4 +64,52 @@ it("blocks a scheduled or recovery start during a mod mutation and permits a ret
   await mutation;
   await startServerWithIntent(managed);
   expect(fixtures.lifecycle).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { afterOutage: "running", restores: 0 },
+  { afterOutage: "exited", restores: 1 }
+])("keeps a server wanted when its node was unreachable during a restart (found $afterOutage)", async ({ afterOutage, restores }) => {
+  vi.useFakeTimers();
+  const mocked = services.runtimeStateCoordinator;
+  try {
+    const managed = { id: "a", runtimeIntent: "running" } as ManagedServer;
+    let state = "running";
+    let epoch = "epoch-1";
+    const read = async () => {
+      if (state === "offline") throw new Error("node offline");
+      return { docker: { available: true, running: state === "running", state } };
+    };
+    fixtures.serverStatus.mockImplementation(read);
+    fixtures.lifecycle.mockRejectedValue(new Error("node offline"));
+    const stopServer = vi.fn(async () => { state = "exited"; });
+    const restoreServer = vi.fn(async () => { state = "running"; return { docker: { running: true } }; });
+    const coordinator = new RuntimeStateCoordinator({
+      readServers: async () => [managed], isServerActive: () => true, serverStatus: read, connectionEpoch: async () => epoch,
+      canRestore: () => true, restoreServer, restartServer: vi.fn(), stopServer, clearRestartRequired: vi.fn(),
+      setLifecycle: (_id, patch) => { Object.assign(managed, patch); }
+    });
+    services.runtimeStateCoordinator = coordinator;
+    await coordinator.poll();
+
+    state = "offline";
+    const restart = expect(restartServerGracefully(managed)).rejects.toThrow("node offline");
+    await vi.advanceTimersByTimeAsync(61_000);
+    await restart;
+    await coordinator.poll();
+
+    state = afterOutage;
+    for (epoch of ["epoch-2", "epoch-3"]) {
+      for (let polls = 0; polls < 4; polls += 1) {
+        await coordinator.poll();
+        await vi.advanceTimersByTimeAsync(5_000);
+      }
+    }
+    expect(stopServer).not.toHaveBeenCalled();
+    expect(restoreServer).toHaveBeenCalledTimes(restores);
+    expect(state).toBe("running");
+  } finally {
+    services.runtimeStateCoordinator = mocked;
+    vi.useRealTimers();
+  }
 });
