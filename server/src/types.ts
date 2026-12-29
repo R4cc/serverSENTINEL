@@ -124,6 +124,7 @@ export type ModrinthProject = {
   date_modified?: string;
   categories?: string[];
   versions?: string[];
+  game_versions?: string[];
   client_side?: string;
   server_side?: string;
 };
