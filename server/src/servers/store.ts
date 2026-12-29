@@ -106,7 +106,7 @@ function normalizeScheduledActiveRun(value: unknown): ScheduledActiveRun {
 }
 
 export function scheduledRunSummary(run: ScheduledRun): ScheduledRun {
-  if (!run.details?.steps?.length) return run;
+  if (!run.details?.steps?.some((step) => step.logs)) return run;
   return {
     ...run,
     details: {
