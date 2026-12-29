@@ -112,14 +112,15 @@ async function collectDirectory(
   collected: CollectedFile[],
   depth: number,
   resolveGate: ConcurrencyGate,
-  list?: TreeLister
+  list?: TreeLister,
+  walkedTarget?: string
 ) {
   if (depth > exportMaxDepth) {
     throw new Error(`Export selection is nested deeper than ${exportMaxDepth} directories`);
   }
   let resolved: string;
   try {
-    resolved = await resolveGate.run(() => runtime.resolveExistingPath(server, publicPath));
+    resolved = walkedTarget ?? await resolveGate.run(() => runtime.resolveExistingPath(server, publicPath));
   } catch (error) {
     if (isMissingPathError(error)) return;
     throw error;
@@ -138,7 +139,7 @@ async function collectDirectory(
   await mapWithConcurrency(files, fileValidationConcurrency, async (entry) => {
     let sourcePath: string;
     try {
-      sourcePath = await resolveGate.run(() => runtime.resolveExistingPath(server, entry.path));
+      sourcePath = entry.walkedTarget ?? await resolveGate.run(() => runtime.resolveExistingPath(server, entry.path));
     } catch (error) {
       if (isMissingPathError(error)) return;
       throw error;
@@ -149,7 +150,7 @@ async function collectDirectory(
 
   if (directories.length > 0) {
     await mapWithConcurrency(directories, directoryWalkConcurrency, async (entry) => {
-      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate, list);
+      await collectDirectory(runtime, server, entry.path, `${relativePath}/${entry.name}`, collected, depth + 1, resolveGate, list, entry.walkedTarget);
     });
   }
 }

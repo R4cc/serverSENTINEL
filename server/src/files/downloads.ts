@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { basename } from "node:path";
+import { basename, sep } from "node:path";
 import { lstat } from "node:fs/promises";
 import { config } from "../config.js";
 import { compareNames, mapWithConcurrency, normalizePublicFilePath } from "../core.js";
@@ -7,6 +7,7 @@ import { safeArchiveFilename, type FileArchiveEntry } from "../downloadArchive.j
 import { localNodeId } from "../nodes/nodeService.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import { toPublicServerPath } from "../runtime/local/fileService.js";
+import type { WalkedEntry } from "../runtime/local/treeWalk.js";
 import type { ManagedServer, Permission } from "../types.js";
 import { requireFilePathPermission } from "./fileService.js";
 
@@ -16,6 +17,8 @@ type DownloadIntentEntry = {
   type: "file" | "directory";
   size: number;
   modifiedAt?: string;
+  /** Where a walk of this host found a plain file or folder; other entries still have to be checked. */
+  walkedTarget?: string;
 };
 
 export type DownloadSelection = DownloadIntentEntry & {
@@ -78,7 +81,7 @@ export function parseFileListing(value: unknown) {
   if (!value || typeof value !== "object") throw new Error("File listing is unavailable");
   const listing = value as { path?: unknown; entries?: unknown };
   if (typeof listing.path !== "string" || !Array.isArray(listing.entries)) throw new Error("File listing is malformed");
-  const entries = listing.entries.map((entry) => {
+  const entries = listing.entries.map((entry): DownloadIntentEntry => {
     if (!entry || typeof entry !== "object") throw new Error("File listing entry is malformed");
     const candidate = entry as Record<string, unknown>;
     if (typeof candidate.name !== "string" || typeof candidate.path !== "string" || (candidate.type !== "file" && candidate.type !== "directory") || typeof candidate.size !== "number") {
@@ -90,13 +93,34 @@ export function parseFileListing(value: unknown) {
       type: candidate.type,
       size: candidate.size,
       modifiedAt: typeof candidate.modifiedAt === "string" ? candidate.modifiedAt : undefined
-    } satisfies DownloadIntentEntry;
+    };
   });
   return { path: normalizePublicFilePath(listing.path), entries };
 }
 
+/** The same listing as `listFiles` gives. */
+function walkedListing(path: string, directory: string, walked: WalkedEntry[]) {
+  const entries = walked.map(({ name, kind, size, mtimeMs }): DownloadIntentEntry => ({
+    name,
+    path: normalizePublicFilePath(path === "/" ? `/${name}` : `${path}/${name}`),
+    type: kind === "directory" ? "directory" : "file",
+    size,
+    modifiedAt: new Date(Math.round(mtimeMs)).toISOString(),
+    walkedTarget: kind === "other" ? undefined : `${directory}${sep}${name}`
+  }));
+  entries.sort((a, b) => Number(b.type === "directory") - Number(a.type === "directory") || compareNames(a.name, b.name));
+  return { path, entries };
+}
+
 /** Lists folders below `target`, from one reply for the whole tree where the node can give one. */
 export async function treeLister(runtime: NodeRuntime, server: ManagedServer, target: string) {
+  if (runtime.walkTree) {
+    const walked = await runtime.walkTree(server, target).catch(() => new Map<string, WalkedEntry[]>());
+    return async (path: string, resolved: string) => {
+      const entries = walked.get(resolved);
+      return entries ? walkedListing(path, resolved, entries) : parseFileListing(await runtime.listFiles(server, resolved));
+    };
+  }
   const known = new Map((await runtime.listTree?.(server, target) ?? []).map((value) => {
     const listing = parseFileListing(value);
     return [listing.path, listing];
@@ -244,10 +268,11 @@ export async function collectArchiveEntries(
     archivePath: `${archivePath}/${uniqueArchiveSegment(archiveSegment(entry.name), usedNames)}`
   }));
   const children = await mapWithConcurrency(named, archiveEntryResolveConcurrency, async ({ entry, archivePath }) => {
-    const target = await runtime.resolveExistingPath(server, entry.path);
-    await requireDownloadPermissionCached(request, runtime, server, target, state);
-    const selection = isLocal ? await localDownloadSelection(server, target) : { ...entry, target };
-    return { selection, archivePath, nested: [] as FileArchiveEntry[] };
+    const target = entry.walkedTarget ?? await runtime.resolveExistingPath(server, entry.path);
+    // Only the server root holds entries that need another permission than the folder itself.
+    if (!entry.walkedTarget || selection.path === "/") await requireDownloadPermissionCached(request, runtime, server, target, state);
+    const child = isLocal && !entry.walkedTarget ? await localDownloadSelection(server, target) : { ...entry, target };
+    return { selection: child, archivePath, nested: [] as FileArchiveEntry[] };
   });
 
   const directories = children.filter((child) => child.selection.type === "directory");
