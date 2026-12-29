@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { crc32, createInflateRaw, inflateRawSync } from "node:zlib";
-import type { Entry, Options as YauzlOptions, ZipFile } from "yauzl";
+import type { Entry, ZipFile } from "yauzl";
 import { bulkStreamHighWaterMark, compareNames, mapWithConcurrency, wholeFileReadBytes } from "./core.js";
 import { httpError } from "./http/errors.js";
 
@@ -108,18 +108,57 @@ function unsafeLink(entry: Entry) {
   return (unixMode(entry) & 0o170000) === 0o120000;
 }
 
-async function openZip(path: string, options: YauzlOptions = { lazyEntries: true, autoClose: false }) {
+const directoryWindowBytes = 256 * 1024;
+
+/** yauzl asks for two tiny reads per entry; `listing` answers them from one large read. */
+async function openZip(path: string) {
   const { default: yauzl } = await loadYauzl();
-  return new Promise<ZipFile>((resolvePromise, reject) => {
-    yauzl.open(path, options, (error, zip) => error || !zip ? reject(error ?? zipError("Could not open ZIP archive")) : resolvePromise(zip));
-  });
+  const file = await open(path, "r");
+  let window: Buffer = Buffer.alloc(0);
+  let windowStart = 0;
+  const source = { listing: false };
+  class ArchiveReader extends yauzl.RandomAccessReader {
+    override read(buffer: Buffer, offset: number, length: number, position: number, callback: (error: Error | null, bytesRead?: number) => void) {
+      const copyFromWindow = () => window.copy(buffer, offset, position - windowStart, position - windowStart + length);
+      if (source.listing && position >= windowStart && position + length <= windowStart + window.byteLength) {
+        const bytesRead = copyFromWindow();
+        process.nextTick(callback, null, bytesRead);
+        return;
+      }
+      if (!source.listing || length > directoryWindowBytes) {
+        file.read(buffer, offset, length, position).then(({ bytesRead }) => process.nextTick(callback, null, bytesRead), (error) => process.nextTick(callback, error));
+        return;
+      }
+      file.read(Buffer.allocUnsafe(directoryWindowBytes), 0, directoryWindowBytes, position).then(({ bytesRead, buffer: content }) => {
+        window = content.subarray(0, bytesRead);
+        windowStart = position;
+        process.nextTick(callback, null, copyFromWindow());
+      }, (error) => process.nextTick(callback, error));
+    }
+
+    override close(callback: (error: Error | null) => void) {
+      file.close().then(() => callback(null), callback);
+    }
+  }
+  try {
+    const { size } = await file.stat();
+    const zip = await yauzl.fromRandomAccessReaderPromise(new ArchiveReader(), size, { autoClose: false });
+    return Object.assign(zip, { source });
+  } catch (error) {
+    await file.close().catch(() => undefined);
+    throw error;
+  }
 }
 
+type OpenZip = Awaited<ReturnType<typeof openZip>>;
+
 /** Enforce the cap while reading; the entry count is untrusted. */
-function readZipEntries(zip: ZipFile, maxEntries: number, closeOnEnd = true) {
+function readZipEntries(zip: OpenZip, maxEntries: number, closeOnEnd = true) {
+  zip.source.listing = true;
   return new Promise<Entry[]>((resolvePromise, reject) => {
     const entries: Entry[] = [];
     const cleanup = () => {
+      zip.source.listing = false;
       zip.off("error", fail);
       zip.off("entry", onEntry);
       zip.off("end", onEnd);
@@ -344,19 +383,21 @@ function cachedExistingStat(path: string, cache: Map<string, Promise<Stats | und
   return pending;
 }
 
-async function hasSymlinkAncestor(destination: string, target: string, cache: Map<string, Promise<Stats | undefined>>) {
+/** Below a missing folder nothing exists, so nothing there needs a look. */
+async function inspectAncestors(destination: string, target: string, cache: Map<string, Promise<Stats | undefined>>) {
   let current = resolve(destination);
   const final = resolve(target);
   while (current.length <= final.length) {
     const stat = await cachedExistingStat(current, cache);
-    if (stat?.isSymbolicLink()) return true;
+    if (!stat) return "missing";
+    if (stat.isSymbolicLink()) return "symlink";
     if (current === final) break;
     const relative = final.slice(current.length).replace(/^[\\/]+/, "");
     const next = relative.split(/[\\/]/)[0];
     if (!next) break;
     current = join(current, next);
   }
-  return false;
+  return "present";
 }
 
 export async function planZipExtraction(archivePath: string, destinationPath: string, limits: ZipArchiveLimits): Promise<ZipExtractionPlan> {
@@ -383,9 +424,9 @@ async function planZipExtractionFromIndex(index: ZipIndex, archivePath: string, 
 
   const inspected = await mapWithConcurrency(index.entries, planConcurrency, async (entry) => {
     const target = join(destinationPath, ...entry.path.split("/"));
-    if (await hasSymlinkAncestor(resolvedDestination, target, statCache)) {
-      return { target, blocked: { path: target, kind: "symlink" as const } };
-    }
+    const ancestors = await inspectAncestors(resolvedDestination, target, statCache);
+    if (ancestors === "missing") return { target };
+    if (ancestors === "symlink") return { target, blocked: { path: target, kind: "symlink" as const } };
     const stat = await cachedExistingStat(resolve(target), statCache);
     if (!stat) return { target };
     if (entry.type === "directory" && stat.isDirectory()) return { target };
