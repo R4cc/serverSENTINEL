@@ -91,17 +91,28 @@ export class ResourceStatsRepository {
     return samples;
   }
 
+  /** Seeks to the end of each slice: grouping them in SQL walks every sample, 120,000 for seven days. */
   latestPerSlice(serverId: string, from: number, to: number, points: number): ResourceStatsSample[] {
     if (points < 1 || to <= from) return [];
-    return this.storage.sql<[string, number, number, number, number, number, number, string], string>`
-      SELECT stats.sample_json FROM (
-        SELECT MAX(sampled_at) AS sampled_at FROM resource_stats
-        WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
-        GROUP BY MIN(? - 1, CAST(((sampled_at - ?) * 1.0 / ?) * ? AS INTEGER))
-      ) AS newest
-      CROSS JOIN resource_stats AS stats ON stats.server_id = ? AND stats.sampled_at = newest.sampled_at
-      ORDER BY newest.sampled_at
-    `.pluck(true).all(serverId, from, to, points, from, to - from, points, serverId).map(parseSample);
+    const newest = this.storage.sql<[string, number, number], [number, string]>`
+      SELECT sampled_at, sample_json FROM resource_stats
+      WHERE server_id = ? AND sampled_at >= ? AND sampled_at <= ?
+      ORDER BY sampled_at DESC LIMIT 1
+    `.raw(true);
+    const sliceOf = (at: number) => Math.min(points - 1, Math.floor(((at - from) / (to - from)) * points));
+    const samples: ResourceStatsSample[] = [];
+    for (let end = to; end >= from;) {
+      const row = newest.get(serverId, from, end);
+      if (!row) break;
+      samples.push(parseSample(row[1]));
+      const slice = sliceOf(row[0]);
+      // Rounding can put the computed edge one millisecond off.
+      let start = Math.ceil(from + ((to - from) * slice) / points);
+      while (sliceOf(start) < slice) start += 1;
+      while (start > from && sliceOf(start - 1) === slice) start -= 1;
+      end = start - 1;
+    }
+    return samples.reverse();
   }
 
   prune(cutoff: number) {
