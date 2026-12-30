@@ -519,8 +519,8 @@ export function useFilesWorkspace({
       await operation();
     } catch (error) {
       const message = errorMessage(error, failureMessage);
-      setFileActionDialog((current) => current && { ...current, error: message });
-      notify("error", message);
+      if (fileActionDialog) setFileActionDialog((current) => current && { ...current, error: message });
+      else notify("error", message);
     } finally {
       setFileOperationBusy("");
     }

@@ -134,6 +134,17 @@ export function FilesPage({
     setFileContextMenu(null);
   }, [listing.path]);
 
+  const selectedEntryPath = selectedEntry?.path;
+  useEffect(() => {
+    const table = fileTableRef.current;
+    const row = selectedEntryPath ? rowButtonRefs.current.get(selectedEntryPath) : undefined;
+    if (!table || !row) return;
+    const observer = new ResizeObserver(() => row.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    // Scrolling between the clicks of a double-click would open the wrong row.
+    const timer = window.setTimeout(() => observer.observe(table), 400);
+    return () => { window.clearTimeout(timer); observer.disconnect(); };
+  }, [selectedEntryPath]);
+
   useEffect(() => {
     if (!focusListingAfterNavigationRef.current || filesLoading) return;
     focusListingAfterNavigationRef.current = false;
@@ -480,7 +491,7 @@ export function FilesPage({
               <span className="selectionSummary" role="status" aria-live="polite">
                 {operationLabel || selectionSummary || (initialFilesLoading
                   ? <SkeletonBlock className="selectionSummarySkeleton" />
-                  : fileSearch.trim() ? `${sortedFileEntries.length} of ${itemCount(listing.entries.length)}` : itemCount(sortedFileEntries.length))}
+                  : filesError && listing.entries.length === 0 ? "Not loaded" : fileSearch.trim() ? `${sortedFileEntries.length} of ${itemCount(listing.entries.length)}` : itemCount(sortedFileEntries.length))}
               </span>
               <div className="selectionActions">
                 {selectedEntries.length === 0 && <span className="filePhoneSort">
@@ -699,7 +710,7 @@ export function FilesPage({
       {zipDestinationListing && (
         <DialogSurface backdrop className="modalPanel zipDestinationModal" labelledBy="zip-destination-title" onClose={actions.closeZipDestination}>
           <header className="modalHeader">
-            <div><h2 id="zip-destination-title">Choose extraction folder</h2><p>Extract into {zipDestinationListing.path}</p></div>
+            <div><h2 id="zip-destination-title">Choose extraction folder</h2><p>{selectedZipEntry ? <>Choose where to put the contents of {selectedZipEntry.name}.</> : "Choose where to put the contents."}</p></div>
             <Button iconOnly variant="secondary" onClick={actions.closeZipDestination} aria-label="Close destination picker"><AppIcon name="x" /></Button>
           </header>
           <div className="modalBody zipDestinationBody">
