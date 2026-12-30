@@ -24,9 +24,31 @@ export async function dockerLiveRestoreEnabled() {
   return info && info.LiveRestoreEnabled === true;
 }
 
+const cachedDockerTotalMemory = new Map<string, number>();
+const inFlightTotalMemory = new Map<string, Promise<number>>();
+
 export async function detectedTotalMemory() {
-  const total = (await dockerDaemonInfo())?.MemTotal;
-  return typeof total === "number" && total > 0 ? total : totalmem();
+  if (!dockerAvailable()) return totalmem();
+  const cacheKey = config.dockerSocket;
+  const cached = cachedDockerTotalMemory.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const pending = inFlightTotalMemory.get(cacheKey);
+  if (pending) return pending;
+  const request = dockerDaemonInfo()
+    .then((info) => {
+      const total = info?.MemTotal;
+      if (typeof total === "number" && total > 0) {
+        if (cachedDockerTotalMemory.size >= 8) cachedDockerTotalMemory.clear();
+        cachedDockerTotalMemory.set(cacheKey, total);
+        return total;
+      }
+      return totalmem();
+    })
+    .finally(() => {
+      inFlightTotalMemory.delete(cacheKey);
+    });
+  inFlightTotalMemory.set(cacheKey, request);
+  return request;
 }
 
 export const dockerLiveRestoreGuidance =

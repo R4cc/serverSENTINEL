@@ -43,4 +43,17 @@ describe("Docker daemon restart behaviour", () => {
     expect(dockerStopRequestTimeoutMs()).toBeGreaterThan(config.minecraftStopTimeoutSeconds * 1_000);
     expect(dockerStopRequestTimeoutMs(90)).toBeGreaterThan(90_000);
   });
+
+  it("caches and coalesces host total memory queries to Docker", async () => {
+    const { detectedTotalMemory } = await import("./dockerDaemon.js");
+    dockerRequestMock.mockResolvedValue({ MemTotal: 32 * 1024 * 1024 * 1024 });
+
+    const [first, second] = await Promise.all([detectedTotalMemory(), detectedTotalMemory()]);
+    const third = await detectedTotalMemory();
+
+    expect(first).toBe(32 * 1024 * 1024 * 1024);
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(dockerRequestMock).toHaveBeenCalledTimes(1);
+  });
 });
