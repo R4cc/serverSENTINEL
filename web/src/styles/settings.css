@@ -585,6 +585,8 @@
   padding: var(--space-4) var(--space-5);
 }
 
+.settingsHubUsers > .uiBanner { margin: var(--space-4) var(--space-4) 0; }
+
 .settingsHubUsers .usersTable {
   background: transparent;
 }
@@ -1049,4 +1051,11 @@
   .settingsPage {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .settingsHubUsers .userActionMenuTrigger.uiButton { width: 44px; min-width: 44px; }
+  .userModalBody .permissionRows { gap: 0; }
+  .userModalBody .permissionRow { min-height: 40px; align-items: center; }
+  .userModalBody .permissionRow input { margin: 0; }
 }
