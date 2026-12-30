@@ -8,12 +8,14 @@ type ModUploadSelection = { kind: "cancelled" } | { kind: "error"; message: stri
 
 const modNameCollator = new Intl.Collator();
 
-export function filterInstalledMods(mods: InstalledMod[], query: string) {
+export function sortInstalledMods(mods: InstalledMod[]) {
+  return [...mods].sort((a, b) => modNameCollator.compare(a.displayName, b.displayName));
+}
+
+export function installedModMatcher(query: string) {
   const normalized = query.trim().toLowerCase();
-  const filtered = normalized
-    ? mods.filter((mod) => `${mod.displayName} ${mod.filename} ${mod.description || ""}`.toLowerCase().includes(normalized))
-    : [...mods];
-  return filtered.sort((a, b) => modNameCollator.compare(a.displayName, b.displayName));
+  return (mod: InstalledMod) => !normalized
+    || `${mod.displayName} ${mod.filename} ${mod.description || ""}`.toLowerCase().includes(normalized);
 }
 
 export function validateModUploadSelection(file: ModUploadCandidate | undefined, installedMods: InstalledMod[], terminology: ManagedContentTerminology = fabricContentTerminology): ModUploadSelection {
