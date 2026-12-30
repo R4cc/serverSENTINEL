@@ -69,63 +69,132 @@ export function playerMapMarks(
   const scale = renderedWidth > 0 ? renderedWidth * zoomScale / width : 1;
   const collisionDistance = Math.max(collisionDistancePx / scale, Number.EPSILON);
   const collisionDistanceSquared = collisionDistance ** 2;
-  const cells = new Map<string, number[]>();
-  placed.forEach((candidate, index) => {
+  const cellKey = (cx: number, cy: number) => (cx + 0x40000) * 0x80000 + (cy + 0x40000);
+  const cells = new Map<number, number[]>();
+  for (let index = 0; index < placed.length; index += 1) {
+    const candidate = placed[index];
     const cellX = Math.floor(candidate.point.x / collisionDistance);
     const cellY = Math.floor(candidate.point.y / collisionDistance);
     for (let x = cellX - 1; x <= cellX + 1; x += 1) {
       for (let y = cellY - 1; y <= cellY + 1; y += 1) {
-        for (const otherIndex of cells.get(`${x}:${y}`) ?? []) {
+        const bucket = cells.get(cellKey(x, y));
+        if (!bucket) continue;
+        for (let b = 0; b < bucket.length; b += 1) {
+          const otherIndex = bucket[b];
           const deltaX = candidate.point.x - placed[otherIndex].point.x;
           const deltaY = candidate.point.y - placed[otherIndex].point.y;
           if (deltaX * deltaX + deltaY * deltaY <= collisionDistanceSquared) join(index, otherIndex);
         }
       }
     }
-    const key = `${cellX}:${cellY}`;
+    const key = cellKey(cellX, cellY);
     const cell = cells.get(key);
     if (cell) cell.push(index);
     else cells.set(key, [index]);
-  });
+  }
 
   const groups = new Map<number, typeof placed>();
-  placed.forEach((candidate, index) => {
+  for (let index = 0; index < placed.length; index += 1) {
     const root = find(index);
     const group = groups.get(root);
-    if (group) group.push(candidate);
-    else groups.set(root, [candidate]);
-  });
+    if (group) group.push(placed[index]);
+    else groups.set(root, [placed[index]]);
+  }
 
-  const visibleGroups = [...groups.values()].map((items) => {
+  // Max badge overlap span is 46 + 46 + 2 = 94px horizontally and 36px vertically.
+  const badgeCellW = 94;
+  const badgeCellH = 36;
+  const badgeGrid = new Map<number, number[]>();
+  const addToBadgeGrid = (id: number, cx: number, cy: number) => {
+    const key = cellKey(cx, cy);
+    const bucket = badgeGrid.get(key);
+    if (bucket) bucket.push(id);
+    else badgeGrid.set(key, [id]);
+  };
+  const removeFromBadgeGrid = (id: number, cx: number, cy: number) => {
+    const key = cellKey(cx, cy);
+    const bucket = badgeGrid.get(key);
+    if (!bucket) return;
+    const pos = bucket.indexOf(id);
+    if (pos !== -1) {
+      bucket[pos] = bucket[bucket.length - 1];
+      bucket.pop();
+      if (bucket.length === 0) badgeGrid.delete(key);
+    }
+  };
+  const visibleGroups: Array<{
+    items: typeof placed;
+    sumX: number;
+    sumY: number;
+    x: number;
+    y: number;
+    halfWidth: number;
+    cx: number;
+    cy: number;
+    alive: boolean;
+  }> = [];
+  for (const items of groups.values()) {
     let sumX = 0;
     let sumY = 0;
-    for (const item of items) {
-      sumX += item.point.x;
-      sumY += item.point.y;
+    for (let i = 0; i < items.length; i += 1) {
+      sumX += items[i].point.x;
+      sumY += items[i].point.y;
     }
-    return { items, sumX, sumY };
-  });
-  for (let left = 0; left < visibleGroups.length; left++) {
-    const leftGroup = visibleGroups[left];
-    const aX = leftGroup.sumX / leftGroup.items.length * scale;
-    const aY = leftGroup.sumY / leftGroup.items.length * scale;
-    const aHalfWidth = leftGroup.items.length > 1 ? 46 : 16;
-    for (let right = left + 1; right < visibleGroups.length; right++) {
-      const rightGroup = visibleGroups[right];
-      const bX = rightGroup.sumX / rightGroup.items.length * scale;
-      const bY = rightGroup.sumY / rightGroup.items.length * scale;
-      const bHalfWidth = rightGroup.items.length > 1 ? 46 : 16;
-      if (Math.abs(aX - bX) < aHalfWidth + bHalfWidth + 2 && Math.abs(aY - bY) < 36) {
-        leftGroup.items.push(...rightGroup.items);
-        leftGroup.sumX += rightGroup.sumX;
-        leftGroup.sumY += rightGroup.sumY;
-        visibleGroups.splice(right, 1);
-        left = -1;
-        break;
+    const x = (sumX / items.length) * scale;
+    const y = (sumY / items.length) * scale;
+    const cx = Math.floor(x / badgeCellW);
+    const cy = Math.floor(y / badgeCellH);
+    const id = visibleGroups.length;
+    visibleGroups.push({ items, sumX, sumY, x, y, halfWidth: items.length > 1 ? 46 : 16, cx, cy, alive: true });
+    addToBadgeGrid(id, cx, cy);
+  }
+  for (let leftId = 0; leftId < visibleGroups.length; leftId += 1) {
+    const leftGroup = visibleGroups[leftId];
+    if (!leftGroup.alive) continue;
+    let mergedAny = true;
+    while (mergedAny) {
+      mergedAny = false;
+      const baseCx = leftGroup.cx;
+      const baseCy = leftGroup.cy;
+      for (let gx = baseCx - 1; gx <= baseCx + 1 && !mergedAny; gx += 1) {
+        for (let gy = baseCy - 1; gy <= baseCy + 1 && !mergedAny; gy += 1) {
+          const bucket = badgeGrid.get(cellKey(gx, gy));
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b += 1) {
+            const rightId = bucket[b];
+            if (rightId === leftId) continue;
+            const rightGroup = visibleGroups[rightId];
+            if (!rightGroup.alive) continue;
+            if (
+              Math.abs(leftGroup.x - rightGroup.x) < leftGroup.halfWidth + rightGroup.halfWidth + 2
+              && Math.abs(leftGroup.y - rightGroup.y) < 36
+            ) {
+              removeFromBadgeGrid(rightId, rightGroup.cx, rightGroup.cy);
+              rightGroup.alive = false;
+              for (let k = 0; k < rightGroup.items.length; k += 1) leftGroup.items.push(rightGroup.items[k]);
+              rightGroup.items.length = 0;
+              leftGroup.sumX += rightGroup.sumX;
+              leftGroup.sumY += rightGroup.sumY;
+              leftGroup.x = (leftGroup.sumX / leftGroup.items.length) * scale;
+              leftGroup.y = (leftGroup.sumY / leftGroup.items.length) * scale;
+              leftGroup.halfWidth = leftGroup.items.length > 1 ? 46 : 16;
+              const nextCx = Math.floor(leftGroup.x / badgeCellW);
+              const nextCy = Math.floor(leftGroup.y / badgeCellH);
+              if (nextCx !== leftGroup.cx || nextCy !== leftGroup.cy) {
+                removeFromBadgeGrid(leftId, leftGroup.cx, leftGroup.cy);
+                leftGroup.cx = nextCx;
+                leftGroup.cy = nextCy;
+                addToBadgeGrid(leftId, nextCx, nextCy);
+              }
+              mergedAny = true;
+              break;
+            }
+          }
+        }
       }
     }
   }
-  const marks = visibleGroups.map(({ items: group }): PlayerMapMark => {
+  const marks = visibleGroups.filter((group) => group.alive).map(({ items: group }): PlayerMapMark => {
     const centre = group.reduce(
       (total, candidate) => ({ longitude: total.longitude + candidate.longitude, latitude: total.latitude + candidate.latitude }),
       { longitude: 0, latitude: 0 }
