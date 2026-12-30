@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
 import { ArrowRight, Box, Check, Network, Plus, Server, Users } from "lucide-react";
 import { SearchField } from "../components/SearchField";
 import { InlineState } from "../components/InlineState";
@@ -283,6 +283,7 @@ export function AddNodeModal({
   const [panelUrl, setPanelUrl] = useState("");
   const [dataMount, setDataMount] = useState(defaultNodeDataPath);
   const [formError, setFormError] = useState("");
+  const formErrorRef = useRef<HTMLDivElement>(null);
   const browserAddressProblem = validateAddNodeInput({ name: "", panelUrl: browserPanelUrl, dataMount: defaultNodeDataPath });
   const browserAddressUsable = !browserAddressProblem;
 
@@ -293,6 +294,7 @@ export function AddNodeModal({
     const error = input.name ? validateAddNodeInput(input) : "Enter a node name.";
     if (error) {
       setFormError(error);
+      requestAnimationFrame(() => formErrorRef.current?.scrollIntoView({ block: "center" }));
       return;
     }
     setFormError("");
@@ -329,7 +331,7 @@ export function AddNodeModal({
       {!created ? (
         <form className="appForm nodeCreateForm" onSubmit={submit}>
           <fieldset className="nodeModalBody" disabled={busy}>
-            {formError && <InlineState tone="error" title="Check node details" message={formError} />}
+            {formError && <div ref={formErrorRef}><InlineState tone="error" title="Check node details" message={formError} /></div>}
             <FormField label="Node name" htmlFor="add-node-name" required>
               <input id="add-node-name" name="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="MC-NODE-01" maxLength={80} required />
             </FormField>
@@ -353,7 +355,7 @@ export function AddNodeModal({
                   name="panelUrl"
                   value={panelUrl}
                   onChange={(event) => setPanelUrl(event.target.value)}
-                  placeholder="https://panel.example.com or http://192.168.1.50:8080"
+                  placeholder="https://panel.example.com"
                   aria-describedby="node-panel-address-hint"
                   required
                 />
