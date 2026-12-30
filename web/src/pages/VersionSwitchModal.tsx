@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { compareMinecraftVersions, serverRuntimeDefinition, type VersionSwitchPlan, type VersionSwitchResult } from "@serversentinel/contracts";
 import { api } from "../api";
@@ -123,6 +123,11 @@ export function VersionSwitchModal({
   const unchanged = minecraftVersion === profile.minecraftVersion && (!runtimeVersion || runtimeVersion === profile.runtimeVersion);
   const downgrade = plan?.direction === "downgrade";
   const busy = planning || step === "applying";
+  const switchStatusRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (step === "applying" || error) switchStatusRef.current?.scrollIntoView({ block: "nearest" });
+  }, [step, error]);
 
   async function review() {
     setPlanning(true);
@@ -249,10 +254,10 @@ export function VersionSwitchModal({
                 <span>I have a backup of this server's world.</span>
               </label>
             )}
-            {step === "applying" && (
-              <p className="versionSwitchProgress" role="status"><Spinner size="sm" /> Downloading {runtime.displayName} for {plan.target.minecraftVersion} and moving {plural}…</p>
-            )}
-            {error && <Banner tone="error" title="The switch did not finish" message={error} />}
+            {(step === "applying" || error) && <div ref={switchStatusRef}>
+              {step === "applying" && <p className="versionSwitchProgress" role="status"><Spinner size="sm" /> Downloading {runtime.displayName} for {plan.target.minecraftVersion} and moving {plural}…</p>}
+              {error && <Banner tone="error" title="The switch did not finish" message={error} />}
+            </div>}
           </>
         )}
 

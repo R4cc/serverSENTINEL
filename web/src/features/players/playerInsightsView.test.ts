@@ -101,6 +101,33 @@ describe("map marks", () => {
     const point = { x: 380, y };
     expect(playerMapArc(point, point).controls).toEqual([point, point]);
   });
+
+  it("merges dense overlapping badges without leaving colliding pairs or losing players", () => {
+    const dense: PlayerInsightsEntry[] = [];
+    for (let row = 0; row < 10; row += 1) {
+      for (let col = 0; col < 12; col += 1) {
+        const x = 40 + col * 24;
+        const y = 30 + row * 11;
+        const longitude = (x / 720) * 360 - 180;
+        const latitude = 90 - (y / 360) * 180;
+        dense.push(
+          entry(`P_${row}_${col}_a`, { location: location({ latitude, longitude }) }),
+          entry(`P_${row}_${col}_b`, { location: location({ latitude, longitude }) })
+        );
+      }
+    }
+    const marks = playerMapMarks(dense, 720, 360, 720, 32, 3);
+    expect(marks.reduce((sum, mark) => sum + mark.players.length, 0)).toBe(dense.length);
+    for (let i = 0; i < marks.length; i += 1) {
+      const a = projectToMap(marks[i].longitude, marks[i].latitude, 720, 360);
+      const aHW = marks[i].entries.length > 1 ? 46 : 16;
+      for (let j = i + 1; j < marks.length; j += 1) {
+        const b = projectToMap(marks[j].longitude, marks[j].latitude, 720, 360);
+        const bHW = marks[j].entries.length > 1 ? 46 : 16;
+        expect(Math.abs(a.x * 3 - b.x * 3) < aHW + bHW + 2 && Math.abs(a.y * 3 - b.y * 3) < 36).toBe(false);
+      }
+    }
+  });
 });
 
 describe("how figures are written", () => {

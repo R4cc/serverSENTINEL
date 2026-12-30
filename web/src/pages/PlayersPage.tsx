@@ -394,6 +394,12 @@ export function PlayersPage({
   const geographyId = useId();
   useEffect(() => setGeographyExpanded(false), [server.id]);
   const [mapScope, setMapScope] = useState<PlayerMapScope>("online");
+  const mapPlayers = useMemo(
+    () => (mapScope === "online"
+      ? insights?.players.filter((entry) => entry.online) ?? []
+      : insights?.players ?? []),
+    [insights?.players, mapScope]
+  );
   if (!active) return null;
   if (loading) {
     return (
@@ -411,9 +417,6 @@ export function PlayersPage({
   const geoDatabase = insights?.geoDatabase;
   const summary = insights?.summary;
   const pingMeasurement = insights?.pingMeasurements.find((entry) => entry.serverId === server.id);
-  const mapPlayers = mapScope === "online"
-    ? insights?.players.filter((entry) => entry.online) ?? []
-    : insights?.players ?? [];
   const roster = (
     <Surface className="playerCard playerRosterCard">
       <PanelHeader

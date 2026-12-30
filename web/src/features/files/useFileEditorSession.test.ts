@@ -15,7 +15,6 @@ const inputs = {
   formatDisplayDate: String,
   handleStaleSession: () => false,
   notify: vi.fn(),
-  setNotice: vi.fn(),
   setSelectedFilePaths: vi.fn(),
   setFocusedFilePath: vi.fn(),
   setSelectionAnchorPath: vi.fn(),
@@ -37,6 +36,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.mocked(inputs.notify).mockClear();
   vi.mocked(api).mockReset();
   vi.unstubAllGlobals();
 });
@@ -81,6 +81,32 @@ describe("useFileEditorSession line endings", () => {
     await act(async () => hook.current.actions.saveFile());
 
     expect(savedContent()).toBe("one\ntwo\nthree\n");
+    await unmount();
+  });
+});
+
+describe("useFileEditorSession failures", () => {
+  it("reports a file that cannot be opened only inside the editor", async () => {
+    vi.mocked(api).mockRejectedValue(new Error("The node did not answer."));
+    const { hook, unmount } = await renderHookForTest(useFileEditorSession, inputs);
+
+    await act(async () => hook.current.actions.openFile("/config.txt"));
+
+    expect(hook.current.state.fileReadError).toBe("The node did not answer.");
+    expect(inputs.notify).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  it("reports a failed save only inside the editor", async () => {
+    content = "one\n";
+    const { hook, unmount } = await openForEditing();
+    await act(async () => hook.current.actions.setEditorText("two\n"));
+    vi.mocked(api).mockRejectedValue(new Error("The disk is full."));
+
+    await act(async () => hook.current.actions.saveFile());
+
+    expect(hook.current.state.fileSaveError).toBe("The disk is full.");
+    expect(inputs.notify).not.toHaveBeenCalled();
     await unmount();
   });
 });

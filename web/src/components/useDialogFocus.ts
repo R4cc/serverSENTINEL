@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
 const focusableSelector = [
   "button:not([disabled])",
@@ -12,6 +12,24 @@ const focusableSelector = [
 ].join(", ");
 
 const dialogStack: symbol[] = [];
+const openDialogs = new Map<symbol, HTMLElement | null>();
+const dialogListeners = new Set<() => void>();
+
+function subscribeToDialogs(listener: () => void) {
+  dialogListeners.add(listener);
+  return () => {
+    dialogListeners.delete(listener);
+  };
+}
+
+function topDialog() {
+  const id = dialogStack.at(-1);
+  return id ? openDialogs.get(id) ?? null : null;
+}
+
+export function useTopDialog() {
+  return useSyncExternalStore(subscribeToDialogs, topDialog, () => null);
+}
 let bodyLockCount = 0;
 let previousDocumentOverflow = "";
 type DialogTrackingWindow = Window & {
@@ -58,6 +76,8 @@ export function useDialogFocus<T extends HTMLElement>({
       : null;
     const trigger = recentPointerTrigger || activeElement;
     dialogStack.push(dialogId);
+    openDialogs.set(dialogId, dialogRef.current);
+    dialogListeners.forEach((listener) => listener());
 
     const lockDocumentScroll = !(allowDocumentScrollOnPhone && window.matchMedia("(max-width: 720px)").matches);
     if (lockDocumentScroll && bodyLockCount === 0) {
@@ -120,6 +140,8 @@ export function useDialogFocus<T extends HTMLElement>({
       document.removeEventListener("touchmove", blockOutsideScroll, true);
       const stackIndex = dialogStack.lastIndexOf(dialogId);
       if (stackIndex >= 0) dialogStack.splice(stackIndex, 1);
+      openDialogs.delete(dialogId);
+      dialogListeners.forEach((listener) => listener());
       if (lockDocumentScroll) bodyLockCount = Math.max(0, bodyLockCount - 1);
       if (lockDocumentScroll && bodyLockCount === 0) {
         document.documentElement.style.overflow = previousDocumentOverflow;

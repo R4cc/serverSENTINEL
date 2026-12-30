@@ -46,7 +46,6 @@ export type ModsModuleProps = {
   exportMutationLocked: boolean;
   exportMutationBlockedReason: string;
   notify: Notify;
-  setNotice: Dispatch<SetStateAction<string>>;
   setActiveJobs: Dispatch<SetStateAction<GeneralJob[]>>;
   handleStaleSession(error: unknown): boolean;
   refreshFiles(serverId: string, path: string): Promise<unknown>;
@@ -95,7 +94,6 @@ export const ModsModule = memo(function ModsModule(props: ModsModuleProps) {
     modsLocked: guards.modsLocked,
     toggleLocked: guards.modToggleLocked,
     notify: props.notify,
-    setNotice: props.setNotice,
     setActiveJobs: props.setActiveJobs,
     handleStaleSession: props.handleStaleSession,
     refreshFiles: props.refreshFiles,
@@ -128,7 +126,7 @@ export const ModsModule = memo(function ModsModule(props: ModsModuleProps) {
     updateToast();
     const progressTimer = window.setInterval(updateToast, 250);
     try {
-      const updatePlan = await workspaceRef.current.actions.refresh(true, false);
+      const updatePlan = await workspaceRef.current.actions.refresh(true);
       if (!updatePlan) {
         toast.error(`Could not check ${managedContent.singular} updates`, { id: toastId, description: <ToastProgress status="failed" />, duration: 7000, closeButton: true, dismissible: true });
         return;
@@ -172,7 +170,7 @@ export const ModsModule = memo(function ModsModule(props: ModsModuleProps) {
     requestConfirmation={props.requestConfirmation} onBack={() => setHistoryOpen(false)}
     onChanged={async () => {
       if (!props.activeServerIsDemo && props.activeServer) await Promise.all([
-        workspace.actions.refresh(false, false),
+        workspace.actions.refresh(false),
         props.refreshFiles(props.activeServer.id, `/${props.managedContent.directory}`)
       ]);
     }}

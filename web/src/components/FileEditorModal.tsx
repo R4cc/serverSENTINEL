@@ -136,7 +136,7 @@ export function FileEditorModal({
         }}>
           <header className="fileEditorHeader">
             <div>
-              <h2 id="file-editor-title">{editorFileName}</h2>
+              <h2 id="file-editor-title" title={editorFileName}>{editorFileName}</h2>
               <p className="fileEditorLocation">{editorLocation}</p>
             </div>
             <Button iconOnly variant="secondary" className="iconButton modalCloseButton" onClick={onRequestClose} disabled={!canCloseEditor} aria-label="Close editor" title={canCloseEditor ? "Close editor" : "File save is still in progress"}>

@@ -656,6 +656,7 @@ export function buildPlayerTimelineChartOption({
   palette,
   formatTime,
   formatShortTime,
+  formatDay,
   gridLeft = 220,
   playerHeadSource
 }: {
@@ -669,6 +670,7 @@ export function buildPlayerTimelineChartOption({
   palette: TimelinePalette;
   formatTime?: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
+  formatDay?: (value: string | number | Date) => string;
   gridLeft?: number;
   playerHeadSource?: (player: string) => string;
 }): EChartsCoreOption {
@@ -745,6 +747,7 @@ export function buildPlayerTimelineChartOption({
       palette,
       formatTime: effectiveFormatTime,
       formatShortTime,
+      formatDay,
       position: "top"
     }),
     yAxis: {

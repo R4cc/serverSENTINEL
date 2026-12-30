@@ -2,21 +2,29 @@ import { fetchLatestVersionsByHash, fetchProjectVersions, fetchVersions, install
 import { managedContentRuntime } from "../servers/versions.js";
 import type { InstalledModMetadata, ManagedServer, ModrinthVersion, ReleaseChannel } from "../types.js";
 
-type InstalledModVersion = { sha1: string; projectId: string; versionId: string; channel: ReleaseChannel };
+type InstalledModFile = { sha1: string; projectId: string; channel: ReleaseChannel };
+type InstalledModVersion = InstalledModFile & { versionId: string };
+
+/** The latest version for each file, by channel and file hash. A file without one here needs the per-project lookup. */
+export async function latestVersionsForFiles(target: { loaders: readonly string[]; minecraftVersion: string }, installed: readonly InstalledModFile[]) {
+  const found = new Map<string, ModrinthVersion>();
+  for (const channel of new Set(installed.map((mod) => mod.channel))) {
+    const mods = installed.filter((mod) => mod.channel === channel);
+    const latest = await fetchLatestVersionsByHash(mods.map((mod) => mod.sha1), { ...target, channel });
+    for (const { sha1, projectId } of mods) {
+      const version = latest.get(sha1);
+      if (version?.project_id === projectId) found.set(`${channel}:${sha1}`, version);
+    }
+  }
+  return found;
+}
 
 /** The versions an update check compares, by channel and file hash, without a request per mod. */
 async function fetchUpdateCandidates(server: ManagedServer, installed: InstalledModVersion[]) {
-  const candidates = new Map<string, ModrinthVersion[]>();
   const { loaders, target: { minecraftVersion } } = managedContentRuntime(server);
-  if (!minecraftVersion) return candidates;
-  for (const channel of new Set(installed.map((mod) => mod.channel))) {
-    const mods = installed.filter((mod) => mod.channel === channel);
-    const latest = await fetchLatestVersionsByHash(mods.map((mod) => mod.sha1), { loaders, minecraftVersion, channel });
-    for (const { sha1, projectId } of mods) {
-      const version = latest.get(sha1);
-      if (version?.project_id === projectId) candidates.set(`${channel}:${sha1}`, [version]);
-    }
-  }
+  if (!minecraftVersion) return new Map<string, ModrinthVersion[]>();
+  const latest = await latestVersionsForFiles({ loaders, minecraftVersion }, installed);
+  const candidates = new Map([...latest].map(([key, version]) => [key, [version]]));
   const outdated = installed.filter((mod) => candidates.get(`${mod.channel}:${mod.sha1}`)?.every((version) => version.id !== mod.versionId));
   const current = await fetchVersions(outdated.map((mod) => mod.versionId)).catch(() => new Map<string, ModrinthVersion>());
   for (const { channel, sha1, projectId, versionId } of outdated) {

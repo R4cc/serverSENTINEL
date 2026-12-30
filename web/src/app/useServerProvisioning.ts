@@ -10,11 +10,10 @@ import { notify } from "./notifications";
 const pollIntervalMs = 1_500;
 
 /** Creates a server from the setup form and follows its provisioning operation. */
-export function useServerProvisioning({ demoMode, allowed, servers, setNotice, setActiveJobs, onCreated }: {
+export function useServerProvisioning({ demoMode, allowed, servers, setActiveJobs, onCreated }: {
   demoMode: boolean;
   allowed: boolean;
   servers: ManagedServer[];
-  setNotice: (message: string) => void;
   setActiveJobs: Dispatch<SetStateAction<GeneralJob[]>>;
   onCreated: (server: ManagedServer) => Promise<void>;
 }) {
@@ -29,14 +28,10 @@ export function useServerProvisioning({ demoMode, allowed, servers, setNotice, s
       return;
     }
     if (submittedRef.current || !allowed) return;
-    setNotice("");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const errors = serverConfigValidation(form, servers.map((server) => server.displayName), undefined, { requireNode: true, requireEula: true, requireRuntime: true });
-    if (setValidationNotice(formElement, errors, (message) => {
-      setNotice(message);
-      notify("error", message);
-    })) {
+    if (setValidationNotice(formElement, errors, (message) => notify("error", message))) {
       return;
     }
     submittedRef.current = true;

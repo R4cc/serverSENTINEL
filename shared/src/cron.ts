@@ -4,7 +4,37 @@ type ParsedCron = {
   daysOfMonth: Set<number>;
   months: Set<number>;
   daysOfWeek: Set<number>;
+  sortedMinutes: number[];
+  sortedHours: number[];
+  sortedDaysOfMonth: number[];
+  sortedMonths: number[];
+  weekdayMask: number;
+  hasPossibleDay: boolean;
 };
+
+const maxDaysInMonth = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const weekdayOffsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+
+function daysInMonth(year: number, month: number) {
+  if (month === 2) {
+    return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+  }
+  return maxDaysInMonth[month];
+}
+
+function dayOfWeek(year: number, month: number, day: number) {
+  const adjustedYear = month < 3 ? year - 1 : year;
+  return (adjustedYear + Math.floor(adjustedYear / 4) - Math.floor(adjustedYear / 100) + Math.floor(adjustedYear / 400) + weekdayOffsets[month - 1] + day) % 7;
+}
+
+function daysFromCivil(year: number, month: number, day: number) {
+  const adjustedYear = month <= 2 ? year - 1 : year;
+  const era = Math.floor(adjustedYear / 400);
+  const yearOfEra = adjustedYear - era * 400;
+  const dayOfYear = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const dayOfEra = yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  return era * 146097 + dayOfEra - 719468;
+}
 
 type CronWallClock = {
   year: number;
@@ -57,7 +87,20 @@ function parseCron(cron: string) {
     const [minutes, hours, daysOfMonth, months, daysOfWeek] = fields.map((field, index) =>
       parseCronField(field, cronFieldRanges[index][0], cronFieldRanges[index][1]));
     if (minutes && hours && daysOfMonth && months && daysOfWeek) {
-      parsed = { minutes, hours, daysOfMonth, months, daysOfWeek };
+      const sortedMinutes = [...minutes].sort((a, b) => a - b);
+      const sortedHours = [...hours].sort((a, b) => a - b);
+      const sortedDaysOfMonth = [...daysOfMonth].sort((a, b) => a - b);
+      const sortedMonths = [...months].sort((a, b) => a - b);
+      let weekdayMask = 0;
+      for (const weekday of daysOfWeek) weekdayMask |= 1 << (weekday === 7 ? 0 : weekday);
+      let hasPossibleDay = false;
+      for (const month of sortedMonths) {
+        if (sortedDaysOfMonth[0] <= maxDaysInMonth[month]) {
+          hasPossibleDay = true;
+          break;
+        }
+      }
+      parsed = { minutes, hours, daysOfMonth, months, daysOfWeek, sortedMinutes, sortedHours, sortedDaysOfMonth, sortedMonths, weekdayMask, hasPossibleDay };
     }
   }
   if (parsedCronCache.size >= parsedCronCacheLimit) parsedCronCache.clear();
@@ -122,25 +165,76 @@ const minuteMs = 60_000;
 /** Longer than any DST shift, so a skipped day never jumps over the midnight that follows it. */
 const dstMarginMinutes = 180;
 
+function findNextMatchingDayOffset(parsed: ParsedCron, year: number, month: number, day: number, maxDayOffset: number) {
+  const startSerial = daysFromCivil(year, month, day);
+  const maxYear = year + Math.ceil(maxDayOffset / 365) + 2;
+  for (let candidateYear = year; candidateYear <= maxYear; candidateYear += 1) {
+    for (const candidateMonth of parsed.sortedMonths) {
+      if (candidateYear === year && candidateMonth < month) continue;
+      const monthDays = daysInMonth(candidateYear, candidateMonth);
+      for (const candidateDay of parsed.sortedDaysOfMonth) {
+        if (candidateDay > monthDays) break;
+        if (candidateYear === year && candidateMonth === month && candidateDay <= day) continue;
+        if ((parsed.weekdayMask & (1 << dayOfWeek(candidateYear, candidateMonth, candidateDay))) === 0) continue;
+        const offset = daysFromCivil(candidateYear, candidateMonth, candidateDay) - startSerial;
+        return offset <= maxDayOffset ? offset : null;
+      }
+    }
+  }
+  return null;
+}
+
 /** Walks real instants, not wall-clock steps, so skipped and repeated DST hours match the scheduler. */
 function searchCronRuns(parsed: ParsedCron, wallClockAt: (date: Date) => CronWallClock, from: Date, count: number, maxDays: number) {
+  if (!parsed.hasPossibleDay || parsed.weekdayMask === 0) return [];
   const matches: Date[] = [];
   const firstMinute = Math.floor(from.getTime() / minuteMs) * minuteMs + minuteMs;
   const limit = firstMinute + Math.max(1, maxDays) * 24 * 60 * minuteMs;
+  const maxMatchingHour = parsed.sortedHours[parsed.sortedHours.length - 1];
   let previousMatch: string | undefined;
   let cursor = firstMinute - dstMarginMinutes * minuteMs;
   while (cursor < limit && matches.length < count) {
     const wallClock = wallClockAt(new Date(cursor));
     let stepMinutes = 1;
     if (!wallClockDayMatches(parsed, wallClock)) {
-      const untilMidnight = 24 * 60 - wallClock.hour * 60 - wallClock.minute;
-      stepMinutes = untilMidnight > dstMarginMinutes ? untilMidnight - dstMarginMinutes : 60 - wallClock.minute;
+      const remainingDays = Math.ceil((limit - cursor) / (24 * 60 * minuteMs)) + 2;
+      const dayOffset = findNextMatchingDayOffset(parsed, wallClock.year, wallClock.month, wallClock.day, remainingDays);
+      if (dayOffset === null) break;
+      const untilTargetMidnight = dayOffset * 24 * 60 - wallClock.hour * 60 - wallClock.minute;
+      stepMinutes = untilTargetMidnight > dstMarginMinutes ? untilTargetMidnight - dstMarginMinutes : 60 - wallClock.minute;
     } else if (!parsed.hours.has(wallClock.hour)) {
-      stepMinutes = 60 - wallClock.minute;
-    } else if (parsed.minutes.has(wallClock.minute)) {
-      const key = wallClockMinuteKey(wallClock);
-      if (key !== previousMatch && cursor >= firstMinute) matches.push(new Date(cursor));
-      previousMatch = key;
+      const nextHour = parsed.sortedHours.find((hour) => hour > wallClock.hour);
+      if (nextHour !== undefined) {
+        const untilNextHour = (nextHour - wallClock.hour) * 60 - wallClock.minute;
+        stepMinutes = untilNextHour > dstMarginMinutes ? untilNextHour - dstMarginMinutes : 60 - wallClock.minute;
+      } else if (wallClock.hour > maxMatchingHour + 2) {
+        const remainingDays = Math.ceil((limit - cursor) / (24 * 60 * minuteMs)) + 2;
+        const dayOffset = findNextMatchingDayOffset(parsed, wallClock.year, wallClock.month, wallClock.day, remainingDays);
+        if (dayOffset === null) break;
+        const untilTargetMidnight = dayOffset * 24 * 60 - wallClock.hour * 60 - wallClock.minute;
+        stepMinutes = untilTargetMidnight > dstMarginMinutes ? untilTargetMidnight - dstMarginMinutes : 60 - wallClock.minute;
+      } else {
+        stepMinutes = 60 - wallClock.minute;
+      }
+    } else {
+      if (parsed.minutes.has(wallClock.minute)) {
+        const key = wallClockMinuteKey(wallClock);
+        if (key !== previousMatch && cursor >= firstMinute) matches.push(new Date(cursor));
+        previousMatch = key;
+      }
+      // Step within the current half-hour so 30-minute DST transitions (e.g. Australia/Lord_Howe) are never jumped over.
+      const halfHourEnd = wallClock.minute < 30 ? 30 : 60;
+      let nextMinute: number | undefined;
+      for (let i = 0; i < parsed.sortedMinutes.length; i += 1) {
+        const candidate = parsed.sortedMinutes[i];
+        if (candidate > wallClock.minute) {
+          nextMinute = candidate;
+          break;
+        }
+      }
+      stepMinutes = nextMinute !== undefined && nextMinute < halfHourEnd
+        ? nextMinute - wallClock.minute
+        : halfHourEnd - wallClock.minute;
     }
     cursor += stepMinutes * minuteMs;
   }
@@ -173,9 +267,22 @@ function wallClockFormatter(timeZone: string) {
 
 function timeZoneWallClock(date: Date, timeZone: string): CronWallClock {
   const parts = wallClockFormatter(timeZone).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
-  const [year, month, day] = [part("year"), part("month"), part("day")];
-  return { year, month, day, hour: part("hour"), minute: part("minute"), weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    switch (part.type) {
+      case "year": year = Number(part.value); break;
+      case "month": month = Number(part.value); break;
+      case "day": day = Number(part.value); break;
+      case "hour": hour = Number(part.value); break;
+      case "minute": minute = Number(part.value); break;
+    }
+  }
+  return { year, month, day, hour, minute, weekday: dayOfWeek(year, month, day) };
 }
 
 export function timeZoneMinuteKey(date: Date, timeZone: string) {

@@ -1341,6 +1341,7 @@
 }
 
 .fileEditorHeader {
+  flex-wrap: nowrap;
   border-color: var(--border-row);
 }
 

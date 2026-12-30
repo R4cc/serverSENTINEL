@@ -50,7 +50,6 @@ type UseFilesWorkspaceOptions = {
   permissionUser: PublicUser | null;
   formatDisplayDate: (value: string | number | Date) => string;
   notify: Notify;
-  setNotice: (message: string) => void;
   handleStaleSession: (error: unknown) => boolean;
   refreshModsAfterFilesChange: () => Promise<unknown> | unknown;
   setActiveJobs: Dispatch<SetStateAction<GeneralJob[]>>;
@@ -99,7 +98,6 @@ export function useFilesWorkspace({
   permissionUser,
   formatDisplayDate,
   notify,
-  setNotice,
   handleStaleSession,
   refreshModsAfterFilesChange,
   setActiveJobs,
@@ -149,7 +147,6 @@ export function useFilesWorkspace({
     permissionUser,
     formatDisplayDate,
     notify,
-    setNotice,
     handleStaleSession,
     setSelectedFilePaths,
     setFocusedFilePath,
@@ -225,7 +222,7 @@ export function useFilesWorkspace({
 
   const selectionSummary = selectedEntries.length === 0
     ? ""
-    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize)}` : ""}`;
+    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize).replace(" ", "\u00a0")}` : ""}`;
   const fileRuntimeLocked = isProvisioning || dockerOperationalLock;
   const fileMutationLocked = fileRuntimeLocked || serverMutationLocked;
   const zip = useZipExtraction({
@@ -337,13 +334,11 @@ export function useFilesWorkspace({
       setFilesLoading(false);
       const message = "View files permission is required for this folder.";
       setFilesError(message);
-      setNotice(message);
       return false;
     }
     const previousPath = shownPathRef.current;
     setFilesLoading(true);
     setFilesError("");
-    setNotice("");
     try {
       const nextListing = demoMode && isDemoServerId(serverId)
         ? demoFixtures().demoListing(path, demoFiles, demoInstalledMods)
@@ -374,8 +369,6 @@ export function useFilesWorkspace({
       if (handleStaleSession(error)) return false;
       const message = errorMessage(error, "Could not load server files. Check that the server path is available.");
       setFilesError(message);
-      setNotice(message);
-      notify("error", message);
       return false;
     } finally {
       if (listingRequestRef.current === controller) {
@@ -441,7 +434,6 @@ export function useFilesWorkspace({
     if (!isEditableFile(entry)) {
       const message = unsupportedEditorMessage(entry);
       setSelectedFilePaths([entry.path]);
-      setNotice(message);
       notify("warning", message);
       return;
     }
@@ -519,8 +511,8 @@ export function useFilesWorkspace({
       await operation();
     } catch (error) {
       const message = errorMessage(error, failureMessage);
-      setFileActionDialog((current) => current && { ...current, error: message });
-      notify("error", message);
+      if (fileActionDialog) setFileActionDialog((current) => current && { ...current, error: message });
+      else notify("error", message);
     } finally {
       setFileOperationBusy("");
     }
@@ -536,9 +528,8 @@ export function useFilesWorkspace({
   function blockedByUnsavedEditor(entry: FileEntry, action: string) {
     if (!dirty || !selectedPath || !publicPathContains(entry.path, selectedPath)) return false;
     const message = `Save or discard the open editor changes before ${action} this item.`;
-    setNotice(message);
-    notify("warning", message);
-    setFileActionDialog((current) => current && { ...current, error: message });
+    if (fileActionDialog) setFileActionDialog((current) => current && { ...current, error: message });
+    else notify("warning", message);
     return true;
   }
 
@@ -550,13 +541,10 @@ export function useFilesWorkspace({
     if (!activeServer || !canDeleteSelectedItems) return;
     const invalidPath = entries.map((entry) => validateSafePath(entry.path)).find(Boolean);
     if (invalidPath) {
-      setNotice(invalidPath);
-      notify("error", invalidPath);
       setFileActionDialog((current) => current && { ...current, error: invalidPath });
       return;
     }
     setFileOperationBusy("delete");
-    setNotice("");
     try {
       if (activeServerIsDemo) {
         const isDeleted = (path: string) => entries.some((entry) => publicPathContains(entry.path, path));
@@ -599,9 +587,8 @@ export function useFilesWorkspace({
       await refreshModsAfterFilesChange();
       if (failures.length) {
         const message = `Could not delete ${failures.length} item${failures.length === 1 ? "" : "s"}: ${failures.slice(0, 3).join("; ")}${failures.length > 3 ? "; ..." : ""}`;
-        setNotice(message);
-        notify("error", message);
-        if (!deletedEntries.length) setFileActionDialog((current) => current && { ...current, error: message });
+        if (deletedEntries.length) notify("error", message);
+        else setFileActionDialog((current) => current && { ...current, error: message });
       }
     } finally {
       setFileOperationBusy("");

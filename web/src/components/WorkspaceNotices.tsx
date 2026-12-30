@@ -10,7 +10,6 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
   dockerDisconnected,
   provisioningError,
   provisioningErrorDetails,
-  notice,
   showApplicationLoading,
   appLoadError,
   appRefreshing,
@@ -20,7 +19,6 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
   dockerDisconnected: boolean;
   provisioningError: string;
   provisioningErrorDetails: string;
-  notice: string;
   showApplicationLoading: boolean;
   appLoadError: string;
   appRefreshing: boolean;
@@ -50,8 +48,6 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
           )}
         </Banner>
       )}
-
-      {notice && notice !== appLoadError && activePage !== "files" && <Banner tone="info" title={notice} />}
 
       {showApplicationLoading && shouldShowApplicationLoadingSkeleton(activePage) && (
         <Fragment key="application-loading">

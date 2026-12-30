@@ -19,7 +19,7 @@ import { fetchModrinthIcon } from "../mods/icons.js";
 import { buildModUpdatePlan } from "../mods/installedMods.js";
 import { withModMutationLock } from "../mods/managedContent.js";
 import { installMissingDependencies, installModWithRemoteVersionFallback, switchModrinthModVersion, updateModrinthMod, updateModsSafely } from "../mods/modInstall.js";
-import { acknowledgeInstalledModReview, withRecordedModMutation } from "../mods/modMutations.js";
+import { acknowledgeInstalledModReview, withRecordedModMutation, type ModArchiveBeforeScope } from "../mods/modMutations.js";
 import type { ManagedServer, Permission, ReleaseChannel, StoredUser } from "../types.js";
 
 function updatePlanCoordinator() {
@@ -44,8 +44,15 @@ function recordModOperation<T>(server: ManagedServer, user: StoredUser, operatio
   return recordOperation({ ...operation, serverId: server.id, nodeId: server.nodeId, createdBy: user.id }, action);
 }
 
-function changeMods<T>(server: ManagedServer, user: StoredUser, operation: ModOperation, action: () => Promise<T>, revertsEntryId?: string) {
-  return withRecordedModMutation(server, user, () => recordModOperation(server, user, operation, action), revertsEntryId);
+function changeMods<T>(
+  server: ManagedServer,
+  user: StoredUser,
+  operation: ModOperation,
+  action: () => Promise<T>,
+  revertsEntryId?: string,
+  archiveBefore: ModArchiveBeforeScope = "all"
+) {
+  return withRecordedModMutation(server, user, () => recordModOperation(server, user, operation, action), revertsEntryId, archiveBefore);
 }
 
 export function registerModRoutes(app: FastifyInstance) {
@@ -67,11 +74,12 @@ app.post<{ Params: { id: string; entryId: string } }>("/api/servers/:id/mods/his
   const entry = modHistoryRepository().list(server.id).find((item) => item.id === request.params.entryId);
   if (!entry) throwHttp(404, "Mod history entry not found", { code: "MOD_HISTORY_NOT_FOUND" });
   const user = await requireRequestPermission(request, modRevertPermission(entry));
+  const revertTargets = [entry.after?.filename, entry.before?.filename].filter((name): name is string => Boolean(name));
   return changeMods(server, user, {
     type: "mod.update",
     task: `Reverting ${entry.modName}`,
     successTask: "Mod history action reverted"
-  }, () => revertModHistoryEntry(server, entry), entry.id);
+  }, () => revertModHistoryEntry(server, entry), entry.id, revertTargets);
 });
 
 app.get<{ Params: { id: string }; Querystring: { forceRefresh?: string } }>("/api/servers/:id/mods", async (request) => {
@@ -120,16 +128,17 @@ app.patch<{ Params: { id: string }; Body: { filename?: string; enabled?: boolean
     type: "mod.toggle",
     task: `Updating ${content.singular} state`,
     successTask: `${content.Singular} state updated`
-  }, () => runtimeForServer(server).toggleMod(server, request.body.filename, request.body.enabled));
+  }, () => runtimeForServer(server).toggleMod(server, request.body.filename, request.body.enabled), undefined, "none");
 });
 
 app.delete<{ Params: { id: string }; Querystring: { filename?: string } }>("/api/servers/:id/mods", modChangeRateLimit, async (request) => {
   const { user, server, content } = await managedContentRequest(request, "mods.remove");
+  const archiveBefore: ModArchiveBeforeScope = typeof request.query.filename === "string" && request.query.filename ? [request.query.filename] : "none";
   return changeMods(server, user, {
     type: "mod.remove",
     task: `Removing ${content.singular}`,
     successTask: `${content.Singular} removed`
-  }, () => runtimeForServer(server).removeMod(server, request.query.filename));
+  }, () => runtimeForServer(server).removeMod(server, request.query.filename), undefined, archiveBefore);
 });
 
 app.post<{ Params: { id: string } }>("/api/servers/:id/mods/upload", modChangeRateLimit, async (request) => {
@@ -140,7 +149,7 @@ app.post<{ Params: { id: string } }>("/api/servers/:id/mods/upload", modChangeRa
     type: "mod.upload",
     task: `Uploading ${content.singular}`,
     successTask: `${content.Singular} uploaded`
-  }, () => runtimeForServer(server).uploadMod(server, uploadRequest.filename, uploadRequest.content));
+  }, () => runtimeForServer(server).uploadMod(server, uploadRequest.filename, uploadRequest.content), undefined, [uploadRequest.filename]);
 });
 
 app.post<{ Body: { serverId?: string; projectId?: string; versionId?: string; channel?: ReleaseChannel; forceIncompatible?: boolean; overrideMinecraftVersion?: boolean } }>("/api/modrinth/install", modChangeRateLimit, async (request) => {
@@ -149,7 +158,7 @@ app.post<{ Body: { serverId?: string; projectId?: string; versionId?: string; ch
     type: "mod.install",
     task: `Installing ${content.singular}`,
     successTask: `${content.Singular} installed`
-  }, () => installModWithRemoteVersionFallback(server, request.body));
+  }, () => installModWithRemoteVersionFallback(server, request.body), undefined, "none");
 });
 
 app.post<{ Params: { id: string }; Body: { filename?: string } }>("/api/servers/:id/mods/install-dependencies", modChangeRateLimit, async (request) => {
@@ -159,7 +168,7 @@ app.post<{ Params: { id: string }; Body: { filename?: string } }>("/api/servers/
     type: "mod.install",
     task: "Installing mod dependencies",
     successTask: "Mod dependencies installed"
-  }, () => installMissingDependencies(server, filename));
+  }, () => installMissingDependencies(server, filename), undefined, "none");
 });
 
 app.get<{ Params: { projectId: string }; Querystring: { serverId?: string; channel?: ReleaseChannel } }>("/api/modrinth/projects/:projectId/versions", async (request) => {
@@ -179,20 +188,22 @@ app.get<{ Querystring: { query?: string; serverId?: string; channel?: ReleaseCha
 
 app.post<{ Body: { serverId?: string; filename?: string; channel?: ReleaseChannel } }>("/api/modrinth/update", modChangeRateLimit, async (request) => {
   const { user, server, content } = await managedContentRequest(request, "mods.update");
+  const archiveBefore: ModArchiveBeforeScope = typeof request.body.filename === "string" && request.body.filename ? [request.body.filename] : "all";
   return changeMods(server, user, {
     type: "mod.update",
     task: `Updating ${content.singular}`,
     successTask: `${content.Singular} updated`
-  }, () => updateModrinthMod(server, request.body));
+  }, () => updateModrinthMod(server, request.body), undefined, archiveBefore);
 });
 
 app.post<{ Body: { serverId?: string; filename?: string; versionId?: string; channel?: ReleaseChannel; forceIncompatible?: boolean; overrideMinecraftVersion?: boolean } }>("/api/modrinth/switch-version", modChangeRateLimit, async (request) => {
   const { user, server, content } = await managedContentRequest(request, "mods.update");
+  const archiveBefore: ModArchiveBeforeScope = typeof request.body.filename === "string" && request.body.filename ? [request.body.filename] : "all";
   return changeMods(server, user, {
     type: "mod.update",
     task: `Switching ${content.singular} version`,
     successTask: `${content.Singular} version switched`
-  }, () => switchModrinthModVersion(server, request.body));
+  }, () => switchModrinthModVersion(server, request.body), undefined, archiveBefore);
 });
 
 app.post<{ Body: { serverId?: string; filename?: string } }>("/api/modrinth/acknowledge-review", modChangeRateLimit, async (request) => {
@@ -206,10 +217,13 @@ app.post<{ Body: { serverId?: string; filename?: string } }>("/api/modrinth/ackn
 
 app.post<{ Body: { serverId?: string; filenames?: string[]; channel?: ReleaseChannel } }>("/api/modrinth/update-safe", modChangeRateLimit, async (request) => {
   const { user, server, content } = await managedContentRequest(request, "mods.update");
+  const archiveBefore: ModArchiveBeforeScope = Array.isArray(request.body.filenames) && request.body.filenames.length > 0
+    ? request.body.filenames.filter((name): name is string => typeof name === "string" && name.length > 0)
+    : "all";
   return changeMods(server, user, {
     type: "mod.batchUpdate",
     task: `Updating ${content.plural}`,
     successTask: `${content.Singular} update batch complete`
-  }, () => updateModsSafely(server, request.body));
+  }, () => updateModsSafely(server, request.body), undefined, archiveBefore);
 });
 }

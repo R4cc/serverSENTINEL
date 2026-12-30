@@ -168,6 +168,31 @@ describe("ZIP extraction", () => {
       .rejects.toMatchObject({ code: "zip_entry_limit" });
   });
 
+  it("lists a directory that spans several read windows without a read per entry", async () => {
+    const root = await temporaryRoot();
+    const archive = join(root, "wide.zip");
+    const names = Array.from({ length: 600 }, (_, index) => `folder/${String(index).padStart(5, "0")}-${"n".repeat(460)}.txt`);
+    await writeZip(archive, names.map((name) => ({ name, content: name.slice(7, 12) })));
+    const wide = { maxEntries: 10_000, maxExpandedBytes: 1024 * 1024 };
+
+    const index = await indexZipArchive(archive, wide);
+    expect(index.entries.filter((entry) => entry.type === "file").map((entry) => entry.path)).toEqual(names);
+    expect((await readZipEntryBuffer(archive, names[599], 100, wide)).toString()).toBe("00599");
+  });
+
+  it("reports a truncated or damaged directory", async () => {
+    const root = await temporaryRoot();
+    const archive = join(root, "damaged.zip");
+    await writeZip(archive, [{ name: "a.txt", content: "a" }, { name: "b.txt", content: "b" }]);
+    const content = await readFile(archive);
+    const second = content.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    content[second] = 0;
+    await writeFile(archive, content);
+    await expect(indexZipArchive(archive, limits)).rejects.toThrow("invalid central directory file header signature");
+    await writeFile(archive, content.subarray(0, content.length - 30));
+    await expect(indexZipArchive(archive, limits)).rejects.toThrow("End of central directory record signature not found");
+  });
+
   it("accepts an archive exactly at the entry limit", async () => {
     const root = await temporaryRoot();
     const archive = join(root, "exact.zip");

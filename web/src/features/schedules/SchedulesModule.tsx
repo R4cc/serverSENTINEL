@@ -21,7 +21,6 @@ export type SchedulesModuleProps = {
   runtimeControlsDisabledReason: string;
   canManage: boolean;
   notify: Notify;
-  setNotice: Dispatch<SetStateAction<string>>;
   requestConfirmation: RequestConfirmation;
   handleStaleSession(error: unknown): boolean;
   refreshApp(): Promise<void>;
@@ -51,7 +50,6 @@ export function SchedulesModule(props: SchedulesModuleProps) {
     runtimeControlsDisabledReason: props.runtimeControlsDisabledReason,
     canManage: props.canManage,
     notify: props.notify,
-    setNotice: props.setNotice,
     requestConfirmation: props.requestConfirmation,
     handleStaleSession: props.handleStaleSession,
     refreshApp: props.refreshApp

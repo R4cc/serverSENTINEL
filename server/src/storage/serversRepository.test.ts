@@ -130,6 +130,45 @@ describe("ServersRepository", () => {
     expect(servers.find("incoming")).toBeUndefined();
     expect(servers.findScheduledRun(victim.id, "schedule-id", "run-id")?.message).toBe("Sent 2 commands");
   });
+  it("never serves run summaries from before a write", async () => {
+    const { storage, servers } = await createRepositories();
+    const original = managedServer();
+    servers.create(original);
+    const [schedule] = original.schedules!;
+    const history = () => {
+      const listed = servers.listWithScheduleSummaries()[0].schedules!.map((entry) => entry.recentRuns!.map((run) => run.id));
+      expect(servers.findWithScheduleSummaries(original.id)!.schedules!.map((entry) => entry.recentRuns!.map((run) => run.id))).toEqual(listed);
+      const uncached = new ServersRepository(storage, (value) => value as ManagedServer).listWithScheduleSummaries();
+      expect(servers.listWithScheduleSummaries()).toEqual(uncached);
+      return listed;
+    };
+    expect(history()).toEqual([["run-id"]]);
+    servers.recordScheduledRun(original.id, schedule.id, { ...schedule.recentRuns![0], id: "run-2", ranAt: "2026-01-03T00:00:00.000Z" });
+    expect(history()).toEqual([["run-2", "run-id"]]);
+
+    servers.deleteSchedule(original.id, schedule.id, original.updatedAt);
+    expect(history()).toEqual([]);
+    servers.createSchedule(original.id, schedule, original.updatedAt);
+    expect(history()).toEqual([[]]);
+
+    servers.delete(original.id);
+    servers.create(original);
+    expect(history()).toEqual([["run-id"]]);
+  });
+
+  it("keeps every schedule's runs when there are more schedules than cached summaries", async () => {
+    const { servers } = await createRepositories();
+    const server = managedServer();
+    const [schedule] = server.schedules!;
+    server.schedules = Array.from({ length: 510 }, (_, index) => ({
+      ...schedule, id: `schedule-${index}`, recentRuns: [{ ...schedule.recentRuns![0], id: `run-${index}`, scheduleId: `schedule-${index}` }]
+    }));
+    servers.create(server);
+    for (let round = 0; round < 2; round += 1) {
+      expect(servers.listWithScheduleSummaries()[0].schedules!.map((entry) => entry.recentRuns![0]?.id)).toEqual(server.schedules.map((_, index) => `run-${index}`));
+    }
+  });
+
   it("separates configuration, bounded summaries and individual captured run details", async () => {
     const { servers, storage } = await createRepositories();
     const server = managedServer();

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { ManagedServer, ManagedServerPort, RestartRequiredChange, RestartRequiredModSnapshot, ScheduleStep, ScheduledExecution, ScheduledRun } from "../types.js";
+import { LruCache } from "../lruCache.js";
 import type { StorageDatabase } from "./database.js";
 import { timelineLogPositionKey } from "./timelineEventsRepository.js";
 
@@ -104,7 +105,7 @@ function runFromRow(row: RunRow): ScheduledRun {
   };
 }
 
-function scheduleFromRow(row: ScheduleRow, runs: ScheduledRun[]): ScheduledExecution {
+function scheduleFromRow(row: ScheduleRow): ScheduledExecution {
   const steps = JSON.parse(row.steps_json) as ScheduleStep[];
   const playerPolicy = row.only_when_no_players;
   return {
@@ -120,7 +121,7 @@ function scheduleFromRow(row: ScheduleRow, runs: ScheduledRun[]): ScheduledExecu
     lastRunAt: row.last_run_at ?? undefined,
     lastStatus: row.last_status ?? undefined,
     lastMessage: row.last_message ?? undefined,
-    recentRuns: runs
+    recentRuns: []
   };
 }
 
@@ -128,7 +129,12 @@ function equal(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+const cachedRunSummaries = 500;
+
 export class ServersRepository {
+  /** Each schedule's newest runs without logs. Every write to scheduled_runs must drop its entry. The runs are shared: do not change them. */
+  private readonly runSummaries = new LruCache<string, ScheduledRun[]>(cachedRunSummaries);
+
   constructor(
     private readonly storage: StorageDatabase,
     private readonly normalize: (value: unknown) => ManagedServer
@@ -160,7 +166,7 @@ export class ServersRepository {
           schedules = [];
           schedulesByServer.set(row.server_id, schedules);
         }
-        schedules.push(scheduleFromRow(row, projection === "configuration" ? [] : this.scheduleRuns(row.server_id, row.id)));
+        schedules.push(scheduleFromRow(row));
       }
     }
     return this.storage.sql<[], ServerRow>`
@@ -169,7 +175,10 @@ export class ServersRepository {
       FROM servers
       ORDER BY created_at, id
     `.all()
-      .map((row) => this.serverFromRow(row, portsByServer.get(row.id) ?? [], schedulesByServer.get(row.id) ?? []));
+      .map((row) => {
+        const server = this.serverFromRow(row, portsByServer.get(row.id) ?? [], schedulesByServer.get(row.id) ?? []);
+        return projection === "summary" ? this.withRunSummaries(server) : server;
+      });
   }
 
   find(id: string): ManagedServer | undefined { return this.findRecord(id, "configuration"); }
@@ -188,9 +197,24 @@ export class ServersRepository {
     let schedules: ScheduledExecution[] = [];
     if (projection !== "runtime") {
       schedules = this.storage.sql<[string], ScheduleRow>`SELECT * FROM schedules WHERE server_id = ? ORDER BY rowid`.all(id)
-        .map((schedule) => scheduleFromRow(schedule, projection === "configuration" ? [] : this.scheduleRuns(id, schedule.id)));
+        .map(scheduleFromRow);
     }
-    return this.serverFromRow(row, ports, schedules);
+    const server = this.serverFromRow(row, ports, schedules);
+    return projection === "summary" ? this.withRunSummaries(server) : server;
+  }
+
+  private withRunSummaries(server: ManagedServer) {
+    for (const schedule of server.schedules ?? []) {
+      const key = `${server.id}:${schedule.id}`;
+      let runs = this.runSummaries.get(key);
+      if (!runs) {
+        const recentRuns = this.scheduleRuns(server.id, schedule.id);
+        runs = this.normalize({ ...server, schedules: [{ ...schedule, recentRuns }] }).schedules?.[0].recentRuns ?? [];
+        this.runSummaries.set(key, runs);
+      }
+      schedule.recentRuns = runs;
+    }
+    return server;
   }
 
   private scheduleRuns(serverId: string, scheduleId: string) {
@@ -346,6 +370,7 @@ export class ServersRepository {
   }
 
   createSchedule(serverId: string, schedule: ScheduledExecution, serverUpdatedAt: string) {
+    this.runSummaries.delete(`${serverId}:${schedule.id}`);
     this.storage.transaction(() => {
       this.writeSchedule(serverId, schedule, false);
       this.touchServerUpdatedAt(serverId, serverUpdatedAt);
@@ -360,6 +385,7 @@ export class ServersRepository {
   }
 
   deleteSchedule(serverId: string, scheduleId: string, serverUpdatedAt: string) {
+    this.runSummaries.delete(`${serverId}:${scheduleId}`);
     this.storage.transaction(() => {
       this.storage.sql<[string, string]>`DELETE FROM schedules WHERE server_id = ? AND id = ?`.run(serverId, scheduleId);
       this.touchServerUpdatedAt(serverId, serverUpdatedAt);
@@ -374,6 +400,7 @@ export class ServersRepository {
   }
 
   recordScheduledRun(serverId: string, scheduleId: string, run: ScheduledRun) {
+    this.runSummaries.delete(`${serverId}:${scheduleId}`);
     this.storage.transaction(() => {
       const updated = this.storage.sql<[string, string, string | null, string, string, string]>`
         UPDATE schedules SET last_run_at = ?, last_status = ?, last_message = ?, updated_at = ?
@@ -529,6 +556,7 @@ export class ServersRepository {
   }
 
   private syncRuns(serverId: string, schedule: ScheduledExecution) {
+    this.runSummaries.delete(`${serverId}:${schedule.id}`);
     const runs = schedule.recentRuns ?? [];
     const keepIds = new Set(runs.map((run) => run.id));
     const existing = this.storage.sql<[string, string], RunRow>`SELECT id, server_id, schedule_id, schedule_name, status, message, ran_at, details_json FROM scheduled_runs WHERE server_id = ? AND schedule_id = ?`.all(serverId, schedule.id);

@@ -49,6 +49,11 @@ describe("resolveServerStripStatus", () => {
     expect(alert).toEqual({ title: "Node unreachable", message: "Check the agent connection." });
   });
 
+  it("does not claim to be loading the status of a server on an offline node", () => {
+    expect(resolveServerStripStatus({ ...stripDefaults, activeStatus: null }).health?.tone).toBe("loading");
+    expect(resolveServerStripStatus({ ...stripDefaults, activeStatus: null, activeNodeStatus: "offline" }).health).toBeNull();
+  });
+
   it("shows an imported port conflict ahead of runtime health", () => {
     expect(resolveServerStripStatus({ ...stripDefaults, runtimeIssue, statusError: "unreachable" }).alert).toEqual({
       title: "Unresolved port conflict",

@@ -16,7 +16,7 @@ const { browser, page, errors, frame, action, request, finish } = await openApiF
       isProvisioning: false, dockerOperationalLock: false,
       runtimeControlsDisabledReason: '', serverRequiresStoppedForMutableConfig: false,
       stoppedServerMutationMessage: '', formatDisplayDate: String,
-      notify: (...args) => window.notifications.push(args), setNotice: noop,
+      notify: (...args) => window.notifications.push(args),
       handleStaleSession: () => false, refreshModsAfterFilesChange: noop, requestConfirmation: async () => true,
       setActiveJobs: update => { window.jobs = update(window.jobs); }
     };

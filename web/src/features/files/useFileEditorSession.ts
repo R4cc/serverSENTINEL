@@ -28,7 +28,6 @@ type FileEditorSessionInputs = {
   permissionUser: PublicUser | null;
   formatDisplayDate: (value: string | number | Date) => string;
   notify: Notify;
-  setNotice: (message: string) => void;
   handleStaleSession: (error: unknown) => boolean;
   setSelectedFilePaths: Dispatch<SetStateAction<string[]>>;
   setFocusedFilePath: Dispatch<SetStateAction<string>>;
@@ -54,7 +53,6 @@ export function useFileEditorSession({
   permissionUser,
   formatDisplayDate,
   notify,
-  setNotice,
   handleStaleSession,
   setSelectedFilePaths,
   setFocusedFilePath,
@@ -220,14 +218,12 @@ export function useFileEditorSession({
     if (isProvisioning || !activeServer) return;
     if (dockerOperationalLock) {
       const message = runtimeControlsDisabledReason || "Server files are unavailable until the server's node is reachable again.";
-      setNotice(message);
       notify("warning", message);
       return;
     }
     if (!activeServerIsDemo && !hasFileManagerPermission(permissionUser, path, "view")) {
       const message = "View files permission is required to open this file.";
       setFileReadError(message);
-      setNotice(message);
       notify("warning", message);
       return;
     }
@@ -238,14 +234,13 @@ export function useFileEditorSession({
     const pathError = validateSafePath(path);
     if (pathError) {
       setFileReadError(pathError);
-      setNotice(pathError);
+      notify("error", pathError);
       return;
     }
     const targetEntry = listing.entries.find((entry) => entry.path === path);
     if (targetEntry && !isEditableFile(targetEntry)) {
       const message = unsupportedEditorMessage(targetEntry);
       setSelectedFilePaths([path]);
-      setNotice(message);
       notify("warning", message);
       return;
     }
@@ -253,7 +248,6 @@ export function useFileEditorSession({
     const owner = requestOwnerRef.current;
     setSelectedPath(path);
     setFileOpening(true);
-    setNotice("");
     setSelectedFilePaths([path]);
     setFocusedFilePath(path);
     setSelectionAnchorPath(path);
@@ -284,7 +278,6 @@ export function useFileEditorSession({
       setFileReadError(message);
       setFileOpenFailed(true);
       setSelectedFilePaths([]);
-      notify("error", message);
     } finally {
       if (ownsRequest(owner)) setFileOpening(false);
     }
@@ -294,13 +287,11 @@ export function useFileEditorSession({
     if (!activeServer || !selectedPath || !fileRevision || fileEditMode || pendingLeaseRef.current || pendingSaveRef.current || fileLeaseBusy || fileOpening || fileOpenFailed) return;
     if (editDisabledReason) {
       setFileLeaseMessage(editDisabledReason);
-      notify("warning", editDisabledReason);
       return;
     }
     if (!canEditSelectedPath) {
       const message = "Edit permission is required to modify this file.";
       setFileLeaseMessage(message);
-      notify("warning", message);
       return;
     }
     if (activeServerIsDemo) {
@@ -329,7 +320,6 @@ export function useFileEditorSession({
         ? "This file changed since it was opened. Reload it before entering edit mode."
         : fileLeaseConflictMessage(error, formatDisplayDate);
       setFileLeaseMessage(message);
-      notify("warning", message);
     } finally {
       if (ownsRequest(owner)) {
         pendingLeaseRef.current = false;
@@ -343,12 +333,10 @@ export function useFileEditorSession({
     if (!selectedPath || !dirty) return;
     if (!fileEditMode || (!activeServerIsDemo && !fileEditLease) || fileSaving || pendingSaveRef.current) return;
     setFileSaving(true);
-    setNotice("");
     setFileReadError("");
     setFileSaveErrorMessage("");
     const pathError = validateSafePath(selectedPath);
     if (pathError) {
-      setNotice(pathError);
       notify("error", pathError);
       setFileSaving(false);
       return;
@@ -356,7 +344,6 @@ export function useFileEditorSession({
     const content = lineEndingRef.current === "\n" ? editorText : editorText.replace(/\n/g, lineEndingRef.current);
     if (new Blob([content]).size > 2 * 1024 * 1024) {
       const message = "File content is larger than the 2 MiB editor limit.";
-      setNotice(message);
       notify("error", message);
       setFileSaving(false);
       return;
@@ -365,7 +352,6 @@ export function useFileEditorSession({
       const nextFiles = { ...demoFiles, [selectedPath]: editorText };
       setDemoFiles(nextFiles);
       setSavedEditorText(editorText);
-      setNotice(`Saved ${selectedPath}`);
       notify("success", `Saved ${selectedPath}`);
       setListing(demoFixtures().demoListing(listing.path, nextFiles, demoInstalledMods));
       setFileSaving(false);
@@ -389,7 +375,6 @@ export function useFileEditorSession({
       setFileRevision(result.revision);
       setFileEditLease(null);
       setFileEditMode(false);
-      setNotice(`Saved ${selectedPath}`);
       notify("success", `Saved ${selectedPath}`);
       await refreshFiles(activeServer.id, listing.path);
     } catch (error) {
@@ -402,8 +387,6 @@ export function useFileEditorSession({
         setFileLeaseMessage(saveError.message);
       }
       setFileSaveErrorMessage(saveError.message);
-      setNotice(saveError.message);
-      notify("error", saveError.message);
     } finally {
       if (ownsRequest(owner)) {
         pendingSaveRef.current = false;

@@ -41,6 +41,7 @@ function entry(row: PlayerHeadCacheRow): PlayerHeadCacheEntry {
 
 export class PlayerHeadCacheRepository {
   private readonly pendingTouches = new Map<string, number>();
+  private cachedStats: PlayerHeadCacheStats | undefined;
 
   constructor(private readonly storage: StorageDatabase) {}
 
@@ -61,6 +62,11 @@ export class PlayerHeadCacheRepository {
 
   set(value: PlayerHeadCacheEntry) {
     this.pendingTouches.delete(value.key.toLowerCase());
+    const previous = this.cachedStats
+      ? this.storage.sql<[string], { size: number }>`
+          SELECT LENGTH(png_bytes) AS size FROM player_head_cache WHERE cache_key = ? COLLATE NOCASE
+        `.get(value.key)
+      : undefined;
     this.storage.sql<[string, string, Buffer, string | null, number, number, number]>`
       INSERT INTO player_head_cache (
         cache_key, player_name, png_bytes, etag, fetched_at, refresh_after, last_accessed_at
@@ -73,6 +79,10 @@ export class PlayerHeadCacheRepository {
         refresh_after = excluded.refresh_after,
         last_accessed_at = excluded.last_accessed_at
     `.run(value.key, value.playerName, value.bytes, value.etag ?? null, value.fetchedAt, value.refreshAfter, value.lastAccessedAt);
+    if (this.cachedStats) {
+      if (previous === undefined) this.cachedStats.entries += 1;
+      this.cachedStats.bytes += value.bytes.byteLength - (previous?.size ?? 0);
+    }
   }
 
   markRefreshed(key: string, fetchedAt: number, refreshAfter: number, etag?: string) {
@@ -85,15 +95,19 @@ export class PlayerHeadCacheRepository {
   }
 
   stats(): PlayerHeadCacheStats {
-    const row = this.storage.sql<[], { entries: number; bytes: number }>`
-      SELECT COUNT(*) AS entries, COALESCE(SUM(LENGTH(png_bytes)), 0) AS bytes FROM player_head_cache
-    `.get();
-    return { entries: row?.entries ?? 0, bytes: row?.bytes ?? 0 };
+    if (!this.cachedStats) {
+      const row = this.storage.sql<[], { entries: number; bytes: number }>`
+        SELECT COUNT(*) AS entries, COALESCE(SUM(LENGTH(png_bytes)), 0) AS bytes FROM player_head_cache
+      `.get();
+      this.cachedStats = { entries: row?.entries ?? 0, bytes: row?.bytes ?? 0 };
+    }
+    return { entries: this.cachedStats.entries, bytes: this.cachedStats.bytes };
   }
 
   clear() {
     this.pendingTouches.clear();
     this.storage.sql<[]>`DELETE FROM player_head_cache`.run();
+    this.cachedStats = { entries: 0, bytes: 0 };
   }
 
   flushPendingTouches() {
@@ -110,21 +124,25 @@ export class PlayerHeadCacheRepository {
 
   enforceLimits(maxEntries: number, maxBytes: number) {
     this.flushPendingTouches();
-    let current = this.stats();
+    const current = this.stats();
     if (current.entries <= maxEntries && current.bytes <= maxBytes) return current;
-    const evict = this.storage.sql<[number]>`
-      DELETE FROM player_head_cache WHERE cache_key IN (
-        SELECT cache_key FROM player_head_cache ORDER BY last_accessed_at ASC, cache_key ASC LIMIT ?
-      )
+    const oldest = this.storage.sql<[], { cache_key: string; size: number }>`
+      SELECT cache_key, LENGTH(png_bytes) AS size FROM player_head_cache ORDER BY last_accessed_at ASC, cache_key ASC
     `;
+    const remove = this.storage.sql<[string]>`DELETE FROM player_head_cache WHERE cache_key = ?`;
     return this.storage.transaction(() => {
-      while (current.entries > maxEntries || current.bytes > maxBytes) {
-        const excessEntries = Math.max(1, current.entries - maxEntries);
-        const deleteCount = Math.min(100, excessEntries);
-        evict.run(deleteCount);
-        current = this.stats();
+      let entries = current.entries;
+      let bytes = current.bytes;
+      const keysToDelete: string[] = [];
+      for (const row of oldest.iterate()) {
+        if (entries <= maxEntries && bytes <= maxBytes) break;
+        keysToDelete.push(row.cache_key);
+        entries -= 1;
+        bytes -= row.size;
       }
-      return current;
+      for (const key of keysToDelete) remove.run(key);
+      this.cachedStats = { entries, bytes };
+      return { entries, bytes };
     });
   }
 }

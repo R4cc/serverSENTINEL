@@ -574,7 +574,7 @@ export function ExportServerPanel({
             </div>
           )}
           {latest.status === "failed" && latest.errorMessage && (
-            <Banner tone="error" compact title="Export failed" message={latest.errorMessage} />
+            <Banner tone="error" compact title={latest.errorMessage} />
           )}
           {active && !latest.canCancel && latest.task !== "Finalizing export" && !latest.startedByRequester && (
             <small>This export was started by another user.</small>

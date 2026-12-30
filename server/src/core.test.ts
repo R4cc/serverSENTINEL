@@ -176,6 +176,12 @@ describe("cron parsing and matching", () => {
     expect(runs("0 2,3 * * *", "2026-03-29T00:00:00.000Z", 2)).toEqual(["2026-03-29T01:00:00.000Z", "2026-03-30T00:00:00.000Z"]);
     expect(nextCronRunsInTimeZone("0 1 24 4 *", "Africa/Cairo", new Date("2026-04-01T00:00:00.000Z"), 1).map((date) => date.toISOString()))
       .toEqual(["2026-04-23T22:00:00.000Z"]);
+    expect(nextCronRunsInTimeZone("15 2 4 10 *", "Australia/Lord_Howe", new Date("2026-10-03T14:00:00.000Z"), 1, 2)).toEqual([]);
+    expect(nextCronRunsInTimeZone("45 2 4 10 *", "Australia/Lord_Howe", new Date("2026-10-03T14:00:00.000Z"), 1).map((date) => date.toISOString()))
+      .toEqual(["2026-10-03T15:45:00.000Z"]);
+    expect(nextCronRunsInTimeZone("0 4 1 1 *", "America/New_York", new Date("2026-01-02T00:00:00.000Z"), 3).map((date) => date.toISOString()))
+      .toEqual(["2027-01-01T09:00:00.000Z", "2028-01-01T09:00:00.000Z", "2029-01-01T09:00:00.000Z"]);
+    expect(nextCronRunsInTimeZone("0 0 31 4 *", "America/New_York", new Date("2026-01-01T00:00:00.000Z"), 3)).toEqual([]);
   });
 
   it("rejects malformed field parts instead of reading a prefix of them", () => {

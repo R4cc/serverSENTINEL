@@ -30,7 +30,6 @@ type SchedulesWorkspaceInputs = {
   runtimeControlsDisabledReason: string;
   canManage: boolean;
   notify: Notify;
-  setNotice: Dispatch<SetStateAction<string>>;
   requestConfirmation: RequestConfirmation;
   handleStaleSession(error: unknown): boolean;
   refreshApp(): Promise<void>;
@@ -56,7 +55,6 @@ export function useSchedulesWorkspace({
   runtimeControlsDisabledReason,
   canManage,
   notify,
-  setNotice,
   requestConfirmation,
   handleStaleSession,
   refreshApp
@@ -73,7 +71,6 @@ export function useSchedulesWorkspace({
     } catch (changeError) {
       if (handleStaleSession(changeError)) return false;
       const message = errorMessage(changeError, failure);
-      setNotice(message);
       notify("error", message);
       return false;
     } finally {
@@ -83,10 +80,8 @@ export function useSchedulesWorkspace({
 
   async function createSchedule(patch: SchedulePatch) {
     if (locked || !activeServer) return false;
-    setNotice("");
     const validationMessage = scheduleValidationMessage(patch);
     if (validationMessage) {
-      setNotice(validationMessage);
       notify("error", validationMessage);
       return false;
     }
@@ -145,7 +140,6 @@ export function useSchedulesWorkspace({
     if (locked || !activeServer) return false;
     if (schedule.activeRuns?.length) {
       const message = `${schedule.name} already has an active run`;
-      setNotice(message);
       notify("info", message);
       return false;
     }

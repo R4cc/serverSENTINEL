@@ -77,7 +77,15 @@ export async function openApiFixture(source, handle, pageOptions) {
   const [bundle, styles] = await Promise.all([bundleFixture({ source, plugins: [deferredApi] }), bundleStyles()]);
   const { browser, page, errors } = await openFixturePage({ js: bundle.js, css: `${styles}\n${bundle.css}` }, pageOptions);
   await page.waitForFunction(handle => window[handle], handle);
-  const frame = () => page.evaluate(() => new Promise(requestAnimationFrame));
+  // React renders and runs effects in message tasks, which can land after the next frame on a busy machine.
+  const frame = () => page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    for (let task = 0; task < 3; task += 1) await new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = resolve;
+      port2.postMessage(null);
+    });
+  });
   return {
     browser, page, errors, frame,
     action: async (name, ...args) => {
@@ -85,12 +93,13 @@ export async function openApiFixture(source, handle, pageOptions) {
       await frame();
     },
     request: async (suffix, method) => {
-      const index = await page.evaluate(({ suffix, method }) => {
+      const found = await page.waitForFunction(({ suffix, method }) => {
         const index = window.requests.findIndex(item => !item.used && item.url.endsWith(suffix) && (!method || item.method === method));
-        if (index >= 0) window.requests[index].used = true;
-        return index;
-      }, { suffix, method });
-      assert(index >= 0, `Missing ${method ?? "request"} ${suffix}`);
+        if (index < 0) return null;
+        window.requests[index].used = true;
+        return { index };
+      }, { suffix, method }, { timeout: 5000 }).catch(error => { throw new Error(`Missing ${method ?? "request"} ${suffix}`, { cause: error }); });
+      const { index } = await found.jsonValue();
       return index;
     },
     finish: async (index, value, fail = false) => {

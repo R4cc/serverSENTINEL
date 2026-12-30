@@ -1743,7 +1743,7 @@ button.overviewCardRow:focus-visible {
 }
 
 .serverEventsTable {
-  min-width: 760px;
+  min-width: 640px;
   table-layout: fixed;
 }
 
@@ -1751,6 +1751,12 @@ button.overviewCardRow:focus-visible {
 .serverEventsTable thead th:nth-child(2) { width: 16%; }
 .serverEventsTable thead th:nth-child(3) { width: 35%; }
 .serverEventsTable thead th:nth-child(4) { width: 19%; }
+
+@media (max-width: 800px) {
+  .serverEventsTable thead th:nth-child(2) { width: 19%; }
+  .serverEventsTable thead th:nth-child(3) { width: 32%; }
+  .serverEventsTable .serverEventTime { white-space: normal; }
+}
 
 .serverEventsTable tbody tr {
   height: 58px;
@@ -2303,6 +2309,11 @@ button.overviewCardRow:focus-visible {
   .overviewSummary .summaryStatusText {
     color: var(--text);
     font-size: clamp(16px, 1.6cqi, 20px);
+  }
+
+  @container (max-width: 860px) {
+    .overviewSummary .summaryTile { column-gap: 6px; padding-inline: var(--space-2); }
+    .overviewSummary .uiMetricTileDetail { font-size: var(--type-badge-size); white-space: normal; }
   }
 
   @container (max-width: 980px) {

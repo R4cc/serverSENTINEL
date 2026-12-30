@@ -63,4 +63,20 @@ describe("player head storage", () => {
     expect(cache.get("player1", 60)).toBeUndefined();
     expect(cache.get("player2", 60)).toBeDefined();
   });
+
+  it("keeps cached stats accurate across overwrites and byte-limited batch evictions", async () => {
+    const { cache } = await repositories();
+    for (let index = 0; index < 8; index += 1) {
+      cache.set({ key: `p${index}`, playerName: `P${index}`, bytes: Buffer.alloc(10), fetchedAt: 1, refreshAfter: 2, lastAccessedAt: index });
+    }
+    expect(cache.stats()).toEqual({ entries: 8, bytes: 80 });
+    cache.set({ key: "p0", playerName: "P0", bytes: Buffer.alloc(25), fetchedAt: 2, refreshAfter: 3, lastAccessedAt: 20 });
+    expect(cache.stats()).toEqual({ entries: 8, bytes: 95 });
+    expect(cache.enforceLimits(100, 45)).toEqual({ entries: 3, bytes: 45 });
+    expect(cache.stats()).toEqual({ entries: 3, bytes: 45 });
+    expect(cache.get("p0", 30)?.bytes.byteLength).toBe(25);
+    expect(cache.get("p1", 30)).toBeUndefined();
+    expect(cache.get("p6", 30)).toBeDefined();
+    expect(cache.get("p7", 30)).toBeDefined();
+  });
 });

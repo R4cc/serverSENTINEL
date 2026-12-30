@@ -51,14 +51,14 @@ function scaledBytes(value: number, decimals: number, maxUnitIndex: number) {
   return { unitIndex, rounded };
 }
 
+const adaptiveByteUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] as const;
+
 export function formatBytes(value: number) {
   if (!Number.isFinite(value)) return "Unknown";
   if (Math.abs(value) < 1024) return `${value} B`;
-  const { unitIndex, rounded } = scaledBytes(value, 1, 2);
-  return `${rounded.toFixed(1)} ${unitIndex === 1 ? "KiB" : "MiB"}`;
+  const { unitIndex, rounded } = scaledBytes(value, 1, adaptiveByteUnits.length - 1);
+  return `${rounded.toFixed(1)} ${adaptiveByteUnits[unitIndex]}`;
 }
-
-const adaptiveByteUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] as const;
 
 export function formatAdaptiveBytes(value: number) {
   if (!Number.isFinite(value)) return "Unknown";

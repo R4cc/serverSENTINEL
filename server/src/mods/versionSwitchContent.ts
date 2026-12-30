@@ -7,6 +7,7 @@ export type VersionSwitchInstalledContent = {
   filename: string;
   enabled: boolean;
   iconUrl?: string;
+  sha1?: string;
   channel: ReleaseChannel;
   metadata?: {
     projectId: string;

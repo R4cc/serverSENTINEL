@@ -49,4 +49,37 @@ describe("cached player activity", () => {
     await cache.hours(["0"], "UTC", 2_000, 9_999);
     expect(repository.activitySamples).toHaveBeenCalledTimes(3);
   });
+
+  it("reuses immutable completed hours across server filter switches and DST time zones", async () => {
+    storage = openStorageDatabase(":memory:");
+    storage.connection.prepare("INSERT INTO nodes (id, name, type, status, is_internal, created_at, updated_at) VALUES ('local', 'Local', 'local', 'online', 1, '', '')").run();
+    for (const id of ["a", "b"]) storage.connection.prepare("INSERT INTO servers (id, node_id, display_name, server_dir, runtime_profile_json, created_at, updated_at) VALUES (?, 'local', ?, ?, '{}', '', '')").run(id, id, id);
+    const repository = new ResourceStatsRepository(storage);
+    const now = Date.parse("2026-04-06T14:35:00Z");
+    const windowMs = 48 * 60 * 60 * 1000;
+    const raw: Record<string, ResourceStatsSample[]> = { a: [], b: [] };
+    storage.transaction(() => {
+      for (let t = now - windowMs; t <= now; t += 60_000) {
+        const sa = sample(t, (Math.floor(t / 900_000) * 3) % 7);
+        const sb = sample(t, (Math.floor(t / 900_000) * 5) % 9);
+        repository.append("a", sa);
+        repository.append("b", sb);
+        raw.a.push(sa);
+        raw.b.push(sb);
+      }
+    });
+    const read = vi.spyOn(repository, "activitySamples");
+    const cache = new PlayerActivityCache(repository);
+    const allBefore = await cache.hours(["a", "b"], "Australia/Lord_Howe", windowMs, now);
+    expect(allBefore).toEqual(playerActivityHours({ resourceSamples: raw, timeZone: "Australia/Lord_Howe", from: now - windowMs }));
+
+    read.mockClear();
+    const onlyA = await cache.hours(["a"], "Australia/Lord_Howe", windowMs, now);
+    expect(onlyA).toEqual(playerActivityHours({ resourceSamples: { a: raw.a }, timeZone: "Australia/Lord_Howe", from: now - windowMs }));
+    expect(read).not.toHaveBeenCalled();
+
+    const onlyB = await cache.hours(["b"], "Asia/Kathmandu", windowMs, now);
+    expect(onlyB).toEqual(playerActivityHours({ resourceSamples: { b: raw.b }, timeZone: "Asia/Kathmandu", from: now - windowMs }));
+    expect(read).not.toHaveBeenCalled();
+  });
 });

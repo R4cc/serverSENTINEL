@@ -15,7 +15,7 @@ function Harness() {
     activePage: "mods", activeServerIsDemo: false, activeNodeRuntimeBlocked: false,
     demoInstalledMods: [], setDemoInstalledMods: noop, modrinthConfigured: true,
     isProvisioning: false, canManage: true, canInstall: true, modsLocked: false,
-    toggleLocked: false, notify: noop, setNotice: noop, setActiveJobs: noop,
+    toggleLocked: false, notify: noop, setActiveJobs: noop,
     handleStaleSession: () => false, refreshFiles: refresh, refreshServerState: refresh,
     requestConfirmation: async () => true
   });
