@@ -31,7 +31,7 @@ import { runtimeResultRunning } from "../runtime/runningState.js";
 import { startConsoleHeartbeat, type ConsoleClient } from "../servers/consoleViewer.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
 import { cachedWorldSize } from "../servers/worldSize.js";
-import { timelinePlayerActivity, timelinePlayerIsKnown, timelineResourcePoints, timelineScheduleMarkers } from "../serverTimeline.js";
+import { timelinePlayerActivity, timelineResourcePoints, timelineScheduleMarkers } from "../serverTimeline.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { logDebug, logInfo, logWarn, errorLogFields } from "../logging.js";
 import type { ManagedServer, ServerActivity, ServerEvent, ServerRuntimeProfile } from "../types.js";
@@ -463,10 +463,8 @@ app.get<{ Params: { id: string; name: string } }>("/api/servers/:id/player-head/
   const requestedName = request.params.name.trim();
   const currentPlayerName = names.find((name) => name.toLocaleLowerCase("en-US") === requestedName.toLocaleLowerCase("en-US"));
   const now = Date.now();
-  const recentEvents = currentPlayerName
-    ? []
-    : services.timelineEventsRepository.list(server.id, now - timelineHistoryWindowMs, now);
-  const playerName = currentPlayerName ?? (timelinePlayerIsKnown(recentEvents, requestedName) ? requestedName : undefined);
+  const playerName = currentPlayerName
+    ?? (services.timelineEventsRepository.hasKnownPlayer(server.id, now - timelineHistoryWindowMs, now, requestedName) ? requestedName : undefined);
   if (!playerName) {
     return reply.code(404).send(apiErrorResponse("PLAYER_HEAD_NOT_AVAILABLE", "Player head is not available"));
   }

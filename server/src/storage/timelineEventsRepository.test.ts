@@ -61,8 +61,31 @@ it("does not decode stored events again", () => {
   repository.appendMany("a", [entry(start + 31 * hour)]);
   expect(repository.list("a", start + 10_000, start + week + 10_000)).toHaveLength(3);
 
-  expect(parse).toHaveBeenCalledTimes(2);
+  expect(parse).toHaveBeenCalledTimes(0);
   parse.mockRestore();
+});
+
+it("answers hasKnownPlayer accurately across window boundaries, updates, and prunes", () => {
+  const { repository } = open();
+  repository.appendMany("a", [
+    entry(start + hour),
+    { eventKey: "k-robin", event: { ...event(start + 30 * hour, "Robin left"), eventType: "player_left", subject: "Robin" } }
+  ]);
+  expect(repository.hasKnownPlayer("a", start, start + week, " alex ")).toBe(true);
+  expect(repository.hasKnownPlayer("a", start, start + week, "ROBIN")).toBe(true);
+  expect(repository.hasKnownPlayer("a", start, start + week, "Steve")).toBe(false);
+  expect(repository.hasKnownPlayer("a", start + 2 * hour, start + 29 * hour, "alex")).toBe(false);
+  expect(repository.hasKnownPlayer("a", start + 2 * hour, start + 29 * hour, "robin")).toBe(false);
+  expect(repository.hasKnownPlayer("a", start, start + 2 * hour, "alex")).toBe(true);
+
+  repository.appendMany("a", [
+    { eventKey: "k-steve", event: { ...event(start + 40 * hour, "Steve joined"), subject: "Steve" } }
+  ]);
+  expect(repository.hasKnownPlayer("a", start, start + week, "steve")).toBe(true);
+
+  repository.prune(start + 2 * hour);
+  expect(repository.hasKnownPlayer("a", start, start + week, "alex")).toBe(false);
+  expect(repository.hasKnownPlayer("a", start, start + week, "robin")).toBe(true);
 });
 
 it("hides pruned events and reads windows of any width", () => {
