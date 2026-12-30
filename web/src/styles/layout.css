@@ -2145,6 +2145,9 @@ button .buttonIcon {
     -webkit-overflow-scrolling: touch;
   }
 
+  .serverStripTitleRow { position: relative; }
+  .restartRequirement { position: static; }
+
   .restartRequirementTooltip {
     max-width: calc(100vw - 16px);
     max-height: calc(var(--visual-viewport-height, 100dvh) - 16px);
@@ -2152,11 +2155,8 @@ button .buttonIcon {
   }
 
   .restartRequirementTooltip {
-    position: fixed;
-    top: max(76px, calc(env(safe-area-inset-top) + 60px));
-    right: 8px;
-    left: 8px;
     width: auto;
+    right: 0;
   }
 }
 
