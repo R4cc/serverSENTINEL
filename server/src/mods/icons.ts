@@ -171,44 +171,122 @@ async function readCachedModrinthIconEntry(url: string) {
   return { bytes: await readFile(entry.path), contentType: iconContentType(entry.filename), stale };
 }
 
-async function evictExcessCachedIcons(cacheDir: string) {
-  let filenames: string[];
-  try {
-    filenames = await readdir(cacheDir);
-  } catch (error) {
-    if (isMissingPathError(error)) return;
-    throw error;
-  }
-  const cached = filenames.filter((name) => !name.endsWith(".tmp"));
-  const excessCount = cached.length - config.modrinthIconCacheMaxEntries;
-  if (excessCount <= 0) return;
+type IconCacheDirState = {
+  entries: Map<string, number>;
+  dirLoaded: boolean;
+  mtimesLoaded: boolean;
+  inFlight: Promise<void> | null;
+  pending: boolean;
+};
 
-  const present = (await mapWithConcurrency(cached, 16, async (name) => {
-    const path = join(cacheDir, name);
-    return stat(path).then(({ mtimeMs }) => ({ path, mtimeMs }), () => undefined);
-  })).filter((entry) => entry !== undefined);
-  const toRemoveCount = present.length - config.modrinthIconCacheMaxEntries;
-  if (toRemoveCount <= 0) return;
-  present.sort((left, right) => left.mtimeMs - right.mtimeMs);
-  await Promise.all(present.slice(0, toRemoveCount).map((entry) => rm(entry.path, { force: true })));
+const iconCacheDirStates = new Map<string, IconCacheDirState>();
+
+function iconCacheState(cacheDir: string) {
+  let state = iconCacheDirStates.get(cacheDir);
+  if (!state) {
+    if (iconCacheDirStates.size >= 16) iconCacheDirStates.delete(iconCacheDirStates.keys().next().value!);
+    state = { entries: new Map(), dirLoaded: false, mtimesLoaded: false, inFlight: null, pending: false };
+    iconCacheDirStates.set(cacheDir, state);
+  }
+  return state;
+}
+
+async function runEvictionPass(cacheDir: string, state: IconCacheDirState) {
+  if (!state.dirLoaded) {
+    let filenames: string[];
+    try {
+      filenames = await readdir(cacheDir);
+    } catch (error) {
+      if (isMissingPathError(error)) return;
+      throw error;
+    }
+    for (const name of filenames) {
+      if (!name.endsWith(".tmp") && !state.entries.has(name)) {
+        state.entries.set(name, 0);
+      }
+    }
+    state.dirLoaded = true;
+  }
+
+  const maxEntries = config.modrinthIconCacheMaxEntries;
+  if (state.entries.size <= maxEntries) return;
+
+  if (!state.mtimesLoaded) {
+    const names = [...state.entries.keys()];
+    const present = (await mapWithConcurrency(names, 16, async (name) => {
+      const path = join(cacheDir, name);
+      return stat(path).then(({ mtimeMs }) => ({ name, mtimeMs }), () => undefined);
+    })).filter((entry) => entry !== undefined);
+    present.sort((left, right) => left.mtimeMs - right.mtimeMs);
+    const ordered = new Map<string, number>();
+    for (const item of present) ordered.set(item.name, item.mtimeMs);
+    // Preserve any newer writes recorded while stat() was running.
+    for (const [name, mtimeMs] of state.entries) {
+      if (!ordered.has(name) && mtimeMs > 0) ordered.set(name, mtimeMs);
+    }
+    state.entries = ordered;
+    state.mtimesLoaded = true;
+  }
+
+  const excess = state.entries.size - maxEntries;
+  if (excess <= 0) return;
+  const victims: string[] = [];
+  for (const name of state.entries.keys()) {
+    victims.push(name);
+    if (victims.length >= excess) break;
+  }
+  for (const name of victims) state.entries.delete(name);
+  await Promise.all(victims.map((name) => rm(join(cacheDir, name), { force: true })));
+}
+
+async function evictExcessCachedIcons(cacheDir: string, addedName?: string, removedNames?: readonly string[]) {
+  const state = iconCacheState(cacheDir);
+  if (removedNames) {
+    for (const name of removedNames) state.entries.delete(name);
+  }
+  if (addedName) {
+    state.entries.delete(addedName);
+    state.entries.set(addedName, Date.now());
+  }
+  if (state.dirLoaded && state.entries.size <= config.modrinthIconCacheMaxEntries) return;
+  if (state.inFlight) {
+    state.pending = true;
+    await state.inFlight;
+    return;
+  }
+  const run = (async () => {
+    do {
+      state.pending = false;
+      await runEvictionPass(cacheDir, state);
+    } while (state.pending && state.entries.size > config.modrinthIconCacheMaxEntries);
+  })().finally(() => {
+    state.inFlight = null;
+  });
+  state.inFlight = run;
+  await run;
 }
 
 export async function writeCachedModrinthIcon(url: string, bytes: Buffer, iconUrl: string, contentType: string) {
   const cacheDir = join(config.dataDir, "modrinth-icon-cache");
-  await mkdir(cacheDir, { recursive: true });
+  const state = iconCacheState(cacheDir);
+  if (!state.dirLoaded) await mkdir(cacheDir, { recursive: true });
   const key = createHash("sha256").update(url).digest("hex");
   const extension = iconExtension(iconUrl, contentType);
   const destinationName = `${key}${extension}`;
   const destination = join(cacheDir, destinationName);
   const temporary = `${destination}.${randomUUID()}.tmp`;
-  await Promise.all([
-    writeFile(temporary, bytes),
-    ...cachedIconFilenames(key)
-      .filter((entry) => entry !== destinationName)
-      .map((entry) => rm(join(cacheDir, entry), { force: true }))
-  ]);
+  const candidates = cachedIconFilenames(key).filter((entry) => entry !== destinationName);
+  const replaced = state.dirLoaded ? candidates.filter((entry) => state.entries.has(entry)) : candidates;
+  if (replaced.length === 0) {
+    await writeFile(temporary, bytes);
+  } else {
+    await Promise.all([
+      writeFile(temporary, bytes),
+      ...replaced.map((entry) => rm(join(cacheDir, entry), { force: true }))
+    ]);
+  }
   await rename(temporary, destination);
-  await evictExcessCachedIcons(cacheDir);
+  await evictExcessCachedIcons(cacheDir, destinationName, replaced);
 }
 
 async function loadModrinthIcon(normalizedUrl: string) {
