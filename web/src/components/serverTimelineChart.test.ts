@@ -3,6 +3,7 @@ import type { ServerTimelineResourcePoint } from "../types";
 import type { MarkerCluster, SeriesKey } from "./timelineTypes";
 import {
   buildTimelineChartOption,
+  buildTimelineTimeAxisOption,
   clampTimelineWindow,
   cpuAxisMaximum,
   memoryAxisBounds,
@@ -76,6 +77,20 @@ describe("server timeline chart windows", () => {
 });
 
 describe("server timeline ECharts option", () => {
+  it("dates the axis labels once the view is longer than a day", () => {
+    const hour = 60 * 60 * 1000;
+    const label = (to: number) => buildTimelineTimeAxisOption({
+      id: "axis",
+      query: { from: 0, to },
+      viewport: { from: 0, to },
+      palette: defaultTimelinePalette,
+      formatTime: () => "time",
+      formatShortTime: () => "short",
+      formatDay: () => "day"
+    }).axisLabel.formatter(0);
+    expect([label(hour / 2), label(24 * hour), label(7 * 24 * hour)]).toEqual(["time", "short", "day"]);
+  });
+
   it("gives each band its own axis, retains nulls as gaps, and configures modified-wheel zoom", () => {
     const band = (seriesKeys: Parameters<typeof buildTimelineChartOption>[0]["seriesKeys"]) => buildTimelineChartOption({
       samples: [sample],

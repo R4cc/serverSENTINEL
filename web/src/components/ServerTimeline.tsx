@@ -167,7 +167,7 @@ export function TimelineAnnotationPopoverItem({
         {marker.occurrences && marker.occurrences > 1 && <span className="timelineAnnotationOccurrenceBadge">×{marker.occurrences}</span>}
       </span>
       <span className="serverTimelineAnnotationPopoverItemBody">
-        <strong>{marker.label}</strong>
+        <strong title={marker.label}>{marker.label}</strong>
         {marker.occurrences && marker.occurrences > 1 && <span className="srOnly">{marker.occurrences} occurrences</span>}
         {marker.schedule && <small>Open Schedules</small>}
       </span>
@@ -663,6 +663,7 @@ function PlayerSessionSectionContent({
   palette,
   formatTime,
   formatShortTime,
+  formatDay,
   gridLeft,
   playerHeadSourceFor,
   interacting,
@@ -679,6 +680,7 @@ function PlayerSessionSectionContent({
   palette: TimelinePalette;
   formatTime: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
+  formatDay: (value: string | number | Date) => string;
   gridLeft: number;
   playerHeadSourceFor?: (player: string) => string;
   interacting: boolean;
@@ -723,9 +725,10 @@ function PlayerSessionSectionContent({
     palette,
     formatTime,
     formatShortTime,
+    formatDay,
     gridLeft,
     playerHeadSource: playerHeadSourceFor
-  }), [displayRows, formatShortTime, formatTime, gridLeft, laneWindowSize, lanes, now, palette, playerHeadSourceFor, query, resolvedPosition.endKey, resolvedPosition.startIndex, resolvedPosition.startKey, viewport]);
+  }), [displayRows, formatDay, formatShortTime, formatTime, gridLeft, laneWindowSize, lanes, now, palette, playerHeadSourceFor, query, resolvedPosition.endKey, resolvedPosition.startIndex, resolvedPosition.startKey, viewport]);
   const handleDataZoom = useCallback((event: TimelineDataZoomEvent) => {
     const nextPosition = playerTimelineLanePositionFromZoom(event, lanes);
     if (nextPosition) setVerticalPosition(nextPosition);
@@ -818,6 +821,7 @@ export function ServerTimeline({
   loadTimeline,
   formatTime,
   formatShortTime,
+  formatDay,
   formatDate,
   onLatestSample,
   onOpenSchedules,
@@ -828,6 +832,7 @@ export function ServerTimeline({
   loadTimeline: LoadTimeline;
   formatTime: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
+  formatDay: (value: string | number | Date) => string;
   formatDate: (value: string | number | Date) => string;
   onLatestSample?: (sample?: ServerTimelineResourcePoint) => void;
   onOpenSchedules: (target?: ScheduleNavigationTarget) => void;
@@ -1300,10 +1305,11 @@ export function ServerTimeline({
     palette,
     formatTime,
     formatShortTime,
+    formatDay,
     now: clockNow,
     grid: metricGrid,
     seriesKeys: band.series
-  })])), [clockNow, clusters, data?.samples, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
+  })])), [clockNow, clusters, data?.samples, formatDay, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
 
   return (
     <section ref={panelRef} className="panel serverTimelinePanel" aria-busy={loading}>
@@ -1482,7 +1488,7 @@ export function ServerTimeline({
                 className="serverTimelineAnnotationPopover"
                 id="server-timeline-annotation-popover"
                 aria-label="Events at selected time"
-                style={{ left: `${Math.max(22, Math.min(78, selectedPosition.leftPercent))}%` }}
+                style={{ left: `clamp(192px, ${selectedPosition.leftPercent}%, calc(100% - 192px))` }}
               >
                 <div className="serverTimelineAnnotationPopoverHeader">
                   <div>
@@ -1514,6 +1520,7 @@ export function ServerTimeline({
             palette={palette}
             formatTime={formatTime}
             formatShortTime={formatShortTime}
+            formatDay={formatDay}
             gridLeft={metricGrid.left}
             playerHeadSourceFor={playerHeadsEnabled ? playerHeadSourceFor : undefined}
             interacting={chartInteracting}

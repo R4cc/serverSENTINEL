@@ -833,6 +833,11 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
+.playerGeographyToggle > svg:last-child {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+}
+
+.playerGeographyToggle[aria-expanded="true"] > svg:last-child,
 .playerLocationDisclosureToggle[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }

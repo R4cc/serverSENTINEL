@@ -9,8 +9,13 @@ const { js, css } = await bundleFixture({ source: `
       import {toast} from 'sonner';
       import {ToastProgress} from './web/src/components/ToastProgress.tsx';
       import {AppToaster} from './web/src/components/AppToaster.tsx';
+      import {DialogSurface} from './web/src/components/DialogSurface.tsx';
       import './web/src/styles.css';
       createRoot(document.getElementById('root')).render(React.createElement(AppToaster, {darkMode: false}));
+      const dialogRoot = createRoot(document.body.appendChild(document.createElement('div')));
+      window.showDrawer = open => dialogRoot.render(open ? React.createElement('div', {style: {position: 'fixed', inset: 0, display: 'flex', justifyContent: 'flex-end'}},
+        React.createElement(DialogSurface, {className: 'nodeDetailsDrawer', mobileFullscreen: true, labelledBy: 'drawer-title', onClose() {}},
+          React.createElement('header', {className: 'nodeDrawerHeader'}, React.createElement('h2', {id: 'drawer-title'}, 'Node')))) : null);
       window.report = (progress, status = 'running', id = 'job') => {
         const options = {id, duration: Infinity, description: React.createElement(ToastProgress, {key: id, progress, status}, 'example-mod.jar — Downloading')};
         toast[status === 'succeeded' ? 'success' : status === 'failed' ? 'error' : 'loading']('Updating mod', options);
@@ -83,8 +88,21 @@ try {
   const stopped = await unknown.locator("span").getAttribute("style");
   await page.waitForTimeout(400);
   assert.equal(await unknown.locator("span").getAttribute("style"), stopped, "failure must stop progress");
+  for (const width of [1440, 1101, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => window.showDrawer(true));
+    await page.waitForTimeout(700);
+    const drawer = await page.locator(".nodeDetailsDrawer").boundingBox();
+    const header = await page.locator(".nodeDrawerHeader").boundingBox();
+    for (const toastBox of await page.locator(".sonnerToast").evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()))) {
+      if (width > 1100) assert(toastBox.x >= 0 && toastBox.x + toastBox.width <= drawer.x, `${width}: toasts stay beside the drawer`);
+      else assert(toastBox.y >= header.y + header.height, `${width}: toasts stay below the drawer header`);
+    }
+    await page.evaluate(() => window.showDrawer(false));
+    await page.locator(".nodeDetailsDrawer").waitFor({ state: "detached" });
+  }
   assert.deepEqual(errors, []);
-  console.log("Toast progress smoke passed: easing, stage resets, completion, failure, unknown progress, reduced motion, and phone layout.");
+  console.log("Toast progress smoke passed: drawer clearance, easing, stage resets, completion, failure, unknown progress, reduced motion, and phone layout.");
 } finally {
   await browser?.close();
   await harness.stop();

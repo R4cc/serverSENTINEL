@@ -51,7 +51,8 @@ function ServerOverviewTabContent({
   relativeTimestamps,
   formatDate,
   formatTime,
-  formatShortTime
+  formatShortTime,
+  formatDay
 }: {
   active: boolean;
   server: ManagedServer;
@@ -84,6 +85,7 @@ function ServerOverviewTabContent({
   formatDate: (value: string | number | Date) => string;
   formatTime: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
+  formatDay: (value: string | number | Date) => string;
 }) {
   const storageSummary = useServerStorageSummary(server.id, active, loadStorageSummary, cacheScope);
 
@@ -121,6 +123,7 @@ function ServerOverviewTabContent({
               loadTimeline={loadTimeline}
               formatTime={formatTime}
               formatShortTime={formatShortTime}
+              formatDay={formatDay}
               formatDate={formatDate}
               serverId={server.id}
               playerHeadsEnabled={playerHeadsEnabled}

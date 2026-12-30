@@ -14,6 +14,7 @@ export function buildTimelineTimeAxisOption({
   palette,
   formatTime,
   formatShortTime,
+  formatDay,
   position = "bottom"
 }: {
   id: string;
@@ -22,6 +23,7 @@ export function buildTimelineTimeAxisOption({
   palette: TimelinePalette;
   formatTime: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
+  formatDay?: (value: string | number | Date) => string;
   position?: "top" | "bottom";
 }) {
   return {
@@ -36,7 +38,11 @@ export function buildTimelineTimeAxisOption({
       color: palette.textMuted,
       fontSize: 11,
       hideOverlap: true,
-      formatter: (value: number) => viewport.to - viewport.from >= 60 * 60 * 1000 ? formatShortTime(value) : formatTime(value)
+      formatter: (value: number) => {
+        const span = viewport.to - viewport.from;
+        if (formatDay && span > 24 * 60 * 60 * 1000) return formatDay(value);
+        return span >= 60 * 60 * 1000 ? formatShortTime(value) : formatTime(value);
+      }
     },
     splitLine: { show: true, lineStyle: { color: palette.border, type: "dashed", opacity: 0.4 } }
   };
@@ -377,6 +383,7 @@ export function buildTimelineChartOption({
   palette,
   formatTime,
   formatShortTime,
+  formatDay,
   now,
   grid,
   seriesKeys
@@ -388,6 +395,7 @@ export function buildTimelineChartOption({
   palette: TimelinePalette;
   formatTime: (value: string | number | Date) => string;
   formatShortTime: (value: string | number | Date) => string;
+  formatDay?: (value: string | number | Date) => string;
   now: number;
   grid: { left: number; right: number; top: number; bottom: number };
   seriesKeys: SeriesKey[];
@@ -418,7 +426,8 @@ export function buildTimelineChartOption({
       viewport,
       palette,
       formatTime,
-      formatShortTime
+      formatShortTime,
+      formatDay
     }),
     yAxis: [yAxis],
     dataZoom: [buildTimelineTimeDataZoomOption({ viewport })],

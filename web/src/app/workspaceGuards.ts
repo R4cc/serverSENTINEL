@@ -49,7 +49,7 @@ export function resolveServerStripStatus(input: {
           ? { tone: "error", message: consoleError || "Console stream is unavailable." }
           : activePage === "console" && consoleConnectionState === "connecting"
             ? { tone: "loading", message: "Connecting to live console…" }
-            : !activeStatus
+            : !activeStatus && activeNodeStatus !== "offline"
               ? { tone: "loading", message: "Loading server status…" }
               : null;
 

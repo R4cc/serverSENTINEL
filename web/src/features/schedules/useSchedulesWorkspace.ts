@@ -73,7 +73,6 @@ export function useSchedulesWorkspace({
     } catch (changeError) {
       if (handleStaleSession(changeError)) return false;
       const message = errorMessage(changeError, failure);
-      setNotice(message);
       notify("error", message);
       return false;
     } finally {
@@ -86,7 +85,6 @@ export function useSchedulesWorkspace({
     setNotice("");
     const validationMessage = scheduleValidationMessage(patch);
     if (validationMessage) {
-      setNotice(validationMessage);
       notify("error", validationMessage);
       return false;
     }
@@ -145,7 +143,6 @@ export function useSchedulesWorkspace({
     if (locked || !activeServer) return false;
     if (schedule.activeRuns?.length) {
       const message = `${schedule.name} already has an active run`;
-      setNotice(message);
       notify("info", message);
       return false;
     }

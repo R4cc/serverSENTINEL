@@ -399,7 +399,7 @@ export default function App() {
     : serverCommandTone === "starting"
       ? "Starting"
       : serverCommandTone === "stopped" || serverCommandTone === "exited"
-        ? "Offline"
+        ? "Stopped"
         : "Unavailable";
   const { alert: serverStripAlert, health: serverStripHealth } = useMemo(() => resolveServerStripStatus({
     activeNodeRuntimeBlocked,
@@ -540,6 +540,7 @@ export default function App() {
     formatDisplayDate,
     formatDisplayTime,
     formatDisplayShortTime,
+    formatDisplayDay,
     formatDisplayNumber
   } = useDisplayFormatters({ regionalFormatPreference, displayTimeZonePreference, panelTimeZone });
 
@@ -1622,6 +1623,7 @@ export default function App() {
                 formatDate={formatDisplayDate}
                 formatTime={formatDisplayTime}
                 formatShortTime={formatDisplayShortTime}
+                formatDay={formatDisplayDay}
               />
               </Suspense>
             )}
