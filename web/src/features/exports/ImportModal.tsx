@@ -3,7 +3,7 @@ import { useId } from "react";
 import { AppIcon } from "../../components/FileTypeIcon";
 import { Banner, Button, FormField, HelpTooltip } from "../../components/UiPrimitives";
 import { DialogSurface } from "../../components/DialogSurface";
-import { formatBytes } from "../../utils/format";
+import { formatAdaptiveBytes } from "../../utils/format";
 import type { ContextNode } from "../../types";
 import type { ExportWorkspace } from "./useExportWorkspace";
 
@@ -105,7 +105,7 @@ export function ImportModal({
                 <li key={server.newId}>
                   <strong>{server.displayName}</strong>
                   <span>
-                    {server.fileCount} {server.fileCount === 1 ? "file" : "files"} · {formatBytes(server.totalBytes)}
+                    {server.fileCount.toLocaleString()} {server.fileCount === 1 ? "file" : "files"} · {formatAdaptiveBytes(server.totalBytes)}
                     {server.lockfileCount > 0 && ` · ${server.lockfileCount} mod or plugin ${server.lockfileCount === 1 ? "re-download" : "re-downloads"}`}
                   </span>
                 </li>

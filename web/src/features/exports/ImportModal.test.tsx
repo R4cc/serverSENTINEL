@@ -25,7 +25,7 @@ describe("ImportModal", () => {
             storageName: "new",
             serverDir: "/servers/new",
             fileCount: 1,
-            totalBytes: 1024,
+            totalBytes: 3.5 * 1024 ** 3,
             lockfileCount: 0,
             portConflicts: []
           }]
@@ -57,6 +57,7 @@ describe("ImportModal", () => {
     expect(html).toContain("Imported servers will need a port change");
     expect(html).toContain("cannot start until you change the port in Properties");
     expect(html).toContain("Import with unresolved issue");
+    expect(html).toContain("3.5 GiB");
     expect(html).not.toContain("This archive cannot be imported yet");
   });
 });
