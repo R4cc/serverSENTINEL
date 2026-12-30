@@ -1,5 +1,17 @@
 # Changelog
 
+## 27.0.0 - 2026-12-30
+
+A polish release: clearer errors, better phone and tablet layouts, and faster large mod folders, archives and file lists.
+
+- **Errors and messages:** Each failure is shown once, next to what failed or as a toast, instead of again as a blue notice on the page. Toasts no longer cover the header or controls of an open panel or dialog, and errors in the version switch, schedules and **Add node** scroll into view.
+- **Overview:** Long timelines show dates instead of repeating the same time, event times are no longer cut off on tablets, and a stopped server says **Stopped** instead of **Offline**.
+- **Files:** Double-clicking a file lower in the list opens it on tablets, the selection bar stays on one line on phones, and large files show their size in GiB. Moving through large folders is much faster.
+- **Mods:** Long mod names, versions and update buttons fit on phones, and a failed install shows one clear message. Filtering a long list no longer lags, and planning a Minecraft version switch takes far fewer Modrinth requests.
+- **Schedules, users and nodes:** Past schedule runs are colored by result, controls are easier to tap, and a failed node update is readable again with its buttons below it.
+- **Exports, imports and ZIP files:** Exports and imports show sizes in the same units. Archives and folders with many files are listed, packed and unpacked faster.
+- **Speed of the panel:** Player charts, the Players map, the schedule list and the event timeline need less work on the server and in the browser.
+
 ## 26.12.10 - 2026-12-25
 
 A large release for speed, the console and reliability. Update your nodes too: remote consoles and the faster remote file handling need the new version on both sides. Stopped Minecraft containers are recreated on their next start to pick up new Java options; world files are not touched.
