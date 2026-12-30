@@ -225,7 +225,7 @@ export function useFilesWorkspace({
 
   const selectionSummary = selectedEntries.length === 0
     ? ""
-    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize)}` : ""}`;
+    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize).replace(" ", "\u00a0")}` : ""}`;
   const fileRuntimeLocked = isProvisioning || dockerOperationalLock;
   const fileMutationLocked = fileRuntimeLocked || serverMutationLocked;
   const zip = useZipExtraction({
@@ -519,8 +519,8 @@ export function useFilesWorkspace({
       await operation();
     } catch (error) {
       const message = errorMessage(error, failureMessage);
-      setFileActionDialog((current) => current && { ...current, error: message });
-      notify("error", message);
+      if (fileActionDialog) setFileActionDialog((current) => current && { ...current, error: message });
+      else notify("error", message);
     } finally {
       setFileOperationBusy("");
     }

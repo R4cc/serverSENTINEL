@@ -89,7 +89,7 @@ export function ModDependencySection({ mod, links, missing, terminology, onOpen 
             ))}
             {unresolved.map((dependency, index) => (
               <li key={`${dependency.projectId || dependency.versionId || "dependency"}-${index}`}>
-                <div className="modsDependencyLink isMissing">
+                <div className="modsDependencyLink isMissing" title={dependency.title || dependency.projectId}>
                   <ModIconImage src={modIconSource(dependency.iconUrl)} fallback="?" />
                   <span className="modsDependencyLinkName"><strong>{dependency.title || dependency.projectId || "Required dependency"}</strong></span>
                   <span className="modsDependencyState blocking">{dependency.disabled ? "Disabled" : "Not installed"}</span>

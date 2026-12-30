@@ -61,11 +61,13 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
       <div className="modsDrawerBody">
         <div className="modsReviewHero">
           <ModIconImage src={icon} fallback={terminology.iconFallback} />
-          <div><strong>{title}</strong><span>For {state.data?.target.loader || terminology.runtimeName} {state.data?.target.minecraftVersion || ""}</span></div>
+          <div><strong>{title}</strong><span>For {terminology.runtimeName} {state.data?.target.minecraftVersion || ""}</span></div>
         </div>
         {locked && !state.installing && <InlineState tone="info" title={`Stop the server to install ${terminology.plural}`} message={lockedReason || `${terminology.singularTitle} changes require the server to be stopped.`} />}
         {state.loading && <><LoadingLabel>Loading available {terminology.singular} versions</LoadingLabel><ModInstallVersionSkeleton /></>}
-        {!state.loading && state.error && <InlineState tone="error" title="Versions unavailable" message={state.error} actionLabel="Refresh" onAction={onRetry} busy={state.loading} />}
+        {!state.loading && state.error && (state.step === 2
+          ? <InlineState tone="error" title={switchMode ? "Could not switch version" : `Could not install this ${terminology.singular}`} message={state.error} />
+          : <InlineState tone="error" title="Versions unavailable" message={state.error} actionLabel="Retry" onAction={onRetry} busy={state.loading} />)}
         {!state.loading && state.data && state.step === 1 && (
           <>
             <section className="modsRecommendedVersion">
@@ -98,10 +100,10 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
         {!state.loading && state.data && state.step === 2 && selected && (
           <>
             <section className="modsReviewSection"><h3>{switchMode ? "What will change" : "What will be installed"}</h3><div className="modsReviewLine"><strong>{title}</strong><span>{selected.versionNumber}</span></div></section>
-            <section className="modsReviewSection"><h3>Server target</h3><div className="modsReviewLine"><strong>{state.data.target.serverName}</strong><span>{state.data.target.loader || terminology.runtimeName} · Minecraft {state.data.target.minecraftVersion}</span></div></section>
+            <section className="modsReviewSection"><h3>Server target</h3><div className="modsReviewLine"><strong>{state.data.target.serverName}</strong><span>{terminology.runtimeName} · Minecraft {state.data.target.minecraftVersion}</span></div></section>
             {!switchMode && requiredDependencies.length > 0 && <details className="modsDependencySummary" open><summary>Also installs {requiredDependencies.length} required {requiredDependencies.length === 1 ? "dependency" : "dependencies"}</summary>{requiredDependencies.map((dependency, index) => <div key={`${dependency.projectId}-${index}`}>{dependency.title || dependency.projectId || "Required dependency"}</div>)}</details>}
             {selectedHealth?.requiresAcknowledgement && <Banner tone="warning" className="modsReviewAlert" title={selectedHealth.label} message={selectedRiskDetail} />}
-            <details className="modsAdvancedOptions"><summary>Installation details</summary><dl className="modsDetailsFacts"><div><dt>Release channel</dt><dd>{selected.releaseChannel}</dd></div><div><dt>Published</dt><dd>{selected.publishedAt ? formatDate(selected.publishedAt) : "Unknown"}</dd></div><div><dt>Filename</dt><dd>{selected.file?.filename || "Unknown"}</dd></div></dl></details>
+            <details className="modsAdvancedOptions"><summary>Installation details</summary><dl className="modsDetailsFacts"><div><dt>Release channel</dt><dd className="modsReleaseChannel">{selected.releaseChannel}</dd></div><div><dt>Published</dt><dd>{selected.publishedAt ? formatDate(selected.publishedAt) : "Unknown"}</dd></div><div><dt>Filename</dt><dd>{selected.file?.filename || "Unknown"}</dd></div></dl></details>
           </>
         )}
       </div>

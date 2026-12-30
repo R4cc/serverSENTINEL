@@ -430,9 +430,10 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     } catch (error) {
       const message = errorMessage(error, `Could not ${switchMode ? "switch" : "install"} ${title}.`);
       job.fail(switchMode ? "Switch failed" : "Install failed", message);
-      if (ownsReview()) installReview.patchReview({ installing: false, error: message });
+      const shownInReview = ownsReview();
+      if (shownInReview) installReview.patchReview({ installing: false, error: message });
       if (isCurrent()) {
-        setNotice(message);
+        if (!shownInReview) setNotice(message);
         void refreshUpdates(false);
         void refreshFiles(activeServer.id, `/${terminology.directory}`);
       }
