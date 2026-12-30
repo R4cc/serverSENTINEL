@@ -2311,6 +2311,11 @@ button.overviewCardRow:focus-visible {
     font-size: clamp(16px, 1.6cqi, 20px);
   }
 
+  @container (max-width: 860px) {
+    .overviewSummary .summaryTile { column-gap: 6px; padding-inline: var(--space-2); }
+    .overviewSummary .uiMetricTileDetail { font-size: var(--type-badge-size); white-space: normal; }
+  }
+
   @container (max-width: 980px) {
     .overviewSummary .uiMetricTileCopy > strong,
     .overviewSummary .summaryStatusText {
