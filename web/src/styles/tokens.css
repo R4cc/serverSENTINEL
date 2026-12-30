@@ -78,6 +78,7 @@
   --glass-surface-menu: color-mix(in srgb, var(--surface-overlay) 18%, var(--glass-surface));
   --glass-border: color-mix(in srgb, var(--text) 10%, transparent);
   --glass-shadow-floating: 0 12px 32px -12px rgb(0 0 0 / 0.22), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  --toast-max-width: calc(100vw - 32px);
   --glass-shadow-modal: 0 24px 64px -24px rgb(0 0 0 / 0.45);
   --glass-filter: blur(calc(var(--glass-blur) * var(--glass-blur-scale))) saturate(var(--glass-saturation));
   --glass-filter-scrim: blur(4px);

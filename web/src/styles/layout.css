@@ -953,7 +953,7 @@ button .buttonIcon {
   --toast-severity: var(--sentinel-info);
   --toast-severity-bg: color-mix(in srgb, var(--toast-severity) 7%, var(--glass-surface-menu));
   --toast-severity-border: color-mix(in srgb, var(--toast-severity) 34%, var(--surface-border));
-  width: min(468px, calc(100vw - 32px)) !important;
+  width: min(468px, var(--toast-max-width)) !important;
   min-height: 58px !important;
   padding: 14px 40px 14px 66px !important;
   border: var(--border-strong) solid var(--toast-severity-border) !important;
