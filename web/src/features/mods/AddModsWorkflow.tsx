@@ -74,7 +74,7 @@ export function AddModsWorkflow(props: Props) {
       <div className="modsDrawerBody">
         <div className="modsAddSearch">
           <SearchField className="modsAddSearchControl" inputRef={searchInputRef} label={`Search Modrinth for ${terminology.plural}`} placeholder={`Search by ${terminology.singular} name…`} value={props.query} onChange={props.onQueryChange} disabled={!props.configured || props.versionsUnknown} />
-          <span className="modsSearchActivity" aria-live="polite">{props.searching ? "Searching…" : props.query.trim() ? `${props.formatNumber(props.total)} ${props.total === 1 ? "result" : "results"}` : ""}</span>
+          <span className="modsSearchActivity" aria-live="polite">{props.searching ? "Searching…" : props.query.trim() && !props.error ? `${props.formatNumber(props.total)} ${props.total === 1 ? "result" : "results"}` : ""}</span>
         </div>
         <label className="modsCompatibilityToggle">
           <input type="checkbox" checked={props.showIncompatibleResults} onChange={(event) => props.onShowIncompatibleResultsChange(event.target.checked)} disabled={!props.configured || props.versionsUnknown} />
@@ -91,7 +91,7 @@ export function AddModsWorkflow(props: Props) {
         ) : null}
         {!props.configured && <InlineState tone="error" title="Modrinth is not configured" message={`Add a Modrinth API key in Settings to search and install ${terminology.plural}.`} />}
         {props.versionsUnknown && <InlineState tone="error" title="Server version unknown" message={props.contextMessage} />}
-        {props.error && <InlineState tone="error" title="Search failed" message={props.error} actionLabel="Refresh" onAction={props.onRetrySearch} busy={props.searching} />}
+        {props.error && <InlineState tone="error" title="Search failed" message={props.error} actionLabel="Retry" onAction={props.onRetrySearch} busy={props.searching} />}
         {!props.searching && props.configured && !props.versionsUnknown && !props.query.trim() && <EmptyState compact className="modsWorkspaceEmpty" title="Search Modrinth" />}
         {!props.searching && props.query.trim() && !props.error && props.results.length === 0 && (
           <EmptyState

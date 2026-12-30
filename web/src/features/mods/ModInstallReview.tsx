@@ -67,7 +67,7 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
         {state.loading && <><LoadingLabel>Loading available {terminology.singular} versions</LoadingLabel><ModInstallVersionSkeleton /></>}
         {!state.loading && state.error && (state.step === 2
           ? <InlineState tone="error" title={switchMode ? "Could not switch version" : `Could not install this ${terminology.singular}`} message={state.error} />
-          : <InlineState tone="error" title="Versions unavailable" message={state.error} actionLabel="Refresh" onAction={onRetry} busy={state.loading} />)}
+          : <InlineState tone="error" title="Versions unavailable" message={state.error} actionLabel="Retry" onAction={onRetry} busy={state.loading} />)}
         {!state.loading && state.data && state.step === 1 && (
           <>
             <section className="modsRecommendedVersion">

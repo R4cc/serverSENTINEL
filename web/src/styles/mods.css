@@ -124,6 +124,8 @@
 .modsTotalSkeleton { display: inline-block; width: 52px; height: 11px; vertical-align: middle; }
 .modsWorkspaceSkeletonRow { pointer-events: none; }
 .modsWorkspaceSkeletonRow .modsWorkspaceIdentity > span { display: grid; width: 100%; gap: 7px; }
+.modsWorkspaceSkeletonRow .modsWorkspaceIdentity > .uiSkeleton--icon { flex: 0 0 auto; width: 39px; height: 39px; }
+.modsWorkspaceSkeletonRow .modsWorkspaceVersion::before { content: none; }
 .modsWorkspaceSkeletonRow .modsWorkspaceIdentity .uiSkeleton--title { width: min(210px, 75%); height: 15px; margin: 0; }
 .modsWorkspaceSkeletonRow .modsWorkspaceIdentity .uiSkeleton--text { width: min(300px, 92%); height: 11px; }
 .modsWorkspaceSkeletonRow .modsWorkspaceVersion .uiSkeleton--text { width: 110px; }

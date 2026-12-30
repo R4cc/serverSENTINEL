@@ -138,12 +138,12 @@ export function FilesPage({
   useEffect(() => {
     const table = fileTableRef.current;
     const row = selectedEntryPath ? rowButtonRefs.current.get(selectedEntryPath) : undefined;
-    if (!table || !row) return;
+    if (!table || !row || fileContextMenu) return;
     const observer = new ResizeObserver(() => row.scrollIntoView({ block: "nearest", inline: "nearest" }));
     // Scrolling between the clicks of a double-click would open the wrong row.
     const timer = window.setTimeout(() => observer.observe(table), 400);
     return () => { window.clearTimeout(timer); observer.disconnect(); };
-  }, [selectedEntryPath]);
+  }, [selectedEntryPath, fileContextMenu]);
 
   useEffect(() => {
     if (!focusListingAfterNavigationRef.current || filesLoading) return;

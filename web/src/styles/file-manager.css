@@ -68,7 +68,7 @@
 }
 
 .filesPage .fileBreadcrumbs button {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   max-width: min(180px, 28vw);
   min-width: 34px;
   padding-inline: var(--space-2);

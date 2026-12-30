@@ -225,7 +225,7 @@ export function useFilesWorkspace({
 
   const selectionSummary = selectedEntries.length === 0
     ? ""
-    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize)}` : ""}`;
+    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize).replace(" ", "\u00a0")}` : ""}`;
   const fileRuntimeLocked = isProvisioning || dockerOperationalLock;
   const fileMutationLocked = fileRuntimeLocked || serverMutationLocked;
   const zip = useZipExtraction({
