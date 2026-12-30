@@ -396,18 +396,22 @@
   color: var(--accent);
 }
 
-.scheduledRunItem.success .scheduledRunMarker {
+.scheduledRunItem.success .scheduledRunMarker,
+.scheduleHistoryRow.success .scheduledRunMarker {
   background: color-mix(in srgb, var(--sentinel-success) 12%, var(--surface));
   color: var(--sentinel-success);
 }
 
-.scheduledRunItem.failed .scheduledRunMarker {
+.scheduledRunItem.failed .scheduledRunMarker,
+.scheduleHistoryRow.failed .scheduledRunMarker {
   background: color-mix(in srgb, var(--sentinel-danger) 11%, var(--surface));
   color: var(--sentinel-danger);
 }
 
 .scheduledRunItem.skipped .scheduledRunMarker,
-.scheduledRunItem.cancelled .scheduledRunMarker {
+.scheduleHistoryRow.skipped .scheduledRunMarker,
+.scheduledRunItem.cancelled .scheduledRunMarker,
+.scheduleHistoryRow.cancelled .scheduledRunMarker {
   background: color-mix(in srgb, var(--sentinel-warning) 13%, var(--surface));
   color: var(--sentinel-warning);
 }
@@ -550,6 +554,11 @@
   background: color-mix(in srgb, var(--sentinel-accent-soft) 45%, var(--surface));
   color: var(--text);
   line-height: 1.5;
+}
+
+.scheduleRunMessage.failed {
+  border-left-color: var(--sentinel-danger);
+  background: color-mix(in srgb, var(--sentinel-danger) 8%, var(--surface));
 }
 
 .scheduleRunSteps,

@@ -104,9 +104,9 @@ export function UserManagement({
           )}
           {initialLoading && Array.from({ length: 3 }, (_, index) => (
             <tr className="userSkeletonRow" key={`user-skeleton-${index}`} aria-hidden="true">
-              <td><SkeletonBlock className="userNameSkeleton" /></td>
-              <td><SkeletonBlock className="uiSkeleton--badge" /></td>
-              <td><div className="userActions"><SkeletonBlock className="userActionSkeleton" /><SkeletonBlock className="userActionSkeleton short" /><SkeletonBlock className="userActionSkeleton short" /></div></td>
+              <td data-label="User"><SkeletonBlock className="userNameSkeleton" /></td>
+              <td data-label="Role"><SkeletonBlock className="uiSkeleton--badge" /></td>
+              <td data-label="Actions"><div className="userActions"><SkeletonBlock className="userActionSkeleton" /></div></td>
             </tr>
           ))}
           {visibleUsers.map(({ user, preset, roleLabel }) => (

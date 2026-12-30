@@ -216,6 +216,7 @@ export function SchedulePage({
   const [relativeNow, setRelativeNow] = useState(() => Date.now());
   const initialLoading = loading && schedules.length === 0;
   const saveRunning = disabled && disabledReason?.toLowerCase().includes("saving");
+  const formErrorRef = useRef<HTMLDivElement>(null);
   const runsFeedRef = useRef<HTMLDivElement>(null);
   const scheduleRowRefs = useRef(new Map<string, HTMLElement>());
   const runItemRefs = useRef(new Map<string, HTMLElement>());
@@ -368,6 +369,7 @@ export function SchedulePage({
     const message = validatePatch(patch);
     if (message) {
       setFormError(message);
+      requestAnimationFrame(() => formErrorRef.current?.scrollIntoView({ block: "center" }));
       return;
     }
     setFormError("");
@@ -735,7 +737,7 @@ export function SchedulePage({
             </div>
             <div className="userModalBody scheduleEditBody">
               <fieldset disabled={disabled} className="scheduleEditFieldset">
-              {formError && <InlineState tone="error" title="Check schedule details" message={formError} />}
+              {formError && <div ref={formErrorRef}><InlineState tone="error" title="Check schedule details" message={formError} /></div>}
 
               {formMode.type === "create" && (
                 <section className="scheduleEditorSection scheduleTemplateSection" aria-labelledby="schedule-templates-heading">
@@ -1140,7 +1142,7 @@ export function ScheduleRunDetailsDialog({
           <div><span>Started</span><strong>{formatDate(run.ranAt)}</strong></div>
           <div><span>Steps completed</span><strong>{run.details ? `${run.details.completedStepCount} of ${run.details.stepCount}` : "Not recorded"}</strong></div>
         </div>
-        {run.message && <p className="scheduleRunMessage">{run.message}</p>}
+        {run.message && <p className={`scheduleRunMessage ${statusTone(run.status)}`}>{run.message}</p>}
 
         <section className="scheduleRunSteps" aria-labelledby="schedule-run-steps-heading">
           <div className="scheduleRunSectionHeader">
