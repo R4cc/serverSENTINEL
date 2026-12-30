@@ -18,7 +18,7 @@ describe("adaptive byte formatting", () => {
     expect(formatBytes(1024 * 1024 - 1)).toBe("1.0 MiB");
     expect(formatBytes(1023.9 * 1024)).toBe("1023.9 KiB");
     expect(formatBytes(1536)).toBe("1.5 KiB");
-    expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe("5120.0 MiB");
+    expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe("5.0 GiB");
   });
 
   it("does not render a missing or non-finite size as garbage", () => {
