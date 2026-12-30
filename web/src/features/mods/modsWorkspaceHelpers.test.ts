@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InstalledMod, ModrinthInstallVersion, ModrinthInstallVersionsResponse } from "../../types";
-import { buildModrinthSearchPath, fallbackReleaseChannel, findDetailsMod, hasInstallVersions, installedModKey, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
+import { buildModrinthSearchPath, fallbackReleaseChannel, findDetailsMod, hasInstallVersions, installedModKey, installedModMatcher, pendingRequiredDependencies, preferredInstallVersionId, safeBatchUpdateFeedback, selectedInstallFlags, sortInstalledMods, uploadedManualMod, validateModUploadSelection } from "./modsWorkspaceHelpers";
 
 function response(): ModrinthInstallVersionsResponse {
   return {
@@ -13,6 +13,21 @@ function response(): ModrinthInstallVersionsResponse {
 }
 
 describe("Mods workspace helpers", () => {
+  it("sorts by name without touching the original list and matches name, file and description", () => {
+    const mods = [
+      { filename: "z.jar", displayName: "Sodium", description: "Rendering" },
+      { filename: "a.jar", displayName: "Lithium" }
+    ] as InstalledMod[];
+    expect(sortInstalledMods(mods).map((mod) => mod.displayName)).toEqual(["Lithium", "Sodium"]);
+    expect(mods[0].displayName).toBe("Sodium");
+    const matching = (query: string) => mods.filter(installedModMatcher(query)).map((mod) => mod.displayName);
+    expect(matching("  SODIUM ")).toEqual(["Sodium"]);
+    expect(matching("a.jar")).toEqual(["Lithium"]);
+    expect(matching("render")).toEqual(["Sodium"]);
+    expect(matching(" ")).toEqual(["Sodium", "Lithium"]);
+    expect(matching("nothing")).toEqual([]);
+  });
+
   it("keeps a stable details key when an enabled jar is renamed", () => {
     const enabled = { filename: "manual.jar" } as InstalledMod;
     const disabled = { filename: "manual.jar.disabled" } as InstalledMod;

@@ -7,7 +7,7 @@ import { modIconSource } from "../../utils/appHelpers";
 import { getInstalledModHealth, modVersion } from "./modHealth";
 import { applyUpdatePlanEntry, updatePlanEntryLookup } from "./modUpdatePlan";
 import { ModIconImage } from "./ModIconImage";
-import { filterInstalledMods } from "./modsWorkspaceHelpers";
+import { installedModMatcher, sortInstalledMods } from "./modsWorkspaceHelpers";
 import { buildModDependencyGraph } from "./modDependencyGraph";
 import { RequiredByChip } from "./ModDependencyLinks";
 import { ModStatusBadge } from "./ModStatusBadge";
@@ -35,16 +35,19 @@ type Props = {
   updatePlan?: ModUpdatePlan | null;
 };
 
+// A new array on every render would rebuild every row.
+const noRestartRequiredChanges: RestartRequiredChange[] = [];
+
 function canonicalModFilename(filename: string) {
   return filename.replace(/\.jar\.disabled$/i, ".jar").toLowerCase();
 }
 
-export const InstalledModsList = memo(function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = [], query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan }: Props) {
+export const InstalledModsList = memo(function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = noRestartRequiredChanges, query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan }: Props) {
   const deferredQuery = useDeferredValue(query);
   const dependencyGraph = useMemo(() => buildModDependencyGraph(mods), [mods]);
   const modsByFilename = useMemo(() => new Map(mods.map((mod) => [mod.filename, mod])), [mods]);
   const [linkSource, setLinkSource] = useState<string | null>(null);
-  const visible = useMemo(() => {
+  const items = useMemo(() => {
     const plannedUpdateFor = updatePlanEntryLookup(updatePlan ?? null);
     const restartIdentities = new Set<string>();
     const restartFilenames = new Set<string>();
@@ -53,7 +56,7 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
       restartIdentities.add(change.identity);
       if (change.filename) restartFilenames.add(canonicalModFilename(change.filename));
     }
-    return filterInstalledMods(mods, deferredQuery)
+    return sortInstalledMods(mods)
       .map((mod) => {
         const plannedUpdate = plannedUpdateFor(mod);
         const filename = canonicalModFilename(mod.filename);
@@ -71,7 +74,11 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
         };
       })
       .sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable));
-  }, [deferredQuery, dependencyGraph, mods, restartRequiredChanges, terminology, updatePlan]);
+  }, [dependencyGraph, mods, restartRequiredChanges, terminology, updatePlan]);
+  const visible = useMemo(() => {
+    const matches = installedModMatcher(deferredQuery);
+    return items.filter((item) => matches(item.mod));
+  }, [deferredQuery, items]);
   const linkedToSource = useMemo(() => {
     const source = linkSource ? modsByFilename.get(linkSource) : undefined;
     if (!source) return new Set<string>();

@@ -692,8 +692,9 @@
 .fileTableRow {
   transition: background 150ms linear, border-color 150ms linear, color 150ms linear, transform 150ms linear;
 }
-/* Selecting everything would start eight transitions in each of hundreds of rows. */
-.filesPanel:has(:is(.fileSelectAllCell, .filePhoneSelectAll):hover, :is(.fileSelectAllCell, .filePhoneSelectAll) :focus-visible) .fileTableRow {
+/* Selecting everything would start eight transitions in each of hundreds of rows. Each :has() stays off the rows, or every hover restyles all of them. */
+.fileTableHead:has(.fileSelectAllCell:hover, .fileSelectAllCell :focus-visible) ~ .fileTableRow,
+.fileFilterBar:has(.filePhoneSelectAll:hover, .filePhoneSelectAll :focus-visible) ~ .fileListSurface .fileTableRow {
   transition: none;
 }
 
