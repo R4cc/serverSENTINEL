@@ -9,7 +9,6 @@ import {
   copyServerFile,
   createServerFolder,
   deleteServerEntry,
-  directoryBytes,
   listServerDirectory,
   moveServerEntry,
   previewServerFile,
@@ -21,6 +20,7 @@ import {
   writeRuntimeUpload,
   writeServerTextFile
 } from "./fileService.js";
+import { directoryBytes } from "./treeWalk.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();

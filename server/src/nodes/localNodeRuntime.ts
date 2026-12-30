@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import { ensureWritableResolvedInsideServer } from "../core.js";
 import { isModsPath, isServerSettingsFile, localResolveExistingPath, localResolveWritablePath } from "../files/fileService.js";
 import { localModIcon } from "../mods/icons.js";
@@ -6,7 +7,8 @@ import { localRemoveMod, localToggleMod, localUploadMod } from "../mods/localMod
 import { localInstallMod } from "../mods/modInstall.js";
 import { readDockerPlayerConnections } from "../players/dockerPlayerConnections.js";
 import { dockerAction, dockerResourceStats } from "../runtime/local/dockerContainers.js";
-import { directoryBytes, toPublicServerPath } from "../runtime/local/fileService.js";
+import { toPublicServerPath } from "../runtime/local/fileService.js";
+import { directoryBytes, walkTree } from "../runtime/local/treeWalk.js";
 import * as adapter from "../servers/localRuntimeAdapter.js";
 import { readLocalPlayerObservation, serverOverviewData } from "../servers/overview.js";
 import { createManagedServer } from "../servers/provisioning.js";
@@ -36,6 +38,7 @@ export const localNodeRuntime: NodeRuntime = {
   isModsPath,
   isServerSettingsFile,
   listFiles: adapter.localListFiles,
+  walkTree: (_server, target) => walkTree(target, config.fileDownloadMaxEntries),
   directoryBytes: (_server, target) => directoryBytes(target),
   previewFile: adapter.localPreviewFile,
   downloadFile: adapter.localDownloadFile,

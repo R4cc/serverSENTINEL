@@ -4,10 +4,11 @@ import { fetchProjects, fetchVersions, latestCompatibleVersionFor, minecraftVers
 import { managedContentRuntime } from "../servers/versions.js";
 import { modrinthIconProxyUrl } from "./icons.js";
 import { listModsWithPanelMetadata } from "./installedMods.js";
+import { latestVersionsForFiles } from "./updateLookup.js";
 import { installModWithRemoteVersionFallback, updateModrinthMod } from "./modInstall.js";
 import { modsFromListResult, remoteModMetadata } from "../installedModMetadata.js";
 import { errorMessage, planVersionSwitchContent, versionSwitchBaseEntry, versionSwitchChannel, type VersionSwitchInstalledContent } from "./versionSwitchContent.js";
-import type { ManagedServer, ReleaseChannel } from "../types.js";
+import type { ManagedServer, ModrinthProject, ModrinthVersion, ReleaseChannel } from "../types.js";
 
 export type ContentChannels = Map<string, ReleaseChannel>;
 
@@ -19,6 +20,7 @@ function installedContent(listed: unknown): VersionSwitchInstalledContent[] {
       filename: mod.filename,
       enabled: mod.enabled !== false && !mod.filename.endsWith(".disabled"),
       iconUrl: typeof mod.iconUrl === "string" ? mod.iconUrl : undefined,
+      sha1: typeof mod.sha1 === "string" ? mod.sha1 : undefined,
       channel: normalizeReleaseChannel(typeof mod.preferredChannel === "string" ? mod.preferredChannel : undefined),
       metadata: metadata ? {
         projectId: metadata.projectId,
@@ -30,6 +32,24 @@ function installedContent(listed: unknown): VersionSwitchInstalledContent[] {
       } : undefined
     }];
   });
+}
+
+/** Bulk requests answer for most mods; only the rest are looked up project by project. */
+async function prepareTargetLookup(installed: VersionSwitchInstalledContent[], target: { loaders: readonly string[]; minecraftVersion: string }) {
+  const files = installed.flatMap((item) => item.metadata && item.sha1 && !minecraftVersionsInclude(item.metadata.gameVersions, target.minecraftVersion)
+    ? [{ sha1: item.sha1, projectId: item.metadata.projectId, channel: versionSwitchChannel(item) }]
+    : []);
+  const found = await latestVersionsForFiles(target, files);
+  const latest = new Map(files.map(({ sha1, projectId, channel }) => [`${channel}:${projectId}`, found.get(`${channel}:${sha1}`)]));
+  const unanswered = files.filter(({ projectId, channel }) => !latest.get(`${channel}:${projectId}`)).map(({ projectId }) => projectId);
+  const projects = await fetchProjects(unanswered, { forceRefresh: true }).catch(() => new Map<string, ModrinthProject>());
+  return async (projectId: string, channel: ReleaseChannel) => {
+    const version = latest.get(`${channel}:${projectId}`);
+    if (version) return version;
+    const gameVersions = projects.get(projectId)?.game_versions;
+    if (gameVersions && !minecraftVersionsInclude(gameVersions, target.minecraftVersion)) return undefined;
+    return latestCompatibleVersionFor(projectId, { ...target, channel });
+  };
 }
 
 export async function planInstalledContent(server: ManagedServer, minecraftVersion: string): Promise<{ content: VersionSwitchContentEntry[]; channels: ContentChannels }> {
@@ -51,7 +71,7 @@ export async function planInstalledContent(server: ManagedServer, minecraftVersi
     versionMatches: minecraftVersionsInclude,
     iconUrl: modrinthIconProxyUrl
   }, {
-    latestForTarget: (projectId, channel) => latestCompatibleVersionFor(projectId, { ...target, channel }),
+    latestForTarget: await prepareTargetLookup(installed, target),
     versions: (versionIds) => fetchVersions(versionIds),
     projects: (projectIds) => fetchProjects(projectIds)
   });
@@ -95,9 +115,11 @@ export async function applyContentPlan(server: ManagedServer, plan: VersionSwitc
       }
     }
   }
-  for (const entry of planned("update")) {
+  const updates = planned("update");
+  const targets = await fetchVersions(updates.map((entry) => entry.targetVersionId ?? "")).catch(() => new Map<string, ModrinthVersion>());
+  for (const entry of updates) {
     try {
-      const result = await updateModrinthMod(server, { filename: entry.filename, channel: channels.get(entry.filename) }) as { filename?: unknown; version?: unknown };
+      const result = await updateModrinthMod(server, { filename: entry.filename, channel: channels.get(entry.filename) }, targets.get(entry.targetVersionId ?? "")) as { filename?: unknown; version?: unknown };
       outcome(entry, {
         status: "updated",
         finalFilename: typeof result.filename === "string" ? result.filename : undefined,

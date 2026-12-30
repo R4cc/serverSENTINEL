@@ -68,6 +68,7 @@ function compactModrinthProject(project: ModrinthProject): ModrinthProject {
   if (project.date_modified !== undefined) compacted.date_modified = project.date_modified;
   if (project.categories !== undefined) compacted.categories = project.categories;
   if (project.versions !== undefined) compacted.versions = project.versions;
+  if (project.game_versions !== undefined) compacted.game_versions = project.game_versions;
   if (project.client_side !== undefined) compacted.client_side = project.client_side;
   if (project.server_side !== undefined) compacted.server_side = project.server_side;
   return compacted;
@@ -207,14 +208,15 @@ export async function fetchProject(projectId: string): Promise<ModrinthProject> 
   return request;
 }
 
-export async function fetchProjects(projectIds: string[]): Promise<Map<string, ModrinthProject>> {
+export async function fetchProjects(projectIds: string[], options: { forceRefresh?: boolean } = {}): Promise<Map<string, ModrinthProject>> {
   return fetchBulk(projectIds, {
     endpoint: "projects",
     cache: projectCache,
     requests: projectRequestCache,
     ttlMs: projectCacheTtlMs,
     compact: compactModrinthProject,
-    idOf: (project) => project.id || project.project_id
+    idOf: (project) => project.id || project.project_id,
+    forceRefresh: options.forceRefresh
   });
 }
 

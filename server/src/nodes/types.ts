@@ -1,5 +1,6 @@
 import type { Readable } from "node:stream";
 import type { FileArchiveEntry } from "../downloadArchive.js";
+import type { WalkedEntry } from "../runtime/local/treeWalk.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
 import type { ManagedServer } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
@@ -52,6 +53,8 @@ export type NodeRuntime = {
   listFiles(server: ManagedServer, target: string): Promise<unknown>;
   /** Listings of a folder and folders below it, possibly not all of them. */
   listTree?(server: ManagedServer, target: string): Promise<unknown[]>;
+  /** Like `listTree`, for files on this host, by absolute path. */
+  walkTree?(server: ManagedServer, target: string): Promise<Map<string, WalkedEntry[]>>;
   directoryBytes?(server: ManagedServer, target: string): Promise<number>;
   previewFile(server: ManagedServer, target: string): Promise<unknown>;
   downloadFile(server: ManagedServer, target: string): Promise<FileDownloadResult>;

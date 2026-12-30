@@ -463,7 +463,8 @@ async function installedModrinthMod(server: ManagedServer, filename: string) {
   return { mods, metadata };
 }
 
-export async function updateModrinthMod(server: ManagedServer, input: unknown) {
+/** `planned` is a version just looked up for this mod, which saves asking for all versions of its project again. */
+export async function updateModrinthMod(server: ManagedServer, input: unknown, planned?: ModrinthVersion) {
   const contentDefinition = managedContentRuntime(server);
   const startedAt = Date.now();
   const body = asObject(input, "mod update request");
@@ -476,7 +477,10 @@ export async function updateModrinthMod(server: ManagedServer, input: unknown) {
     if (!minecraftVersion) {
       throw new Error(`A resolved ${contentDefinition.displayName} runtime profile is required before updating ${contentDefinition.plural}`);
     }
-    const latest = await latestCompatibleVersionFor(metadata.projectId, { loaders, minecraftVersion, channel: selectedChannel }, { forceRefresh: true });
+    const target = { loaders, minecraftVersion, channel: selectedChannel };
+    const latest = planned?.project_id === metadata.projectId && installableFor(planned, target)
+      ? planned
+      : await latestCompatibleVersionFor(metadata.projectId, target, { forceRefresh: true });
     const file = modrinthJarFile(latest);
     if (!latest || !file) {
       throw new Error("No compatible installable update was found for that project");
