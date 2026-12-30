@@ -1175,6 +1175,19 @@ button .buttonIcon {
   color: currentColor !important;
 }
 
+@media (max-width: 720px), (pointer: coarse) {
+  .sonnerToast { padding-right: 48px !important; }
+  .sonnerToast.nodeUpdateToast { padding-right: 16px !important; }
+  .nodeUpdateToast [data-content] { padding-right: 32px; }
+
+  .sonnerToast [data-close-button] {
+    top: 0 !important;
+    right: 0 !important;
+    width: 44px !important;
+    height: 44px !important;
+  }
+}
+
 @media (max-width: 600px) {
   .sonnerToast [data-close-button] {
     right: 0 !important;
@@ -1344,7 +1357,7 @@ button .buttonIcon {
 
 .roleBadge.admin {
   border-color: var(--sentinel-success);
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
 .roleBadge.viewer {
@@ -1364,7 +1377,7 @@ button .buttonIcon {
 
 .roleBadge.custom {
   border-color: var(--sentinel-warning);
-  color: var(--sentinel-warning);
+  color: var(--status-warning-foreground);
 }
 
 .userActions {
