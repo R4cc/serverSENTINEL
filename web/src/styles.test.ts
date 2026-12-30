@@ -142,3 +142,11 @@ describe("layout stability guards", () => {
     expect(motionStyles).not.toMatch(/\.workspace\s*>\s*\.(?:tabPage|pageStack|createServerPanel)[^{]*\{[^}]*animation\s*:/s);
   });
 });
+
+describe("file list", () => {
+  it("keeps :has() off the ancestors of the rows, where every hover would restyle all of them", () => {
+    const selectors = featureStyles["file-manager.css"].replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{};]+(?=\{)/g) ?? [];
+    const offenders = selectors.filter((selector) => /\.(filesPanel|fileListSurface|fileTable):has\(.*\)\s[^,]*\.fileTableRow/s.test(selector));
+    expect(offenders).toEqual([]);
+  });
+});
