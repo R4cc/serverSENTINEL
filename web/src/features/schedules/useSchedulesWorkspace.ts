@@ -30,7 +30,6 @@ type SchedulesWorkspaceInputs = {
   runtimeControlsDisabledReason: string;
   canManage: boolean;
   notify: Notify;
-  setNotice: Dispatch<SetStateAction<string>>;
   requestConfirmation: RequestConfirmation;
   handleStaleSession(error: unknown): boolean;
   refreshApp(): Promise<void>;
@@ -56,7 +55,6 @@ export function useSchedulesWorkspace({
   runtimeControlsDisabledReason,
   canManage,
   notify,
-  setNotice,
   requestConfirmation,
   handleStaleSession,
   refreshApp
@@ -82,7 +80,6 @@ export function useSchedulesWorkspace({
 
   async function createSchedule(patch: SchedulePatch) {
     if (locked || !activeServer) return false;
-    setNotice("");
     const validationMessage = scheduleValidationMessage(patch);
     if (validationMessage) {
       notify("error", validationMessage);

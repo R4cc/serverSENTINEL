@@ -63,7 +63,6 @@ export function useUsersWorkspace({
       if (handleStaleSession(loadError)) return;
       const message = errorMessage(loadError, "Could not load users. Check your permissions and try again.");
       setError(message);
-      notify("error", message);
     } finally {
       if (requestRef.current === controller) {
         requestRef.current = null;

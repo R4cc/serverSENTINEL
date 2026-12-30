@@ -70,7 +70,6 @@ type ModsWorkspaceInputs = {
   modsLocked: boolean;
   toggleLocked: boolean;
   notify: Notify;
-  setNotice: Dispatch<SetStateAction<string>>;
   setActiveJobs: Dispatch<SetStateAction<GeneralJob[]>>;
   handleStaleSession: (error: unknown) => boolean;
   refreshFiles: (serverId: string, path: string) => Promise<unknown>;
@@ -84,7 +83,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   const {
     activeServer, activePage, activeServerIsDemo, activeNodeRuntimeBlocked,
     demoInstalledMods, setDemoInstalledMods, modrinthConfigured,
-    isProvisioning, canManage, canInstall, modsLocked, toggleLocked, notify, setNotice,
+    isProvisioning, canManage, canInstall, modsLocked, toggleLocked, notify,
     setActiveJobs, handleStaleSession, refreshFiles, refreshServerState, requestConfirmation
   } = inputs;
   const requests = useRequestScope(activeServer?.id ?? "");
@@ -131,7 +130,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
 
   const canLoad = (serverId?: string): serverId is string => Boolean(serverId) && !isProvisioning && activeServerIdRef.current === serverId;
 
-  async function loadInstalledMods(serverId = activeServer?.id, options: { notifyOnError?: boolean } = {}) {
+  async function loadInstalledMods(serverId = activeServer?.id) {
     if (!canLoad(serverId) || activeServerIsDemo) return;
     const isCurrent = requests.begin("installed");
     if (loadedInstalledServerIdRef.current !== serverId) setModsLoading(true);
@@ -150,10 +149,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       if (handleStaleSession(error) || !isCurrent()) return;
       const message = errorMessage(error, `Could not load installed ${terminology.plural}. Check the server ${terminology.directory} folder and retry.`);
       setModsError(message);
-      if (options.notifyOnError) {
-        setNotice(message);
-        notify("error", message);
-      }
     } finally {
       if (isCurrent()) setModsLoading(false);
     }
@@ -167,7 +162,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     return plan;
   }
 
-  async function loadUpdatePlan(serverId = activeServer?.id, options: { forceRefresh?: boolean; notifyOnError?: boolean } = {}) {
+  async function loadUpdatePlan(serverId = activeServer?.id, options: { forceRefresh?: boolean } = {}) {
     if (!canLoad(serverId)) return null;
     if (activeServerIsDemo) return loadDemoUpdatePlan(serverId);
     const isCurrent = requests.begin("plan");
@@ -207,7 +202,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       const message = errorMessage(error, `Could not build the ${terminology.singular} update plan.`);
       if (isCurrent()) {
         setUpdatePlanError(message);
-        if (options.notifyOnError) notify("error", message);
       }
       return null;
     } finally {
@@ -220,7 +214,7 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     }
   }
 
-  async function refreshUpdates(forceRefresh = true, notifyOnError = forceRefresh) {
+  async function refreshUpdates(forceRefresh = true) {
     const serverId = activeServer?.id;
     const refreshing = refreshingRef.current;
     if (!serverId || refreshing.forced || (!forceRefresh && refreshing.cached)) return null;
@@ -228,15 +222,15 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     refreshing[kind] = true;
     try {
       if (forceRefresh) {
-        const plan = await loadUpdatePlan(serverId, { forceRefresh: true, notifyOnError });
+        const plan = await loadUpdatePlan(serverId, { forceRefresh: true });
         if (activeServerIdRef.current === serverId) {
-          await Promise.all([loadInstalledMods(serverId, { notifyOnError }), refreshServerState()]);
+          await Promise.all([loadInstalledMods(serverId), refreshServerState()]);
         }
         return plan;
       }
       const [, plan] = await Promise.all([
-        loadInstalledMods(serverId, { notifyOnError }),
-        loadUpdatePlan(serverId, { notifyOnError })
+        loadInstalledMods(serverId),
+        loadUpdatePlan(serverId)
       ]);
       return plan;
     } finally {
@@ -314,7 +308,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     const { id } = job;
     const patch = (change: Partial<GeneralJob>) => setActiveJobs((current) => current.map((candidate) => candidate.id === id ? { ...candidate, ...change } : candidate));
     const remove = () => setActiveJobs((current) => current.filter((candidate) => candidate.id !== id));
-    setNotice("");
     setActiveJobs((current) => [...current, { type: "mod-install", status: "running", progress: 10, dismissible: false, ...job }]);
     return {
       progress: (progress: number, task: string) => patch({ progress, task }),
@@ -325,7 +318,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
         notify("success", message);
       },
       fail(task: string, message: string) {
-        notify("error", message);
         patch({ status: "failed", task, error: message, dismissible: true });
       },
       finishWithNotification(type: "success" | "error", message: string) {
@@ -364,7 +356,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       job.succeed(`Uploaded ${file.name}`);
     } catch (error) {
       const message = modUploadErrorMessage(error, file.name);
-      if (isCurrent()) setNotice(message);
       job.fail("Upload failed", message);
     }
   }
@@ -430,10 +421,8 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
     } catch (error) {
       const message = errorMessage(error, `Could not ${switchMode ? "switch" : "install"} ${title}.`);
       job.fail(switchMode ? "Switch failed" : "Install failed", message);
-      const shownInReview = ownsReview();
-      if (shownInReview) installReview.patchReview({ installing: false, error: message });
+      if (ownsReview()) installReview.patchReview({ installing: false, error: message });
       if (isCurrent()) {
-        if (!shownInReview) setNotice(message);
         void refreshUpdates(false);
         void refreshFiles(activeServer.id, `/${terminology.directory}`);
       }
@@ -465,7 +454,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       const message = errorMessage(error, `Could not install dependencies for ${mod.displayName}.`);
       job.fail("Dependency install failed", message);
       if (isCurrent()) {
-        setNotice(message);
         void loadInstalledMods(activeServer.id);
       }
     }
@@ -497,7 +485,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       const message = errorMessage(error, `Could not update ${title}.`);
       job.finishWithNotification("error", message);
       if (isCurrent()) {
-        setNotice(message);
         void refreshUpdates(false);
         void refreshFiles(activeServer.id, `/${terminology.directory}`);
       }
@@ -563,7 +550,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       const message = errorMessage(error, `Safe ${terminology.singular} updates failed.`);
       job.fail("Safe updates failed", message);
       if (isCurrent()) {
-        setNotice(message);
         void refreshUpdates(false);
       }
     } finally {
@@ -597,7 +583,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
         } catch (error) {
           if (!isCurrent()) return;
           const message = errorMessage(error, `Could not turn ${mod.displayName} ${runEnabled ? "on" : "off"}.`);
-          setNotice(message);
           notify("error", message);
           setInstalledMods((current) => current.map((candidate) => candidate.filename === previousFilename ? { ...candidate, enabled: !runEnabled } : candidate));
           break;
@@ -612,7 +597,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
 
   function setInstalledModEnabled(mod: InstalledMod, enabled: boolean) {
     if (toggleLocked || !canManage || !activeServer) return;
-    setNotice("");
     const applyEnabled = (current: InstalledMod[]) => current.map((candidate) => candidate.filename === mod.filename ? { ...candidate, enabled } : candidate);
     // Without the direct update the switch flips back until the demo list has been copied into view.
     setInstalledMods(applyEnabled);
@@ -627,7 +611,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   async function removeMod(mod: InstalledMod) {
     if (modsLocked || !canManage || !activeServer) return;
     const isCurrent = requests.capture();
-    setNotice("");
     const dependents = enabledDependents(buildModDependencyGraph(currentInstalledMods).linksFor(mod));
     const confirmed = await requestConfirmation({
       title: `Remove ${mod.displayName}?`,
@@ -649,7 +632,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       await refreshModsWorkspace(activeServer.id);
     } catch (error) {
       const message = errorMessage(error, `Could not remove the ${terminology.singular}.`);
-      if (isCurrent()) setNotice(message);
       notify("error", message);
     }
   }
@@ -657,7 +639,6 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
   async function acknowledgeModReview(mod: InstalledMod) {
     if (!canManage || !activeServer || !mod.modrinth) return;
     const isCurrent = requests.capture();
-    setNotice("");
     const acknowledgedAt = new Date().toISOString();
     try {
       if (!activeServerIsDemo) await api("/api/modrinth/acknowledge-review", { method: "POST", body: JSON.stringify({ serverId: activeServer.id, filename: mod.filename }) });
@@ -669,12 +650,11 @@ export function useModsWorkspace(inputs: ModsWorkspaceInputs) {
       notify("success", `Marked ${mod.displayName} as healthy`);
       if (!isCurrent() || activeServerIsDemo) return;
       await Promise.all([
-        loadInstalledMods(activeServer.id, { notifyOnError: true }),
-        loadUpdatePlan(activeServer.id, { notifyOnError: true })
+        loadInstalledMods(activeServer.id),
+        loadUpdatePlan(activeServer.id)
       ]);
     } catch (error) {
       const message = errorMessage(error, `Could not acknowledge the ${terminology.singular} review.`);
-      if (isCurrent()) setNotice(message);
       notify("error", message);
       throw error;
     }

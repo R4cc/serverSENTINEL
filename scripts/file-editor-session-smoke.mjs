@@ -21,7 +21,7 @@ const { browser, page, errors, action, request, finish } = await openApiFixture(
       isProvisioning: false, dockerOperationalLock: false,
       runtimeControlsDisabledReason: '', serverRequiresStoppedForMutableConfig: false,
       stoppedServerMutationMessage: '', formatDisplayDate: String,
-      notify: (...args) => window.notifications.push(args), setNotice: noop,
+      notify: (...args) => window.notifications.push(args),
       handleStaleSession: () => false, setSelectedFilePaths: noop,
       setFocusedFilePath: noop, setSelectionAnchorPath: noop, refreshFiles: async () => {}
     };

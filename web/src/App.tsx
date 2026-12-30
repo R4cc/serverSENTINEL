@@ -113,7 +113,6 @@ export default function App() {
   const [statusError, setStatusError] = useState("");
   const [nodeOfflineNoticeVisible, setNodeOfflineNoticeVisible] = useState(false);
   const [commandHistory, setCommandHistory] = useState<string[]>(() => readCommandHistory(readConsoleHistoryEnabled()));
-  const [notice, setNotice] = useState("");
   const [activeJobs, setActiveJobs] = useState<GeneralJob[]>([]);
   const [serverSettingsSaving, setServerSettingsSaving] = useState(false);
   const [runtimeFeedback, setRuntimeFeedback] = useState<{ action: "start" | "restart" } | null>(null);
@@ -564,7 +563,6 @@ export default function App() {
     permissionUser,
     formatDisplayDate,
     notify,
-    setNotice,
     handleStaleSession,
     setActiveJobs,
     requestConfirmation,
@@ -731,7 +729,6 @@ export default function App() {
 
   useEffect(() => {
     if (demoMode) {
-      setNotice("");
       setActiveServerId(demoServerId);
     } else if (isDemoServerId(activeServerId)) {
       setActiveServerId("");
@@ -884,7 +881,6 @@ export default function App() {
 
   function resetForNewSession(session: AuthSession) {
     resetSessionRequestGuards();
-    setNotice("");
     setAppStateLoaded(false);
     if (!session.demo) return;
     setActiveServerId(demoServerId);
@@ -918,7 +914,7 @@ export default function App() {
       if ((options.silent && !options.requireFresh) || epoch !== sessionRequestEpochRef.current) return joined;
       return refreshApp(options);
     }
-    const request = performAppRefresh(options, epoch);
+    const request = performAppRefresh(epoch);
     appRefreshInFlightRef.current = request;
     try {
       return await request;
@@ -927,9 +923,8 @@ export default function App() {
     }
   }
 
-  async function performAppRefresh(options: { silent?: boolean }, epoch: number): Promise<boolean> {
+  async function performAppRefresh(epoch: number): Promise<boolean> {
     setAppRefreshing(true);
-    if (!options.silent) setNotice("");
     try {
       const bootAppState = bootAppStateRef.current;
       bootAppStateRef.current = null;
@@ -949,10 +944,6 @@ export default function App() {
       if (handleStaleSession(error)) return false;
       const message = errorMessage(error, "Could not load the application state. Check the server connection and retry.");
       setAppLoadError(message);
-      if (!options.silent) {
-        setNotice(message);
-        notify("error", message);
-      }
       return false;
     } finally {
       if (epoch === sessionRequestEpochRef.current) setAppRefreshing(false);
@@ -1029,7 +1020,6 @@ export default function App() {
     demoMode,
     allowed: !isProvisioning && !serverCreationBlocked && canCreateServers,
     servers: appState.servers,
-    setNotice,
     setActiveJobs,
     onCreated: async (server) => {
       await refreshApp();
@@ -1046,18 +1036,13 @@ export default function App() {
     if (isProvisioning || serverSettingsSaving || !canEditServerSettings) return false;
     if (!activeServer) return false;
     if (serverRequiresStoppedForMutableConfig) {
-      setNotice(stoppedServerMutationMessage);
       notify("warning", stoppedServerMutationMessage);
       return false;
     }
-    setNotice("");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const errors = serverConfigValidation(form, appState.servers.map((server) => server.displayName), activeServer.displayName);
-    if (setValidationNotice(formElement, errors, (message) => {
-      setNotice(message);
-      notify("error", message);
-    })) {
+    if (setValidationNotice(formElement, errors, (message) => notify("error", message))) {
       return false;
     }
     if (activeServerIsDemo) {
@@ -1078,7 +1063,6 @@ export default function App() {
       await refreshStatus(server.id, { replace: true });
       return true;
     } catch (error) {
-      setNotice((error as Error).message);
       notify("error", (error as Error).message);
       return false;
     } finally {
@@ -1138,7 +1122,6 @@ export default function App() {
     } else if (runtimeConfirmation && !(await requestConfirmation(runtimeConfirmation))) {
       return;
     }
-    setNotice("");
     const finishRuntimeAction = beginRuntimeAction(activeServer.id, action);
     const actionLabel = action === "start" ? "Start" : action === "stop" ? "Stop" : "Restart";
     const completedLabel = action === "start" ? "started" : action === "stop" ? "stopped" : "restarted";
@@ -1181,7 +1164,6 @@ export default function App() {
     } catch (error) {
       const message = (error as Error).message;
       if (activeServerIdRef.current === activeServer.id) {
-        setNotice(message);
         notify("error", message, runtimeToastId);
       } else {
         notify("error", `${activeServer.displayName}: ${message}`, runtimeToastId);
@@ -1198,7 +1180,6 @@ export default function App() {
     const command = normalizeConsoleCommand(commandText);
     if (!command) return false;
     const server = activeServer;
-    setNotice("");
     setCommandHistory((current) => rememberConsoleCommand(current, command));
     try {
       return await consoleSession.send(command, activeServerIsDemo ? () => demoFixtures().demoCommandReply(command, server.id) : undefined);
@@ -1209,7 +1190,6 @@ export default function App() {
         notify("error", `${server.displayName}: ${message}`);
         return false;
       }
-      setNotice(message);
       notify("error", message);
       void refreshStatus(server.id);
       return false;
@@ -1220,7 +1200,6 @@ export default function App() {
     event.preventDefault();
     if (isProvisioning || serverSettingsSaving || dockerOperationalLock || !canDeleteServers) return;
     if (!activeServer) return;
-    setNotice("");
     const form = new FormData(event.currentTarget);
     if (activeServerIsDemo) {
       if (form.get("confirmName") !== activeServer.displayName) {
@@ -1244,7 +1223,6 @@ export default function App() {
       setActivePage("nodes");
       await refreshApp();
     } catch (error) {
-      setNotice((error as Error).message);
       notify("error", (error as Error).message);
     } finally {
       setServerSettingsSaving(false);
@@ -1420,7 +1398,6 @@ export default function App() {
           dockerDisconnected={appStateLoaded && activePage !== "settings" && !panelOnlyMode && !effectiveAppState.dockerSocketMounted && (activeNode.isInternal || usableContextNodes.length === 0) && !(isServerWorkspacePage(activePage) && Boolean(activeServer) && Boolean(serverStripAlert))}
           provisioningError={provisioningError}
           provisioningErrorDetails={provisioningErrorDetails}
-          notice={notice}
           showApplicationLoading={(!applicationReady || activePageModuleAccessPending) && shellVisible && !appLoadError}
           appLoadError={appLoadError}
           appRefreshing={appRefreshing}
@@ -1681,7 +1658,6 @@ export default function App() {
                   runtimeControlsDisabledReason={runtimeControlsDisabledReason}
                   canManage={canManageSchedules}
                   notify={notify}
-                  setNotice={setNotice}
                   requestConfirmation={requestConfirmation}
                   handleStaleSession={handleStaleSession}
                   refreshApp={async () => { await refreshApp(); }}
@@ -1782,7 +1758,6 @@ export default function App() {
               exportMutationLocked={exportMutationLocked}
               exportMutationBlockedReason={exportMutationBlockedReason}
               notify={notify}
-              setNotice={setNotice}
               setActiveJobs={setActiveJobs}
               handleStaleSession={stableHandleStaleSession}
               refreshFiles={stableRefreshFiles}
