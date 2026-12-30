@@ -401,7 +401,7 @@ export function RecentEventsPanel({
                             {occurrenceCount > 0 && <span className="eventOccurrenceBadge">×{occurrenceCount}</span>}
                           </RecentEventMarker>
                           <span className="eventCopy">
-                            <strong>{presentation.title}</strong>
+                            <strong title={presentation.title}>{presentation.title}</strong>
                             {presentation.subject && <small className="eventSubject" title={presentation.subject}>{presentation.subject}</small>}
                             {occurrenceCount > 0 && <span className="srOnly">{occurrenceCount} occurrences</span>}
                           </span>

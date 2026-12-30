@@ -1743,7 +1743,7 @@ button.overviewCardRow:focus-visible {
 }
 
 .serverEventsTable {
-  min-width: 760px;
+  min-width: 640px;
   table-layout: fixed;
 }
 
@@ -1751,6 +1751,12 @@ button.overviewCardRow:focus-visible {
 .serverEventsTable thead th:nth-child(2) { width: 16%; }
 .serverEventsTable thead th:nth-child(3) { width: 35%; }
 .serverEventsTable thead th:nth-child(4) { width: 19%; }
+
+@media (max-width: 800px) {
+  .serverEventsTable thead th:nth-child(2) { width: 19%; }
+  .serverEventsTable thead th:nth-child(3) { width: 32%; }
+  .serverEventsTable .serverEventTime { white-space: normal; }
+}
 
 .serverEventsTable tbody tr {
   height: 58px;
