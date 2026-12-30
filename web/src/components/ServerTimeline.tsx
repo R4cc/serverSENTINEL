@@ -1488,7 +1488,7 @@ export function ServerTimeline({
                 className="serverTimelineAnnotationPopover"
                 id="server-timeline-annotation-popover"
                 aria-label="Events at selected time"
-                style={{ left: `clamp(192px, ${selectedPosition.leftPercent}%, calc(100% - 192px))` }}
+                style={{ left: `clamp(min(192px, 50%), ${selectedPosition.leftPercent}%, max(100% - 192px, 50%))` }}
               >
                 <div className="serverTimelineAnnotationPopoverHeader">
                   <div>
