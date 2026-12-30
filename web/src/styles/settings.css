@@ -1055,6 +1055,7 @@
 
 @media (max-width: 720px), (pointer: coarse) {
   .settingsHubUsers .userActionMenuTrigger.uiButton { width: 44px; min-width: 44px; }
+  .settingsHubUsers .userActionSkeleton { width: 44px; height: 44px; }
   .userModalBody .permissionRows { gap: 0; }
   .userModalBody .permissionRow { min-height: 40px; align-items: center; }
   .userModalBody .permissionRow input { margin: 0; }
