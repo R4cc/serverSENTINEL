@@ -177,9 +177,16 @@ export function publicModHistoryEntry(entry: StoredModHistoryEntry, reason: stri
 
 export async function pruneModHistoryArchives(server: ManagedServer, current: ModHistorySnapshot[]) {
   const dir = archiveDirectory(server);
+  let files: string[];
+  try {
+    files = await readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
   const retained = new Set([...current, ...modHistoryRepository().list(server.id).flatMap((entry) => [entry.before, entry.after])]
     .filter((snapshot) => snapshot !== null).map((snapshot) => snapshot.sha1));
-  const unreferenced = (await readdir(dir)).filter((file) => /^[a-f0-9]{40}\.jar$/.test(file) && !retained.has(file.slice(0, -4)));
+  const unreferenced = files.filter((file) => /^[a-f0-9]{40}\.jar$/.test(file) && !retained.has(file.slice(0, -4)));
   await mapWithConcurrency(unreferenced, pruneConcurrency, (file) => rm(join(dir, file)));
 }
 

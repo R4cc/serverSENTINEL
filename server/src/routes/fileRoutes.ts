@@ -37,9 +37,20 @@ async function changeFiles<T>(request: FastifyRequest, runtime: NodeRuntime, ser
   const touchesSettings = paths.some((path) => runtime.isServerSettingsFile(server, path));
   if (touchesSettings) await requireServerStoppedForMutableConfiguration(server);
   const change = checkedFileMutation(server, touchesSettings, action);
-  return paths.some((path) => runtime.isModsPath(server, path))
-    ? withTrackedModMutation(server, change, await requireRequestPermission(request))
-    : withFileMutation(server, change);
+  const modPaths = paths.filter((path) => runtime.isModsPath(server, path));
+  if (modPaths.length === 0) return withFileMutation(server, change);
+  const targets: string[] = [];
+  let wholeModsDir = false;
+  for (const modPath of modPaths) {
+    const pub = runtime.publicPath(server, modPath).replace(/^\/+|\/+$/g, "");
+    const parts = pub.split("/").filter(Boolean);
+    if (parts.length !== 2) {
+      wholeModsDir = true;
+      break;
+    }
+    targets.push(parts[1]);
+  }
+  return withTrackedModMutation(server, change, await requireRequestPermission(request), undefined, wholeModsDir ? "all" : targets);
 }
 
 async function openPath(request: FastifyRequest, server: ManagedServer, path: string, permission: Permission) {

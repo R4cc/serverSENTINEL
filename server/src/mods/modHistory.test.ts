@@ -213,4 +213,28 @@ describe("persistent mod update history", () => {
     delete entry.before!.iconUrl;
     expect(publicModHistoryEntry(entry, null).iconUrl).toBeUndefined();
   });
+
+  it("archives only changed mods when given a targeted archiveBefore scope", async () => {
+    for (let i = 0; i < 20; i += 1) put(`mod-${i}.jar`, `${i}`, false);
+    runtime.downloadFile.mockClear();
+
+    await withRecordedModMutation(server, actor, () => runtime.toggleMod(server, "mod-0.jar", false), undefined, "none");
+    expect(runtime.downloadFile).toHaveBeenCalledTimes(1);
+    expect(runtime.downloadFile).toHaveBeenCalledWith(server, "mods/mod-0.jar.disabled");
+    const toggled = modHistoryRepository().list(server.id)[0];
+    expect(toggled.action).toBe("disabled");
+
+    runtime.downloadFile.mockClear();
+    await withRecordedModMutation(server, actor, () => runtime.removeMod(server, "mod-1.jar"), undefined, ["mod-1.jar"]);
+    expect(runtime.downloadFile).toHaveBeenCalledTimes(1);
+    expect(runtime.downloadFile).toHaveBeenCalledWith(server, "mods/mod-1.jar");
+    const removed = modHistoryRepository().list(server.id)[0];
+    expect(removed.action).toBe("removed");
+
+    await withRecordedModMutation(server, actor, () => revertModHistoryEntry(server, removed), removed.id, ["mod-1.jar"]);
+    expect(files.get("mod-1.jar")).toEqual(jar("1"));
+    await withRecordedModMutation(server, actor, () => revertModHistoryEntry(server, toggled), toggled.id, ["mod-0.jar.disabled"]);
+    expect(files.has("mod-0.jar")).toBe(true);
+    expect(files.has("mod-0.jar.disabled")).toBe(false);
+  });
 });

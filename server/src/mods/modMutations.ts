@@ -13,6 +13,7 @@ import { blockingRuntimeOperations } from "../servers/lifecycle.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
 import { managedContentRuntime } from "../servers/versions.js";
 import { ModUpdatePlanRepository } from "../storage/modUpdatePlanRepository.js";
+import type { ModHistorySnapshot } from "../storage/modHistoryRepository.js";
 import { asObject, requiredString } from "../storage/valueValidation.js";
 import type { ManagedServer } from "../types.js";
 import { forgetModListings, installedModReviewCanBeAcknowledged, listModsWithPanelMetadata } from "./installedMods.js";
@@ -20,11 +21,37 @@ import { withModMutationLock } from "./managedContent.js";
 import { archiveModSnapshot, modHistoryChanges, modHistoryRepository, pruneModHistoryArchives, readModHistorySnapshot, type ModHistoryActor } from "./modHistory.js";
 import { readModPreferences, writeModPreferences } from "./modPreferences.js";
 
-export async function withRecordedModMutation<T>(server: ManagedServer, actor: ModHistoryActor, action: () => Promise<T>, revertsEntryId?: string) {
-  return withTrackedModMutation(server, action, actor, revertsEntryId);
+export type ModArchiveBeforeScope = "all" | "none" | readonly string[];
+
+function snapshotsMatchingFilenames(snapshots: readonly ModHistorySnapshot[], filenames: readonly string[]) {
+  if (filenames.length === 0) return [];
+  const exact = new Set<string>();
+  const base = new Set<string>();
+  for (const filename of filenames) {
+    if (!filename) continue;
+    exact.add(filename);
+    base.add(filename.replace(/\.disabled$/, ""));
+  }
+  return snapshots.filter((snapshot) => exact.has(snapshot.filename) || base.has(snapshot.filename.replace(/\.disabled$/, "")));
 }
 
-export async function withTrackedModMutation<T>(server: ManagedServer, action: () => Promise<T>, actor?: ModHistoryActor, revertsEntryId?: string) {
+export async function withRecordedModMutation<T>(
+  server: ManagedServer,
+  actor: ModHistoryActor,
+  action: () => Promise<T>,
+  revertsEntryId?: string,
+  archiveBefore: ModArchiveBeforeScope = "all"
+) {
+  return withTrackedModMutation(server, action, actor, revertsEntryId, archiveBefore);
+}
+
+export async function withTrackedModMutation<T>(
+  server: ManagedServer,
+  action: () => Promise<T>,
+  actor?: ModHistoryActor,
+  revertsEntryId?: string,
+  archiveBefore: ModArchiveBeforeScope = "all"
+) {
   return withModMutationLock(server.id, async () => {
     if (blockingRuntimeOperations(server.id).length > 0) {
       operationInProgress("A server runtime action is already running", "RUNTIME_OPERATION_IN_PROGRESS");
@@ -50,7 +77,12 @@ export async function withTrackedModMutation<T>(server: ManagedServer, action: (
     }
 
     const historyBefore = actor ? await readModHistorySnapshot(server) : [];
-    if (actor) await archiveModSnapshot(server, historyBefore);
+    const beforeToArchive = !actor || archiveBefore === "none"
+      ? []
+      : archiveBefore === "all"
+        ? historyBefore
+        : snapshotsMatchingFilenames(historyBefore, archiveBefore);
+    if (beforeToArchive.length > 0) await archiveModSnapshot(server, beforeToArchive);
     let result!: T;
     let actionError: unknown;
     try {
@@ -67,10 +99,14 @@ export async function withTrackedModMutation<T>(server: ManagedServer, action: (
         await archiveModSnapshot(server, historyAfter.filter((snapshot) => !snapshot.sha1));
         const entries = modHistoryChanges(historyBefore, historyAfter, actor, revertsEntryId);
         modHistoryRepository().append(server.id, entries, actionError ? undefined : revertsEntryId);
-        await archiveModSnapshot(server, historyAfter);
-        await pruneModHistoryArchives(server, historyAfter).catch((error) => {
-          logWarn({ serverId: server.id, ...errorLogFields(error) }, "Could not prune mod history archives");
-        });
+        // Only changed mods appear in history entries; untouched jars do not need backups.
+        const changedAfter = entries.map((entry) => entry.after).filter((snapshot): snapshot is ModHistorySnapshot => snapshot !== null);
+        if (changedAfter.length > 0) await archiveModSnapshot(server, changedAfter);
+        if (entries.length > 0 || beforeToArchive.length > 0) {
+          await pruneModHistoryArchives(server, historyAfter).catch((error) => {
+            logWarn({ serverId: server.id, ...errorLogFields(error) }, "Could not prune mod history archives");
+          });
+        }
       } catch (error) {
         reconciliationError = error;
       }
