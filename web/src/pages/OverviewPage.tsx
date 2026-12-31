@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Activity, Blocks, Clock, Cpu, Globe, HardDrive, MemoryStick, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import type {
   ManagedServer,
   ModUpdatePlan,
@@ -127,6 +127,12 @@ function OverviewCardState({
   ) : <div className="overviewCardRow overviewCardStateItem">{content}</div>;
 }
 
+const statesShownInHeader = new Set(["Running", "Stopped", "Unavailable", "Unknown"]);
+
+function formatCores(cores: number) {
+  return `${Number(cores.toFixed(1))} ${cores === 1 ? "core" : "cores"}`;
+}
+
 export function OverviewSummary({
   server,
   status,
@@ -137,6 +143,7 @@ export function OverviewSummary({
   storageAvailableBytes = null,
   storageTotalBytes = null,
   storageLoading = false,
+  showResources = true,
   loading = false
 }: {
   server: ManagedServer;
@@ -150,12 +157,14 @@ export function OverviewSummary({
     cpuUtilizationPercent?: number | null;
     cpuCapacityCores?: number;
     memoryUsageBytes: number | null;
+    memoryLimitBytes?: number | null;
     memoryUtilizationPercent?: number | null;
   };
   worldSizeBytes?: number | null;
   storageAvailableBytes?: number | null;
   storageTotalBytes?: number | null;
   storageLoading?: boolean;
+  showResources?: boolean;
   loading?: boolean;
 }) {
   const running = Boolean(status?.docker.running);
@@ -181,56 +190,67 @@ export function OverviewSummary({
     : undefined;
 
   return (
-    <section className="overviewSummary" aria-busy={loading}>
+    <>
       {loading && <LoadingLabel>Loading server summary</LoadingLabel>}
-      <MetricTile
-        className={`summaryTile state statusTile ${summaryTone(status, dockerSocketMounted)}`}
-        label="Status"
-        icon={<Activity />}
-        iconPlacement="leading"
-        tone={summaryMetricTone(status, dockerSocketMounted)}
-        value={<span className="summaryStatusText">{state}</span>}
-      />
-      <MetricTile className="summaryTile" label="Minecraft" icon={<Blocks />} iconPlacement="leading" value={versionValue(minecraftVersion)} />
-      <MetricTile className="summaryTile" label="Uptime" icon={<Clock />} iconPlacement="leading" value={loading ? <SkeletonBlock className="overviewSummaryValueSkeleton" /> : running ? formatUptime(activity.lastStartedAt, running) : <span className="overviewSummaryTextState">Not running</span>} />
-      <MetricTile
-        className="summaryTile"
-        label="World size"
-        icon={<Globe />}
-        iconPlacement="leading"
-        value={worldSizeBytes === null
-          ? storageLoading
-            ? <SkeletonBlock className="overviewSummaryValueSkeleton" />
-            : "Unavailable"
-          : <span className="summaryByteValue" title={`${worldSizeBytes.toLocaleString()} bytes`}>{formatAdaptiveBytes(worldSizeBytes)}</span>}
-      />
-      <MetricTile
-        className="summaryTile storageRemainingTile"
-        label="Free space"
-        icon={<HardDrive />}
-        iconPlacement="leading"
-        tone={storageLow ? "warning" : "neutral"}
-        detail={storageLow && storagePercent !== null
-          ? <span title="Warns when less than 10% of the disk is free">Only {storagePercent < 1 ? "<1" : Math.round(storagePercent)}% left</span>
-          : undefined}
-        value={storageAvailableBytes === null
-          ? storageLoading
-            ? <SkeletonBlock className="overviewSummaryValueSkeleton" />
-            : "Unavailable"
-          : (
-              <span
-                className={`summaryByteValue summaryStorageValue${storageLow ? " summaryStorageValue--warning" : ""}`}
-                title={storageTitle}
-                aria-label={`${storageValue} remaining${storageLow ? ", storage almost full" : ""}`}
-              >
-                {storageLow && <TriangleAlert aria-hidden="true" />}
-                <span>{storageValue}</span>
-              </span>
-            )}
-      />
-      <MetricTile className="summaryTile overviewWideSummaryTile" label="CPU" icon={<Cpu />} iconPlacement="leading" value={cpu} />
-      <MetricTile className="summaryTile overviewWideSummaryTile" label="Memory" icon={<MemoryStick />} iconPlacement="leading" value={memory} />
-    </section>
+      <section className="overviewSummary uiMetricStrip" aria-label="Server summary" aria-busy={loading}>
+        {!statesShownInHeader.has(state) && (
+          <MetricTile label="Status" tone={summaryMetricTone(status, dockerSocketMounted)} value={<span className="summaryStatusText">{state}</span>} />
+        )}
+        {showResources && (
+          <>
+            <MetricTile
+              className="summaryCpu"
+              label="CPU"
+              value={cpu}
+              meterPercent={hasResourceStats ? normalizedCpu : null}
+              detail={hasResourceStats && latestResourceSample?.cpuCapacityCores ? `of ${formatCores(latestResourceSample.cpuCapacityCores)}` : undefined}
+            />
+            <MetricTile
+              className="summaryMemory"
+              label="Memory"
+              value={memory}
+              meterPercent={hasResourceStats ? latestResourceSample?.memoryUtilizationPercent : null}
+              detail={hasResourceStats && latestResourceSample?.memoryUsageBytes != null && latestResourceSample.memoryLimitBytes
+                ? `${formatAdaptiveBytes(latestResourceSample.memoryUsageBytes)} of ${formatAdaptiveBytes(latestResourceSample.memoryLimitBytes)}`
+                : undefined}
+            />
+          </>
+        )}
+        <MetricTile
+          className="storageRemainingTile"
+          label="Free space"
+          tone={storageLow ? "warning" : "neutral"}
+          meterPercent={storagePercent === null ? null : 100 - storagePercent}
+          detail={storagePercent === null ? undefined : storageLow
+            ? <span title="Warns when less than 10% of the disk is free">Only {storagePercent < 1 ? "<1" : Math.round(storagePercent)}% left</span>
+            : `of ${formatAdaptiveBytes(storageTotalBytes!)}`}
+          value={storageAvailableBytes === null
+            ? storageLoading
+              ? <SkeletonBlock className="overviewSummaryValueSkeleton" />
+              : "Unavailable"
+            : (
+                <span
+                  className="summaryByteValue summaryStorageValue"
+                  title={storageTitle}
+                  aria-label={`${storageValue} remaining${storageLow ? ", storage almost full" : ""}`}
+                >
+                  {storageLow && <TriangleAlert aria-hidden="true" />}
+                  <span>{storageValue}</span>
+                </span>
+              )}
+        />
+        <MetricTile
+          label="World size"
+          value={worldSizeBytes === null
+            ? storageLoading
+              ? <SkeletonBlock className="overviewSummaryValueSkeleton" />
+              : "Unavailable"
+            : <span className="summaryByteValue" title={`${worldSizeBytes.toLocaleString()} bytes`}>{formatAdaptiveBytes(worldSizeBytes)}</span>}
+        />
+        <MetricTile label="Uptime" value={loading ? <SkeletonBlock className="overviewSummaryValueSkeleton" /> : running ? formatUptime(activity.lastStartedAt, running) : <span className="overviewSummaryTextState">Not running</span>} />
+        <MetricTile label="Minecraft" value={versionValue(minecraftVersion)} />
+      </section>
+    </>
   );
 }
 

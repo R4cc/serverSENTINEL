@@ -1,6 +1,6 @@
 import "../styles/settings.css";
 import { CSSProperties, FormEvent, KeyboardEvent, ReactNode, useMemo, useState } from "react";
-import { Blocks, CalendarDays, Copy, Palette, PlugZap, Puzzle, RefreshCw, Settings as SettingsIcon, SquareTerminal, Users, type LucideIcon } from "lucide-react";
+import { Blocks, CalendarDays, Copy, Monitor, Moon, Palette, PlugZap, Puzzle, RefreshCw, Settings as SettingsIcon, SquareTerminal, Sun, Users, type LucideIcon } from "lucide-react";
 import { MODULE_DESCRIPTORS, isModuleEnabled } from "@serversentinel/contracts";
 import type { DisplayTimeZonePreference, ModuleAccessState, ModuleId, PlayerHeadsState, PublicUser, RegionalFormatPreference, ThemePreference } from "../types";
 import type { ConsoleFontSize, ConsoleScrollback } from "../features/settings/settingsPreferences";
@@ -96,6 +96,8 @@ const categoryDetails: Record<SettingsCategory, { label: string }> = {
 };
 
 const regionalFormatExampleInstant = new Date("2026-07-20T14:30:00.000Z");
+
+const themeIcons = { system: Monitor, light: Sun, dark: Moon };
 
 function formatCacheSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -242,9 +244,17 @@ export function SettingsPage(props: SettingsPageProps) {
         <CategoryHeader category="appearance" description="Saved in this browser only." />
         <div className="settingsHubRows">
           <PreferenceRow title="Theme">
-            <select aria-label="Theme" value={props.themePreference} onChange={(event) => props.onThemeChange(event.target.value as ThemePreference)}>
-              {themeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            <div className="settingsThemeChoice" role="radiogroup" aria-label="Theme">
+              {themeOptions.map((option) => {
+                const Icon = themeIcons[option.mode];
+                return (
+                  <label key={option.value}>
+                    <input type="radio" name="theme" value={option.value} checked={props.themePreference === option.value} onChange={() => props.onThemeChange(option.value)} />
+                    <Icon aria-hidden="true" />{option.label}
+                  </label>
+                );
+              })}
+            </div>
           </PreferenceRow>
           <PreferenceRow title="Translucency" description="How see-through menus, dialogs and other floating layers are. At 0% they are solid." descriptionTooltip>
             <PercentSlider label="Translucency" value={props.translucency} defaultValue={defaultTranslucency} onChange={props.onTranslucencyChange} />

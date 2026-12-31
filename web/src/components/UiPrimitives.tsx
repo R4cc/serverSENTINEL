@@ -21,7 +21,6 @@ type SurfaceDensity = "default" | "compact" | "flush";
 type SurfaceTone = "default" | "subtle";
 type BannerTone = "info" | "success" | "warning" | "error";
 type MetricTone = "neutral" | "info" | "accent" | "success" | "warning" | "danger";
-type MetricVariant = "default" | "summary";
 type SpinnerSize = "xs" | "sm" | "md" | "lg";
 type SpinnerTone = "accent" | "current";
 
@@ -411,38 +410,35 @@ export function Banner({
   );
 }
 
+export function Meter({ percent }: { percent: number }) {
+  return (
+    <span className="uiMeter" aria-hidden="true">
+      <span style={{ inlineSize: `${Math.max(0, Math.min(100, percent))}%` }} />
+    </span>
+  );
+}
+
 export function MetricTile({
   label,
   value,
   detail,
-  icon,
-  iconPlacement = "label",
   tone = "neutral",
-  variant = "default",
+  meterPercent,
   className,
   ...props
 }: HTMLAttributes<HTMLElement> & {
   label: ReactNode;
   value: ReactNode;
   detail?: ReactNode;
-  icon?: ReactNode;
-  iconPlacement?: "label" | "leading";
   tone?: MetricTone;
-  variant?: MetricVariant;
+  meterPercent?: number | null;
 }) {
-  const leadingIcon = Boolean(icon) && iconPlacement === "leading";
-
   return (
-    <article {...props} className={classes("uiMetricTile", `uiMetricTile--${tone}`, variant !== "default" && `uiMetricTile--${variant}`, leadingIcon && "uiMetricTile--leadingIcon", className)}>
-      <span className="uiMetricTileMarker" aria-hidden="true">{leadingIcon ? icon : null}</span>
-      <div className="uiMetricTileCopy">
-        <span className={classes("uiMetricTileLabel", icon && !leadingIcon ? "uiMetricTileLabel--withIcon" : undefined)}>
-          {icon && !leadingIcon && <span className="uiMetricTileIcon" aria-hidden="true">{icon}</span>}
-          {label}
-        </span>
-        <strong>{value}</strong>
-        {detail && <span className="uiMetricTileDetail">{detail}</span>}
-      </div>
+    <article {...props} className={classes("uiMetricTile", `uiMetricTile--${tone}`, className)}>
+      <span className="uiMetricTileLabel">{label}</span>
+      <strong>{value}</strong>
+      {meterPercent != null && <Meter percent={meterPercent} />}
+      {detail && <span className="uiMetricTileDetail">{detail}</span>}
     </article>
   );
 }

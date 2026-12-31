@@ -1893,51 +1893,6 @@
   }
 }
 
-.summaryTile {
-  min-height: 72px;
-  border: var(--border-subtle) solid var(--surface-border);
-  border-radius: var(--radius-md);
-  background: var(--panel-surface);
-  box-shadow: var(--panel-shadow);
-  padding: var(--space-3);
-  display: grid;
-  grid-template-rows: auto auto;
-  align-content: center;
-  gap: var(--space-2);
-  position: relative;
-  overflow: hidden;
-}
-
-.summaryTile::before {
-  display: none;
-}
-
-.summaryTile span,
-.summaryTile small {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
-}
-
-.summaryTile strong {
-  color: var(--text);
-  font-size: clamp(18px, 1.5vw, 22px);
-  line-height: 1.05;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-tight);
-  overflow-wrap: anywhere;
-  align-self: start;
-}
-
-.summaryTile small {
-  font-size: 12px;
-  font-weight: var(--weight-strong);
-  letter-spacing: 0;
-  line-height: 1.35;
-  text-transform: none;
-}
-
 .eventsPanel {
   display: grid;
   align-content: start;

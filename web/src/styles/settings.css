@@ -358,6 +358,46 @@
   min-height: var(--control-input-height);
 }
 
+.settingsThemeChoice {
+  width: min(100%, 310px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--control-secondary-edge);
+  border-radius: var(--radius-sm);
+}
+
+.settingsThemeChoice > label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: calc(var(--control-input-height) - 6px);
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-size: var(--type-button-size);
+  font-weight: var(--weight-button);
+  cursor: pointer;
+}
+
+.settingsThemeChoice > label:hover { color: var(--text); }
+.settingsThemeChoice > label:has(:checked) { background: var(--fill-selected); color: var(--text); }
+.settingsThemeChoice > label:has(:focus-visible) { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.settingsThemeChoice svg { width: 14px; height: 14px; flex: none; }
+
+.settingsThemeChoice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .settingsHubSlider {
   width: min(100%, 310px);
   min-height: var(--control-input-height);
@@ -804,6 +844,7 @@
   }
 
   .settingsHubControl > select,
+  .settingsThemeChoice,
   .settingsHubControlStack,
   .settingsHubControl > .uiButton,
   .settingsHubControl .keyForm,

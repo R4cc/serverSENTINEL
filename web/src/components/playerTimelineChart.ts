@@ -365,8 +365,8 @@ function rowChromeRenderItem(
     const color = lane.online ? palette.join : palette.leave;
 
     if (lane.kind === "group") {
-      const groupFont = `600 10px ${palette.fontFamily}`;
-      const groupLabel = `${lane.label.toUpperCase()} · ${lane.count}`;
+      const groupFont = `600 11px ${palette.fontFamily}`;
+      const groupLabel = `${lane.label} (${lane.count})`;
       const labelX = 22;
       const ruleStart = labelX + format.getTextRect(groupLabel, groupFont).width + 10;
       return {

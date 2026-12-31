@@ -81,7 +81,7 @@
 .modsWorkspaceTable.isDragTarget { outline: 2px solid var(--sentinel-accent); outline-offset: -2px; }
 .modsWorkspaceDropOverlay { position: absolute; z-index: 5; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 150px; color: var(--text); background: color-mix(in srgb, var(--surface-raised) 88%, transparent); pointer-events: none; }
 .modsWorkspaceDropOverlay svg { width: 28px; height: 28px; color: var(--sentinel-accent); }
-.modsWorkspaceTableHead, .modsWorkspaceRow { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(200px, 250px) minmax(130px, 180px) minmax(190px, 260px) 64px 56px; align-items: center; gap: var(--space-3); }
+.modsWorkspaceTableHead, .modsWorkspaceRow { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(190px, 230px) minmax(110px, 140px) minmax(180px, 200px) 64px 56px; align-items: center; gap: var(--space-3); }
 .modsWorkspaceTableHead > span:nth-last-child(-n + 2) { text-align: center; }
 .modsWorkspaceTableHead { position: sticky; z-index: 2; top: 0; min-height: 38px; padding: 0 var(--space-4); background: var(--surface-muted); }
 .modsWorkspaceRow { min-height: 68px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-top: 1px solid var(--border); }
@@ -538,16 +538,15 @@
   gap: 6px;
   min-height: 30px;
   padding: 0 12px 0 10px;
-  border-color: var(--control-primary-fill);
-  color: var(--control-primary-text);
-  background: var(--control-primary-fill);
-  box-shadow: var(--shadow-xs);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--sentinel-accent-soft);
+  color: var(--sentinel-accent-strong);
 }
 
 .modsWorkspaceUpdate .modsUpdateAction:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--control-primary-fill) 78%, var(--text));
-  color: var(--control-primary-text);
-  background: color-mix(in srgb, var(--control-primary-fill) 88%, var(--text));
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--sentinel-accent-soft));
+  color: var(--sentinel-accent-strong);
 }
 
 .modsWorkspaceUpdate .modsUpdateAction svg {

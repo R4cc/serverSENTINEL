@@ -182,16 +182,6 @@
   gap: var(--space-3);
 }
 
-.overviewSummary {
-  gap: var(--space-2);
-}
-
-.summaryTile {
-  min-height: 72px;
-  padding: 10px 12px;
-  gap: var(--space-1);
-}
-
 .fileTableRow {
   min-height: 0;
 }

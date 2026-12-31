@@ -535,7 +535,7 @@ async function assertStorageSummary(page, expectedVisibleTiles) {
   for (const [name, tile] of [["World Size", worldSize], ["Space Remaining", spaceRemaining]]) {
     const typography = await tile.evaluate((element) => {
       const label = element.querySelector(".uiMetricTileLabel");
-      const strong = element.querySelector(".uiMetricTileCopy > strong");
+      const strong = element.querySelector(":scope > strong");
       const value = element.querySelector(".summaryByteValue");
       const labelStyle = label ? getComputedStyle(label) : null;
       return {
@@ -1009,7 +1009,7 @@ try {
   await signInThroughApi(context, baseUrl);
 
   const desktop = await createOverviewPage(context, { width: 1440, height: 1000 });
-  await assertStorageSummary(desktop.page, 7);
+  await assertStorageSummary(desktop.page, 6);
   await assertDesktop(desktop.page);
   assert(await desktop.page.locator(".appShell").evaluate((element) => element.classList.contains("themeDark")), "Desktop timeline did not start in the requested dark theme");
   await desktop.page.emulateMedia({ colorScheme: "light" });
@@ -1039,7 +1039,7 @@ try {
   ]) await assertServerStripActionsInline(context, viewport);
 
   const mobile = await createOverviewPage(context, { width: 390, height: 844 });
-  await assertStorageSummary(mobile.page, 5);
+  await assertStorageSummary(mobile.page, 4);
   await assertMobile(mobile.page);
   assert.deepEqual(mobile.browserErrors, [], `Mobile browser errors: ${mobile.browserErrors.join("\n")}`);
   await mobile.page.close();

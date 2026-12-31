@@ -86,6 +86,23 @@ describe("overview summary", () => {
     expect((html.match(/Unavailable/g) ?? []).length).toBe(2);
   });
 
+  it("shows a status only when the server header cannot, and resources only when they are sampled", () => {
+    const server = demoServer();
+    const running = demoStatus(server, true);
+    const render = (status: typeof running, showResources: boolean) => renderToStaticMarkup(createElement(OverviewSummary, {
+      server,
+      status,
+      dockerSocketMounted: true,
+      activity: demoOverviewData(true).activity,
+      showResources
+    }));
+
+    expect(render(running, true)).not.toContain(">Status<");
+    expect(render(running, true)).toContain(">CPU<");
+    expect(render(running, false)).not.toContain(">CPU<");
+    expect(render({ ...running, lifecycle: { ...running.lifecycle, state: "crash-loop" } }, true)).toContain("Crash loop");
+  });
+
   it("warns at ten percent remaining without treating unknown storage as full", () => {
     expect(storageRemainingIsLow(10, 100)).toBe(true);
     expect(storageRemainingIsLow(10.01, 100)).toBe(false);

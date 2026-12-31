@@ -6,7 +6,7 @@ import {
   type SortingState
 } from "@tanstack/react-table";
 import { sortableTableFeatures, type SortableTableFeatures } from "../utils/tableFeatures";
-import { Activity, ChartColumn, ChevronDown, Globe, MapPin, Moon, Users, Wifi, type LucideIcon } from "lucide-react";
+import { ChartColumn, ChevronDown, Globe, MapPin, Users, Wifi, type LucideIcon } from "lucide-react";
 import type { ManagedServer, PlayerActivityHour, PlayerInsightsEntry, PlayerInsightsResponse, PlayerRegionSummary } from "../types";
 import { SearchField } from "../components/SearchField";
 import { InlineState } from "../components/InlineState";
@@ -405,9 +405,7 @@ export function PlayersPage({
     return (
       <section className="tabPage playersPage layoutWide" aria-busy="true">
         <LoadingLabel>Loading player insights</LoadingLabel>
-        <div className="playerSummaryGrid" aria-hidden="true">
-          {Array.from({ length: 4 }, (_, index) => <SkeletonBlock key={index} className="playerSummarySkeleton" />)}
-        </div>
+        <SkeletonBlock className="playerSummarySkeleton" />
         <SkeletonBlock className="playerMapSkeleton" />
       </section>
     );
@@ -464,11 +462,8 @@ export function PlayersPage({
       )}
 
       {compactLayout && roster}
-      <div className="playerSummaryGrid">
+      <div className="playerSummaryGrid uiMetricStrip">
         <MetricTile
-          variant="summary"
-          icon={<Activity aria-hidden="true" />}
-          iconPlacement="leading"
           tone={latencyTone(summary?.medianPingMs)}
           label="Median ping"
           value={formatPing(summary?.medianPingMs)}
@@ -477,25 +472,16 @@ export function PlayersPage({
             : "No players online"}
         />
         <MetricTile
-          variant="summary"
-          icon={<Globe aria-hidden="true" />}
-          iconPlacement="leading"
           label="Countries"
           value={summary ? String(summary.countries) : unknownValue}
           detail={`${summary?.locatedPlayers ?? 0} of ${summary?.knownPlayers ?? 0} players placed`}
         />
         <MetricTile
-          variant="summary"
-          icon={<MapPin aria-hidden="true" />}
-          iconPlacement="leading"
           label="Most active region"
           value={summary?.mostActiveRegion?.continent ?? unknownValue}
           detail={summary?.mostActiveRegion ? `${Math.round(summary.mostActiveRegion.share * 100)}% of placed players` : "No region resolved yet"}
         />
         <MetricTile
-          variant="summary"
-          icon={<Moon aria-hidden="true" />}
-          iconPlacement="leading"
           label="Quietest hours"
           value={formatMaintenanceWindow(summary?.maintenanceWindow, insights?.timeZone ?? "UTC")}
           detail={summary?.maintenanceWindow ? "Lowest average player count" : "Needs a full day of history"}

@@ -1,9 +1,9 @@
 import { FormEvent, useMemo, useRef, useState } from "react";
-import { ArrowRight, Box, Check, Network, Plus, Server, Users } from "lucide-react";
+import { ArrowRight, Check, Network, Plus, Server } from "lucide-react";
 import { SearchField } from "../components/SearchField";
 import { InlineState } from "../components/InlineState";
 import { AppIcon } from "../components/FileTypeIcon";
-import { Banner, Button, EmptyState, FormField, HelpTooltip, MetricTile, Spinner, StatusBadge, Surface, Toolbar } from "../components/UiPrimitives";
+import { Banner, Button, EmptyState, FormField, HelpTooltip, Meter, MetricTile, Spinner, StatusBadge, Surface, Toolbar } from "../components/UiPrimitives";
 import { DialogSurface } from "../components/DialogSurface";
 import type { ContextNode, CreateNodeResponse, NodeView, NodeInstallInstructions, NodeInstallResponse, NodeManualRecovery, NodeOperation, PlayerSnapshot } from "../types";
 import { defaultNodeDataPath } from "../app/appConfig";
@@ -554,33 +554,19 @@ export function NodesPage({
     <section className={`pageStack nodesPage layoutWide ${selectedDetailsNode ? "nodeDetailsOpen" : ""}`.trim()}>
       {hasNodes && (
         <>
-          <section className="nodesFleetSummary" aria-label="Node fleet summary">
+          <section className="nodesFleetSummary uiMetricStrip" aria-label="Node fleet summary">
             <MetricTile
-              variant="summary"
-              className="nodeFleetMetric"
-              icon={<Network />}
-              iconPlacement="leading"
-              tone={fleet.nodesOnline === fleet.nodes ? "success" : "danger"}
+              tone={fleet.nodesOnline === fleet.nodes ? "neutral" : "danger"}
               label="Nodes"
               value={fleet.nodes}
-              detail={`${fleet.nodesOnline} online`}
+              detail={fleet.nodesOnline === fleet.nodes ? "All online" : `${fleet.nodesOnline} online`}
             />
             <MetricTile
-              variant="summary"
-              className="nodeFleetMetric"
-              icon={<Server />}
-              iconPlacement="leading"
-              tone="info"
               label="Servers"
               value={fleet.servers}
-              detail={`${fleet.serversRunning} running`}
+              detail={fleet.servers > 0 && fleet.serversRunning === fleet.servers ? "All running" : `${fleet.serversRunning} running`}
             />
             <MetricTile
-              variant="summary"
-              className="nodeFleetMetric"
-              icon={<Users />}
-              iconPlacement="leading"
-              tone="accent"
               label="Players"
               value={fleet.players}
               detail={fleet.playersCurrent ? "Online now" : "Last known, partial"}
@@ -655,6 +641,10 @@ export function NodesPage({
                       <p className="nodeListMeta">{nodeMeta.join(" · ")}</p>
                     </div>
                   </div>
+                  <p className="nodeListCounts">
+                    <span>{nodePlayers} {nodePlayers === 1 ? "player" : "players"}</span>
+                    <span>{node.servers.length} {node.servers.length === 1 ? "server" : "servers"}</span>
+                  </p>
                   <div className="nodeListBadges">
                     {showStatusBadge && (
                       <StatusBadge
@@ -678,12 +668,6 @@ export function NodesPage({
                 </header>
 
                 <section className="nodeServers" aria-label={`${node.name} servers`}>
-                  <header className="nodeServersHeader">
-                    <div>
-                      <strong>{node.servers.length} {node.servers.length === 1 ? "server" : "servers"}</strong>
-                      <span><Users aria-hidden="true" />{nodePlayers} {nodePlayers === 1 ? "player" : "players"}</span>
-                    </div>
-                  </header>
                   {visibleServers.length > 0 ? (
                     <div className="nodeServerList" id={`node-servers-${node.id}`}>
                       {visibleServers.map((server) => {
@@ -692,15 +676,15 @@ export function NodesPage({
                         const playerLabel = playerCountLabel(snapshot);
                         return (
                           <button key={server.id} type="button" className="nodeServerRow" onClick={() => onSelectServer(server.id)}>
-                            <span className="nodeServerRowIcon" aria-hidden="true"><Box /></span>
+                            <span className={`nodeStatusDot ${state === "RUNNING" ? "online" : state === "STOPPED" ? "offline" : "unknown"}`} aria-hidden="true" />
                             <span className="nodeServerRowName" title={server.displayName}>{server.displayName}</span>
-                            <span className={`nodeServerRowState ${state.toLowerCase()}`} title={`${state.charAt(0)}${state.slice(1).toLowerCase()}`}>
-                              <span className={`nodeStatusDot ${state === "RUNNING" ? "online" : state === "STOPPED" ? "offline" : "unknown"}`} aria-hidden="true" />
+                            <span className={`nodeServerRowState ${state.toLowerCase()}`}>
                               <span className={state === "RUNNING" ? "srOnly" : undefined}>{state.charAt(0)}{state.slice(1).toLowerCase()}</span>
                             </span>
+                            {snapshot?.online != null && snapshot.maxPlayers ? <Meter percent={snapshot.online / snapshot.maxPlayers * 100} /> : <span />}
                             <span className={`nodeServerRowPlayers${snapshot?.state === "stale" ? " unknown" : ""}`} title={playerLabel === "-" ? "Player count unavailable" : `${playerLabel} players online${snapshot?.state === "stale" ? " (last verified snapshot)" : ""}`}>
-                              {playerLabel !== "-" && <span className="nodePlayerIcon" aria-hidden="true"><Users /></span>}
                               {playerLabel === "-" ? "—" : playerLabel}
+                              {playerLabel !== "-" && <span className="srOnly"> players</span>}
                             </span>
                             <span className="nodeServerRowArrow" aria-hidden="true"><AppIcon name="chevronRight" /></span>
                           </button>

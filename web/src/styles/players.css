@@ -9,21 +9,8 @@
   min-width: 0;
 }
 
-.playerSummaryGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.playerSummaryGrid .uiMetricTileCopy strong {
-  font-size: var(--type-metric-value-size);
-}
-
-.playerSummaryGrid .uiMetricTile {
-  background: var(--panel-surface);
-  border-color: var(--surface-border);
-  box-shadow: var(--panel-shadow);
-}
+.playerSummaryGrid .uiMetricTile--warning strong { color: var(--status-warning-foreground); }
+.playerSummaryGrid .uiMetricTile--danger strong { color: var(--status-danger-foreground); }
 
 .playerSummarySkeleton {
   height: 96px;
@@ -1366,10 +1353,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   .playerAnalysisRow {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .playerSummaryGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (min-width: 1101px) {
@@ -1377,26 +1360,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
     flex: 1 1 auto;
     height: auto;
     min-height: 120px;
-  }
-}
-
-@media (max-width: 560px) {
-  .playerSummaryGrid {
-    gap: var(--space-2);
-  }
-
-  .playerSummaryGrid .uiMetricTile {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    padding: var(--space-3);
-  }
-
-  .playerSummaryGrid .uiMetricTileMarker {
-    display: none;
-  }
-
-  .playerSummaryGrid .uiMetricTileDetail {
-    white-space: normal;
   }
 }
 

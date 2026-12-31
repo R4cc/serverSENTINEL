@@ -799,7 +799,7 @@ async function assertOverviewDensity(page, profile, label) {
 
   const portrait = await overviewDensityMetrics(page);
   assert(!portrait.missing, `${label}: portrait Overview surfaces are missing`);
-  assert(portrait.visibleSummaryTiles === 5, `${label}: portrait Overview shows ${portrait.visibleSummaryTiles} summary fields instead of five`);
+  assert(portrait.visibleSummaryTiles === 4, `${label}: portrait Overview shows ${portrait.visibleSummaryTiles} summary fields instead of four`);
   assert(!portrait.timeline && !portrait.legacyResourcePanel, `${label}: portrait Overview still shows a chart`);
   assert(portrait.players, `${label}: portrait Overview does not show Active Players`);
   assert(portrait.summaryBeforePlayers && portrait.summaryToPlayersGap >= 0 && portrait.summaryToPlayersGap <= 24, `${label}: Active Players is not directly below the portrait summary: ${JSON.stringify(portrait)}`);
@@ -810,7 +810,7 @@ async function assertOverviewDensity(page, profile, label) {
   await page.locator(".serverTimelinePanel").waitFor();
   const landscape = await overviewDensityMetrics(page);
   assert(!landscape.missing, `${label}: landscape Overview surfaces are missing`);
-  assert(landscape.visibleSummaryTiles === 5, `${label}: landscape Overview shows ${landscape.visibleSummaryTiles} summary fields instead of five`);
+  assert(landscape.visibleSummaryTiles === 6, `${label}: landscape Overview shows ${landscape.visibleSummaryTiles} summary fields instead of six`);
   assert(landscape.timeline && !landscape.legacyResourcePanel, `${label}: landscape Overview did not switch to the unified timeline`);
   assert(!landscape.players, `${label}: landscape Overview still shows the redundant Active Players card`);
   assert(landscape.horizontalOverflow <= 1, `${label}: landscape Overview overflows horizontally by ${landscape.horizontalOverflow}px`);

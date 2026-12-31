@@ -291,26 +291,6 @@ textarea:not(.xterm-helper-textarea),
   text-transform: none;
 }
 
-.summaryTile span {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: var(--tracking-badge);
-}
-
-.summaryTile strong {
-  font-size: clamp(16px, 1.25vw, 19px);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0;
-  line-height: 1.2;
-}
-
-.summaryTile small {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-body);
-}
-
 @media (max-width: 1366px) {
   .workspaceHeader {
     min-height: 56px;

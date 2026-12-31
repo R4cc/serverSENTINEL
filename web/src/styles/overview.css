@@ -27,7 +27,23 @@
   align-items: start;
 }
 
+.overviewDashboardGrid {
+  --timeline-cpu: #4169ff;
+  --timeline-memory: #8b4cf6;
+}
+
 .overviewDashboardGrid > .overviewSummary { grid-area: summary; }
+.overviewSummary .summaryCpu { --meter-color: var(--timeline-cpu); }
+.overviewSummary .summaryMemory { --meter-color: var(--timeline-memory); }
+.overviewSummary .uiMetricTile--warning { --meter-color: var(--sentinel-warning); }
+.overviewSummary .uiMetricTile--warning .uiMetricTileDetail,
+.overviewSummary .uiMetricTile--warning .summaryStatusText { color: var(--status-warning-foreground); }
+.overviewSummary .uiMetricTile--danger .summaryStatusText { color: var(--status-danger-foreground); }
+.overviewSummary .summaryStorageValue { display: flex; align-items: center; gap: 6px; }
+@media (min-width: 721px) {
+  .overviewSummary:not(:has(> :nth-child(5))) { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+}
+.overviewSummary .summaryStorageValue > svg { width: 16px; height: 16px; flex: none; color: var(--sentinel-warning); }
 .overviewDashboardGrid > .serverTimelinePanel { grid-area: timeline; align-self: stretch; }
 .overviewDashboardGrid > .playersPanel { grid-area: players; align-self: stretch; }
 .overviewDashboardGrid > .eventsPanel { grid-area: events; align-self: stretch; }
@@ -197,17 +213,6 @@ button.overviewCardRow:hover:not(:disabled) {
 button.overviewCardRow:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-
-.overviewDashboardGrid > .overviewSummary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  gap: var(--space-2);
-}
-
-.overviewDashboardGrid .summaryTile.overviewWideSummaryTile {
-  display: none;
 }
 
 .overviewOperationsPanel {
@@ -387,8 +392,6 @@ button.overviewCardRow:focus-visible {
 .serverTimelineSkeletonChart { width: 100%; height: 775px; }
 
 .serverTimelinePanel {
-  --timeline-cpu: #4169ff;
-  --timeline-memory: #8b4cf6;
   --timeline-network-in: #34a853;
   --timeline-network-out: #159ca6;
   --timeline-players: #667085;
@@ -1988,10 +1991,6 @@ button.overviewCardRow:focus-visible {
       "automation"
       "events";
   }
-
-  .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 720px) {
@@ -2014,24 +2013,9 @@ button.overviewCardRow:focus-visible {
       "events";
   }
 
-  .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    grid-column: auto;
-  }
-
 }
 
 @media (min-width: 541px) and (max-width: 720px) {
-  .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    grid-column: auto;
-  }
 
   .overviewDashboardGrid .activePlayerGrid,
   .overviewDashboardGrid .overviewPanelSkeleton {
@@ -2137,52 +2121,6 @@ button.overviewCardRow:focus-visible {
     margin-inline: auto;
   }
 
-  .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-
-  .overviewDashboardGrid .summaryTile.overviewWideSummaryTile {
-    display: grid;
-  }
-
-}
-
-.overviewSummary {
-  container-type: inline-size;
-}
-
-.overviewSummary .summaryTile {
-  --metric-tile-marker-size: 18px;
-  min-height: 64px;
-  grid-template-rows: auto;
-  align-items: center;
-  align-content: center;
-  gap: 0 10px;
-  padding: var(--space-3) clamp(10px, 1cqi, 14px);
-  border-color: var(--border-panel);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: none;
-}
-
-@container (max-width: 1080px) {
-  .overviewSummary .summaryTile {
-    gap: 0 var(--space-2);
-    padding: var(--space-3) 10px;
-  }
-}
-
-.overviewSummary .summaryTile:hover {
-  border-color: var(--border-muted);
-}
-
-.overviewSummary .uiMetricTileCopy {
-  gap: 5px;
-}
-
-.overviewSummary .uiMetricTileCopy > strong {
-  font-size: var(--type-metric-value-size);
-  font-variant-numeric: tabular-nums;
 }
 
 .overviewSummary .overviewSummaryTextState {
@@ -2193,69 +2131,6 @@ button.overviewCardRow:focus-visible {
   letter-spacing: inherit;
   line-height: 1.15;
   white-space: normal;
-}
-
-.overviewSummary .summaryByteValue,
-.overviewSummary .summaryByteValue > span {
-  color: inherit;
-  font-size: inherit;
-  font-weight: inherit;
-  letter-spacing: inherit;
-  line-height: inherit;
-}
-
-.overviewSummary .summaryStorageValue {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.overviewSummary .summaryStorageValue > svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  color: var(--sentinel-warning);
-}
-
-.overviewSummary .statusTile { --status-card-color: var(--sentinel-info); }
-.overviewSummary .statusTile.running { --status-card-color: var(--sentinel-success); }
-.overviewSummary .statusTile.warning { --status-card-color: var(--sentinel-warning); }
-.overviewSummary .statusTile.stopped,
-.overviewSummary .statusTile.danger { --status-card-color: var(--sentinel-danger); }
-.overviewSummary .summaryTile.statusTile.state {
-  border-color: var(--border-panel);
-  background: var(--surface-raised);
-  box-shadow: none;
-}
-
-.overviewSummary .summaryTile.statusTile.state .uiMetricTileMarker {
-  color: var(--status-card-color);
-}
-
-.overviewSummary .summaryStatusText {
-  color: var(--text);
-  font-size: var(--type-metric-value-size);
-  font-weight: var(--weight-heading);
-  letter-spacing: var(--tracking-ui);
-  line-height: 1.15;
-}
-
-.overviewSummary .summaryTile.state.running .summaryStatusText {
-  color: var(--status-success-foreground);
-}
-
-.overviewSummary .summaryTile.state.stopped .summaryStatusText,
-.overviewSummary .summaryTile.state.danger .summaryStatusText {
-  color: var(--status-danger-foreground);
-}
-
-.overviewSummary .summaryTile.state.warning .summaryStatusText {
-  color: var(--status-warning-foreground);
-}
-
-.overviewSummary .summaryTile.state.neutral .summaryStatusText {
-  color: var(--status-neutral-foreground);
 }
 
 .scheduledRunTime {
@@ -2273,14 +2148,6 @@ button.overviewCardRow:focus-visible {
       "events events events events events events events events events events events events";
   }
 
-  .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-
-  .overviewDashboardGrid .summaryTile.overviewWideSummaryTile {
-    display: grid;
-  }
-
   .overviewSupportStack {
     grid-area: support;
     min-width: 0;
@@ -2296,36 +2163,6 @@ button.overviewCardRow:focus-visible {
   .overviewSupportStack > .schedulePanel {
     grid-area: auto;
   }
-
-  .overviewSummary .uiMetricTileCopy > strong {
-    display: block;
-    overflow: hidden;
-    padding-bottom: 2px;
-    font-size: clamp(16px, 1.6cqi, 20px);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .overviewSummary .summaryStatusText {
-    color: var(--text);
-    font-size: clamp(16px, 1.6cqi, 20px);
-  }
-
-  @container (max-width: 860px) {
-    .overviewSummary .summaryTile { column-gap: 6px; padding-inline: var(--space-2); }
-    .overviewSummary .uiMetricTileDetail { font-size: var(--type-badge-size); white-space: normal; }
-  }
-
-  @container (max-width: 980px) {
-    .overviewSummary .uiMetricTileCopy > strong,
-    .overviewSummary .summaryStatusText {
-      font-size: var(--type-helper-size);
-    }
-  }
-
-  .overviewSummary .summaryTile.state.running .summaryStatusText { color: var(--status-success-foreground); }
-  .overviewSummary .summaryTile.state.stopped .summaryStatusText,
-  .overviewSummary .summaryTile.state.danger .summaryStatusText { color: var(--status-danger-foreground); }
 
   .serverTimelinePanel {
     padding: var(--space-4);
@@ -2390,26 +2227,15 @@ button.overviewCardRow:focus-visible {
   }
 }
 
-@media (max-width: 540px) {
-  .overviewDashboardGrid > .overviewSummary > .summaryTile.storageRemainingTile {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (max-width: 1320px) {
 
   .overviewPage {
     grid-template-columns: 1fr;
   }
 
-  .overviewSummary,
   .overviewPage > .eventsPanel {
     grid-column: 1 / -1;
     grid-row: auto;
-  }
-
-  .overviewSummary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2419,17 +2245,9 @@ button.overviewCardRow:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .overviewSummary,
   .overviewPage > .eventsPanel {
     grid-column: 1 / -1;
     grid-row: auto;
-  }
-}
-
-@media (max-width: 720px) {
-
-  .overviewSummary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2444,18 +2262,7 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelinePanel { border-color: var(--border-panel); box-shadow: none; }
 
-@media (min-width: 1101px) and (max-width: 1280px) {
-
-  .overviewSummary {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 @media (min-width: 721px) and (max-width: 980px) {
-
-  .overviewSummary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .overviewPage {
     grid-template-columns: minmax(0, 1fr);
@@ -2464,33 +2271,5 @@ button.overviewCardRow:focus-visible {
   .overviewPage > *,
   .overviewPage > .eventsPanel {
     grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 720px) {
-
-  .overviewDashboardGrid > .overviewSummary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-
-  .overviewDashboardGrid > .overviewSummary > .summaryTile {
-    grid-column: auto;
-    min-height: 56px;
-    gap: 0 var(--space-2);
-    padding: var(--space-2) 10px;
-  }
-
-  .overviewSummary > .summaryTile .uiMetricTileCopy {
-    gap: 2px;
-  }
-
-  .overviewSummary > .summaryTile .uiMetricTileCopy > strong,
-  .overviewSummary > .summaryTile .summaryStatusText {
-    overflow: hidden;
-    font-size: clamp(15px, 4vw, 17px);
-    line-height: 1.15;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }

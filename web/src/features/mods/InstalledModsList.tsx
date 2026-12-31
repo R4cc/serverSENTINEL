@@ -236,7 +236,7 @@ const InstalledModRow = memo(function InstalledModRow({
           )}
           {plannedUpdate?.status === "safe_update" && (
             <ModUpdateCell targetVersion={targetVersion} actionTone="update">
-              <Button variant="primary" compact className="modsUpdateAction" onClick={() => actions.update(mod)} disabled={locked} title={`Download and install${targetVersion ? ` ${targetVersion}` : " the available update"}`}>
+              <Button variant="secondary" compact className="modsUpdateAction" onClick={() => actions.update(mod)} disabled={locked} title={`Download and install${targetVersion ? ` ${targetVersion}` : " the available update"}`}>
                 <Download aria-hidden="true" />
                 <span className="modsUpdateActionLabel">Update</span>
                 <span className="srOnly"> {mod.displayName}</span>

@@ -113,6 +113,7 @@ function ServerOverviewTabContent({
           storageAvailableBytes={storageSummary.availableBytes}
           storageTotalBytes={storageSummary.totalBytes}
           storageLoading={storageSummary.loading}
+          showResources={timelineVisible}
           loading={overviewInitialLoading}
         />
 
