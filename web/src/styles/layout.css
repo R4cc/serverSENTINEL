@@ -1,5 +1,4 @@
-.workspaceHeader,
-.activeServerStrip {
+.workspaceHeader {
   display: flex;
   justify-content: space-between;
   gap: var(--space-4);
@@ -20,7 +19,6 @@
 }
 
 .serverControlsToggle,
-.serverStripPageTitle,
 .serverStripMobileHealth { display: none; }
 .serverStripOperation,
 .serverStripControlsReason { margin: 0; font-size: var(--type-helper-size); color: var(--text-muted); }
@@ -692,66 +690,8 @@ button .buttonIcon {
   box-shadow: var(--panel-shadow);
 }
 
-.serverStripLeft {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  flex: 1 1 280px;
-}
-
-.serverStripIcon {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.server-icon-cube {
-  width: 24px;
-  height: 24px;
-}
-
-.serverStripInfo {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.serverStripTitleRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.serverStripMetaRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-top: 1px;
-}
-
 .runtimeBadge {
   line-height: 1.2;
-}
-
-.serverStripRight {
-  display: flex;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  flex: 0 0 auto;
-  justify-content: flex-end;
-  position: relative;
-  z-index: 2;
 }
 
 .runtimeControls {
@@ -1662,11 +1602,6 @@ button .buttonIcon {
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-md);
-  background: var(--panel-surface);
-  box-shadow: var(--panel-shadow);
 }
 
 .activeServerStrip .serverStripPrimary {
@@ -1679,34 +1614,28 @@ button .buttonIcon {
 }
 
 .activeServerStrip .serverStripLeft {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  display: grid;
+  gap: 6px;
   flex: 1 1 320px;
   min-width: 0;
 }
 
-.activeServerStrip .serverStripIcon {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  border-color: var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  color: var(--accent);
-  box-shadow: none;
+.activeServerStrip .serverStripPageTitle {
+  margin: 0;
+  font-size: var(--type-page-title-size);
+  font-weight: var(--weight-title);
+  letter-spacing: 0;
+  line-height: 1.2;
 }
 
-.activeServerStrip .server-icon-cube {
-  width: 18px;
-  height: 18px;
-}
+.activeServerStrip .serverStripPageTitle:focus { outline: none; }
 
-.activeServerStrip .serverStripInfo {
-  display: grid;
-  gap: 4px;
+.activeServerStrip .serverStripDetails {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
-  max-width: 100%;
 }
 
 .activeServerStrip .serverStripTitleRow {
@@ -1786,7 +1715,7 @@ button .buttonIcon {
   max-width: 100%;
   overflow: hidden;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--type-row-title-size);
   font-weight: var(--weight-title);
   letter-spacing: var(--tracking-ui);
   line-height: 1.2;
@@ -2010,14 +1939,6 @@ button .buttonIcon {
 }
 
 @media (max-width: 640px) {
-  .activeServerStrip {
-    padding: var(--space-3);
-  }
-
-  .activeServerStrip .serverStripLeft {
-    align-items: flex-start;
-  }
-
   .activeServerStrip .serverStripRight,
   .activeServerStrip .runtimeControlsCompact {
     width: 100%;

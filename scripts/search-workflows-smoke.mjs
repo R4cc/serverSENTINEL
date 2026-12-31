@@ -35,7 +35,7 @@ try {
     await page.getByRole('button', { name: 'Clear search players and locations' }).click();
     assert.equal(await rosterSearch.inputValue(), '');
     assert((await page.locator('.playerRosterTable .playerIdentityCopy strong').count()) > 1);
-    const headingSize = await page.locator('.workspaceHeader h2').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+    const headingSize = await page.locator('.activeServerStrip h2').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
     assert(headingSize >= 20 && headingSize <= 24, `Heading size ${headingSize} at ${width}`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     assert.equal(overflow, false, `Document overflow at ${width}`);

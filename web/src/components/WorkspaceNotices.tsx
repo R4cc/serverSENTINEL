@@ -1,4 +1,4 @@
-import { Fragment, memo } from "react";
+import { Fragment, memo, type RefObject } from "react";
 import type { ActivePage } from "../types";
 import { isServerWorkspacePage, shouldShowApplicationLoadingSkeleton } from "../app/appConfig";
 import { InlineState } from "./InlineState";
@@ -7,6 +7,8 @@ import { Banner } from "./UiPrimitives";
 
 export const WorkspaceNotices = memo(function WorkspaceNotices({
   activePage,
+  pageTitle,
+  headingRef,
   dockerDisconnected,
   provisioningError,
   provisioningErrorDetails,
@@ -16,6 +18,8 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
   onRetryAppLoad
 }: {
   activePage: ActivePage;
+  pageTitle: string;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   dockerDisconnected: boolean;
   provisioningError: string;
   provisioningErrorDetails: string;
@@ -51,7 +55,7 @@ export const WorkspaceNotices = memo(function WorkspaceNotices({
 
       {showApplicationLoading && shouldShowApplicationLoadingSkeleton(activePage) && (
         <Fragment key="application-loading">
-          {isServerWorkspacePage(activePage) && <ActiveServerStripLoadingSkeleton />}
+          {isServerWorkspacePage(activePage) && <ActiveServerStripLoadingSkeleton pageTitle={pageTitle} headingRef={headingRef} />}
           <ApplicationLoadingSkeleton page={activePage} />
         </Fragment>
       )}

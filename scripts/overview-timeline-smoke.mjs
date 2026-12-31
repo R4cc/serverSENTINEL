@@ -692,7 +692,7 @@ async function assertSurfaceMaterialAndEditorScrollbar(context) {
         radius: style.borderRadius
       };
     });
-    for (const selector of [".sidebar", ".activeServerStrip", ".serverTimelinePanel"]) {
+    for (const selector of [".sidebar", ".serverTimelinePanel"]) {
       const material = await readMaterial(selector);
       assert.equal(material.backdropFilter, "none", `${selector} is a page surface but still filters its backdrop: ${JSON.stringify(material)}`);
       assert.equal(material.backgroundAlpha, 1, `${selector} is a page surface but is translucent: ${JSON.stringify(material)}`);

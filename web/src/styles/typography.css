@@ -99,22 +99,6 @@ textarea:not(.xterm-helper-textarea),
   font-weight: var(--weight-body);
 }
 
-.activeServerStrip strong {
-  font-size: 16px;
-  font-weight: var(--weight-strong);
-  letter-spacing: 0;
-  line-height: 1.25;
-  text-transform: none;
-}
-
-.serverStripMeta,
-.serverStripSeparator {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-}
-
 .runtimeBadge,
 .settingsStatus {
   font-size: var(--type-badge-size);

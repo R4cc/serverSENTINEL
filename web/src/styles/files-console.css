@@ -923,7 +923,7 @@
     gap: var(--space-2);
   }
 
-  .workspacePage-console > .workspaceHeader {
+  .workspacePage-console > .activeServerStrip .serverStripPageTitle {
     display: none;
   }
 }

@@ -1349,6 +1349,9 @@ export default function App() {
   }
 
   const currentPageTitle = pageTitle(activePage, managedContent.pluralTitle, applicationReady);
+  const showApplicationLoading = (!applicationReady || activePageModuleAccessPending) && shellVisible && !appLoadError;
+  const showServerStrip = applicationReady && isServerWorkspacePage(activePage) && Boolean(activeServer) && !activePageModuleAccessPending;
+  const titleInServerStrip = showServerStrip || (showApplicationLoading && isServerWorkspacePage(activePage));
   const overviewInitialLoading = shouldShowInitialOverviewLoading(
     overviewLoading,
     overviewData.events.length,
@@ -1384,21 +1387,23 @@ export default function App() {
         />
 
       <section inert={phoneLayout && !sidebarCollapsed ? true : undefined} className={`workspace workspacePage-${activePage} ${isServerWorkspacePage(activePage) && (activeServer || (!applicationReady && shellVisible)) ? "workspaceServerPage" : ""}`.trim()}>
-        <header className="workspaceHeader">
+        {!titleInServerStrip && <header className="workspaceHeader">
           <div>
             <h2 ref={workspaceHeadingRef} tabIndex={-1}>{currentPageTitle}</h2>
           </div>
           <div className="workspaceActions">
             {activePage === "create" && <Button variant="secondary" onClick={() => setActivePage("nodes")} disabled={isProvisioning} title={isProvisioning ? provisioningNavigationReason : "Cancel server creation"}>Cancel</Button>}
           </div>
-        </header>
+        </header>}
 
         <WorkspaceNotices
           activePage={activePage}
+          pageTitle={currentPageTitle}
+          headingRef={workspaceHeadingRef}
           dockerDisconnected={appStateLoaded && activePage !== "settings" && !panelOnlyMode && !effectiveAppState.dockerSocketMounted && (activeNode.isInternal || usableContextNodes.length === 0) && !(isServerWorkspacePage(activePage) && Boolean(activeServer) && Boolean(serverStripAlert))}
           provisioningError={provisioningError}
           provisioningErrorDetails={provisioningErrorDetails}
-          showApplicationLoading={(!applicationReady || activePageModuleAccessPending) && shellVisible && !appLoadError}
+          showApplicationLoading={showApplicationLoading}
           appLoadError={appLoadError}
           appRefreshing={appRefreshing}
           onRetryAppLoad={handleRetryAppLoad}
@@ -1537,12 +1542,13 @@ export default function App() {
           />
         )}
 
-        {applicationReady && isServerWorkspacePage(activePage) && activeServer && !activePageModuleAccessPending && (
+        {showServerStrip && activeServer && (
           <Fragment key={`server-workspace-${permissionScope}-${activeServer.id}`}>
             <ActiveServerStrip
               server={activeServer}
               runtimeAction={runtimeAction}
               pageTitle={currentPageTitle}
+              headingRef={workspaceHeadingRef}
               runtimeFeedbackAction={runtimeFeedbackAction}
               serverCommandTone={serverCommandTone}
               lastKnownRuntimeLabel={lastKnownRuntimeLabel}

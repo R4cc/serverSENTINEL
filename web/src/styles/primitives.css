@@ -617,8 +617,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .authSkeletonButton { width: 100%; height: var(--control-height); margin-top: var(--space-3); }
 .applicationLoadingSkeleton { width: 100%; min-height: min(560px, calc(100vh - 238px)); overflow: auto; }
 .workspaceServerPage > .tabPage.applicationLoadingSkeleton { flex: 1 1 0; height: auto; min-height: 0; overflow: auto; }
-.activeServerStripLoadingSkeleton { min-height: 74px; }
-.activeServerStripLoadingSkeleton .serverStripLoadingIcon { flex: 0 0 36px; width: 36px; height: 36px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingTitle { width: min(180px, 48vw); height: 16px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingBadge { width: 64px; height: 22px; border-radius: 999px; }
 .activeServerStripLoadingSkeleton .serverStripLoadingMeta { width: min(240px, 54vw); height: 11px; }
@@ -1060,12 +1058,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   height: 8px;
   flex: 0 0 8px;
   border-radius: 999px;
-}
-
-.serverStripIcon {
-  border-color: var(--border-muted);
-  background: var(--surface-muted);
-  box-shadow: none;
 }
 
 @media (max-width: 760px) {

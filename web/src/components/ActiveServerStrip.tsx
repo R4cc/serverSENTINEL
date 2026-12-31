@@ -1,6 +1,6 @@
-import { memo, useId, useState } from "react";
+import { memo, useId, useState, type RefObject } from "react";
 import type { ManagedServer, PlayerSnapshot, ServerStatus } from "../types";
-import { Box, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import { AppIcon } from "./FileTypeIcon";
 import { RestartRequiredBadge } from "./RestartRequiredBadge";
 import { RuntimeControls } from "./RuntimeControls";
@@ -17,6 +17,7 @@ function playerCountLabel(snapshot: PlayerSnapshot | undefined) {
 export const ActiveServerStrip = memo(function ActiveServerStrip({
   server,
   pageTitle,
+  headingRef,
   runtimeAction,
   runtimeFeedbackAction,
   serverCommandTone,
@@ -41,7 +42,8 @@ export const ActiveServerStrip = memo(function ActiveServerStrip({
   refreshDisabledReason
 }: {
   server: ManagedServer;
-  pageTitle?: string;
+  pageTitle: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   runtimeAction: "start" | "stop" | "restart" | null;
   runtimeFeedbackAction: "start" | "restart" | null;
   serverCommandTone: string;
@@ -75,11 +77,8 @@ export const ActiveServerStrip = memo(function ActiveServerStrip({
     <div className={`activeServerStrip ${controlsOpen ? "serverControlsExpanded" : ""} ${runtimeAction ? `runtimeAction-${runtimeAction}` : ""} ${runtimeFeedbackAction ? `runtimeFeedback-${runtimeFeedbackAction}` : ""}`.replace(/\s+/g, " ").trim()}>
       <div className="serverStripPrimary">
         <div className="serverStripLeft">
-          <div className="serverStripIcon">
-            <Box className="server-icon-cube" strokeWidth={2.2} aria-hidden="true" />
-          </div>
-          <div className="serverStripInfo">
-            {pageTitle && <h2 className="serverStripPageTitle">{pageTitle}</h2>}
+          <h2 ref={headingRef} tabIndex={-1} className="serverStripPageTitle">{pageTitle}</h2>
+          <div className="serverStripDetails">
             <div className="serverStripTitleRow">
               <span className="serverStripName">
                 <span className={`serverCommandStatusDot ${serverCommandTone}`} aria-hidden="true" />

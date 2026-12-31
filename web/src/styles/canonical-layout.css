@@ -35,11 +35,6 @@
   min-width: 0;
 }
 
-.workspaceServerPage > .workspaceHeader {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
 .workspaceActions,
 .selectionActions,
 .modInstallFooter,
@@ -91,7 +86,6 @@
 .panel,
 .inlineState:not(.uiBanner),
 .notice,
-.activeServerStrip,
 .modalPanel {
   border-width: 1px;
   border-radius: var(--radius-md);
@@ -116,44 +110,6 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-}
-
-.activeServerStrip {
-  margin: 0;
-  padding: var(--space-3);
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.serverStripLeft {
-  flex: 1 1 360px;
-  gap: var(--space-3);
-}
-
-.serverStripIcon {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-}
-
-.server-icon-cube {
-  width: 20px;
-  height: 20px;
-}
-
-.serverStripInfo {
-  display: grid;
-  gap: 3px;
-}
-
-.serverStripTitleRow,
-.serverStripMetaRow,
-.serverStripRight {
-  gap: var(--space-2);
-}
-
-.serverStripRight {
-  align-items: center;
 }
 
 .runtimeControls {
@@ -417,10 +373,6 @@
 }
 
 @media (max-width: 860px) {
-  .activeServerStrip {
-    align-items: stretch;
-  }
-
   .usersSettings {
     padding-inline: var(--space-3);
   }
@@ -474,7 +426,6 @@
     padding-bottom: var(--space-3);
   }
 
-.activeServerStrip,
 .panel,
 .modalBody,
 .userModalBody,
@@ -482,8 +433,6 @@
     padding: var(--space-3);
   }
 
-  .serverStripLeft,
-  .serverStripRight,
   .runtimeControls {
     width: 100%;
   }

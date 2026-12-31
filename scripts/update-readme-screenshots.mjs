@@ -117,7 +117,7 @@ async function installScreenshotFonts(page) {
 
 async function openPage(page, title, heading) {
   await page.locator(`.sideNav button[title="Open ${title}"]`).click();
-  await page.locator(".workspaceHeader").getByRole("heading", { name: heading, exact: true }).waitFor();
+  await page.locator(".workspaceHeader, .activeServerStrip").getByRole("heading", { name: heading, exact: true }).waitFor();
 }
 
 async function waitForOverviewTimeline(page) {
@@ -189,7 +189,7 @@ try {
 
   await waitForAppShell(page);
 
-  await page.locator(".workspaceHeader").getByRole("heading", { name: "Overview", exact: true }).waitFor();
+  await page.locator(".workspaceHeader, .activeServerStrip").getByRole("heading", { name: "Overview", exact: true }).waitFor();
   await waitForOverviewTimeline(page);
   await capture(page, "overview.png");
 

@@ -11,6 +11,7 @@ function render(playerSnapshot: PlayerSnapshot | undefined) {
   return renderToStaticMarkup(
     createElement(ActiveServerStrip, {
       server,
+      pageTitle: "Console",
       runtimeAction: null,
       runtimeFeedbackAction: null,
       serverCommandTone: "ready",
@@ -34,6 +35,12 @@ function render(playerSnapshot: PlayerSnapshot | undefined) {
     })
   );
 }
+
+describe("ActiveServerStrip heading", () => {
+  it("titles the page and can take focus after navigation", () => {
+    expect(render(undefined)).toMatch(/<h2 tabindex="-1" class="serverStripPageTitle">Console<\/h2>/);
+  });
+});
 
 describe("ActiveServerStrip player count", () => {
   it("keeps a stopped server at zero", () => {

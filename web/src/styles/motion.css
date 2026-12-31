@@ -114,14 +114,9 @@
   isolation: isolate;
 }
 
-.activeServerStrip.runtimeFeedback-start,
-.activeServerStrip.runtimeFeedback-restart {
-  animation: sentinelRuntimeIgnition 850ms var(--motion-ease-spring) both;
-}
-
-.activeServerStrip.runtimeFeedback-start .serverStripIcon,
-.activeServerStrip.runtimeFeedback-restart .serverStripIcon {
-  animation: sentinelCubeIgnition 700ms var(--motion-ease-spring) both;
+.activeServerStrip.runtimeFeedback-start .runtimeBadge,
+.activeServerStrip.runtimeFeedback-restart .runtimeBadge {
+  animation: sentinelRuntimeIgnition 700ms var(--motion-ease-spring) both;
 }
 
 .sideNav button {
@@ -135,26 +130,6 @@
 
 .sideNav button:hover:not(:disabled) .sideIcon {
   transform: translateX(2px) scale(1.04);
-}
-
-.serverStripIcon {
-  perspective: 180px;
-  transition: border-color var(--motion-duration-base) ease, box-shadow var(--motion-duration-base) ease, transform var(--motion-duration-base) var(--motion-ease-spring);
-}
-
-.serverStripIcon .server-icon-cube {
-  transform-origin: center;
-  transition: transform var(--motion-duration-base) var(--motion-ease-spring);
-}
-
-.serverStripIcon:hover {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-row));
-  box-shadow: 0 5px 16px color-mix(in srgb, var(--accent) 16%, transparent);
-  transform: translateY(-1px);
-}
-
-.serverStripIcon:hover .server-icon-cube {
-  transform: rotateX(-8deg) rotateY(12deg) scale(1.06);
 }
 
 .sonnerToast[data-type="success"] {
@@ -172,14 +147,8 @@
 }
 
 @keyframes sentinelRuntimeIgnition {
-  0%, 100% { filter: none; }
-  36% { filter: drop-shadow(0 8px 14px color-mix(in srgb, var(--sentinel-success) 22%, transparent)); }
-}
-
-@keyframes sentinelCubeIgnition {
-  0% { transform: scale(1); }
-  38% { transform: translateY(-2px) scale(1.1); }
-  100% { transform: scale(1); }
+  0%, 100% { transform: scale(1); }
+  38% { transform: scale(1.08); }
 }
 
 @keyframes sentinelSuccessToast {
@@ -202,10 +171,8 @@
   .modalBackdrop,
   .modalPanel,
   .authPanel,
-  .activeServerStrip.runtimeFeedback-start,
-  .activeServerStrip.runtimeFeedback-restart,
-  .activeServerStrip.runtimeFeedback-start .serverStripIcon,
-  .activeServerStrip.runtimeFeedback-restart .serverStripIcon {
+  .activeServerStrip.runtimeFeedback-start .runtimeBadge,
+  .activeServerStrip.runtimeFeedback-restart .runtimeBadge {
     animation: none;
   }
 }

@@ -38,10 +38,6 @@
     visibility: visible !important;
   }
 
-  .activeServerStrip {
-    grid-template-columns: 1fr;
-  }
-
   .runtimeControls {
     flex-wrap: wrap;
   }
@@ -193,10 +189,6 @@
 
 .pageStack,
 .tabPage {
-  min-width: 0;
-}
-
-.serverStripInfo {
   min-width: 0;
 }
 
@@ -501,13 +493,9 @@ button:disabled {
     gap: 8px;
   }
 
-  .workspaceServerPage > .workspaceHeader {
-    display: none;
-  }
-
   .workspaceServerPage > .activeServerStrip {
     flex: 0 0 auto;
-    padding: 8px;
+    padding-bottom: 4px;
     gap: 6px;
   }
 
@@ -524,12 +512,11 @@ button:disabled {
     gap: 6px;
   }
 
-  .workspaceServerPage > .activeServerStrip .serverStripIcon,
   .workspaceServerPage > .activeServerStrip .serverStripMetaRow {
     display: none;
   }
 
-  .workspaceServerPage > .activeServerStrip .serverStripInfo,
+  .workspaceServerPage > .activeServerStrip .serverStripDetails,
   .workspaceServerPage > .activeServerStrip .serverStripTitleRow {
     width: 100%;
   }
@@ -537,10 +524,6 @@ button:disabled {
   .workspaceServerPage > .activeServerStrip .serverStripTitleRow {
     flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .workspaceServerPage > .activeServerStrip .serverCommandStatusDot {
-    margin-inline-start: 4px;
   }
 
   .workspaceServerPage > .activeServerStrip .serverStripTitleRow strong {
@@ -560,7 +543,6 @@ button:disabled {
   .workspaceServerPage > .activeServerStrip .serverControlsToggle { display: inline-flex; width: 44px; min-width: 44px; height: 44px; padding: 0; }
   .workspaceServerPage > .activeServerStrip .serverControlsToggle svg { width: 20px; height: 20px; }
   .workspaceServerPage > .activeServerStrip .serverControlsToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-  .workspaceServerPage > .activeServerStrip .serverStripPageTitle { display: block; margin: 0 0 2px; font-size: var(--type-meta-size); color: var(--text-muted); font-weight: var(--weight-meta); }
   .workspaceServerPage > .activeServerStrip .serverStripMobileHealth { display: block; margin: 0; font-size: var(--type-helper-size); color: var(--text-muted); }
 
   .workspaceServerPage > .activeServerStrip .runtimeControls {
@@ -600,8 +582,7 @@ button:disabled {
   border-bottom: 0;
 }
 
-.brandLogo,
-.serverStripIcon {
+.brandLogo {
   border-color: var(--border-muted);
 }
 
@@ -713,10 +694,6 @@ textarea:hover:not(:disabled),
   .workspaceHeader {
     padding-bottom: var(--space-3);
     margin-bottom: 0;
-  }
-
-  .activeServerStrip {
-    padding: var(--space-3);
   }
 
 }
@@ -1001,10 +978,6 @@ textarea:hover:not(:disabled),
 
   .sideNav button {
     padding-inline: var(--space-2);
-  }
-
-  .activeServerStrip {
-    align-items: stretch;
   }
 
 }

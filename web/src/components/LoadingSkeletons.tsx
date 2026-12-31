@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { LoadingLabel, SkeletonBlock } from "./UiPrimitives";
 import { BrandLogo } from "./BrandLogo";
 import type { ActivePage } from "../types";
@@ -174,13 +175,13 @@ function SkeletonPanel({ rows = 6, className = "" }: { rows?: number; className?
   );
 }
 
-export function ActiveServerStripLoadingSkeleton() {
+export function ActiveServerStripLoadingSkeleton({ pageTitle, headingRef }: { pageTitle: string; headingRef?: RefObject<HTMLHeadingElement | null> }) {
   return (
-    <div className="activeServerStrip activeServerStripLoadingSkeleton" aria-hidden="true">
+    <div className="activeServerStrip activeServerStripLoadingSkeleton">
       <div className="serverStripPrimary">
         <div className="serverStripLeft">
-          <SkeletonBlock className="serverStripIcon serverStripLoadingIcon" />
-          <div className="serverStripInfo">
+          <h2 ref={headingRef} tabIndex={-1} className="serverStripPageTitle">{pageTitle}</h2>
+          <div className="serverStripDetails" aria-hidden="true">
             <div className="serverStripTitleRow">
               <SkeletonBlock className="serverStripLoadingTitle" />
               <SkeletonBlock className="serverStripLoadingBadge" />
@@ -190,7 +191,7 @@ export function ActiveServerStripLoadingSkeleton() {
             </div>
           </div>
         </div>
-        <div className="serverStripRight">
+        <div className="serverStripRight" aria-hidden="true">
           <div className="runtimeControls runtimeControlsCompact">
             <SkeletonBlock className="serverStripLoadingButton" />
             <SkeletonBlock className="serverStripLoadingButton" />
