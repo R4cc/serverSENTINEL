@@ -5,7 +5,7 @@ const ansiEscapePattern = /\u001b\[[0-9;]*m/g;
 const whitespacePattern = /\s+/g;
 const outerQuotesPattern = /^"|"$/g;
 const outerAnyQuotesPattern = /^["']|["']$/g;
-const trailingAddressPattern = /\s+\(\/?[^)]+:\d+\)$/g;
+const trailingAddressPattern = /(?<!\s)\s+\(\/?[^)]{1,128}:\d+\)$/;
 const connectingParenthesizedAddressPattern = /\(\/?[^)]*:\d+\)$/;
 const connectingBareAddressPattern = /^\/?[^\s/]*:\d+$/;
 const timestampPrefixPattern = /^\[(?<time>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\d{2}:\d{2}:\d{2})\]/;
@@ -19,20 +19,22 @@ const playerTextPattern = /^(?:\[Not Secure\]\s+)?(?:<[^>]+>|\*\s+\S+)\s|^\S+ is
 const playerJoinPattern = /^(.+?) joined the game$/i;
 const playerLeftPattern = /^(.+?) left the game$/i;
 const playerDisconnectedPattern = /^(.+?) lost connection:/i;
-const disconnectingPlayerPattern = /^Disconnecting\s+(.+?)\s*(?::\s|:$|$)/i;
-const serverStartedPattern = /Done \([^)]+\)! For help, type "help"/i;
+const disconnectingPlayerPattern = /^Disconnecting\s+(.+?)(?<!\s)\s*(?::\s|:$|$)/i;
+const serverStartedPattern = /Done \([^)]{1,64}\)! For help, type "help"/i;
 const serverStoppedPattern = /Stopping server|Stopping the server|ThreadedAnvilChunkStorage: All chunks are saved/i;
 const disabledHintPattern = /disabl/i;
-const disabledJarFirstPattern = /\b([\w .+@()[\]-]+?\.jar(?:\.disabled)?)\b.*\b(?:disabled|disabling)\b/i;
-const disabledJarSecondPattern = /\b(?:disabled|disabling)\b.*\b([\w .+@()[\]-]+?\.jar(?:\.disabled)?)\b/i;
-const disabledModFirstPattern = /\bmod\s+["']?([^"',:]+?)["']?\s+(?:was\s+)?disabled\b/i;
+// Searched in steps: one pattern for a jar next to either word takes 13 seconds on an 8 KB line that lists jars.
+const disabledWordPattern = /\b(?:disabled|disabling)\b/gi;
+const firstJarPattern = /(?<![\w .+@()[\]-])[ .+@()[\]-]*(\w[\w .+@()[\]-]*?\.jar(?:\.disabled)?)\b/i;
+const jarPattern = /\b(\w+|[ .+@()[\]-]+)(?=(\.jar(?:\.disabled)?)\b)/gi;
+const disabledModFirstPattern = /\bmod\s+["']?([^"',:]{1,128}?)["']?\s+(?:was\s+)?disabled\b/i;
 const disabledModSecondPattern = /\b(?:disabled|disabling)\s+mod\s+["']?([^"',:]+?)["']?\b/i;
 const overloadedPattern = /Can't keep up! Is the server overloaded\?\s*(.*)/i;
 const serverCrashedPattern = /Encountered an unexpected exception|This crash report has been saved to:|Minecraft Crash Report|A crash report has been generated|The game crashed|server crashed|Failed to start the minecraft server|OutOfMemoryError/i;
 const fatalCrashHintPattern = /\b(exception|crash|crashed)\b/i;
 const exceptionContextPattern = /\b(?:caught|caused by|uncaught|unhandled)\b/i;
 const exceptionHintPattern = /(?:exception|error)/i;
-const exceptionPattern = /\b((?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*(?:Exception|Error)))\b(?::\s*(.*))?/i;
+const exceptionPattern = /\b(?:[A-Za-z_$][\w$]*\.){0,32}([A-Za-z_$][\w$]*(?:Exception|Error))\b/i;
 
 const signatureHashCache = new Map<string, string>();
 const maxSignatureHashCacheEntries = 2_048;
@@ -103,6 +105,23 @@ function cleanModName(value: string) {
 function conciseEventDetails(value: string) {
   const normalized = value.trim().replace(whitespacePattern, " ");
   return normalized.length > 220 ? `${normalized.slice(0, 217)}...` : normalized;
+}
+
+function disabledWordEnd(message: string, from: number) {
+  disabledWordPattern.lastIndex = from;
+  return disabledWordPattern.test(message) ? disabledWordPattern.lastIndex : undefined;
+}
+
+function disabledJar(message: string) {
+  const first = firstJarPattern.exec(message);
+  if (!first) return undefined;
+  if (disabledWordEnd(message, first.index + first[0].length) !== undefined) return first[1];
+  if (/\.disabled$/i.test(first[1])) return first[1].slice(0, -".disabled".length);
+  const wordEnd = disabledWordEnd(message, 0);
+  if (wordEnd === undefined) return undefined;
+  let last: string | undefined;
+  for (const match of message.matchAll(jarPattern)) if (match.index >= wordEnd) last = match[1] + match[2];
+  return last;
 }
 
 export type ParsedLogLine = {
@@ -289,13 +308,11 @@ export function parseLogEvent(line: string, source: ServerEvent["source"], index
   }
 
   if (disabledHintPattern.test(message)) {
-    const disabledJar = disabledJarFirstPattern.exec(message)
-      ?? disabledJarSecondPattern.exec(message);
-    const disabledMod = disabledJar
-      ?? disabledModFirstPattern.exec(message)
-      ?? disabledModSecondPattern.exec(message);
+    const disabledMod = disabledJar(message)
+      ?? disabledModFirstPattern.exec(message)?.[1]
+      ?? disabledModSecondPattern.exec(message)?.[1];
     if (disabledMod) {
-      const modName = cleanModName(disabledMod[1]);
+      const modName = cleanModName(disabledMod);
       return eventFromParsedLine({
         eventType: "mod_disabled",
         severity: "warning",
@@ -342,7 +359,7 @@ export function parseLogEvent(line: string, source: ServerEvent["source"], index
   if (exceptionContext && exceptionHintPattern.test(message)) {
     const exception = exceptionPattern.exec(message);
     if (exception) {
-      const exceptionName = exception[2];
+      const exceptionName = exception[1];
       return eventFromParsedLine({
         eventType: "exception_caught",
         severity: level === "WARN" ? "warning" : "error",
@@ -359,12 +376,17 @@ export function parseLogEvent(line: string, source: ServerEvent["source"], index
   return null;
 }
 
-export function forEachLogLine(text: string, visit: (line: string, index: number, offset: number) => void) {
+/** `from` must be where a line starts. Lines keep the number they have in the whole text. */
+export function forEachLogLine(text: string, visit: (line: string, index: number) => void, from = 0) {
   let offset = 0;
   for (let index = 0; ; index += 1) {
     const newline = text.indexOf("\n", offset);
+    if (offset < from && newline !== -1) {
+      offset = newline + 1;
+      continue;
+    }
     const end = newline === -1 ? text.length : newline;
-    visit(text.slice(offset, end > offset && text.charCodeAt(end - 1) === 13 ? end - 1 : end), index, offset);
+    visit(text.slice(offset, end > offset && text.charCodeAt(end - 1) === 13 ? end - 1 : end), index);
     if (newline === -1) return;
     offset = newline + 1;
   }

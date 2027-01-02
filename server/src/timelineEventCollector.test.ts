@@ -269,4 +269,51 @@ describe("TimelineEventCollector", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("parses only new lines, but still counts equal events of the same second that it has seen", async () => {
+    const line = `[${new Date().toTimeString().slice(0, 8)}] [Server thread/INFO]: Alex joined the game\n`;
+    let text = `${"[00:00:00] [Server thread/INFO]: Saving\n".repeat(50)}${line}`;
+    const parseLine = vi.fn(parseLogEvent);
+    const recorded: Array<{ eventKey: string; event: ServerTimelineEvent }> = [];
+    const collector = new TimelineEventCollector({
+      intervalMs: 10_000, retentionMs: 60 * 60 * 1000, readServers: async () => [],
+      readLogs: async () => ({ text, source: "docker" }), parseLine,
+      repository: { ...unsavedPosition, appendMany: (_id: string, events: typeof recorded) => recorded.push(...events) } as never
+    });
+    const collect = () => collector.collectServer({ id: "server-1" } as ManagedServer);
+    await collect();
+
+    parseLine.mockClear();
+    text += "[00:00:00] [Server thread/INFO]: Saving\n";
+    await collect();
+    expect(parseLine.mock.calls.length).toBeLessThanOrEqual(2);
+
+    text += line;
+    await collect();
+    expect(recorded.map(({ eventKey }) => eventKey)).toEqual([recorded[0].eventKey, `${recorded[0].eventKey}:1`]);
+    expect(recorded.map(({ event }) => event.id.slice(0, 15))).toEqual(["docker-00000050", "docker-00000052"]);
+  });
+
+  it("stores the log position with each event, and otherwise only before the stored one scrolls away", async () => {
+    const setLogPosition = vi.fn();
+    const noise = (index: number) => `[00:00:00] [Server thread/INFO]: Autosave ${index} finished without problems\n`;
+    let lines = Array.from({ length: 200 }, (_, index) => noise(index));
+    const collector = new TimelineEventCollector({
+      intervalMs: 10_000, retentionMs: 60 * 60 * 1000, readServers: async () => [],
+      readLogs: async () => ({ text: lines.join(""), source: "docker" }), parseLine: parseLogEvent,
+      repository: { logPosition: () => undefined, setLogPosition, appendMany: () => {} } as never
+    });
+    const grow = async (line: string) => {
+      lines = [...lines.slice(1), line];
+      await collector.collectServer({ id: "server-1" } as ManagedServer);
+      expect(lines.join("")).toContain(setLogPosition.mock.lastCall![1].text);
+    };
+    for (let index = 0; index < 400; index += 1) await grow(noise(1_000 + index));
+    expect(setLogPosition.mock.calls.length).toBeLessThan(8);
+
+    setLogPosition.mockClear();
+    await grow(`[${new Date().toTimeString().slice(0, 8)}] [Server thread/INFO]: Alex joined the game\n`);
+    expect(setLogPosition).toHaveBeenCalledTimes(1);
+    expect(setLogPosition.mock.lastCall![1].text).toContain("Alex joined");
+  });
 });
