@@ -46,6 +46,21 @@ describe("map marks", () => {
     expect(badge.point).toEqual(badge.anchor);
   });
 
+  it.each([1, 2, 4])("keeps every badge off the server pin at scale %d", (scale) => {
+    const server = projectToMap(8.54, 47.38, 720, 360);
+    for (const [longitude, latitude] of [[14, 52], [2, 49], [9, 56], [8.6, 50], [-3, 47]]) {
+      const marks = [
+        ...playerMapMarks([entry("Hub", { location: location({ longitude: 8.5, latitude: 47.4 }) })]),
+        ...playerMapMarks([entry("A", { location: location({ longitude, latitude }) }), entry("B", { location: location({ longitude, latitude }) })])
+      ];
+      for (const { point, mark } of layoutPlayerMapBadges(marks, server, scale)) {
+        const clearX = Math.abs(point.x - server.x) * scale >= 14 + (mark.entries.length > 1 ? 41 : 15);
+        const clearY = Math.abs((point.y - server.y) * scale + 18) >= 14 + (mark.entries.length > 1 ? 18 : 15);
+        expect(clearX || clearY).toBe(true);
+      }
+    }
+  });
+
   it("separates players as zoom creates readable space", () => {
     const players = [entry("A"), entry("B", { location: location({ longitude: 22.57 }) })];
     expect(playerMapMarks(players, 720, 360, 720, 34, 1)).toHaveLength(1);

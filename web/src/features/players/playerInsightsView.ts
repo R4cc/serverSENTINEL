@@ -258,11 +258,30 @@ export function layoutPlayerMapBadges(
     const anchor = projectToMap(mark.longitude, mark.latitude, width, height);
     const halfWidth = mark.entries.length > 1 ? 43 : 16;
     const nearServer = server && mark === hub;
-    const preferred = nearServer ? { x: server.x, y: server.y + 22 / pixelsPerUnit } : anchor;
+    const preferred = nearServer
+      ? { x: server.x, y: server.y + 22 / pixelsPerUnit }
+      : server ? clearOfServerPin(anchor, server, pixelsPerUnit, mark.entries.length > 1) : anchor;
     const point = clampPlayerMapPoint(preferred, pixelsPerUnit,
       { left: halfWidth + 4, right: halfWidth + 4, top: 22, bottom: 22 }, width, height);
     return { mark, anchor, point, hub: Boolean(nearServer) };
   });
+}
+
+// The pin is a 28px circle whose center sits 18px above the server's location.
+function clearOfServerPin(
+  anchor: { x: number; y: number },
+  server: { x: number; y: number },
+  pixelsPerUnit: number,
+  cluster: boolean
+) {
+  const dx = (anchor.x - server.x) * pixelsPerUnit;
+  const dy = (anchor.y - server.y) * pixelsPerUnit + 18;
+  const reachX = 17 + (cluster ? 50 : 16);
+  const reachY = 17 + (cluster ? 27 : 16);
+  if (Math.abs(dx) >= reachX || Math.abs(dy) >= reachY) return anchor;
+  return reachX - Math.abs(dx) <= reachY + dy
+    ? { x: server.x + (dx < 0 ? -reachX : reachX) / pixelsPerUnit, y: anchor.y }
+    : { x: anchor.x, y: server.y - (18 + reachY) / pixelsPerUnit };
 }
 
 export function playerMapArc(
