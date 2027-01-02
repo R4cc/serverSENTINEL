@@ -220,9 +220,8 @@ export function useFilesWorkspace({
     return nextPath;
   }
 
-  const selectionSummary = selectedEntries.length === 0
-    ? ""
-    : `${selectedEntries.length} ${selectedEntries.length === 1 ? "item" : "items"} selected${selectedTotalSize > 0 ? ` · ${formatBytes(selectedTotalSize).replace(" ", "\u00a0")}` : ""}`;
+  const selectionSummary = selectedEntries.length ? `${selectedEntries.length} selected` : "";
+  const selectionSize = selectedTotalSize > 0 ? formatBytes(selectedTotalSize).replace(" ", "\u00a0") : "";
   const fileRuntimeLocked = isProvisioning || dockerOperationalLock;
   const fileMutationLocked = fileRuntimeLocked || serverMutationLocked;
   const zip = useZipExtraction({
@@ -789,6 +788,7 @@ export function useFilesWorkspace({
       selectedTotalSize,
       sortedFileEntries,
       selectionSummary,
+      selectionSize,
       fileBreadcrumbs,
       filePreview,
       zipDestinationListing: zip.destination

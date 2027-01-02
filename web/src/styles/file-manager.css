@@ -713,6 +713,13 @@
     white-space: normal;
   }
 
+  @media (max-width: 360px) {
+    .selectionActionBar { gap: 0; }
+    .filesPage .selectionActions { gap: 2px; }
+    .selectionSummary { font-size: var(--type-meta-size); }
+    .selectionSize { display: none; }
+  }
+
   .filePhoneSelectAll {
     display: flex;
     flex: 0 0 auto;

@@ -229,7 +229,7 @@ try {
   await waitForSettingsPage(page);
   await capture(page, "settings.png");
 
-  await page.getByLabel("Theme", { exact: true }).selectOption("light");
+  await page.getByRole("radio", { name: "Light", exact: true }).check();
   await page.locator(".appShell.themeLight").waitFor();
   await openPage(page, "overview", "Overview");
   await waitForOverviewTimeline(page);

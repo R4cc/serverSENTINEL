@@ -57,6 +57,7 @@ export function FilesPage({
     selectedTotalSize,
     sortedFileEntries,
     selectionSummary,
+    selectionSize,
     fileBreadcrumbs,
     filePreview,
     zipDestinationListing
@@ -488,7 +489,7 @@ export function FilesPage({
                 />
               </label>
               <span className="selectionSummary" role="status" aria-live="polite">
-                {operationLabel || selectionSummary || (initialFilesLoading
+                {operationLabel || (selectionSummary && <>{selectionSummary}{selectionSize && <span className="selectionSize"> · {selectionSize}</span>}</>) || (initialFilesLoading
                   ? <SkeletonBlock className="selectionSummarySkeleton" />
                   : filesError && listing.entries.length === 0 ? "Not loaded" : fileSearch.trim() ? `${sortedFileEntries.length} of ${itemCount(listing.entries.length)}` : itemCount(sortedFileEntries.length))}
               </span>
