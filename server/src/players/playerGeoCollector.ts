@@ -16,7 +16,7 @@ type ObservedLogs = {
 type PlayerGeoCollectorOptions = {
   observeLogs(observer: (input: ObservedLogs) => void | Promise<void>): () => void;
   repository: PlayerGeoRepository;
-  cityReader(): GeoCityReader | undefined;
+  cityReader(): GeoCityReader | undefined | Promise<GeoCityReader | undefined>;
   observeLogin?(server: ManagedServer, login: PlayerLoginAddress): void;
   readServers?(): Promise<ManagedServer[]>;
   retainServers?(serverIds: string[]): void;
@@ -49,12 +49,11 @@ export class PlayerGeoCollector {
 
   async observe({ server, text }: ObservedLogs) {
     if (this.stopped || !text) return;
-    const reader = this.options.cityReader();
     const observeLogin = this.options.observeLogin;
     try {
       const now = this.now();
       if (observeLogin) for (const login of parsePlayerLoginAddresses(text, new Date(now))) observeLogin(server, login);
-      if (reader) this.locate(reader, server, text, now);
+      await this.locate(server, text, now);
     } catch (error) {
       this.options.onError?.(error, server);
     }
@@ -62,11 +61,14 @@ export class PlayerGeoCollector {
   }
 
   /** Time-only lines are dated to their latest occurrence, so locating a line again a day later would move the login. */
-  private locate(reader: GeoCityReader, server: ManagedServer, text: string, now: number) {
+  private async locate(server: ManagedServer, text: string, now: number) {
     const previous = this.located.get(server.id);
     if (previous === text) return;
     const unseen = previous === undefined ? text : text.slice(unseenOffset(previous, text));
-    for (const login of parsePlayerLoginAddresses(unseen, new Date(now))) {
+    const logins = parsePlayerLoginAddresses(unseen, new Date(now));
+    const reader = logins.length ? await this.options.cityReader() : undefined;
+    if (this.stopped || logins.length && !reader) return;
+    for (const login of logins) {
       const location = locateAddress(reader, login.address);
       if (!location) continue;
       const at = login.at ? Date.parse(login.at) : Number.NaN;

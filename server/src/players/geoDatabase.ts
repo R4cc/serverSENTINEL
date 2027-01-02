@@ -16,6 +16,7 @@ export const geoDatabaseFilename = `${geoLite2Edition}.mmdb`;
 const geoDatabaseRefreshIntervalMs = 24 * 60 * 60 * 1000;
 const geoDatabaseFreshMs = 3 * 24 * 60 * 60 * 1000;
 const downloadTimeoutMs = 10 * 60 * 1000;
+const readerIdleMs = 5 * 60 * 1000;
 const maxDatabaseBytes = 512 * 1024 * 1024;
 
 export type GeoDatabaseCredentials = {
@@ -58,7 +59,11 @@ function buildDate(metadata: ReaderMetadata) {
 }
 
 export class GeoDatabase {
+  /** The whole database in memory, over 60 MB, so it is dropped while nobody logs in. */
   private reader: GeoCityReader | undefined;
+  private installed = false;
+  private opening: Promise<void> | undefined;
+  private idleTimer: NodeJS.Timeout | undefined;
   private metadata: ReaderMetadata = {};
   private downloadedAt: string | undefined;
   private lastCheckedAt: string | undefined;
@@ -81,8 +86,39 @@ export class GeoDatabase {
     return join(this.options.directory, geoDatabaseFilename);
   }
 
-  get cityReader() {
+  /** Use the reader right away instead of keeping it. */
+  async openReader() {
+    while (!this.reader && this.installed) await (this.opening ??= this.reopen().finally(() => { this.opening = undefined; }));
+    if (this.reader) this.releaseWhenIdle();
     return this.reader;
+  }
+
+  private async reopen() {
+    const generation = this.generation;
+    const opened = await this.open(this.path);
+    if (this.abandoned(generation) || this.reader) return;
+    if (opened) this.reader = opened.reader;
+    else this.forget();
+  }
+
+  private install(opened: OpenedGeoDatabase) {
+    this.reader = opened.reader;
+    this.metadata = opened.metadata;
+    this.installed = true;
+    this.releaseWhenIdle();
+  }
+
+  private forget() {
+    clearTimeout(this.idleTimer);
+    this.reader = undefined;
+    this.metadata = {};
+    this.installed = false;
+  }
+
+  private releaseWhenIdle() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => { this.reader = undefined; }, readerIdleMs);
+    this.idleTimer.unref?.();
   }
 
   configured() {
@@ -91,7 +127,7 @@ export class GeoDatabase {
 
   state(): PlayerGeoDatabaseState {
     return {
-      available: Boolean(this.reader),
+      available: this.installed,
       configured: this.configured(),
       ...(buildDate(this.metadata) ? { buildDate: buildDate(this.metadata) } : {}),
       ...(this.metadata.databaseType ? { databaseType: this.metadata.databaseType } : {}),
@@ -121,20 +157,17 @@ export class GeoDatabase {
     this.downloadController = undefined;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
-    this.reader = undefined;
-    this.metadata = {};
+    this.forget();
   }
 
   async load(generation = this.generation) {
     const opened = await this.open(this.path);
     if (this.abandoned(generation)) return false;
     if (!opened) {
-      this.reader = undefined;
-      this.metadata = {};
+      this.forget();
       return false;
     }
-    this.reader = opened.reader;
-    this.metadata = opened.metadata;
+    this.install(opened);
     const stats = await stat(this.path).catch(() => undefined);
     if (this.abandoned(generation)) return false;
     if (stats) this.downloadedAt = new Date(stats.mtimeMs).toISOString();
@@ -160,12 +193,12 @@ export class GeoDatabase {
     if (this.abandoned(generation)) return false;
     const credentials = this.options.credentials();
     if (!credentials) {
-      this.lastError = this.reader
+      this.lastError = this.installed
         ? undefined
         : "No MaxMind credentials are configured, so no GeoLite2 database can be downloaded.";
       return false;
     }
-    if (!force && this.reader && !(await this.stale())) return false;
+    if (!force && this.installed && !(await this.stale())) return false;
     if (this.abandoned(generation)) return false;
     this.lastCheckedAt = new Date(this.now()).toISOString();
     const temporaryPath = `${this.path}.${randomUUID()}.download`;
@@ -185,8 +218,7 @@ export class GeoDatabase {
       await rename(temporaryPath, this.path);
       installed = true;
       if (this.abandoned(generation)) return false;
-      this.reader = candidate.reader;
-      this.metadata = candidate.metadata;
+      this.install(candidate);
       this.downloadedAt = new Date(this.now()).toISOString();
       this.lastError = undefined;
       this.options.onInfo?.({ action: "update_geo_database", edition: geoLite2Edition, bytes, buildDate: buildDate(candidate.metadata), category: "player_insights" }, "Installed a fresh GeoLite2 database");

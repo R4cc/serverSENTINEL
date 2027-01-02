@@ -241,4 +241,22 @@ describe("player geography collection", () => {
     expect(pruned).toEqual([]);
     expect(cityReader).not.toHaveBeenCalled();
   });
+
+  it("asks for the database only when there is a login to place, and keeps logins for when there is one", async () => {
+    const source = fakeLogSource();
+    const { records, repository } = recordingRepository();
+    let database: GeoCityReader | undefined;
+    const cityReader = vi.fn(async () => database);
+    new PlayerGeoCollector({ observeLogs: (observer) => source.observeLogs(observer), repository, cityReader }).start();
+    await source.emit("[11:58:00] [Server thread/INFO]: Saving\n");
+    expect(cityReader).not.toHaveBeenCalled();
+
+    await source.emit(`${logs}\n`);
+    expect(records).toHaveLength(0);
+    database = reader;
+    await source.emit(`${logs}\n`);
+    expect(records).toHaveLength(1);
+    await source.emit(`${logs}\n[11:59:30] [Server thread/INFO]: Saving\n`);
+    expect(cityReader).toHaveBeenCalledTimes(2);
+  });
 });

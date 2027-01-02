@@ -3,6 +3,7 @@ import { runtimeForServer, services } from "../appServices.js";
 import { appUserAgentFor } from "../buildInfo.js";
 import { config } from "../config.js";
 import { GeoDatabase } from "./geoDatabase.js";
+import type { GeoCityReader } from "./geoLocation.js";
 import { throwHttp } from "../http/errors.js";
 import { errorLogFields, logDebug, logInfo, logWarn } from "../logging.js";
 import { PlayerActivityCache } from "./playerActivityCache.js";
@@ -55,7 +56,7 @@ export function createPlayerInsightsReader() {
   };
 }
 
-async function locateServer(cityReader: GeoDatabase["cityReader"], address: string) {
+async function locateServer(cityReader: GeoCityReader | undefined, address: string) {
   const resolved = await resolveServerLocation(cityReader, address);
   return {
     address,
@@ -66,7 +67,7 @@ async function locateServer(cityReader: GeoDatabase["cityReader"], address: stri
 
 export async function setServerLocation(serverId: string, address: string) {
   await getServer(serverId);
-  return services.playerInsightsServerLocations.set(serverId, address ? await locateServer(services.playerGeoDatabase?.cityReader, address) : {});
+  return services.playerInsightsServerLocations.set(serverId, address ? await locateServer(await services.playerGeoDatabase?.openReader(), address) : {});
 }
 
 export async function refreshGeoDatabase() {
@@ -76,7 +77,7 @@ export async function refreshGeoDatabase() {
   const servers = await listManagedServers();
   for (const entry of services.playerInsightsServerLocations.list(servers.map((server) => server.id))) {
     if (!entry.address) continue;
-    const location = await locateServer(geoDatabase.cityReader, entry.address);
+    const location = await locateServer(await geoDatabase.openReader(), entry.address);
     if (services.playerGeoDatabase !== geoDatabase) break;
     services.playerInsightsServerLocations.setIfAddress(entry.serverId, entry.address, location);
   }
@@ -111,7 +112,7 @@ export function createPlayerInsightsCollectors() {
       },
       readServers: listRuntimeServers,
       repository: services.playerGeoRepository,
-      cityReader: () => geoDatabase.cityReader,
+      cityReader: () => geoDatabase.openReader(),
       observeLogin: (server, login) => pingCollector.observeLogin(server, login),
       retainServers: (serverIds) => services.playerInsightsServerLocations.retain(serverIds),
       onError: (error, server) => {
