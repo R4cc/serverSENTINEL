@@ -989,7 +989,7 @@ input.memoryRangeInput {
   display: flex;
   flex-direction: column;
   width: min(960px, max(640px, 48vw), 96vw);
-  --node-details-padding: clamp(24px, 2.5vw, 40px);
+  --node-details-padding: var(--space-4);
   height: 100dvh;
   min-height: 0;
   border-left: var(--border-subtle) solid var(--surface-border);
