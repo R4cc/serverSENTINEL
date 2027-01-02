@@ -3,6 +3,7 @@ import { platform } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dockerBufferBodyRequest, dockerJsonRequest, dockerRequest } from "../docker/dockerClient.js";
 import { parseDockerPorts } from "../core.js";
+import { LruCache } from "../lruCache.js";
 import { isManagedContainerFor } from "../runtime/containerLabels.js";
 import { inspectDockerContainer } from "../runtime/managedContainer.js";
 import type { ManagedServer } from "../types.js";
@@ -21,6 +22,11 @@ export type PlayerConnectionObservation =
 const probeContainerPath = "/tmp/.serversentinel-tcp-rtt";
 const probeHostPath = fileURLToPath(new URL("../../native/tcp-rtt-probe", import.meta.url));
 const probeOutputMaxBytes = 256 * 1024;
+const probeRetryMs = 10_000;
+const probeRetryMaxMs = 5 * 60_000;
+const promptProbeRetries = 2;
+/** Where the probe cannot run, each attempt still starts two processes in the game's container and uploads a file to it. */
+const failedProbes = new LruCache<string, { attempts: number; retryAt: number }>(256);
 
 type DockerExecCreated = { Id?: string };
 type DockerExecInspect = { Running?: boolean; ExitCode?: number };
@@ -166,6 +172,9 @@ export async function readDockerPlayerConnections(server: ManagedServer): Promis
   if (!isManagedContainerFor(details.Config?.Labels, server.id)) {
     return { status: "unavailable", instanceId: details.Id, connections: [] };
   }
+  const instance = `${details.Id}:${details.State.StartedAt}`;
+  const failed = failedProbes.peek(instance);
+  if (failed && Date.now() < failed.retryAt) return { status: "unavailable", instanceId: details.Id, connections: [] };
   try {
     let output: string;
     try {
@@ -174,8 +183,13 @@ export async function readDockerPlayerConnections(server: ManagedServer): Promis
       await installProbe(details.Id);
       output = await executeProbe(details.Id, internalMinecraftPort(server));
     }
-    return { status: "available", instanceId: details.Id, connections: normalizedProbeOutput(output) };
+    const connections = normalizedProbeOutput(output);
+    failedProbes.delete(instance);
+    return { status: "available", instanceId: details.Id, connections };
   } catch {
+    const attempts = (failed?.attempts ?? 0) + 1;
+    const delayMs = attempts <= promptProbeRetries ? 0 : Math.min(probeRetryMaxMs, probeRetryMs * 2 ** (attempts - promptProbeRetries));
+    failedProbes.set(instance, { attempts, retryAt: Date.now() + delayMs });
     return {
       status: "unavailable",
       instanceId: details.Id,

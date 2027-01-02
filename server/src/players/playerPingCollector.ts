@@ -1,5 +1,6 @@
 import { SocketAddress } from "node:net";
 import type { PlayerPingMeasurement, PlayerSnapshot } from "@serversentinel/contracts";
+import { startPolling } from "../polling.js";
 import type { ManagedServer } from "../types.js";
 import { playerGeoKey } from "../storage/playerGeoRepository.js";
 import type { PlayerLoginAddress } from "./loginAddresses.js";
@@ -9,8 +10,11 @@ const playerPingPollMs = 10_000;
 const playerPingAverageWindowMs = 60_000;
 const playerPingAverageMaxSamples = 6;
 const maxFreshPingAgeMs = 15_000;
+// Behind a proxy no login address is ever a connection of the container, and each probe starts a process in it.
+const probesBeforeUnmatched = 3;
+const unmatchedProbeInterval = 30;
 
-type PlayerEndpoint = { address: string; port: number; loginAt?: number };
+type PlayerEndpoint = { address: string; port: number; loginAt?: number; unmatched: number };
 type CurrentPings = { sampledAt: number; values: Map<string, number> };
 type PlayerPingAverage = { playerKey: string; averagePingMs: number; samples: number; at: number };
 type TimedPing = { value: number; at: number };
@@ -56,23 +60,22 @@ export class PlayerPingCollector {
   private readonly instances = new Map<string, string>();
   private readonly sessionPings = new Map<string, Map<string, TimedPing[]>>();
   private readonly inFlight = new Map<string, Promise<void>>();
-  private interval: NodeJS.Timeout | undefined;
+  private stopPolling: (() => void) | undefined;
   private generation = 0;
 
   constructor(private readonly options: PlayerPingCollectorOptions) {}
 
   start() {
-    if (this.interval) return;
+    if (this.stopPolling) return;
     this.generation += 1;
     void this.collectAll();
-    this.interval = setInterval(() => void this.collectAll(), this.options.pollMs ?? playerPingPollMs);
-    this.interval.unref?.();
+    this.stopPolling = startPolling(() => void this.collectAll(), this.options.pollMs ?? playerPingPollMs);
   }
 
   stop() {
     this.generation += 1;
-    if (this.interval) clearInterval(this.interval);
-    this.interval = undefined;
+    this.stopPolling?.();
+    this.stopPolling = undefined;
     this.endpoints.clear();
     this.pings.clear();
     this.states.clear();
@@ -81,7 +84,7 @@ export class PlayerPingCollector {
   }
 
   observeLogin(server: ManagedServer, login: PlayerLoginAddress) {
-    if (!this.interval) return;
+    if (!this.stopPolling) return;
     const playerKey = playerGeoKey(login.player);
     if (!playerKey) return;
     const address = normalizeConnectionAddress(login.address);
@@ -95,11 +98,12 @@ export class PlayerPingCollector {
     const parsedLoginAt = login.at ? Date.parse(login.at) : Number.NaN;
     const loginAt = Number.isFinite(parsedLoginAt) ? parsedLoginAt : undefined;
     if (previous?.loginAt !== undefined && loginAt !== undefined && loginAt < previous.loginAt) return;
-    if (previous && (previous.address !== address || previous.port !== login.port
-      || (loginAt !== undefined && (previous.loginAt === undefined || loginAt > previous.loginAt)))) {
+    if (previous) {
+      if (previous.address === address && previous.port === login.port
+        && (loginAt === undefined || (previous.loginAt !== undefined && loginAt <= previous.loginAt))) return;
       this.clearPlayerPing(server.id, playerKey);
     }
-    endpoints.set(playerKey, { address, port: login.port, ...(loginAt !== undefined ? { loginAt } : {}) });
+    endpoints.set(playerKey, { address, port: login.port, ...(loginAt !== undefined ? { loginAt } : {}), unmatched: 0 });
     this.endpoints.set(server.id, endpoints);
   }
 
@@ -162,6 +166,19 @@ export class PlayerPingCollector {
       return;
     }
 
+    if (this.states.get(server.id)?.status === "available" && !this.worthProbing(endpoints)) {
+      const sampledAt = this.now();
+      this.pings.set(server.id, { sampledAt, values: new Map() });
+      this.states.set(server.id, {
+        serverId: server.id,
+        status: "available",
+        onlinePlayers: onlineNames.length,
+        measuredPlayers: 0,
+        sampledAt: new Date(sampledAt).toISOString()
+      });
+      return;
+    }
+
     try {
       const observation = await this.options.readConnections(server);
       if (generation !== this.generation) return;
@@ -203,6 +220,7 @@ export class PlayerPingCollector {
           const endpoint = serverEndpoints.get(player);
           if (!endpoint) continue;
           const rttUs = connections.get(connectionKey(endpoint.address, endpoint.port));
+          endpoint.unmatched = rttUs === undefined ? endpoint.unmatched + 1 : 0;
           if (rttUs !== undefined) values.set(player, Math.max(1, Math.round(rttUs / 1000)));
         }
       }
@@ -235,6 +253,15 @@ export class PlayerPingCollector {
       });
       this.options.onError?.(new Error("Player ping measurement failed"), server);
     }
+  }
+
+  private worthProbing(endpoints: ReadonlyMap<string, PlayerEndpoint> | undefined) {
+    let worth = false;
+    for (const endpoint of endpoints?.values() ?? []) {
+      if (endpoint.unmatched < probesBeforeUnmatched || endpoint.unmatched % unmatchedProbeInterval === 0) worth = true;
+      else endpoint.unmatched += 1;
+    }
+    return worth;
   }
 
   private now() {
