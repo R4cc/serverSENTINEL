@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, CalendarClock, Check, CircleX, Clock3, History, ListOrdered, Pause, ShieldCheck, Timer } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import {
   useTable,
   type ColumnDef,
@@ -17,7 +17,7 @@ import type { ScheduleNavigationTarget, ScheduleStep, ScheduledActiveRun, Schedu
 import { AppIcon } from '../components/FileTypeIcon';
 import { InlineState } from '../components/InlineState';
 import { SortHeaderButton, headerAriaSort } from '../components/TableControls';
-import { Button, EmptyState, HelpTooltip, PanelHeader, StatusBadge, Surface, Toolbar } from '../components/UiPrimitives';
+import { Button, EmptyState, HelpTooltip, PanelHeader, Spinner, StatusBadge, Surface } from '../components/UiPrimitives';
 import { SearchField } from '../components/SearchField';
 import { DialogSurface } from '../components/DialogSurface';
 import { ActionMenu } from '../components/ActionMenu';
@@ -434,23 +434,6 @@ export function SchedulePage({
   const cronDescription = cronValue.trim() && !cronError ? describeCronExpression(cronValue) : null;
   return (
     <section className="tabPage schedulePage scheduleWorkspacePage layoutWide">
-      <Toolbar
-        className="scheduleWorkspaceToolbar"
-        primary={<div className="scheduleWorkspaceContext">
-          <span><span className="scheduleContextDot" aria-hidden="true" /><strong>{enabledCount}</strong> enabled</span>
-          <span title={`Schedule timezone: ${scheduleTimeZone}`}><Clock3 aria-hidden="true" /><strong>{scheduleTimeZone}</strong></span>
-        </div>}
-        secondary={<Button
-          className="scheduleAddButton"
-          onClick={() => setFormMode({ type: "create" })}
-          disabled={disabled}
-          title={disabled ? disabledReason || "Schedule creation is unavailable right now." : "Add schedule"}
-        >
-          <AppIcon name="plus" />
-          <span>Add schedule</span>
-        </Button>}
-      />
-
       {disabled && disabledReason && !saveRunning && (
         <InlineState tone="warning" title="Schedule changes are unavailable" message={disabledReason} />
       )}
@@ -468,12 +451,8 @@ export function SchedulePage({
 
       <div className="scheduleWorkspaceGrid">
         <Surface density="flush" className="scheduleTableCard">
-          <PanelHeader
-            className="scheduleCardHeader"
-            title={<><span className="scheduleSectionIcon" aria-hidden="true"><CalendarClock /></span>Configured schedules</>}
-            actions={<span className="scheduleRunCount">{schedules.length} {schedules.length === 1 ? "schedule" : "schedules"}</span>}
-          />
-          <div className="scheduleListControls">
+          <h2 className="srOnly">Configured schedules</h2>
+          <div className="scheduleWorkspaceToolbar">
             <SearchField label="Search schedules" value={search} onChange={setSearch} />
             <select aria-label="Filter schedules" value={scheduleFilter} onChange={(event) => setScheduleFilter(event.target.value)}>
               <option value="all">All schedules</option>
@@ -481,6 +460,18 @@ export function SchedulePage({
               <option value="paused">Paused</option>
               <option value="attention">Needs attention</option>
             </select>
+            <span className="scheduleWorkspaceContext" title={`Schedule timezone: ${scheduleTimeZone}`}>
+              {schedules.length > 0 && `${enabledCount} of ${schedules.length} enabled, `}{schedules.length > 0 ? "times" : "Times"} in {scheduleTimeZone}
+            </span>
+            <Button
+              className="scheduleAddButton"
+              onClick={() => setFormMode({ type: "create" })}
+              disabled={disabled}
+              title={disabled ? disabledReason || "Schedule creation is unavailable right now." : "Add schedule"}
+            >
+              <AppIcon name="plus" />
+              <span>Add schedule</span>
+            </Button>
           </div>
 
           <div className="scheduleTableFrame" role="table" aria-label="Schedules" aria-busy={loading}>
@@ -488,7 +479,7 @@ export function SchedulePage({
               {scheduleTable.getHeaderGroups()[0]?.headers.map((header) => (
                 <span key={header.id} role="columnheader" aria-sort={headerAriaSort(header)}>
                   {header.id === "actions" ? (
-                    "Actions"
+                    <span className="srOnly">Actions</span>
                   ) : (
                     <SortHeaderButton header={header}>
                       {header.id === "name"
@@ -528,7 +519,6 @@ export function SchedulePage({
                   tabIndex={-1}
                 >
                   <div className="scheduleNameCell" data-label="Name" role="cell">
-                    <span className={`scheduleRowIcon ${scheduleIsActive ? "active" : ""}`} aria-hidden="true">{scheduleIsActive ? <Timer /> : schedule.enabled ? <CalendarClock /> : <Pause />}</span>
                     <div className="scheduleCellValue scheduleNameValue">
                       <strong title={schedule.name}>{schedule.name}</strong>
                       <small title={scheduleDescription(schedule)}>{scheduleDescription(schedule)}</small>
@@ -542,13 +532,15 @@ export function SchedulePage({
                   </div>
                   <div className="scheduleCell" data-label="Schedule" role="cell">
                     <div className="scheduleCellValue">
-                      <span className="scheduleCadence" title={cronSummary(schedule.cron)}>{cronSummary(schedule.cron)}</span>
-                      <code title={schedule.cron}>{schedule.cron}</code>
+                      <span className="scheduleCadence" title={`${cronSummary(schedule.cron)} (cron: ${schedule.cron})`}>{cronSummary(schedule.cron)}</span>
+                      {!describeCronExpression(schedule.cron) && <code>{schedule.cron}</code>}
                     </div>
                   </div>
                   <div className="scheduleCell" data-label="Last run" role="cell">
                     <div className="scheduleCellValue scheduleRunValue">
-                      {schedule.lastRunAt ? (
+                      {scheduleIsActive ? (
+                        <span className="scheduleStatusLine"><Spinner size="xs" /> Running now</span>
+                      ) : schedule.lastRunAt ? (
                         <div className="scheduleStatusLine">
                           <time
                             className="scheduleRelativeTime"
@@ -567,7 +559,7 @@ export function SchedulePage({
                           </span>
                         </div>
                       ) : (
-                        <span>Never run</span>
+                        <span className="scheduleMutedValue">Never run</span>
                       )}
                     </div>
                   </div>
@@ -663,7 +655,7 @@ export function SchedulePage({
               }) : (
                 <div className="scheduleNoRowsRow" role="row">
                   <div role="cell">
-                    <EmptyState compact className="scheduleNoRows" title={schedules.length ? "No matching schedules" : "No schedules added"} action={schedules.length ? <Button variant="secondary" compact onClick={() => { setSearch(""); setScheduleFilter("all"); }}>Clear filters</Button> : undefined} />
+                    <EmptyState compact className="scheduleNoRows" title={schedules.length ? "No matching schedules" : "No schedules yet"} message={schedules.length ? undefined : "Add one to restart this server or send commands on a timetable."} action={schedules.length ? <Button variant="secondary" compact onClick={() => { setSearch(""); setScheduleFilter("all"); }}>Clear filters</Button> : undefined} />
                   </div>
                 </div>
               )}
@@ -671,8 +663,8 @@ export function SchedulePage({
           </div>
         </Surface>
 
-        <aside className="scheduledRunsCard" aria-label="Recent schedule activity">
-          <PanelHeader className="scheduleCardHeader compact" title={<><span className="scheduleSectionIcon" aria-hidden="true"><History /></span>Recent runs</>} actions={activeRunCount ? <StatusBadge tone="accent">{activeRunCount} active</StatusBadge> : <span className="scheduleRunCount">{runItems.length} recent</span>} />
+        <Surface as="aside" density="flush" className="scheduledRunsCard" aria-label="Recent schedule activity">
+          <PanelHeader className="scheduleCardHeader" title="Recent runs" actions={activeRunCount > 0 && <StatusBadge tone="accent">{activeRunCount} active</StatusBadge>} />
           {runItems.length ? (
             <div ref={runsFeedRef} className="scheduledRunsFeed">
               {runItems.map((run) => (
@@ -685,7 +677,7 @@ export function SchedulePage({
                   className={`scheduledRunItem ${statusTone(run.status)} ${run.kind === "active" ? "active" : ""}`}
                   tabIndex={-1}
                 >
-                  <span className="scheduledRunMarker" aria-hidden="true">{run.kind === "active" ? <Timer /> : statusTone(run.status) === "success" ? <Check /> : run.status === "failed" ? <CircleX /> : <Pause />}</span>
+                  <RunMarker status={run.kind === "active" ? "running" : run.status} />
                   <div className="scheduledRunDetails">
                     <strong title={run.scheduleName}>{run.scheduleName}</strong>
                     <small>{run.kind === "active" ? activeRunStatus(run) : statusLabel(run.status)}</small>
@@ -721,9 +713,9 @@ export function SchedulePage({
           ) : initialLoading ? (
             <InlineState tone="loading" title="Loading runs" />
           ) : error && !schedules.length ? null : (
-            <EmptyState compact className="scheduledRunsEmpty" title="No runs yet" />
+            <EmptyState compact className="scheduledRunsEmpty" title="No runs yet" message="Each run is listed here with its result and console output." />
           )}
-        </aside>
+        </Surface>
       </div>
 
       {formMode && (
@@ -742,7 +734,7 @@ export function SchedulePage({
               {formMode.type === "create" && (
                 <section className="scheduleEditorSection scheduleTemplateSection" aria-labelledby="schedule-templates-heading">
                   <div className="scheduleEditorSectionHeader">
-                    <div><h3 id="schedule-templates-heading">Start from a template</h3></div>
+                    <h3 id="schedule-templates-heading">Start from a template</h3>
                   </div>
                   <div className="scheduleTemplateChoices">
                     {scheduleTemplates.map((template) => (
@@ -765,8 +757,8 @@ export function SchedulePage({
               <div className="scheduleEditorMain">
               <section className="scheduleEditorSection scheduleDetailsSection" aria-labelledby="schedule-details-heading">
                 <div className="scheduleEditorSectionHeader">
-                  <div className="scheduleEditorSectionTitle"><span className="scheduleEditorSectionIndex" aria-hidden="true"><Clock3 /></span><div><h3 id="schedule-details-heading">Timing</h3></div></div>
-                  <span className="scheduleEditorMeta">Time zone: {scheduleTimeZone}</span>
+                  <h3 id="schedule-details-heading">Name and timing</h3>
+                  <span className="scheduleEditorMeta">Times in {scheduleTimeZone}</span>
                 </div>
                 <div className="userModalFields scheduleEditFields">
                   <label className="scheduleField">
@@ -871,7 +863,7 @@ export function SchedulePage({
 
               <section className="scheduleEditorSection" aria-labelledby="schedule-steps-heading">
                 <div className="scheduleEditorSectionHeader">
-                  <div className="scheduleEditorSectionTitle"><span className="scheduleEditorSectionIndex" aria-hidden="true"><ListOrdered /></span><div><h3 id="schedule-steps-heading">Steps</h3></div></div>
+                  <h3 id="schedule-steps-heading">Steps</h3>
                 </div>
                 <div className="commandStack scheduleCommandStack">
                   <span className="visuallyHidden" role="status" aria-live="polite">{stepReorderMessage}</span>
@@ -967,9 +959,11 @@ export function SchedulePage({
                     <AppIcon name="plus" />
                     <span>Add step</span>
                   </Button>
-                  <small className="scheduleStepTotal">
-                    Commands after Restart or Start wait until Minecraft reports that startup completed. A Stop with later steps must be followed immediately by Start.
-                  </small>
+                  {stepDrafts.length > 1 && stepDrafts.some((draft) => draft.type === "action") && (
+                    <small className="scheduleStepTotal">
+                      Steps after Restart or Start wait until Minecraft has started. Stop must be the last step or be followed directly by Start.
+                    </small>
+                  )}
                   {totalStepSeconds > 0 && (
                     <small className="scheduleStepTotal">
                       The last step runs {formatScheduleOffset(totalStepSeconds).slice(1)} after the scheduled time.
@@ -981,7 +975,7 @@ export function SchedulePage({
 
               <section className="scheduleEditorSection scheduleOptionsSection" aria-labelledby="schedule-options-heading">
                 <div className="scheduleEditorSectionHeader">
-                  <div className="scheduleEditorSectionTitle"><span className="scheduleEditorSectionIndex" aria-hidden="true"><ShieldCheck /></span><div><h3 id="schedule-options-heading">Run conditions</h3></div></div>
+                  <h3 id="schedule-options-heading">Run conditions</h3>
                 </div>
                 <div className="scheduleEditOptions">
                   <label className="scheduleOptionToggle scheduleEnabledOption">
@@ -1054,6 +1048,7 @@ export function ScheduleRunHistoryDialog({
       <div className="userModalHeader scheduleRunModalHeader">
         <div>
           <h2 id="schedule-history-title">{schedule.name}</h2>
+          <p>Recent runs</p>
         </div>
         <Button variant="secondary" iconOnly className="iconButton modalCloseButton" onClick={onClose} aria-label="Close run history" title="Close run history">
           <AppIcon name="x" />
@@ -1064,7 +1059,7 @@ export function ScheduleRunHistoryDialog({
           <div className="scheduleHistoryList">
             {runs.map((run) => (
               <article key={run.id} className={`scheduleHistoryRow ${statusTone(run.status)}`}>
-                <span className="scheduledRunMarker" aria-hidden="true"></span>
+                <RunMarker status={run.status} />
                 <div className="scheduleHistoryDetails">
                   <strong>{statusLabel(run.status)}</strong>
                   {run.message && <small title={run.message}>{run.message}</small>}
@@ -1073,8 +1068,8 @@ export function ScheduleRunHistoryDialog({
                   <span>{relativeTimestamps ? lastRunRelativeTime(run.ranAt, relativeNow) : formatScheduleTime(run.ranAt, formatDate)}</span>
                   {relativeTimestamps && <small>{formatScheduleTime(run.ranAt, formatDate)}</small>}
                 </div>
-                <Button variant="secondary" compact onClick={() => onSelectRun(run)} aria-label={`View details for the run at ${formatScheduleTime(run.ranAt, formatDate)}`}>
-                  Details
+                <Button variant="ghost" iconOnly compact onClick={() => onSelectRun(run)} aria-label={`View details for the run at ${formatScheduleTime(run.ranAt, formatDate)}`} title="View run details">
+                  <ArrowRight aria-hidden="true" />
                 </Button>
               </article>
             ))}
@@ -1130,7 +1125,7 @@ export function ScheduleRunDetailsDialog({
       <div className="userModalHeader scheduleRunModalHeader">
         <div>
           <h2 id="schedule-run-modal-title">{run.scheduleName}</h2>
-          <p id="schedule-run-modal-description">Run details for {formatDate(run.ranAt)}</p>
+          <p id="schedule-run-modal-description">Run on {formatDate(run.ranAt)}</p>
         </div>
         <Button variant="secondary" iconOnly className="iconButton modalCloseButton" onClick={onClose} aria-label="Close run details" title="Close run details">
           <AppIcon name="x" />
@@ -1139,15 +1134,13 @@ export function ScheduleRunDetailsDialog({
       <div className="scheduleRunModalBody">
         <div className="scheduleRunSummary">
           <div><span>Status</span><strong className={statusTone(run.status)}>{statusLabel(run.status)}</strong></div>
-          <div><span>Started</span><strong>{formatDate(run.ranAt)}</strong></div>
           <div><span>Steps completed</span><strong>{run.details ? `${run.details.completedStepCount} of ${run.details.stepCount}` : "Not recorded"}</strong></div>
         </div>
-        {run.message && <p className={`scheduleRunMessage ${statusTone(run.status)}`}>{run.message}</p>}
+        {run.message && <p className="scheduleRunMessage">{run.message}</p>}
 
         <section className="scheduleRunSteps" aria-labelledby="schedule-run-steps-heading">
           <div className="scheduleRunSectionHeader">
             <h3 id="schedule-run-steps-heading">Executed steps</h3>
-            {steps && <span>{steps.length} recorded</span>}
           </div>
           {steps === undefined ? (
             <EmptyState compact className="scheduleRunStepsEmpty" title="Step details unavailable" message="This run was recorded before detailed command history was enabled." />
@@ -1171,6 +1164,15 @@ export function ScheduleRunDetailsDialog({
         <Button variant="secondary" onClick={onClose}>Close</Button>
       </div>
     </DialogSurface>
+  );
+}
+
+function RunMarker({ status }: { status?: string }) {
+  const tone = statusTone(status);
+  return (
+    <span className={`scheduledRunMarker scheduleStatusIcon ${tone}`} aria-hidden="true">
+      {tone === "running" ? <Spinner size="sm" /> : <AppIcon name={statusIcon(status)} />}
+    </span>
   );
 }
 

@@ -11,20 +11,22 @@ try {
     await openAppShell(page, harness.baseUrl);
     await openWorkspace(page, "mods");
     await page.locator(".modsWorkspaceInstalled").waitFor();
-    const toolbarMetrics = () => page.locator(".tabPage .uiToolbar").evaluate((toolbar) => {
+    const toolbarMetrics = (selector) => page.locator(selector).evaluate((toolbar) => {
       const button = toolbar.querySelector("button");
       const rect = toolbar.getBoundingClientRect();
       return { height: rect.height, buttonHeight: button.getBoundingClientRect().height, buttonOffset: button.getBoundingClientRect().top - rect.top };
     });
-    const modsToolbar = await toolbarMetrics();
+    const modsToolbar = await toolbarMetrics(".tabPage .uiToolbar");
     if (width > 720) assert.equal(await page.locator(".modsWorkspacePrimaryActions").getByRole("button", { name: "Update history", exact: true }).count(), 1);
     else await page.getByRole("button", { name: "More actions", exact: true }).waitFor();
     assert.equal(await page.locator(".modsWorkspaceTable").evaluate((table) => table.offsetWidth - table.clientWidth), 0, "Short mod lists must not reserve a blank scrollbar strip");
     await openWorkspace(page, "schedule");
     await page.locator(".scheduleWorkspaceToolbar").waitFor();
-    const schedulesToolbar = await toolbarMetrics();
+    const schedulesToolbar = await toolbarMetrics(".scheduleWorkspaceToolbar");
     assert.equal(modsToolbar.buttonHeight, schedulesToolbar.buttonHeight, `Toolbar button heights differ at ${width}px`);
-    if (width >= 1440) assert.deepEqual(modsToolbar, schedulesToolbar, "Desktop toolbar spacing must match across Mods and Schedules");
+    if (width >= 1440) for (const toolbar of [modsToolbar, schedulesToolbar]) {
+      assert(Math.abs(2 * toolbar.buttonOffset + toolbar.buttonHeight - toolbar.height) <= 1, "Desktop toolbar actions must be vertically centred on Mods and Schedules");
+    }
     await openWorkspace(page, "mods");
     await page.locator(".modsWorkspaceInstalled").waitFor();
     const overflowingButtons = await page.locator(".modsWorkspaceToolbar button").evaluateAll((buttons) => buttons.filter((button) => button.scrollWidth > button.clientWidth + 1).map((button) => button.textContent));

@@ -1,4 +1,5 @@
 .playersPage.layoutWide {
+  --player-card-padding: var(--space-4);
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
@@ -35,60 +36,52 @@
   gap: var(--space-4);
 }
 
-.playerCard {
+.playerCard.uiSurface {
   display: flex;
+  padding: var(--player-card-padding);
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.playerGeographyCard.playerCard { gap: var(--space-4); }
-
-.playerCard .uiPanelHeader h2 {
+.playerRosterToolbar {
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
 
-.playerSectionIcon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  box-shadow: none;
-  color: var(--sentinel-accent-strong);
+.playerRosterToolbar .uiHelpTooltip { margin-inline-start: auto; }
+
+.playerRosterCount {
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  font-variant-numeric: tabular-nums;
 }
 
-.playerSectionIcon svg {
-  width: 17px;
-  height: 17px;
+/* Rows run to the panel edge, with the first column on the panel's content edge. */
+.playerRosterTable,
+.playerRegionTable {
+  width: calc(100% + 2 * var(--player-card-padding));
+  margin-inline: calc(-1 * var(--player-card-padding));
 }
 
-.playerRosterCard.uiSurface,
-.playerGeographyCard.uiSurface {
-  background: var(--panel-surface);
-  border-color: var(--surface-border);
-  box-shadow: var(--panel-shadow);
+.playerRosterTable :is(th, td):first-child,
+.playerRegionTable :is(th, td):first-child { padding-left: var(--player-card-padding); }
+
+.playerRosterTable :is(th, td):last-child,
+.playerRegionTable :is(th, td):last-child { padding-right: var(--player-card-padding); }
+
+.playerRegionTable thead th { font-weight: var(--weight-meta); }
+.playerRegionTable tbody th { font-weight: var(--weight-row-title); }
+
+@media (hover: hover) {
+  .playerRosterTable.uiDataTable .uiTableRow:hover,
+  .playerRegionTable.uiDataTable .uiTableRow:hover { background: var(--fill-hover); }
 }
 
-.playerRegionCard,
-.playerLatencyCard,
-.playerActivityCard {
-  border-top: 1px solid var(--border-row);
-  padding: var(--space-4) var(--space-1) 0;
-}
-
-.playerRosterCard .uiPanelHeader {
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-row);
-}
-
-.playerRosterTable tbody tr:hover {
-  background: var(--fill-subtle);
+.playerRosterCard .uiTablePagination {
+  margin-inline: calc(-1 * var(--player-card-padding));
+  padding-inline: var(--player-card-padding);
 }
 
 .playerCardNote {
@@ -114,10 +107,9 @@
   min-width: 0;
   overflow: hidden;
   isolation: isolate;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   aspect-ratio: 2 / 1;
-  background: var(--surface);
+  background: var(--surface-inset);
 }
 
 .playerMapViewport {
@@ -173,10 +165,6 @@
   vector-effect: non-scaling-stroke;
 }
 
-.playerMapRoute--success { stroke: color-mix(in srgb, var(--sentinel-success) 46%, transparent); }
-.playerMapRoute--info { stroke: color-mix(in srgb, var(--sentinel-info) 44%, transparent); }
-.playerMapRoute--warning { stroke: color-mix(in srgb, var(--sentinel-warning) 46%, transparent); }
-.playerMapRoute--danger { stroke: color-mix(in srgb, var(--sentinel-danger) 48%, transparent); }
 
 .playerMapRoute--active {
   stroke-width: 1.1;
@@ -196,8 +184,6 @@
   transition-property: none;
 }
 
-.playerMapPingValue--success { color: var(--sentinel-success); }
-.playerMapPingValue--info { color: var(--sentinel-info); }
 .playerMapPingValue--warning { color: var(--status-warning-foreground); }
 .playerMapPingValue--danger { color: var(--status-danger-foreground); }
 .playerMapPingValue--historical { color: var(--text-soft); }
@@ -259,7 +245,7 @@ button.playerMapMarker:hover:not(:disabled) {
 .playerMapControls {
   position: absolute;
   z-index: 10;
-  top: var(--space-2);
+  top: var(--space-3);
   left: var(--space-3);
   display: grid;
   overflow: hidden;
@@ -291,8 +277,8 @@ button.playerMapMarker:hover:not(:disabled) {
 }
 
 .playerMapControlButton:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .playerMapControlButton:focus-visible {
@@ -543,8 +529,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   width: 9px;
   height: 9px;
   border: 2px solid var(--sentinel-success);
-  border-radius: 2px;
-  transform: rotate(45deg);
+  border-radius: 50%;
 }
 
 .playerMapLegendPlayer {
@@ -757,8 +742,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   align-items: flex-end;
   gap: var(--space-2);
   flex-wrap: wrap;
-  border-top: 1px solid var(--border-muted);
-  padding-top: var(--space-3);
 }
 
 .playerLocationForm .uiFormField {
@@ -772,25 +755,17 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 }
 
 .playerLocationDisclosure {
-  border-top: 1px solid var(--border-muted);
-  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-row);
+  padding-top: var(--space-2);
 }
 
 .playerLocationDisclosureToggle.uiButton {
-  width: 100%;
-  min-height: 52px;
+  width: calc(100% + 2 * var(--space-2));
+  min-height: 48px;
+  margin-inline: calc(-1 * var(--space-2));
   justify-content: space-between;
-  border-color: var(--border-row);
-  padding: var(--space-2) var(--space-3);
-  background: color-mix(in srgb, var(--surface-raised) 84%, var(--fill-subtle));
-  color: var(--text);
+  padding: var(--space-2);
   text-align: left;
-}
-
-.playerLocationDisclosureToggle.uiButton:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-muted));
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
-  color: var(--text);
 }
 
 .playerLocationDisclosureCopy {
@@ -833,11 +808,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   padding-top: var(--space-3);
 }
 
-.playerLocationDisclosureBody .playerLocationForm {
-  border-top: 0;
-  padding-top: 0;
-}
-
 .playerRosterTable {
   table-layout: fixed;
 }
@@ -849,7 +819,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 .playerRosterTable thead th:nth-child(5) { width: 21%; }
 
 .playerRosterTable tbody tr {
-  height: 56px;
+  height: 48px;
 }
 
 .playerRosterTable th.playerNumericColumn .uiSortHeaderButton {
@@ -900,11 +870,8 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
-.playerLatency--success { color: var(--status-success-foreground); }
-.playerLatency--info { color: var(--text); }
 .playerLatency--warning { color: var(--status-warning-foreground); }
 .playerLatency--danger { color: var(--status-danger-foreground); }
-.playerSeenNow { color: var(--status-success-foreground); font-weight: var(--weight-title); }
 .playerLatency--neutral { color: var(--text-muted); }
 
 .playerHistoricalPing {
@@ -936,7 +903,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 }
 
 .playerIdentityCopy strong {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-row-title);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1072,20 +1039,14 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 }
 
 .playerConnectionSnapshot {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  overflow: hidden;
-  border-bottom: 1px solid var(--border-row);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
   margin: 0;
 }
 
 .playerConnectionSnapshot > div {
   min-width: 0;
-  padding: var(--space-3);
-}
-
-.playerConnectionSnapshot > div + div {
-  border-left: 1px solid var(--border-muted);
 }
 
 .playerConnectionSnapshot dt {
@@ -1174,16 +1135,9 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   border-radius: 999px;
 }
 
-.playerChartSwatch--median { background: var(--sentinel-success); }
+.playerChartSwatch--median { background: var(--accent); }
 .playerChartSwatch--p95 {
-  background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 6px);
-}
-
-.playerMapOnlineDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--sentinel-success);
+  background: repeating-linear-gradient(90deg, var(--text-muted) 0 4px, transparent 4px 6px);
 }
 
 .playerMapScopeSwitch,
@@ -1227,8 +1181,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   height: 100%;
   border-radius: var(--radius-xs);
   cursor: default;
-  outline: none;
-  transition: background var(--motion-duration-fast) var(--motion-ease-standard), box-shadow var(--motion-duration-fast) var(--motion-ease-standard);
+  transition: background var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
 .playerActivityBarFill {
@@ -1236,10 +1189,9 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   width: 100%;
   min-height: 2px;
   height: var(--player-activity-height);
-  border-radius: var(--radius-xs);
+  border-radius: 3px 3px 0 0;
   background: var(--accent);
-  transform-origin: bottom;
-  transition: background var(--motion-duration-fast) var(--motion-ease-standard), transform var(--motion-duration-base) var(--motion-ease-spring);
+  transition: background var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
 .playerActivityHourLabel {
@@ -1286,14 +1238,12 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 
 .playerActivityBar:hover,
 .playerActivityBar:focus-visible {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--fill-hover);
 }
 
 .playerActivityBar:hover .playerActivityBarFill,
 .playerActivityBar:focus-visible .playerActivityBarFill {
   background: color-mix(in srgb, var(--accent) 78%, var(--text));
-  transform: scaleY(1.035);
 }
 
 .playerActivityBar:hover .playerActivityHourLabel,
@@ -1343,10 +1293,8 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   margin: 0;
 }
 
-@media (max-width: 1439px) {
-  .playerGeographyRow {
-    grid-template-columns: minmax(0, 1fr);
-  }
+@media (min-width: 1680px) {
+  .playerGeographyRow { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }
 
 @media (max-width: 1100px) {
@@ -1374,7 +1322,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
     align-items: center;
     gap: 6px var(--space-3);
     height: auto;
-    padding: var(--space-3) 0;
+    padding: var(--space-3) var(--player-card-padding);
     border-bottom: 1px solid var(--border-row);
   }
 
@@ -1382,8 +1330,7 @@ button.playerMapServer--stopped:hover:not(:disabled) {
     border-bottom: 0;
   }
 
-  .playerRosterTable tbody th,
-  .playerRosterTable tbody td {
+  .playerRosterTable.uiDataTable tbody tr > :is(th, td) {
     border-bottom: none;
     padding: 0;
   }
@@ -1410,51 +1357,28 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   .playerRosterTable tbody td:nth-of-type(4) {
     grid-column: 2;
     grid-row: 2;
+    color: var(--text-muted);
+    font-size: var(--type-meta-size);
   }
 }
 
 @media (max-width: 560px) {
-  .playerGeographyCard .uiPanelHeader,
-  .playerRosterCard .uiPanelHeader {
+  .playerRosterToolbar { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+  .playerRosterToolbar .uiSearchField { width: 100%; }
+
+  .playerGeographyCard .uiPanelHeader {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .playerGeographyCard .uiPanelHeaderActions,
-  .playerRosterCard .uiPanelHeaderActions {
+  .playerGeographyCard .uiPanelHeaderActions {
     justify-content: flex-start;
   }
 
-  .playerRosterTable tbody td:nth-of-type(1) {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .playerRosterTable tbody td:nth-of-type(4) {
-    display: flex;
-    grid-column: 1 / -1;
-    grid-row: 3;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding-top: 2px;
-    color: var(--text-muted);
-    font-size: var(--type-meta-size);
-  }
-
-  .playerRosterTable tbody td:nth-of-type(4)::before {
-    content: attr(data-label);
-    color: var(--text-soft);
-    font-size: var(--type-badge-size);
-    font-weight: var(--weight-meta);
-    letter-spacing: var(--tracking-label);
-  }
 }
 
 @media (max-width: 720px) {
-  .playerRegionBar {
-    display: none;
-  }
+  .playersPage.layoutWide { --player-card-padding: var(--space-3); }
 
   .playerLatencyCard .uiPanelHeader {
     flex-direction: column;
@@ -1463,16 +1387,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
 
   .playerLatencyCard .uiPanelHeaderActions {
     justify-content: flex-start;
-  }
-
-  .playerConnectionSnapshot {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .playerConnectionSnapshot > div:last-child {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--border-muted);
-    border-left: 0;
   }
 
   .playerLatencyChart {

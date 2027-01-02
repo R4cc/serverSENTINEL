@@ -122,7 +122,10 @@ try {
       assert.equal(await page.getByRole("textbox", { name: /^Panel address for this node/ }).inputValue(), "https://panel.example.com");
       await page.getByRole("textbox", { name: /^Panel address for this node/ }).fill("http://localhost:8080");
       await page.getByRole("button", { name: "Create install command", exact: true }).click();
-      await page.getByText("Check node details", { exact: true }).waitFor();
+      const address = page.getByRole("textbox", { name: /^Panel address for this node/ });
+      await page.getByRole("alert").getByText(/point back to the node itself/).waitFor();
+      assert.equal(await address.getAttribute("aria-invalid"), "true");
+      assert(await address.evaluate(element => element === document.activeElement), "Invalid field is not focused");
       await capture(page, `${width}-${theme}-invalid`);
       await page.getByRole("textbox", { name: /^Panel address for this node/ }).fill("https://panel.example.com");
       await page.getByRole("button", { name: "Create install command", exact: true }).click();

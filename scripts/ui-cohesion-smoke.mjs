@@ -314,7 +314,7 @@ try {
         await page.keyboard.press("Escape");
         await page.locator(".scheduleModalPanel").waitFor({ state: "detached" });
         await scheduleActions.click();
-        await page.getByRole("heading", { name: "Configured schedules", exact: true }).click();
+        await page.getByRole("heading", { name: "Schedules", exact: true }).click();
         await scheduleMenu.waitFor({ state: "detached" });
         await page.getByRole("button", { name: "Add schedule", exact: true }).click();
         await checkDialog(page, page.locator(".scheduleModalPanel"), phone);

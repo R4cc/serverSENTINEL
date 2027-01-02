@@ -2,12 +2,9 @@ import type { EChartsCoreOption } from "echarts/core";
 import type { PlayerLatencyPoint } from "../../types";
 import { buildTimelineTimeAxisOption, escapeTimelineHtml, type TimelinePalette } from "../../components/serverTimelineChart";
 
-export type ConnectionQualityPalette = Pick<TimelinePalette, "accent" | "text" | "textMuted" | "border" | "surface" | "fontFamily"> & {
-  median: string;
-};
+export type ConnectionQualityPalette = Pick<TimelinePalette, "accent" | "text" | "textMuted" | "border" | "surface" | "fontFamily">;
 
 export const defaultConnectionQualityPalette: ConnectionQualityPalette = {
-  median: "#2c7a66",
   accent: "#4169ff",
   text: "#1f2530",
   textMuted: "#697386",
@@ -120,14 +117,14 @@ export function buildConnectionQualityChartOption({
     networkIn: palette.accent,
     networkOut: palette.accent,
     players: palette.textMuted,
-    join: palette.median,
+    join: palette.accent,
     leave: palette.accent,
     server: palette.accent,
     automation: palette.accent
   };
   const series = [
-    { id: "connection-median", name: "Median ping", key: "medianPingMs" as const, color: palette.median, width: 2.6, type: "solid" as const, area: 0.08 },
-    { id: "connection-p95", name: "95th percentile", key: "p95PingMs" as const, color: palette.accent, width: 1.8, type: "dashed" as const, area: 0 }
+    { id: "connection-median", name: "Median ping", key: "medianPingMs" as const, color: palette.accent, width: 2, type: "solid" as const, area: 0.08 },
+    { id: "connection-p95", name: "95th percentile", key: "p95PingMs" as const, color: palette.textMuted, width: 1.5, type: "dashed" as const, area: 0 }
   ];
 
   return {
@@ -172,7 +169,7 @@ export function buildConnectionQualityChartOption({
         color: palette.textMuted,
         hideOverlap: true,
         margin: 10,
-        fontSize: compact ? 11 : 10,
+        fontSize: 11,
         lineHeight: 14,
         formatter: (value: number) => formatters.axis(value)
       }
@@ -185,7 +182,7 @@ export function buildConnectionQualityChartOption({
       interval: latencyAxis.interval,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: palette.textMuted, margin: 10, fontSize: compact ? 11 : 10, formatter: (value: number) => `${Math.round(value)} ms` },
+      axisLabel: { color: palette.textMuted, margin: 10, fontSize: 11, formatter: (value: number) => `${Math.round(value)} ms` },
       splitLine: { lineStyle: { color: palette.border, type: "solid", opacity: 0.42 } }
     },
     dataZoom: [],

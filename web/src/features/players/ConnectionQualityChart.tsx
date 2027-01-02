@@ -14,7 +14,6 @@ function readPalette(element: HTMLElement): ConnectionQualityPalette {
   const styles = getComputedStyle(element);
   const read = (property: string, fallback: string) => styles.getPropertyValue(property).trim() || fallback;
   return {
-    median: read("--sentinel-success", defaultConnectionQualityPalette.median),
     accent: read("--accent", defaultConnectionQualityPalette.accent),
     text: read("--text", defaultConnectionQualityPalette.text),
     textMuted: read("--text-muted", defaultConnectionQualityPalette.textMuted),
@@ -85,7 +84,7 @@ export function ConnectionQualityChart({
       <div className="playerLatencyChart">
         {option && (
           <EChartsCanvas
-            key={`${palette.surface}:${palette.text}:${palette.accent}:${palette.median}`}
+            key={`${palette.surface}:${palette.text}:${palette.accent}`}
             className="playerConnectionEChart"
             option={option}
             ariaLabel={`Measured connection quality over time. Latest median ${formatPing(latest.medianPingMs)}, 95th percentile ${formatPing(latest.p95PingMs)}, with ${latest.measuredPlayers} of ${latest.players} active players measured.`}

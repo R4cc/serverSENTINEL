@@ -95,7 +95,7 @@ try {
         await page.locator(".scheduleTableRow").waitFor();
         await page.evaluate(() => document.fonts.ready);
         if (width <= 640) {
-          const search = await page.locator(".scheduleListControls .uiSearchField").boundingBox();
+          const search = await page.locator(".scheduleWorkspaceToolbar .uiSearchField").boundingBox();
           const filter = await page.getByRole("combobox", { name: "Filter schedules" }).boundingBox();
           assert(Math.abs(search.x - filter.x) < 1 && Math.abs(search.width - filter.width) < 1, "Stacked schedule filters have different edges");
         }
@@ -111,9 +111,13 @@ try {
           const row = element.getBoundingClientRect();
           const marker = element.querySelector('.scheduledRunMarker').getBoundingClientRect();
           const action = element.querySelector('.scheduledRunActions').getBoundingClientRect();
-          return parseFloat(style.borderTopLeftRadius) >= 6
+          const card = element.closest('.scheduledRunsCard');
+          const cardStyle = getComputedStyle(card);
+          const bounds = card.getBoundingClientRect();
+          return style.borderTopLeftRadius === "0px" && cardStyle.overflow === "hidden" && parseFloat(cardStyle.borderBottomLeftRadius) >= 6
+            && row.left - bounds.left <= 1.5 && bounds.right - row.right <= 1.5
             && marker.left - row.left >= 10 && row.right - action.right >= 10;
-        }), "Recent-run hover must be rounded and inset on both sides");
+        }), "Recent-run hover must fill the row, follow the panel corners and keep its content inset");
         if (screenshots) await recentRun.screenshot({ path: `${screenshots}/${width}-${theme}-recent-hover.png`, animations: "disabled" });
         const recentDetails = recentRun.getByRole("button", { name: /^View details/ });
         await recentDetails.focus();

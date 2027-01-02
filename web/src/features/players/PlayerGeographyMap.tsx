@@ -433,7 +433,7 @@ export function PlayerGeographyMap({
                   <span className="playerMapServerDetails">
                     <strong>{formatLocation(serverLocation)}</strong>
                     <span>{serverLocation?.latitude?.toFixed(4)}, {serverLocation?.longitude?.toFixed(4)}</span>
-                    <span>IP location estimate{serverLocation?.accuracyRadiusKm ? ` · within about ${serverLocation.accuracyRadiusKm} km` : ""}</span>
+                    <span>IP location estimate{serverLocation?.accuracyRadiusKm ? `, within about ${serverLocation.accuracyRadiusKm} km` : ""}</span>
                   </span>
                 </ContainedMapPopup>
               )}
@@ -528,7 +528,7 @@ export function PlayerGeographyMap({
                         frameRef.current?.querySelector<HTMLButtonElement>(".playerMapMarkerWrap--active .playerMapMarker")?.focus();
                         closeMark();
                       }}><X aria-hidden="true" /></Button>
-                      <span>{mark.entries.length} players · <b className={`playerMapPingValue playerMapPingValue--${latencyTone(mark.pingMs)}`}>{formatPing(mark.pingMs)} avg. ping</b></span>
+                      <span>{mark.entries.length} players, <b className={`playerMapPingValue playerMapPingValue--${latencyTone(mark.pingMs)}`}>{formatPing(mark.pingMs)} avg. ping</b></span>
                     </span>
                     <span className="playerMapClusterList">
                       {(expandedMarkId === mark.id ? mark.entries : mark.entries.slice(0, 5)).map((entry) => (
@@ -541,7 +541,7 @@ export function PlayerGeographyMap({
                       ))}
                     </span>
                     {mark.entries.length > 5 && expandedMarkId !== mark.id && (
-                      <Button variant="secondary" compact onClick={() => setExpandedMarkId(mark.id)}>View all {mark.entries.length} players →</Button>
+                      <Button variant="secondary" compact onClick={() => setExpandedMarkId(mark.id)}>View all {mark.entries.length} players</Button>
                     )}
                   </ContainedMapPopup>
                 )}
@@ -612,7 +612,7 @@ export function PlayerGeographyMap({
             <figcaption className="playerMapLegend">
               <span><i className="playerMapLegendServer" /> Server</span>
               <span><i className="playerMapLegendPlayer" /> Player locations</span>
-              <span className="playerMapLegendHint">IP estimates · Select heads to highlight locations</span>
+              <span className="playerMapLegendHint">Locations are estimated from IP addresses. Select a head to highlight it.</span>
               <span role="status" aria-live="polite">{Math.round(zoomScale * 100)}%</span>
             </figcaption>
           </>
