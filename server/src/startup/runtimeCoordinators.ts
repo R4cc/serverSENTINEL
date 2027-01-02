@@ -1,6 +1,8 @@
 import { panelNodeConnections, runtimeForServer, services } from "../appServices.js";
 import { config } from "../config.js";
+import { dockerAvailable } from "../docker/dockerClient.js";
 import { errorLogFields, logDebug } from "../logging.js";
+import { LruCache } from "../lruCache.js";
 import { activeModMutations } from "../mods/managedContent.js";
 import { localNodeId, readNodes } from "../nodes/nodeService.js";
 import { RemoteObservationCoordinator } from "../nodes/observationCoordinator.js";
@@ -8,7 +10,8 @@ import { NodeRuntimeRegistry } from "../nodes/registry.js";
 import { RemoteNodeRuntime } from "../nodes/remoteNodeRuntime.js";
 import { PlayerSnapshotCoordinator } from "../playerSnapshots.js";
 import { ResourceStatsCollector } from "../resourceStatsCollector.js";
-import { dockerStatus } from "../runtime/local/dockerContainers.js";
+import { dockerControlConfigured, dockerStatus } from "../runtime/local/dockerContainers.js";
+import { inspectDockerContainer } from "../runtime/managedContainer.js";
 import { runtimeResultRunning } from "../runtime/runningState.js";
 import { RuntimeStateCoordinator } from "../runtimeStateCoordinator.js";
 import { activeLifecycleActions, blockingRuntimeOperations, recordOperation, restartServerGracefully, setRuntimeLifecycle, startServerWithIntent, stopServerWithIntent } from "../servers/lifecycle.js";
@@ -18,12 +21,33 @@ import { resourceStatsHistoryWindow, timelineHistoryWindow } from "../servers/ov
 import { serverLogFields } from "../servers/serverLogFields.js";
 import { listRuntimeServers } from "../servers/store.js";
 import { TimelineEventCollector } from "../timelineEventCollector.js";
+import type { ManagedServer } from "../types.js";
 
 const resourceStatsPollMs = 5_000;
 const timelineEventPollMs = 10_000;
 
 async function lookupNode(nodeId: string) {
   return (await readNodes()).find((node) => node.id === nodeId);
+}
+
+/** A stopped container writes nothing more, so its logs are fetched once instead of on every poll. */
+export function createTimelineLogReader() {
+  const stoppedLogs = new LruCache<string, { exit: string; logs: unknown }>(256);
+  return async (server: ManagedServer) => {
+    const read = () => runtimeForServer(server).serverLogs(server);
+    if (server.nodeId !== localNodeId || !dockerControlConfigured(server) || !dockerAvailable()) return read();
+    const currentExit = async () => {
+      const { Id, State } = await inspectDockerContainer(server) ?? {};
+      return State?.Status === "exited" ? `${Id}:${State.FinishedAt}` : undefined;
+    };
+    const stopped = stoppedLogs.get(server.id);
+    if (stopped && await currentExit() === stopped.exit) return stopped.logs;
+    // Both wait for the same inspection, so logs of an exited container are complete.
+    const [exit, logs] = await Promise.all([currentExit(), read()]);
+    if (exit) stoppedLogs.set(server.id, { exit, logs });
+    else stoppedLogs.delete(server.id);
+    return logs;
+  };
 }
 
 /** Connects the runtimes and starts everything that polls them. */
@@ -128,7 +152,7 @@ export async function startRuntimeCoordinators() {
     retentionMs: timelineHistoryWindow,
     readServers: listRuntimeServers,
     isServerActive: (serverId) => services.serversRepository.exists(serverId),
-    readLogs: (server) => runtimeForServer(server).serverLogs(server),
+    readLogs: createTimelineLogReader(),
     parseLine: parseLogEvent,
     repository: services.timelineEventsRepository,
     onError: (error, server) => {

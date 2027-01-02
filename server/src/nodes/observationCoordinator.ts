@@ -1,4 +1,5 @@
 import { setMaxListeners } from "node:events";
+import { startPolling } from "../polling.js";
 import type { ManagedNode, ManagedServer } from "../types.js";
 import { compactNodeServerSpec, nodeAdvertisesCapability, nodeProtocolObservationBatchSize, normalizeServerObservationResponse, structuredNodeProtocolError } from "./protocol.js";
 import type { ServerLogCursor, ServerObservationResultItem, ServerObservationSection } from "./protocol.js";
@@ -59,7 +60,7 @@ export class RemoteObservationCoordinator {
   private readonly inFlightForeground = new Map<string, Promise<void>>();
   private readonly overviewInterest = new Map<string, number>();
   private readonly pollMs: number;
-  private interval: NodeJS.Timeout | undefined;
+  private stopPolling: (() => void) | undefined;
   private tick = 0;
   private sequence = 0;
   private closed = false;
@@ -71,17 +72,20 @@ export class RemoteObservationCoordinator {
   }
 
   start() {
-    if (this.interval || this.closed) return;
+    if (this.stopPolling || this.closed) return;
     void this.collectAll().catch(() => undefined);
-    this.interval = setInterval(() => void this.collectAll().catch(() => undefined), this.pollMs);
-    this.interval.unref?.();
+    this.stopPolling = startPolling((tick) => {
+      // The full round falls between the polls that read it every two rounds, so they get values half as old.
+      this.tick = tick + 1;
+      void this.collectAll().catch(() => undefined);
+    }, this.pollMs);
   }
 
   stop() {
     this.closed = true;
     this.shutdown.abort();
-    if (this.interval) clearInterval(this.interval);
-    this.interval = undefined;
+    this.stopPolling?.();
+    this.stopPolling = undefined;
     this.cache.clear();
     this.inFlightNodes.clear();
     this.inFlightForeground.clear();

@@ -1,5 +1,6 @@
 import type { ManagedServer } from "./types.js";
 import type { NodeRuntime } from "./nodes/types.js";
+import { startPolling } from "./polling.js";
 import type { ResourceStatsRepository } from "./storage/resourceStatsRepository.js";
 
 export type ResourceStatsSample = {
@@ -88,23 +89,22 @@ function unavailableSample(message: string, sampledAt = Date.now()): ResourceSta
 
 export class ResourceStatsCollector {
   private readonly inFlight = new Map<string, Promise<ResourceStatsSample>>();
-  private interval: NodeJS.Timeout | undefined;
+  private stopPolling: (() => void) | undefined;
   private closed = false;
   private prunedAt = 0;
 
   constructor(private readonly options: CollectorOptions) {}
 
   start() {
-    if (this.interval || this.closed) return;
+    if (this.stopPolling || this.closed) return;
     void this.collectAll().catch(() => undefined);
-    this.interval = setInterval(() => void this.collectAll().catch(() => undefined), this.options.pollMs);
-    this.interval.unref?.();
+    this.stopPolling = startPolling(() => void this.collectAll().catch(() => undefined), this.options.pollMs);
   }
 
   stop() {
     this.closed = true;
-    if (this.interval) clearInterval(this.interval);
-    this.interval = undefined;
+    this.stopPolling?.();
+    this.stopPolling = undefined;
   }
 
   /** Once a minute: a delete for every sample nearly doubles what the database writes to disk. */
