@@ -451,7 +451,7 @@ export function ModHealthPanel({
             onClick={onOpenMods}
             title={`Open ${entry.displayName} update in ${contentPluralTitle}`}
           >
-            <ModIconImage src={modIconSource(entry.iconUrl)} fallback="MOD" />
+            <ModIconImage src={modIconSource(entry.iconUrl)} />
             <span className="overviewSupportListCopy modUpdatesListCopy">
               <strong title={entry.displayName}>{entry.displayName}</strong>
               <small>

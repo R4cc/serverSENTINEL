@@ -29,7 +29,7 @@ function VersionSwitchGroups({ groups, label }: { groups: VersionSwitchGroup[]; 
           <ul className="versionSwitchRows">
             {group.rows.map((row) => (
               <li key={row.key} className="versionSwitchRow">
-                <ModIconImage src={modIconSource(row.iconUrl)} fallback="JAR" />
+                <ModIconImage src={modIconSource(row.iconUrl)} />
                 <span className="versionSwitchRowCopy">
                   <strong title={row.name}>{row.name}</strong>
                   {row.detail && <small>{row.detail}</small>}

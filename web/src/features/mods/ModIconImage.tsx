@@ -1,13 +1,7 @@
 import { useState } from "react";
 import { Puzzle } from "lucide-react";
 
-type Props = {
-  src: string;
-  /** Unused: Overview and the version switch dialog still pass it. */
-  fallback?: string;
-};
-
-export function ModIconImage({ src }: Props) {
+export function ModIconImage({ src }: { src: string }) {
   const [failedSrc, setFailedSrc] = useState("");
   const activeSrc = src && failedSrc !== src ? src : "";
 

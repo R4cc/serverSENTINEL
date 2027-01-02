@@ -39,7 +39,7 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
   if (page === "overview") {
     return (
       <div className="applicationSkeletonStack" aria-hidden="true">
-        <SkeletonMetrics count={6} />
+        <SkeletonMetrics count={4} />
         <div className="applicationSkeletonPanel applicationSkeletonTimeline">
           <SkeletonHeader action />
           <SkeletonRows count={8} />
@@ -68,9 +68,10 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
 
   if (page === "mods") {
     return (
-      <div className="applicationSkeletonStack" aria-hidden="true">
-        <SkeletonToolbar />
-        <SkeletonListPanel rows={6} search />
+      <div className="applicationSkeletonPanel applicationSkeletonFill" aria-hidden="true">
+        <SkeletonHeader action />
+        <SkeletonBlock className="applicationSkeletonField" />
+        <SkeletonRows count={6} />
       </div>
     );
   }
@@ -130,17 +131,12 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
             </div>
           ))}
         </div>
-        <SkeletonFormPanel className="applicationCreateCard" fields={2} />
+        <SkeletonFormPanel fields={2} />
       </div>
     );
   }
 
-  return (
-    <div className="applicationSkeletonStack" aria-hidden="true">
-      <SkeletonFormPanel fields={3} />
-      <SkeletonFormPanel fields={4} />
-    </div>
-  );
+  return <div aria-hidden="true"><SkeletonFormPanel fields={6} /></div>;
 }
 
 function SkeletonMetrics({ count }: { count: number }) {
@@ -202,18 +198,15 @@ function SkeletonListPanel({ rows, search = false }: { rows: number; search?: bo
   );
 }
 
-function SkeletonFormPanel({ fields, className = "" }: { fields: number; className?: string }) {
+function SkeletonFormPanel({ fields }: { fields: number }) {
   return (
-    <div className={`applicationSkeletonPanel ${className}`.trim()}>
-      <SkeletonHeader />
-      <div className="applicationSkeletonFields">
-        {Array.from({ length: fields }, (_, index) => (
-          <div key={index}>
-            <SkeletonBlock className="applicationSkeletonMetricLabel" />
-            <SkeletonBlock className="applicationSkeletonInput" />
-          </div>
-        ))}
-      </div>
+    <div className="panel formPanel applicationSkeletonForm">
+      {Array.from({ length: fields }, (_, index) => (
+        <div className="formRow" key={index}>
+          <div className="formRowTitle"><SkeletonBlock className="applicationSkeletonHeading" /></div>
+          <SkeletonBlock className="applicationSkeletonInput" />
+        </div>
+      ))}
     </div>
   );
 }

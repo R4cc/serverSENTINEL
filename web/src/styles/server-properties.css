@@ -2,7 +2,7 @@
 
 .serverPropertiesWorkspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, var(--form-measure));
   align-items: start;
   gap: var(--space-4);
   min-width: 0;
@@ -10,10 +10,6 @@
 }
 
 .serverPropertiesWorkspace:has(.propertiesSaveDock) { padding-bottom: 100px; }
-
-@media (min-width: 1280px) {
-  .serverPropertiesWorkspace { grid-template-columns: minmax(0, var(--form-measure)) minmax(288px, 1fr); }
-}
 
 .serverPropertiesForm,
 .propertiesMaintenance {

@@ -722,25 +722,6 @@
   display: none;
 }
 
-.modInstallFooter {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  border-top: var(--border-strong) solid var(--border);
-  padding: var(--space-4);
-  background: var(--surface);
-}
-
-.modInstallFooterSpacer {
-  flex: 1 1 auto;
-}
-
-.successText {
-  color: var(--sentinel-success);
-}
-
 .modInstallStepIntro h3 {
   margin: 0;
   outline: none;

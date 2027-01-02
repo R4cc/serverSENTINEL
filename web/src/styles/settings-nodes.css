@@ -1182,7 +1182,6 @@ input.memoryRangeInput {
 .applicationCreateStepTitle { width: 96px; height: 13px; }
 .applicationCreateStepSubtitle { display: none; }
 .applicationCreateStepLine { min-width: 8px; height: 1px; min-height: 1px; flex: 1; }
-.applicationCreateCard { min-height: 360px; }
 
 @media (max-width: 720px) {
   .applicationCreateStep > div { display: none; }

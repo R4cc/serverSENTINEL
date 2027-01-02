@@ -92,7 +92,7 @@ export function writeStoredSignedIn(value: boolean, storage: Storage = window.lo
 
 export function pageTitle(page: ActivePage, contentPluralTitle: string, applicationReady: boolean) {
   const titles: Record<ActivePage, string> = {
-    create: "Create new managed server",
+    create: "Create server",
     overview: "Overview",
     console: "Console",
     files: "Files",

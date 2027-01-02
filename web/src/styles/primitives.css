@@ -260,7 +260,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 @media (max-width: 560px), (pointer: coarse) {
   .uiFormFieldLabelRow .uiHelpTooltip { margin-block: -8px; }
 }
-.uiFormFieldLabel { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; color: var(--text); font-size: var(--type-form-label-size); font-weight: var(--weight-strong); }
+.uiFormFieldLabel { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; color: var(--text); font-size: var(--type-form-label-size); font-weight: var(--weight-row-title); }
 .uiFormFieldRequired { color: var(--text-soft); font-size: var(--type-badge-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-badge); }
 .uiFormFieldDescription,
 .uiFormFieldError { color: var(--text-muted); font-size: var(--type-helper-size); line-height: 1.45; }
@@ -339,7 +339,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 }
 
 .uiStatusBadge,
-.settingsStatus,
 .modsStatusChip { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); width: fit-content; min-height: 22px; border: 0; border-radius: 6px; padding: 3px 8px; background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-badge-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-badge); line-height: 1.1; white-space: nowrap; }
 .uiStatusBadge--accent { background: var(--sentinel-accent-soft); color: var(--sentinel-accent-strong); }
 .uiStatusBadge--success { background: color-mix(in srgb, var(--sentinel-success) 14%, var(--surface)); color: var(--status-success-foreground); }
@@ -642,7 +641,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .applicationSkeletonMetricLabel { width: 64px; height: 12px; margin-block: 2px; }
 .applicationSkeletonMetricValue { width: min(96px, 80%); height: 18px; margin-block: 4px; }
 .applicationSkeletonMetricDetail { width: min(120px, 90%); height: 12px; margin-block: 2px; }
-.applicationSkeletonMetrics--6 .applicationSkeletonMetricDetail { margin-top: 18px; }
 .applicationSkeletonRows { display: grid; }
 .applicationSkeletonRow { display: grid; grid-template-columns: 32px minmax(0, 1fr) 64px; align-items: center; gap: var(--space-3); min-height: 56px; border-top: var(--border-subtle) solid var(--border-row); }
 .applicationSkeletonRow > div { display: grid; gap: var(--space-2); }
@@ -652,11 +650,12 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .applicationSkeletonRowEnd { height: 13px; }
 .applicationSkeletonRows--dense .applicationSkeletonRow { min-height: 42px; }
 .applicationSkeletonRows--dense .applicationSkeletonRowIcon { width: 22px; height: 22px; }
-.applicationSkeletonFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-4); }
-.applicationSkeletonFields > div { display: grid; gap: var(--space-2); }
-.applicationSkeletonInput { height: var(--control-input-height); }
+.applicationSkeletonForm { max-width: var(--form-measure); }
+.applicationSkeletonForm .applicationSkeletonHeading { width: 112px; }
+.applicationSkeletonInput { width: min(100%, var(--form-control)); height: var(--control-input-height); }
 .applicationSkeletonPlayers { display: none; }
-.applicationConsoleSkeleton { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.applicationConsoleSkeleton { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 0; padding: 0; overflow: hidden; background: var(--terminal-bg); }
+.applicationConsoleSkeleton .applicationSkeletonHeader { padding: var(--space-2) var(--space-4); }
 .applicationConsoleSkeleton .terminalLoadingSkeleton { border-radius: var(--radius-sm); }
 
 @media (max-width: 980px) and (orientation: portrait) {
@@ -668,7 +667,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   .applicationSkeletonPanel { padding: var(--space-3); }
   .applicationSkeletonSplit { grid-template-columns: minmax(0, 1fr); }
   .applicationSkeletonField { width: 100%; }
-  .applicationSkeletonMetrics--6 > :nth-child(-n + 2),
+  .applicationSkeletonMetrics--4 > :nth-child(-n + 2),
   .applicationPlayersSkeleton .applicationSkeletonMetrics { display: none; }
   .applicationConsoleSkeleton { border: 0; border-radius: 0; padding: 0; }
   .applicationConsoleSkeleton .applicationSkeletonHeader { display: none; }
@@ -716,8 +715,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 }
 
 .scheduleNoRows.uiEmptyState,
-.scheduledRunsEmpty.uiEmptyState,
-.eventEmpty.uiEmptyState {
+.scheduledRunsEmpty.uiEmptyState {
   border-color: var(--border-row);
   background: color-mix(in srgb, var(--surface-muted) 66%, var(--surface));
 }
@@ -819,7 +817,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   text-transform: none;
 }
 
-.modsWorkspaceListHeader span,
 .modsDrawerHeader p,
 .nodeModalHeader p,
 .fileEditorHeader p {
