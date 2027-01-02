@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { basename, posix } from "node:path";
 import { serverRuntimeDefinition } from "@serversentinel/contracts";
-import { ensureInsideServer, readContainedFile, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename } from "../../core.js";
+import { ensureInsideServer, mapWithConcurrency, openContainedReadStream, renameContentFileWithoutOverwrite, safeInstalledModFilename, safeModFilename } from "../../core.js";
 import { requireStrictBoolean, validateModrinthProjectId, validateModrinthVersionId } from "../../http/validation.js";
 import { managedContentFileSizeLimit } from "../../managedContentLimits.js";
 import { ModHashCache } from "../../modHashCache.js";
@@ -13,8 +13,15 @@ import { inside, publicPath, serverRoot, writableInside } from "./paths.js";
 
 type ContentCommand = (server: ManagedServer, payload: any, signal?: AbortSignal) => Promise<unknown>;
 
-const modHashCache = new ModHashCache(1_000);
-const modsHashConcurrency = 8;
+const modHashCache = new ModHashCache();
+const modsHashConcurrency = 4;
+
+async function openModForHashing(path: string, expectedSize: number) {
+  const { stream, size } = await openContainedReadStream(path);
+  if (size === expectedSize && size <= managedContentFileSizeLimit) return stream;
+  stream.destroy();
+  throw new Error("Mod file changed before hashing");
+}
 
 export async function listContent(server: ManagedServer) {
   const runtime = contentRuntime(server);
@@ -22,33 +29,25 @@ export async function listContent(server: ManagedServer) {
   await mkdir(await inside(server, runtime.contentDirectory, false, root), { recursive: true });
   const listing = await listServerDirectory({ serverDir: root }, await inside(server, runtime.contentDirectory, true, root)) as any;
   const jarEntries = listing.entries.filter((entry: any) => entry.type === "file" && (entry.name.endsWith(".jar") || entry.name.endsWith(".jar.disabled")));
-  const mods = new Array<any>(jarEntries.length);
-  let nextIndex = 0;
-  const workers = Math.min(modsHashConcurrency, jarEntries.length);
-  await Promise.all(Array.from({ length: workers }, async () => {
-    while (nextIndex < jarEntries.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      const entry = jarEntries[index];
-      const filename = entry.name;
-      const base = {
-        filename,
-        displayName: filename.replace(/\.jar\.disabled$/, ".jar"),
-        enabled: filename.endsWith(".jar"),
-        size: entry.size,
-        modifiedAt: entry.modifiedAt,
-        preferredChannel: "release" as ReleaseChannel,
-        compatibility: { status: "unknown", compatible: false, reason: `Remote ${runtime.contentKind === "plugins" ? "plugin" : "mod"} metadata sync pending` }
-      };
-      try {
-        const target = await inside(server, posix.join(runtime.contentDirectory, filename), true, root);
-        const sha1 = await modHashCache.sha1(`${server.id}:${filename}`, entry.size, entry.modifiedAt, () => readContainedFile(target, managedContentFileSizeLimit));
-        mods[index] = { ...base, sha1 };
-      } catch {
-        mods[index] = base;
-      }
+  const mods = await mapWithConcurrency(jarEntries, modsHashConcurrency, async (entry: any) => {
+    const filename = entry.name;
+    const base = {
+      filename,
+      displayName: filename.replace(/\.jar\.disabled$/, ".jar"),
+      enabled: filename.endsWith(".jar"),
+      size: entry.size,
+      modifiedAt: entry.modifiedAt,
+      preferredChannel: "release" as ReleaseChannel,
+      compatibility: { status: "unknown", compatible: false, reason: `Remote ${runtime.contentKind === "plugins" ? "plugin" : "mod"} metadata sync pending` }
+    };
+    try {
+      const target = await inside(server, posix.join(runtime.contentDirectory, filename), true, root);
+      const sha1 = await modHashCache.sha1(`${server.id}:${filename}`, entry.size, entry.modifiedAt, () => openModForHashing(target, entry.size));
+      return { ...base, sha1 };
+    } catch {
+      return base;
     }
-  }));
+  });
   return { mods };
 }
 
