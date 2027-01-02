@@ -8,7 +8,6 @@ export type ManagedContentTerminology = {
   pluralTitle: "Mods" | "Plugins";
   directory: string;
   modrinthProjectType: "mod" | "plugin";
-  iconFallback: "MOD" | "PLG";
 };
 
 const terminologyByRuntimeType = new Map<ServerRuntimeType, ManagedContentTerminology>();
@@ -25,8 +24,7 @@ export function managedContentTerminology(runtimeType: ServerRuntimeType = "fabr
     plural: runtime.contentKind,
     pluralTitle: plugin ? "Plugins" : "Mods",
     directory: runtime.contentDirectory,
-    modrinthProjectType: runtime.modrinthProjectType,
-    iconFallback: plugin ? "PLG" : "MOD"
+    modrinthProjectType: runtime.modrinthProjectType
   };
   terminologyByRuntimeType.set(runtimeType, terminology);
   return terminology;

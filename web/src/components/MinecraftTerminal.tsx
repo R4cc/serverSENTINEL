@@ -44,7 +44,9 @@ export const MinecraftTerminal = memo(function MinecraftTerminal({ logStore, sna
       minimumContrastRatio: 4.5,
       tabStopWidth: 2,
       theme,
-      ...terminalPreferenceOptions(fontSize, scrollback)
+      ...terminalPreferenceOptions(fontSize, scrollback),
+      // Light text on a dark surface reads heavier than it is.
+      fontWeight: 350
     });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
@@ -326,10 +328,19 @@ function cssVar(styles: CSSStyleDeclaration, name: string, fallback: string) {
   return styles.getPropertyValue(name).trim() || fallback;
 }
 
+/** xterm reads only plain colors, so the quiet tone is mixed here. */
+function mixHex(color: string, into: string, share: number) {
+  const channel = (hex: string, index: number) => parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
+  return `#${[0, 1, 2].map((index) => Math.round(channel(color, index) * share + channel(into, index) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+}
+
 function terminalTheme(styles: CSSStyleDeclaration) {
+  const background = cssVar(styles, "--terminal-bg", "#17191e");
+  const foreground = cssVar(styles, "--terminal-text", "#dfe3eb");
   return {
-    background: cssVar(styles, "--terminal-bg", "#17191e"),
-    foreground: cssVar(styles, "--terminal-text", "#dfe3eb"),
+    background,
+    foreground,
+    brightBlack: mixHex(foreground, background, 0.6),
     cursor: "rgba(0, 0, 0, 0)",
     selectionBackground: "rgba(112, 208, 255, 0.28)"
   };

@@ -89,7 +89,7 @@ export function ExportModal({
                     disabled={workspace.exportBusy}
                     onChange={() => workspace.toggleCategory(descriptor.key)}
                   />
-                  <span className="exportCategoryCopy"><strong>{descriptor.label}</strong></span>
+                  <span>{descriptor.label}</span>
                 </label>
                 {workspace.categories.includes(descriptor.key) && bytes !== undefined
                   && <ExportSize className="exportCategorySize" bytes={bytes} />}
@@ -106,11 +106,11 @@ export function ExportModal({
           <fieldset className="exportStrategy">
             <legend className="uiFormFieldLabel"><span>Mods and plugins</span></legend>
             <div className="exportCategoryOption">
-              <label className="exportCategoryChoice"><input type="radio" name="contentStrategy" checked={workspace.contentStrategy === "lockfile"} disabled={workspace.exportBusy} onChange={() => workspace.setContentStrategy("lockfile")} /><span className="exportCategoryCopy"><strong>Re-download from Modrinth</strong></span></label>
+              <label className="exportCategoryChoice"><input type="radio" name="contentStrategy" checked={workspace.contentStrategy === "lockfile"} disabled={workspace.exportBusy} onChange={() => workspace.setContentStrategy("lockfile")} /><span>Re-download from Modrinth</span></label>
               <HelpTooltip label="re-download from Modrinth">Records exact versions instead of files. It is much smaller, but importing requires Modrinth.</HelpTooltip>
             </div>
             <div className="exportCategoryOption">
-              <label className="exportCategoryChoice"><input type="radio" name="contentStrategy" checked={workspace.contentStrategy === "jars"} disabled={workspace.exportBusy} onChange={() => workspace.setContentStrategy("jars")} /><span className="exportCategoryCopy"><strong>Include the files</strong></span></label>
+              <label className="exportCategoryChoice"><input type="radio" name="contentStrategy" checked={workspace.contentStrategy === "jars"} disabled={workspace.exportBusy} onChange={() => workspace.setContentStrategy("jars")} /><span>Include the files</span></label>
               <HelpTooltip label="include mod and plugin files">Carries every jar. It is larger, but restores without Modrinth and preserves custom builds.</HelpTooltip>
             </div>
           </fieldset>

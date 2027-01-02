@@ -1,7 +1,7 @@
 import "../../styles/export-import.css";
 import { useId } from "react";
 import { AppIcon } from "../../components/FileTypeIcon";
-import { Banner, Button, FormField, HelpTooltip } from "../../components/UiPrimitives";
+import { Banner, Button, FormField, HelpTooltip, Meter } from "../../components/UiPrimitives";
 import { DialogSurface } from "../../components/DialogSurface";
 import { formatAdaptiveBytes } from "../../utils/format";
 import type { ContextNode } from "../../types";
@@ -92,8 +92,8 @@ export function ImportModal({
 
         {workspace.importTask && (
           <div className="exportProgress" role="status">
-            <progress aria-label="Import progress" value={workspace.importProgress} max={100} />
             <span>{workspace.importTask}</span>
+            <div role="progressbar" aria-label="Import progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workspace.importProgress}><Meter percent={workspace.importProgress} /></div>
           </div>
         )}
 

@@ -8,7 +8,6 @@ import { ConsolePrompt } from "../components/ConsolePrompt";
 import { TerminalLoadingSkeleton } from "../components/LoadingSkeletons";
 import { Button, PanelHeader, Surface } from "../components/UiPrimitives";
 import { AppIcon } from "../components/FileTypeIcon";
-import { SquareTerminal } from "lucide-react";
 import { toast } from "sonner";
 import { copyToClipboard } from "../utils/clipboard";
 import { minecraftLogToPlainText, shouldCopyTerminalSelection } from "../utils/minecraftTerminal";
@@ -60,13 +59,13 @@ const ConsoleOutputHeader = memo(function ConsoleOutputHeader({
     <PanelHeader
       className="consolePanelHeader"
       compact
-      title={<><span className="consoleSectionIcon" aria-hidden="true"><SquareTerminal /></span>Output<span className="consoleLineCount">{lineCount === 1 ? "1 line" : `${lineCount} lines`}</span></>}
+      title={<>Output<span className="consoleLineCount">{lineCount === 1 ? "1 line" : `${lineCount} lines`}</span></>}
       actions={(
         <div className="consoleOutputActions">
-          <Button variant="secondary" compact onClick={copyOutput} disabled={lineCount === 0} title="Copy all output" reserveLabel={<><AppIcon name="check" />Copied</>}>
+          <Button variant="ghost" compact onClick={copyOutput} disabled={lineCount === 0} title="Copy all output" reserveLabel={<><AppIcon name="check" />Copied</>}>
             <AppIcon name={copiedOutput ? "check" : "copy"} />{copiedOutput ? "Copied" : "Copy"}
           </Button>
-          <Button variant="secondary" compact onClick={downloadOutput} disabled={lineCount === 0} title="Download output as a .log file">
+          <Button variant="ghost" compact onClick={downloadOutput} disabled={lineCount === 0} title="Download output as a .log file">
             <AppIcon name="download" />Download
           </Button>
         </div>

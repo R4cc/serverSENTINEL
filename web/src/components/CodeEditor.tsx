@@ -91,8 +91,8 @@ const serverSentinelEditorTheme = EditorView.theme({
     lineHeight: "20px"
   },
   ".cm-gutters": {
-    borderRight: "var(--border-subtle) solid var(--border-muted)",
-    backgroundColor: "var(--surface-muted)",
+    borderRight: "var(--border-subtle) solid var(--border-row)",
+    backgroundColor: "transparent",
     color: "var(--text-soft)",
     lineHeight: "20px"
   },
@@ -102,8 +102,7 @@ const serverSentinelEditorTheme = EditorView.theme({
   ".cm-lineNumbers .cm-gutterElement": {
     minWidth: "20px",
     padding: "0 var(--space-2) 0 var(--space-3)",
-    fontSize: "12px",
-    fontWeight: "800"
+    fontSize: "12px"
   },
   ".cm-activeLineGutter": {
     backgroundColor: "var(--sentinel-accent-soft)",
@@ -122,7 +121,7 @@ const serverSentinelEditorTheme = EditorView.theme({
     cursor: "pointer"
   },
   "&:has(.cm-content[aria-readonly='true'])": {
-    backgroundColor: "var(--surface-muted)",
+    backgroundColor: "var(--surface-read-only)",
     cursor: "text"
   },
   ".cm-content[aria-readonly='true']": {
@@ -132,7 +131,7 @@ const serverSentinelEditorTheme = EditorView.theme({
     backgroundColor: "transparent"
   },
   "&.cm-editor[aria-readonly='true'] .cm-activeLineGutter": {
-    backgroundColor: "var(--surface-muted)",
+    backgroundColor: "transparent",
     color: "var(--text-soft)"
   }
 });

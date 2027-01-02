@@ -1,1 +1,2 @@
-.modsWorkspaceFallback { display: grid; place-items: center; width: 39px; height: 39px; flex: 0 0 auto; border: 1px solid var(--border-panel); border-radius: var(--radius-sm); color: var(--text-muted); background: var(--surface); font-size: .66rem; font-weight: var(--weight-heading); }
+.modsWorkspaceFallback { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; border-radius: var(--radius-sm); background: var(--fill-hover); color: var(--text-soft); }
+.modsWorkspaceFallback > svg { width: 50%; height: 50%; }

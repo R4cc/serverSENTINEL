@@ -45,8 +45,7 @@ strong {
 }
 
 button,
-.runtimeControlButton,
-.fileNameCell {
+.runtimeControlButton {
   font-size: var(--type-button-size);
   font-weight: var(--weight-button);
   letter-spacing: var(--tracking-ui);
@@ -158,8 +157,7 @@ textarea:not(.xterm-helper-textarea),
 
 .appForm label:not(.uiFormFieldLabel),
 .userModalForm label:not(.uiFormFieldLabel),
-.fieldLabel,
-.fileDetailsContent dt {
+.fieldLabel {
   color: var(--text-muted);
   font-size: var(--type-form-label-size);
   font-weight: var(--weight-meta);
@@ -205,16 +203,13 @@ textarea:not(.xterm-helper-textarea),
   text-transform: none;
 }
 
-.usersTable td,
-.fileTableRow > span {
+.usersTable td {
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   font-weight: var(--weight-body);
 }
 
-.userNameCell strong,
-.fileNameCell > span:last-child,
-.fileDetailsTitle h2 {
+.userNameCell strong {
   color: var(--text);
   font-size: var(--type-row-title-size);
   font-weight: var(--weight-strong);
@@ -225,9 +220,7 @@ textarea:not(.xterm-helper-textarea),
 
 .nodeInstallHeader p,
 .nodeModalHeader p,
-.modInstallStepIntro p,
-.fileDetailsTitle > div > span,
-.fileDetailsContent dd {
+.modInstallStepIntro p {
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   font-weight: var(--weight-body);
@@ -250,19 +243,6 @@ textarea:not(.xterm-helper-textarea),
   font-weight: var(--weight-body);
   line-height: 1.45;
 }
-.fileEditorMetaRow span {
-  font-size: 12px;
-  letter-spacing: normal;
-}
-
-.selectionSummary {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
 .permissionGroup h4,
 .presetSummary strong,
 .currentUserMark {

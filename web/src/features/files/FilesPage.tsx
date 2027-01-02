@@ -4,7 +4,7 @@ import { AppIcon, FileTypeIcon } from "../../components/FileTypeIcon";
 import { FileEditorModal } from "../../components/FileEditorModal";
 import { ProgressiveRows } from "../../components/ProgressiveRows";
 import { InlineState } from "../../components/InlineState";
-import { Banner, Button, LoadingLabel, SkeletonBlock, Surface } from "../../components/UiPrimitives";
+import { Banner, Button, EmptyState, LoadingLabel, SkeletonBlock, Surface } from "../../components/UiPrimitives";
 import { ActionMenu, type ActionMenuItem } from "../../components/ActionMenu";
 import { ContextMenu } from "../../components/ContextMenu";
 import { DialogSurface } from "../../components/DialogSurface";
@@ -423,21 +423,21 @@ export function FilesPage({
       <section className="filesExplorer">
         <Surface className="filesPanel">
           <div className="fileNavBar">
-            <div className="fileNavButtons uiToolbarPrimary">
-              <Button variant="secondary" iconOnly className="iconOnlyButton" onClick={actions.navigateBackFiles} disabled={isProvisioning || fileBackStack.length === 0} title={fileBackStack.length === 0 ? "No previous folder" : "Back"} aria-label="Back">
+            <div className="fileNavButtons">
+              <Button variant="ghost" iconOnly onClick={actions.navigateBackFiles} disabled={isProvisioning || fileBackStack.length === 0} title={fileBackStack.length === 0 ? "No previous folder" : "Back"} aria-label="Back">
                 <AppIcon name="chevronLeft" />
               </Button>
-              <Button variant="secondary" iconOnly className="iconOnlyButton" onClick={actions.navigateForwardFiles} disabled={isProvisioning || fileForwardStack.length === 0} title={fileForwardStack.length === 0 ? "No forward folder" : "Forward"} aria-label="Forward">
+              <Button variant="ghost" iconOnly onClick={actions.navigateForwardFiles} disabled={isProvisioning || fileForwardStack.length === 0} title={fileForwardStack.length === 0 ? "No forward folder" : "Forward"} aria-label="Forward">
                 <AppIcon name="chevronRight" />
               </Button>
-              <Button variant="secondary" iconOnly className="iconOnlyButton" onClick={actions.navigateFilesUp} disabled={isProvisioning || listing.path === "/"} title={listing.path === "/" ? "Already at server root" : "Go up one folder"} aria-label="Go up one folder">
+              <Button variant="ghost" iconOnly onClick={actions.navigateFilesUp} disabled={isProvisioning || listing.path === "/"} title={listing.path === "/" ? "Already at server root" : "Go up one folder"} aria-label="Go up one folder">
                 <AppIcon name="arrowUp" />
               </Button>
-              <Button variant="secondary" iconOnly className="iconOnlyButton" onClick={() => void actions.navigateFiles("/")} disabled={isProvisioning || listing.path === "/"} title={listing.path === "/" ? "Already at server root" : "Go to server root"} aria-label="Go to server root">
+              <Button variant="ghost" iconOnly onClick={() => void actions.navigateFiles("/")} disabled={isProvisioning || listing.path === "/"} title={listing.path === "/" ? "Already at server root" : "Go to server root"} aria-label="Go to server root">
                 <AppIcon name="home" />
               </Button>
             </div>
-            <nav className="fileBreadcrumbs uiToolbarMeta" aria-label="Current folder" ref={breadcrumbRef}>
+            <nav className="fileBreadcrumbs" aria-label="Current folder" ref={breadcrumbRef}>
               {fileBreadcrumbs.map((crumb, index) => (
                 <Fragment key={crumb.path}>
                 {index > 0 && <span className="fileBreadcrumbSeparator" aria-hidden="true"><AppIcon name="chevronRight" /></span>}
@@ -457,19 +457,18 @@ export function FilesPage({
                 </Fragment>
               ))}
             </nav>
-            <div className="fileToolbar uiToolbarSecondary">
+            <div className="fileToolbar">
               <input ref={refs.fileUploadRef} className="hiddenInput" type="file" onChange={actions.uploadFile} />
-              <Button variant="secondary" compact aria-label="Upload file" onClick={() => refs.fileUploadRef.current?.click()} disabled={fileMutationLocked || !canUploadToCurrentPath || Boolean(fileOperationBusy) || Boolean(zipOperationId)} title={fileActionBlockedReason || (!canUploadToCurrentPath ? "Upload files permission is required for this folder." : "Upload a file to this folder")}>
+              <Button variant="secondary" aria-label="Upload file" onClick={() => refs.fileUploadRef.current?.click()} disabled={fileMutationLocked || !canUploadToCurrentPath || Boolean(fileOperationBusy) || Boolean(zipOperationId)} title={fileActionBlockedReason || (!canUploadToCurrentPath ? "Upload files permission is required for this folder." : "Upload a file to this folder")}>
                 <AppIcon name="fileUp" />
                 <span className="fileToolbarLabel">Upload</span>
               </Button>
-              <Button variant="secondary" compact aria-label="New folder" onClick={actions.openCreateFolderDialog} disabled={fileMutationLocked || !canUploadToCurrentPath || Boolean(fileOperationBusy) || Boolean(zipOperationId)} title={fileActionBlockedReason || (!canUploadToCurrentPath ? "Upload files permission is required for this folder." : "Create a folder here")}>
+              <Button variant="secondary" aria-label="New folder" onClick={actions.openCreateFolderDialog} disabled={fileMutationLocked || !canUploadToCurrentPath || Boolean(fileOperationBusy) || Boolean(zipOperationId)} title={fileActionBlockedReason || (!canUploadToCurrentPath ? "Upload files permission is required for this folder." : "Create a folder here")}>
                 <AppIcon name="folderPlus" />
                 <span className="fileToolbarLabel">New folder</span>
               </Button>
-              <Button variant="secondary" compact aria-label={filesLoading ? "Refreshing files" : "Refresh files"} onClick={() => void actions.refreshCurrentFiles()} disabled={isProvisioning || filesLoading || !canViewCurrentFiles} title={canViewCurrentFiles ? "Reload this folder" : "View files permission is required for this folder"} reserveLabel={<><AppIcon name="refresh" /><span className="fileToolbarLabel">Refreshing</span></>}>
+              <Button variant="secondary" iconOnly aria-label={filesLoading ? "Refreshing files" : "Refresh files"} onClick={() => void actions.refreshCurrentFiles()} disabled={isProvisioning || filesLoading || !canViewCurrentFiles} title={canViewCurrentFiles ? "Refresh this folder" : "View files permission is required for this folder"}>
                 <AppIcon name="refresh" />
-                <span className="fileToolbarLabel">{filesLoading ? "Refreshing" : "Refresh"}</span>
               </Button>
             </div>
           </div>
@@ -497,24 +496,24 @@ export function FilesPage({
                 {selectedEntries.length === 0 && <span className="filePhoneSort">
                   <TableSortButton sorted={fileSort.id === "name" ? (fileSort.desc ? "desc" : "asc") : false} onClick={() => actions.toggleFileSort("name")} label="Name">Name</TableSortButton>
                 </span>}
-                {selectedEntries.length > 0 && <Button variant="ghost" compact iconOnly aria-label="Clear file selection" title="Clear selection" onClick={actions.clearFileSelection}><AppIcon name="x" /></Button>}
-                {selectedEntry?.type === "file" && isEditableFile(selectedEntry) && <Button variant="secondary" compact aria-label="Open selected file" onClick={() => actions.openFile(selectedEntry.path)} disabled={!canOpenSelectedFile} title={fileActionBlockedReason || (!hasFileManagerPermission(permissionUser, selectedEntry.path, "view") && !activeServerIsDemo ? "View files permission is required." : "Open selected file read-only")}>
+                {selectedEntries.length > 0 && <Button variant="ghost" iconOnly aria-label="Clear file selection" title="Clear selection" onClick={actions.clearFileSelection}><AppIcon name="x" /></Button>}
+                {selectedEntry?.type === "file" && isEditableFile(selectedEntry) && <Button variant="secondary" aria-label="Open selected file" onClick={() => actions.openFile(selectedEntry.path)} disabled={!canOpenSelectedFile} title={fileActionBlockedReason || (!hasFileManagerPermission(permissionUser, selectedEntry.path, "view") && !activeServerIsDemo ? "View files permission is required." : "Open selected file read-only")}>
                   <AppIcon name="view" />
                   <span className="selectionActionLabel">Open</span>
                 </Button>}
-                {selectedEntries.length > 0 && <Button variant="secondary" compact aria-label="Download selected items" onClick={actions.downloadSelectedItems} disabled={!canDownloadSelectedItems} title={fileReadActionBlockedReason || (!selectedEntries.every((entry) => hasFileManagerPermission(permissionUser, entry.path, "download")) && !activeServerIsDemo ? "Download files permission is required for every selected item." : "Download selected items")}>
+                {selectedEntries.length > 0 && <Button variant="secondary" aria-label="Download selected items" onClick={actions.downloadSelectedItems} disabled={!canDownloadSelectedItems} title={fileReadActionBlockedReason || (!selectedEntries.every((entry) => hasFileManagerPermission(permissionUser, entry.path, "download")) && !activeServerIsDemo ? "Download files permission is required for every selected item." : "Download selected items")}>
                   <AppIcon name="download" />
                   <span className="selectionActionLabel">Download</span>
                 </Button>}
-                {selectedEntry?.type === "file" && <Button variant="secondary" compact className="selectionActionPromoted" aria-label="Duplicate selected file" onClick={actions.openDuplicateDialog} disabled={!canDuplicateSelectedFile} title={fileActionBlockedReason || "Duplicate selected file"}>
+                {selectedEntry?.type === "file" && <Button variant="secondary" className="selectionActionPromoted" aria-label="Duplicate selected file" onClick={actions.openDuplicateDialog} disabled={!canDuplicateSelectedFile} title={fileActionBlockedReason || "Duplicate selected file"}>
                   <AppIcon name="copy" />
                   <span className="selectionActionLabel">Duplicate</span>
                 </Button>}
-                {selectedEntry && <Button variant="secondary" compact className="selectionActionPromoted" aria-label="Rename selected item" onClick={actions.openRenameDialog} disabled={!canRenameSelectedItem} title={fileActionBlockedReason || "Rename selected item"}>
+                {selectedEntry && <Button variant="secondary" className="selectionActionPromoted" aria-label="Rename selected item" onClick={actions.openRenameDialog} disabled={!canRenameSelectedItem} title={fileActionBlockedReason || "Rename selected item"}>
                   <AppIcon name="rename" />
                   <span className="selectionActionLabel">Rename</span>
                 </Button>}
-                {selectedEntries.length > 0 && <Button variant="critical" compact className="selectionActionPromoted" aria-label="Delete selected items" onClick={actions.openDeleteDialog} disabled={!canDeleteSelectedItems} title={fileActionBlockedReason || "Delete selected items"}>
+                {selectedEntries.length > 0 && <Button variant="secondary" className="selectionActionPromoted quietCriticalButton" aria-label="Delete selected items" onClick={actions.openDeleteDialog} disabled={!canDeleteSelectedItems} title={fileActionBlockedReason || "Delete selected items"}>
                   <AppIcon name="trash" />
                   <span className="selectionActionLabel">Delete</span>
                 </Button>}
@@ -588,9 +587,9 @@ export function FilesPage({
             {emptyFolderVisible && (
               <div className="fileTableState" role="row">
                 <div role="cell">
-                  <InlineState tone="empty" title={listing.entries.length > 0 ? "No matching files" : "This folder is empty"}
-                    message={listing.entries.length > 0 ? "Try a different name or clear the filter to see everything in this folder." : "There are no files or folders here yet. Upload a file or create a folder to add content."}
-                    actionLabel={fileSearch ? "Clear filter" : undefined} onAction={fileSearch ? () => actions.changeFileSearch("") : undefined} />
+                  <EmptyState compact title={listing.entries.length > 0 ? "No matching files" : "This folder is empty"}
+                    message={listing.entries.length > 0 ? "Try a different name, or clear the filter to see the whole folder." : "Upload a file or create a folder to add something here."}
+                    action={fileSearch ? <Button variant="secondary" onClick={() => actions.changeFileSearch("")}>Clear filter</Button> : undefined} />
                 </div>
               </div>
             )}
@@ -636,8 +635,8 @@ export function FilesPage({
               {selectedEntries.length > 8 && <li className="fileDetailsSelectionMore">and {selectedEntries.length - 8} more</li>}
             </ul>
             <div className="fileDetailsActions">
-              <Button variant="secondary" compact onClick={actions.downloadSelectedItems} disabled={!canDownloadSelectedItems} title={fileReadActionBlockedReason || "Download selected items"}><AppIcon name="download" />Download</Button>
-              <Button variant="critical" compact onClick={actions.openDeleteDialog} disabled={!canDeleteSelectedItems} title={fileActionBlockedReason || "Delete selected items"}><AppIcon name="trash" />Delete</Button>
+              <Button variant="secondary" onClick={actions.downloadSelectedItems} disabled={!canDownloadSelectedItems} title={fileReadActionBlockedReason || "Download selected items"}><AppIcon name="download" />Download</Button>
+              <Button variant="secondary" className="quietCriticalButton" onClick={actions.openDeleteDialog} disabled={!canDeleteSelectedItems} title={fileActionBlockedReason || "Delete selected items"}><AppIcon name="trash" />Delete</Button>
             </div>
           </div>
         )}
@@ -652,8 +651,7 @@ export function FilesPage({
             </div>
             <dl>
               <div><dt>Location</dt><dd title={selectedEntry.path}>{selectedEntry.path}</dd></div>
-              <div><dt>Type</dt><dd>{fileDisplayType(selectedEntry)}</dd></div>
-              <div><dt>Size</dt><dd>{selectedEntry.type === "file" ? formatBytes(selectedEntry.size) : "—"}</dd></div>
+              {selectedEntry.type === "file" && <div><dt>Size</dt><dd>{formatBytes(selectedEntry.size)}</dd></div>}
               <div><dt>Modified</dt><dd>{dateTimeFormatter.format(new Date(selectedEntry.modifiedAt))}</dd></div>
               {selectedEntry.permissions && <div><dt>Permissions</dt><dd>{selectedEntry.permissions}</dd></div>}
               {selectedEntry.owner && <div><dt>Owner</dt><dd>{selectedEntry.owner}</dd></div>}

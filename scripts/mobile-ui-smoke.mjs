@@ -589,7 +589,7 @@ async function assertScheduleEditorLayout(page, label) {
 async function assertModsToolbarVisible(page, label) {
   const result = await page.evaluate(() => {
     const toolbar = document.querySelector(".modsWorkspaceToolbar");
-    const installed = document.querySelector(".modsWorkspaceInstalled");
+    const installed = document.querySelector(".modsWorkspaceTable");
     const documentScroller = document.scrollingElement;
     const actions = Array.from(document.querySelectorAll(".modsWorkspaceToolbar button")).filter(button => button.getBoundingClientRect().width > 0);
     if (!(toolbar instanceof HTMLElement) || !(installed instanceof HTMLElement) || !(documentScroller instanceof HTMLElement) || actions.length === 0) return { missing: true };

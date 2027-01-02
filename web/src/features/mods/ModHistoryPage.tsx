@@ -7,7 +7,7 @@ import { AppIcon } from "../../components/FileTypeIcon";
 import { SearchField } from "../../components/SearchField";
 import type { ModHistoryEntry, ModHistoryResponse } from "@serversentinel/contracts";
 import { api } from "../../api";
-import { Button, HelpTooltip, PanelHeader, Surface, Toolbar } from "../../components/UiPrimitives";
+import { Button, EmptyState, HelpTooltip, PanelHeader, Surface } from "../../components/UiPrimitives";
 import { InlineState } from "../../components/InlineState";
 import type { RequestConfirmation } from "../../components/ConfirmationModal";
 import type { ManagedContentTerminology } from "./contentTerminology";
@@ -50,7 +50,7 @@ export function ModHistoryPage({ serverId, terminology, installedMods = [], lock
   const [revision, setRevision] = useState(0);
   const alive = useRef(true);
   const inFlight = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLSpanElement>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const staleSessionRef = useRef(handleStaleSession);
@@ -137,24 +137,22 @@ export function ModHistoryPage({ serverId, terminology, installedMods = [], lock
   }, [serverId, locked, requestConfirmation, formatDate, onChanged, handleStaleSession]);
 
   return <section className="tabPage modHistoryPage layoutWide">
-    <Toolbar primary={<Button variant="secondary" onClick={onBack} disabled={busy}><AppIcon name="chevronLeft" /> Back to {terminology.plural}</Button>}
-      secondary={<Button variant="secondary" disabled={loading || busy} onClick={() => { setError(""); setRevision((value) => value + 1); }}><AppIcon name="refresh" /> Refresh history</Button>} />
-    <div className="modHistoryHeading"><h2 ref={heading} tabIndex={-1}>{terminology.singularTitle} update history</h2></div>
+    <Button className="modHistoryBack" variant="ghost" onClick={onBack} disabled={busy}><AppIcon name="chevronLeft" /> Back to {terminology.plural}</Button>
     {loadError && <InlineState tone="error" title="Could not load history" message={loadError} actionLabel="Retry" onAction={() => { setError(""); setRevision((value) => value + 1); }} busy={loading || busy} />}
     {error && <InlineState tone="error" title="Revert failed" message={error} />}
     {notice && <InlineState title={notice} />}
     {(!loadError || data) && <Surface className="modHistorySurface">
-      <PanelHeader title="Recent changes" help={<HelpTooltip label="recent changes">Installs, updates, removals and state changes. The latest 500 changes are retained with their saved jars. Revert restores the saved file, version and enabled state. Changes made before history was introduced are not included.</HelpTooltip>} />
-      {loading ? <InlineState tone="loading" title="Loading history…" /> : !data?.entries.length ? <InlineState tone="empty" title="No changes recorded" message={`New ${terminology.singular} changes will appear here.`} /> : <>
+      <PanelHeader title={<span ref={heading} tabIndex={-1}>{terminology.singularTitle} update history</span>} actions={<Button variant="secondary" iconOnly aria-label="Refresh history" title="Refresh history" disabled={loading || busy} onClick={() => { setError(""); setRevision((value) => value + 1); }}><AppIcon name="refresh" /></Button>} help={<HelpTooltip label="recent changes">Installs, updates, removals and state changes. The latest 500 changes are retained with their saved jars. Revert restores the saved file, version and enabled state. Changes made before history was introduced are not included.</HelpTooltip>} />
+      {loading ? <InlineState tone="loading" title="Loading history…" /> : !data?.entries.length ? <EmptyState compact className="modsWorkspaceEmpty" title="No changes recorded" message={`Installs, updates and removals of ${terminology.plural} will appear here.`} /> : <>
         <SearchField label="Search history" value={query} onChange={(value) => { setQuery(value); setPage(0); }} />
         <div ref={tableScroll} className="modHistoryTableScroll" role="region" aria-label={`${terminology.singularTitle} history table`} tabIndex={0}>
           <table className="modHistoryTable uiDataTable" aria-label={`${terminology.singularTitle} update history`}><thead className="uiTableHeader"><tr>{table.getHeaderGroups()[0]?.headers.map((header) => <th key={header.id} scope="col" aria-sort={headerAriaSort(header)}><SortHeaderButton header={header}>{flexRender(header.column.columnDef.header, header.getContext())}</SortHeaderButton></th>)}<th scope="col">Revert</th></tr></thead>
-            <tbody>{rows.length === 0 && <tr><td colSpan={6}><InlineState tone="empty" title="No matching changes" message="Try another search or clear the search field." /></td></tr>}{rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ original: entry }) => {
+            <tbody>{rows.length === 0 && <tr><td colSpan={6}><EmptyState compact className="modsWorkspaceEmpty" title="No matching changes" message="Try a different search." /></td></tr>}{rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ original: entry }) => {
               const ActionIcon = { installed: Download, updated: RefreshCw, removed: Trash2, enabled: ToggleRight, disabled: ToggleLeft }[entry.action];
               const installed = installedMods.find((mod) => [entry.before?.filename, entry.after?.filename].includes(mod.filename));
               const stateOnly = entry.action === "enabled" || entry.action === "disabled";
               return <tr key={entry.id} className="uiTableRow">
-              <td><div className="modHistoryIdentity"><ModIconImage src={modIconSource(entry.iconUrl || installed?.iconUrl)} fallback="JAR" /><div><strong>{entry.modName}</strong><small>{entry.after?.filename || entry.before?.filename}</small></div></div></td>
+              <td><div className="modHistoryIdentity"><ModIconImage src={modIconSource(entry.iconUrl || installed?.iconUrl)} /><div><strong>{entry.modName}</strong><small>{entry.after?.filename || entry.before?.filename}</small></div></div></td>
               <td data-label="Action"><div><span className="modHistoryAction"><ActionIcon className="buttonIcon" aria-hidden="true" />{entry.action}</span>{entry.revertsEntryId && <small className="modHistoryRevert"><Undo2 className="buttonIcon" aria-hidden="true" />Revert</small>}</div></td>
               <td data-label="Details"><div>{stateOnly ? <span>{entry.before?.enabled ? "Enabled" : "Disabled"}<span className="modHistoryArrow" aria-label="to"> → </span>{entry.after?.enabled ? "Enabled" : "Disabled"}</span> : <><span>{entry.before ? entry.before.version || "Unknown version" : "Not installed"}</span><span className="modHistoryArrow" aria-label="to"> → </span><span>{entry.after ? entry.after.version || "Unknown version" : "Not installed"}</span>{(entry.before?.enabled === false || entry.after?.enabled === false) && <small>{entry.before ? entry.before.enabled ? "Enabled" : "Disabled" : "Absent"} → {entry.after ? entry.after.enabled ? "Enabled" : "Disabled" : "Absent"}</small>}</>}</div></td>
               <td data-label="Date"><time dateTime={entry.occurredAt}>{formatDate(entry.occurredAt)}</time></td>

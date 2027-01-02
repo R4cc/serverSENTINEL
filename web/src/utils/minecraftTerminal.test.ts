@@ -87,19 +87,26 @@ describe("Minecraft terminal helpers", () => {
 });
 
 describe("minecraftLogToTerminalText log levels", () => {
-  it("dims the timestamp and colours warning and error lines, restoring the foreground", () => {
+  it("quiets the log prefix and colours warning and error lines, restoring the foreground", () => {
     expect(minecraftLogToTerminalText("[12:00:01] [Server thread/INFO]: Done"))
-      .toBe("\x1b[2m[12:00:01]\x1b[22m [Server thread/INFO]: Done");
+      .toBe("\x1b[90m[12:00:01] [Server thread/INFO]:\x1b[39m Done");
     expect(minecraftLogToTerminalText("[12:00:02] [Server thread/WARN]: Can't keep up!"))
-      .toBe("\x1b[2m[12:00:02]\x1b[22m\x1b[33m [Server thread/WARN]: Can't keep up!\x1b[39m");
+      .toBe("\x1b[90m[12:00:02]\x1b[33m [Server thread/WARN]: Can't keep up!\x1b[39m");
     expect(minecraftLogToTerminalText("[12:00:02.456] [Worker/WARNING]: Slow tick"))
-      .toBe("\x1b[2m[12:00:02.456]\x1b[22m\x1b[33m [Worker/WARNING]: Slow tick\x1b[39m");
+      .toBe("\x1b[90m[12:00:02.456]\x1b[33m [Worker/WARNING]: Slow tick\x1b[39m");
     expect(minecraftLogToTerminalText("[12:00:03] [Server thread/ERROR]: Crash"))
-      .toBe("\x1b[2m[12:00:03]\x1b[22m\x1b[31m [Server thread/ERROR]: Crash\x1b[39m");
+      .toBe("\x1b[90m[12:00:03]\x1b[31m [Server thread/ERROR]: Crash\x1b[39m");
     expect(minecraftLogToTerminalText("[12:00:04] [Main/FATAL]: OOM\n[12:00:05] [Main/SEVERE]: Fail\n"))
-      .toBe("\x1b[2m[12:00:04]\x1b[22m\x1b[31m [Main/FATAL]: OOM\x1b[39m\r\n\x1b[2m[12:00:05]\x1b[22m\x1b[31m [Main/SEVERE]: Fail\x1b[39m\r\n");
+      .toBe("\x1b[90m[12:00:04]\x1b[31m [Main/FATAL]: OOM\x1b[39m\r\n\x1b[90m[12:00:05]\x1b[31m [Main/SEVERE]: Fail\x1b[39m\r\n");
     expect(minecraftLogToTerminalText("[12:00:06] [Thread/INFO]: path /foo/bar and /WARN without bracket"))
-      .toBe("\x1b[2m[12:00:06]\x1b[22m [Thread/INFO]: path /foo/bar and /WARN without bracket");
+      .toBe("\x1b[90m[12:00:06] [Thread/INFO]:\x1b[39m path /foo/bar and /WARN without bracket");
+  });
+
+  it("reads the prefixes Paper and Forge write", () => {
+    expect(minecraftLogToTerminalText("[12:00:01 INFO]: Done")).toBe("\x1b[90m[12:00:01 INFO]:\x1b[39m Done");
+    expect(minecraftLogToTerminalText("[12:00:01 WARN]: Slow")).toBe("\x1b[90m[12:00:01\x1b[33m WARN]: Slow\x1b[39m");
+    expect(minecraftLogToTerminalText("[12:00:01] [Server thread/INFO] [minecraft/DedicatedServer]: Done"))
+      .toBe("\x1b[90m[12:00:01] [Server thread/INFO] [minecraft/DedicatedServer]:\x1b[39m Done");
   });
 
   it("keeps an unclosed colour on its own line", () => {
@@ -137,7 +144,7 @@ describe("minecraftLogToTerminalText log levels", () => {
 
   it("shows only the last state of a line the server redrew", () => {
     expect(minecraftLogToTerminalText("> \r\x1b[K[12:00:02] [Server thread/WARN]: Slow\r\n"))
-      .toBe("\x1b[2m[12:00:02]\x1b[22m\x1b[33m [Server thread/WARN]: Slow\x1b[39m\r\n");
+      .toBe("\x1b[90m[12:00:02]\x1b[33m [Server thread/WARN]: Slow\x1b[39m\r\n");
     expect(minecraftLogToPlainText([{ text: "10%\r55%\r100%\r\n" }])).toBe("100%");
   });
 

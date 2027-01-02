@@ -140,19 +140,20 @@ export function minecraftFormattingToAnsi(line: string) {
     ?? `\x1b[38;2;${hexByte(code, 1)};${hexByte(code, 3)};${hexByte(code, 5)}m`);
 }
 
-const timestamp = /^\[\d\d:\d\d:\d\d(?:\.\d+)?\]/;
-const logLevel = /\/(WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
+// "[12:00:01] [Server thread/INFO]:", Forge's extra "[logger]", and Paper's "[12:00:01 INFO]:".
+const logPrefix = /^(\[\d\d:\d\d:\d\d(?:\.\d+)?\]?)(?: \[[^\]\x1b]*\/[A-Z]+\](?: \[[^\]\x1b]*\])?:| [A-Z]+\]:)?/;
+const logLevel = /[/ ](WARN|WARNING|ERROR|FATAL|SEVERE)\]/;
 
 function terminalLine(rawLine: string) {
   const line = cleanLogLine(rawLine);
   let text = minecraftFormattingToAnsi(line);
   if (text !== line && !text.endsWith("\x1b[0m")) text += "\x1b[0m";
-  const stamp = timestamp.exec(text)?.[0];
-  if (!stamp) return text;
-  const rest = text.slice(stamp.length);
-  const level = logLevel.exec(rest)?.[1];
-  const colour = level ? (level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m") : "";
-  return `\x1b[2m${stamp}\x1b[22m${colour}${rest}${colour ? "\x1b[39m" : ""}`;
+  const [prefix, time] = logPrefix.exec(text) ?? [];
+  if (!prefix) return text;
+  const level = logLevel.exec(prefix)?.[1];
+  // The theme's bright black, so the message stands out from when and where it was logged.
+  if (!level) return `\x1b[90m${prefix}\x1b[39m${text.slice(prefix.length)}`;
+  return `\x1b[90m${time}${level.startsWith("WARN") ? "\x1b[33m" : "\x1b[31m"}${text.slice(time.length)}\x1b[39m`;
 }
 
 export function minecraftLogToTerminalText(text: string) {
