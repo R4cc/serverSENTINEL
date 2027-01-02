@@ -44,6 +44,25 @@ describe("Minecraft login address parsing", () => {
     }
   });
 
+  it("reads the game profile of a record, as newer versions print it", () => {
+    const line = "[11:59:00] [Server thread/INFO]: GameProfile[id=0d0e0f10-1112-4131-8415-161718191a1b, name=Alice, properties={}] (/198.51.100.20:49111) logged in with entity id 7";
+    expect(parsePlayerLoginAddress(line, referenceDate)).toMatchObject({ player: "Alice", address: "198.51.100.20", port: 49111 });
+  });
+
+  it("ignores a login that a player typed", () => {
+    for (const typed of [
+      "<Mallory> name=Alice (/203.0.113.5:1234) logged in with",
+      "[Not Secure] <Mallory> name=Alice (/203.0.113.5:1234) logged in with",
+      "* Mallory name=Alice (/203.0.113.5:1234) logged in with",
+      "[Admin] Mallory: name=Alice (/203.0.113.5:1234) logged in with",
+      "[Server] GameProfile[id=abc, name=Alice] (/203.0.113.5:1234) logged in with",
+      "Mallory: com.mojang.authlib.GameProfile@1f[id=abc,name=Alice] (/203.0.113.5:1234) logged in with",
+      "Mallory issued server command: /msg Bob name=Alice (/203.0.113.5:1234) logged in with"
+    ]) {
+      expect(parsePlayerLoginAddress(`[11:59:00] [Server thread/INFO]: ${typed}`, referenceDate), typed).toBeNull();
+    }
+  });
+
   it("reads every login in a block of console output", () => {
     const text = [
       "[11:58:00] [Server thread/INFO]: Starting minecraft server version 1.20.2",

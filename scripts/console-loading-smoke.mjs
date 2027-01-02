@@ -276,6 +276,8 @@ try {
         const readingRow = () => page.evaluate(() => document.querySelector(".xterm-rows").textContent.match(/ROW_\d+/)?.[0]);
         const readingBefore = await readingRow();
         await navigate("files");
+        // The console learns that it is hidden from a frame, which a fast machine has not drawn yet.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         await page.setViewportSize({ width: width - 60, height: 800 });
         await recordPaintedOutput();
         await navigate("console");
