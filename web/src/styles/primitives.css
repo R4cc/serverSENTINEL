@@ -317,7 +317,8 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .uiMetricTileLabel { color: var(--text-muted); font-size: var(--type-meta-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-label); }
 .uiMetricTileDetail { color: var(--text-muted); font-size: var(--type-meta-size); line-height: 1.35; }
 
-.uiMeter { display: block; width: 100%; height: 4px; overflow: hidden; border-radius: 999px; background: var(--fill-selected); }
+/* Ten steps, like a Minecraft health or hunger bar: one step is 10%. */
+.uiMeter { --meter-gap: 2px; display: block; width: 100%; height: 6px; overflow: hidden; border-radius: 2px; background: var(--fill-selected); mask: linear-gradient(to right, #000 calc(100% - var(--meter-gap)), transparent 0) 0 0 / calc((100% + var(--meter-gap)) / 10) 100%; }
 .uiMeter > span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--meter-color, var(--text-soft)); transition: inline-size var(--motion-duration-slow) var(--motion-ease-standard); }
 
 .uiMetricStrip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--surface-border); border-radius: var(--radius-md); background: var(--surface-border); box-shadow: var(--panel-shadow); }
@@ -346,11 +347,11 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .runtimeBadge,
 .settingsStatus,
 .roleBadge,
-.modsStatusChip { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); width: fit-content; min-height: 24px; border: var(--border-subtle) solid color-mix(in srgb, currentColor 34%, transparent); border-radius: 999px; padding: 4px 8px; background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-badge-size); font-weight: var(--weight-strong); letter-spacing: var(--tracking-badge); line-height: 1.1; white-space: nowrap; }
+.modsStatusChip { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); width: fit-content; min-height: 22px; border: 0; border-radius: 6px; padding: 3px 8px; background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-badge-size); font-weight: var(--weight-meta); letter-spacing: var(--tracking-badge); line-height: 1.1; white-space: nowrap; }
 .uiStatusBadge--accent { background: var(--sentinel-accent-soft); color: var(--sentinel-accent-strong); }
-.uiStatusBadge--success { background: color-mix(in srgb, var(--sentinel-success) 10%, var(--surface)); color: var(--status-success-foreground); }
-.uiStatusBadge--warning { background: color-mix(in srgb, var(--sentinel-warning) 10%, var(--surface)); color: var(--status-warning-foreground); }
-.uiStatusBadge--danger { background: color-mix(in srgb, var(--sentinel-danger) 10%, var(--surface)); color: var(--status-danger-foreground); }
+.uiStatusBadge--success { background: color-mix(in srgb, var(--sentinel-success) 14%, var(--surface)); color: var(--status-success-foreground); }
+.uiStatusBadge--warning { background: color-mix(in srgb, var(--sentinel-warning) 14%, var(--surface)); color: var(--status-warning-foreground); }
+.uiStatusBadge--danger { background: color-mix(in srgb, var(--sentinel-danger) 14%, var(--surface)); color: var(--status-danger-foreground); }
 
 .uiEmptyState { display: grid; place-items: center; gap: var(--space-2); min-height: 160px; border: var(--border-subtle) dashed var(--border-muted); border-radius: var(--radius-md); padding: var(--space-5); background: var(--surface-inset); color: var(--text-muted); text-align: center; }
 .uiEmptyState--compact { min-height: 96px; padding: var(--space-4); }
