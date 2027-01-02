@@ -1,9 +1,8 @@
 import { FormEvent, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check, Network, Plus, Server } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { SearchField } from "../components/SearchField";
-import { InlineState } from "../components/InlineState";
 import { AppIcon } from "../components/FileTypeIcon";
-import { Banner, Button, EmptyState, FormField, HelpTooltip, Meter, MetricTile, Spinner, StatusBadge, Surface, Toolbar } from "../components/UiPrimitives";
+import { Banner, Button, EmptyState, FormField, formFieldErrorId, HelpTooltip, Meter, MetricTile, Spinner, StatusBadge, Surface, Toolbar } from "../components/UiPrimitives";
 import { DialogSurface } from "../components/DialogSurface";
 import type { ContextNode, CreateNodeResponse, NodeView, NodeInstallInstructions, NodeInstallResponse, NodeManualRecovery, NodeOperation, PlayerSnapshot } from "../types";
 import { defaultNodeDataPath } from "../app/appConfig";
@@ -41,6 +40,15 @@ function sharedStatusTone(value?: string): "success" | "danger" | "neutral" {
   return tone === "ready" ? "success" : tone === "limited" ? "danger" : "neutral";
 }
 
+function nodeProblem(node: ContextNode, formatDate: (value: string | number | Date) => string) {
+  if (node.status === "offline") {
+    const seen = node.lastSeenAt ?? node.connectedAt;
+    return `${seen ? `Last seen ${formatDate(seen)}. ` : ""}Its servers cannot be managed until it reconnects.`;
+  }
+  const reason = nodeBlockReason(node) || node.lastUpdateFailure?.message || "";
+  return reason && !/[.!?]$/.test(reason) ? `${reason}.` : reason;
+}
+
 function shortBuildId(value?: string) {
   return value ? value.slice(0, 12) : undefined;
 }
@@ -61,36 +69,42 @@ function nodePanelAddressHostProblem(hostname: string) {
   return "";
 }
 
-export function validateAddNodeInput(input: AddNodeInput) {
+type AddNodeProblem = { field: keyof AddNodeInput; message: string };
+
+function addNodeProblem(input: AddNodeInput): AddNodeProblem | null {
   const name = input.name.trim();
   const panelUrl = input.panelUrl.trim();
   const dataMount = input.dataMount.trim();
   if (name.length > 80 || /[\u0000-\u001f]/.test(name)) {
-    return "Node name must be 80 characters or fewer.";
+    return { field: "name", message: "Node name must be 80 characters or fewer." };
   }
   if (!panelUrl) {
-    return "Enter the address this node will use to reach the panel.";
+    return { field: "panelUrl", message: "Enter the address this node will use to reach the panel." };
   }
   try {
     const url = new URL(panelUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return "Panel address must start with http:// or https://.";
+      return { field: "panelUrl", message: "Panel address must start with http:// or https://." };
     }
     if (url.username || url.password) {
-      return "Panel address cannot include a username or password.";
+      return { field: "panelUrl", message: "Panel address cannot include a username or password." };
     }
     const hostProblem = nodePanelAddressHostProblem(url.hostname);
-    if (hostProblem) return hostProblem;
+    if (hostProblem) return { field: "panelUrl", message: hostProblem };
   } catch {
-    return "Enter a complete panel address, such as https://panel.example.com or http://192.168.1.50:8080.";
+    return { field: "panelUrl", message: "Enter a complete panel address, such as https://panel.example.com or http://192.168.1.50:8080." };
   }
   if (!dataMount) {
-    return "Data folder is required.";
+    return { field: "dataMount", message: "Data folder is required." };
   }
   if (dataMount.length > 512 || /[\r\n\u0000]/.test(dataMount)) {
-    return "Data folder must be a single-line host path or host:container mount.";
+    return { field: "dataMount", message: "Data folder must be a single-line host path or host:container mount." };
   }
-  return "";
+  return null;
+}
+
+export function validateAddNodeInput(input: AddNodeInput) {
+  return addNodeProblem(input)?.message ?? "";
 }
 
 function dockerComposeSnippet(install: NodeInstallInstructions) {
@@ -128,22 +142,22 @@ function InstallInstructions({
   return (
     <section className="nodeInstallBox">
       <div className="nodeInstallHeader">
-        <div>
-          <h3>Install {result.node.name}</h3>
-          <p>{expiresAt ? `Join token expires ${formatNodeDate(expiresAt, formatDate)}` : result.install.tokenRequired ? "Rotate the join token before installing this node." : "Token is not included in this snippet."}</p>
-          {result.install.joinToken && <p className="sensitiveHint">This command contains a secret join token. Copy it only to the node host.</p>}
-        </div>
+        <h3>Install {result.node.name}</h3>
+        <p>{expiresAt ? `Join token expires ${formatNodeDate(expiresAt, formatDate)}.` : result.install.tokenRequired ? "Rotate the join token before installing this node." : "Token is not included in this snippet."}</p>
+        {result.install.joinToken && <p className="sensitiveHint">This command contains a secret join token. Copy it only to the node host.</p>}
       </div>
-      <div className="installTabs" role="group" aria-label="Install method">
-        <Button variant="ghost" compact className={method === "run" ? "active" : ""} aria-pressed={method === "run"} onClick={() => onMethodChange("run")}>
-          docker run<span className="installTabBadge">Recommended</span>
+      <div className="installToolbar">
+        <div className="installTabs" role="group" aria-label="Install method">
+          <Button variant="ghost" compact className={method === "run" ? "active" : ""} aria-pressed={method === "run"} onClick={() => onMethodChange("run")}>
+            docker run<span className="installTabBadge">Recommended</span>
+          </Button>
+          <Button variant="ghost" compact className={method === "compose" ? "active" : ""} aria-pressed={method === "compose"} onClick={() => onMethodChange("compose")}>Docker Compose</Button>
+        </div>
+        <Button variant="secondary" compact onClick={() => onCopy(snippet)} aria-label="Copy install command" title="Copy install command">
+          <AppIcon name="copy" /> Copy
         </Button>
-        <Button variant="ghost" compact className={method === "compose" ? "active" : ""} aria-pressed={method === "compose"} onClick={() => onMethodChange("compose")}>Docker Compose</Button>
       </div>
       <div className="installSnippetShell">
-        <Button variant="secondary" iconOnly className="installCopyButton" onClick={() => onCopy(snippet)} aria-label="Copy install command" title="Copy install command">
-          <AppIcon name="copy" />
-        </Button>
         <pre className="installSnippet"><code>{snippet}</code></pre>
       </div>
     </section>
@@ -245,10 +259,10 @@ function AddNodeStatusCard({ nodeName, flowState, node }: { nodeName: string; fl
 
   return (
     <div className="addNodeStatusCard waiting" role="status" aria-live="polite">
-      <Spinner size="lg" className="addNodeSpinner" />
+      <Spinner size="md" />
       <div>
         <h3>Waiting for node connection</h3>
-        <p>Run the install command on the host, then wait for the node to connect to this panel.</p>
+        <p>Run the command on the node host. This dialog updates when the node connects.</p>
       </div>
     </div>
   );
@@ -282,8 +296,8 @@ export function AddNodeModal({
   const [name, setName] = useState("");
   const [panelUrl, setPanelUrl] = useState("");
   const [dataMount, setDataMount] = useState(defaultNodeDataPath);
-  const [formError, setFormError] = useState("");
-  const formErrorRef = useRef<HTMLDivElement>(null);
+  const [problem, setProblem] = useState<AddNodeProblem | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const browserAddressProblem = validateAddNodeInput({ name: "", panelUrl: browserPanelUrl, dataMount: defaultNodeDataPath });
   const browserAddressUsable = !browserAddressProblem;
 
@@ -291,16 +305,23 @@ export function AddNodeModal({
     event.preventDefault();
     if (busy) return;
     const input = { name: name.trim(), panelUrl: panelUrl.trim(), dataMount: dataMount.trim() };
-    const error = input.name ? validateAddNodeInput(input) : "Enter a node name.";
-    if (error) {
-      setFormError(error);
-      requestAnimationFrame(() => formErrorRef.current?.scrollIntoView({ block: "center" }));
+    const found: AddNodeProblem | null = input.name ? addNodeProblem(input) : { field: "name", message: "Enter a node name." };
+    setProblem(found);
+    if (found) {
+      formRef.current?.querySelector<HTMLInputElement>(`[name="${found.field}"]`)?.focus();
       return;
     }
-    setFormError("");
     onCreate(input);
   }
 
+  const fieldError = (field: keyof AddNodeInput) => problem?.field === field ? problem.message : undefined;
+  const fieldProps = (id: string, field: keyof AddNodeInput, describedBy: string) => ({
+    id,
+    name: field,
+    "aria-invalid": Boolean(fieldError(field)),
+    "aria-describedby": [describedBy, fieldError(field) ? formFieldErrorId(id) : ""].filter(Boolean).join(" ") || undefined
+  });
+  const clearProblem = (field: keyof AddNodeInput) => setProblem((current) => current?.field === field ? null : current);
   const liveNode = currentNode ?? created?.node;
   const flowState = created ? addNodeFlowState(liveNode, created.expiresAt) : "waiting";
   const isSuccess = flowState === "success";
@@ -311,10 +332,7 @@ export function AddNodeModal({
   return (
     <DialogSurface backdrop="nodeModalBackdrop" dismissible={canClose} mobileFullscreen className="modalPanel nodeModalPanel" labelledBy="add-node-title" onClose={onClose}>
       <header className="nodeModalHeader">
-        <div className="nodeModalTitle">
-          <span className="nodeModalGlyph" aria-hidden="true"><Network /></span>
-          <h2 id="add-node-title">Add node</h2>
-        </div>
+        <h2 id="add-node-title">Add node</h2>
         <Button
           variant="secondary"
           iconOnly
@@ -329,56 +347,36 @@ export function AddNodeModal({
       </header>
 
       {!created ? (
-        <form className="appForm nodeCreateForm" onSubmit={submit}>
+        <form ref={formRef} className="appForm nodeCreateForm" onSubmit={submit} noValidate>
           <fieldset className="nodeModalBody" disabled={busy}>
-            {formError && <div ref={formErrorRef}><InlineState tone="error" title="Check node details" message={formError} /></div>}
-            <FormField label="Node name" htmlFor="add-node-name" required>
-              <input id="add-node-name" name="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="MC-NODE-01" maxLength={80} required />
+            <FormField label="Node name" htmlFor="add-node-name" required error={fieldError("name")}>
+              <input {...fieldProps("add-node-name", "name", "")} value={name} onChange={(event) => { setName(event.target.value); clearProblem("name"); }} placeholder="MC-NODE-01" maxLength={80} required />
             </FormField>
-            <section className="nodeConnectionSetup" aria-labelledby="node-connection-title">
-              <div className="nodeConnectionIntro">
-                <div className="nodeConnectionTitle"><h3 id="node-connection-title">How the node connects</h3><HelpTooltip label="node connection">The node opens an outbound connection to this panel. Enter a panel address that is reachable from the node computer.</HelpTooltip></div>
-                <div className="nodeConnectionDirection" aria-label="The node computer connects to this panel">
-                  <span>Node computer</span>
-                  <ArrowRight aria-hidden="true" />
-                  <span>This panel</span>
-                </div>
-              </div>
-              <FormField
-                label="Panel address for this node"
-                htmlFor="node-panel-address"
-                help={<HelpTooltip label="panel address" id="node-panel-address-hint">This is the panel's address, not the node's. Include the port when the panel uses one.</HelpTooltip>}
+            <FormField
+              label="Panel address for this node"
+              htmlFor="node-panel-address"
+              description={<span id="node-panel-address-hint">The node connects to this address, so it must be reachable from the node computer. Include the port if the panel uses one.</span>}
+              required
+              error={fieldError("panelUrl")}
+            >
+              <input
+                {...fieldProps("node-panel-address", "panelUrl", "node-panel-address-hint")}
+                value={panelUrl}
+                onChange={(event) => { setPanelUrl(event.target.value); clearProblem("panelUrl"); }}
+                placeholder="https://panel.example.com"
                 required
-              >
-                <input
-                  id="node-panel-address"
-                  name="panelUrl"
-                  value={panelUrl}
-                  onChange={(event) => setPanelUrl(event.target.value)}
-                  placeholder="https://panel.example.com"
-                  aria-describedby="node-panel-address-hint"
-                  required
-                />
-              </FormField>
-              {browserAddressUsable ? (
-                <div className="panelAddressSuggestion">
-                  <div>
-                    <span className="panelAddressSuggestionLabel">Address used by this browser</span>
-                    <code>{browserPanelUrl}</code>
-                  </div>
-                  <Button type="button" variant="secondary" compact onClick={() => setPanelUrl(browserPanelUrl)}>Use this address</Button>
-                </div>
-              ) : (
-                <Banner
-                  tone="warning"
-                  compact
-                  title="Browser uses a local-only address"
-                  message={`${browserPanelUrl} would point a Docker node back at itself, not at this panel. Enter an address the node host can reach.`}
-                />
-              )}
-            </section>
-            <FormField label="Data folder on node" htmlFor="add-node-data" help={<HelpTooltip label="node data folder" id="node-data-folder-tip">Folder on the node host where Minecraft server files, worlds, mods, logs, and configs are stored. The installer mounts it into the node container.</HelpTooltip>}>
-              <input id="add-node-data" name="dataMount" value={dataMount} onChange={(event) => setDataMount(event.target.value)} placeholder={defaultNodeDataPath} required />
+              />
+            </FormField>
+            {browserAddressUsable ? (
+              <div className="panelAddressSuggestion">
+                <span>This browser uses <code>{browserPanelUrl}</code></span>
+                <Button type="button" variant="secondary" compact onClick={() => { setPanelUrl(browserPanelUrl); clearProblem("panelUrl"); }}>Use this address</Button>
+              </div>
+            ) : (
+              <p className="panelAddressSuggestion">This browser uses {browserPanelUrl}, which a node on another computer cannot reach.</p>
+            )}
+            <FormField label="Data folder on node" htmlFor="add-node-data" required error={fieldError("dataMount")} help={<HelpTooltip label="node data folder" id="node-data-folder-tip">Folder on the node host where Minecraft server files, worlds, mods, logs, and configs are stored. The installer mounts it into the node container.</HelpTooltip>}>
+              <input {...fieldProps("add-node-data", "dataMount", "node-data-folder-tip")} value={dataMount} onChange={(event) => { setDataMount(event.target.value); clearProblem("dataMount"); }} placeholder={defaultNodeDataPath} required />
             </FormField>
           </fieldset>
           <footer className="nodeModalFooter inline">
@@ -390,11 +388,12 @@ export function AddNodeModal({
         <>
           <div className="nodeModalBody">
             <AddNodeStepper activeStep={activeStep} completeAll={isSuccess} />
-            <AddNodeStatusCard nodeName={created.node.name} flowState={flowState} node={liveNode} />
+            {flowState !== "waiting" && <AddNodeStatusCard nodeName={created.node.name} flowState={flowState} node={liveNode} />}
             {showInstall && <InstallInstructions result={created} method={installMethod} onMethodChange={onInstallMethodChange} onCopy={onCopy} formatDate={formatDate} />}
+            {flowState === "waiting" && <AddNodeStatusCard nodeName={created.node.name} flowState={flowState} node={liveNode} />}
           </div>
           <footer className={`nodeModalFooter inline addNodeModalActions ${isSuccess ? "success" : ""}`}>
-            <Button onClick={isSuccess ? onDone : onClose} disabled={!canClose} title={canClose ? (isSuccess ? "Finish node setup" : "Close and finish later") : "Node creation is still in progress"}>{isSuccess ? "Done" : "Finish later"}</Button>
+            <Button variant={isSuccess ? "primary" : "secondary"} onClick={isSuccess ? onDone : onClose} disabled={!canClose} title={canClose ? (isSuccess ? "Finish node setup" : "Close and finish later") : "Node creation is still in progress"}>{isSuccess ? "Done" : "Finish later"}</Button>
           </footer>
         </>
       )}
@@ -522,7 +521,9 @@ export function NodesPage({
 
   const fleet = useMemo(() => {
     const servers = sortedNodes.flatMap((node) => node.servers);
+    const attention = sortedNodes.filter((node) => nodeOperations[node.id]?.phase !== "waiting" && (nodeBlockReason(node) || node.lastUpdateFailure));
     return {
+      attention,
       nodes: sortedNodes.length,
       nodesOnline: sortedNodes.filter((node) => node.status === "online").length,
       servers: servers.length,
@@ -533,7 +534,7 @@ export function NodesPage({
         return state === "live" || state === "stopped";
       })
     };
-  }, [playerSnapshots, serverStateLabel, sortedNodes]);
+  }, [nodeOperations, playerSnapshots, serverStateLabel, sortedNodes]);
 
   const hasNodes = sortedNodes.length > 0;
   const search = query.trim().toLocaleLowerCase();
@@ -556,10 +557,13 @@ export function NodesPage({
         <>
           <section className="nodesFleetSummary uiMetricStrip" aria-label="Node fleet summary">
             <MetricTile
-              tone={fleet.nodesOnline === fleet.nodes ? "neutral" : "danger"}
+              tone={fleet.attention.length ? "danger" : "neutral"}
               label="Nodes"
               value={fleet.nodes}
-              detail={fleet.nodesOnline === fleet.nodes ? "All online" : `${fleet.nodesOnline} online`}
+              detail={fleet.attention.length === 1
+                ? `${fleet.attention[0].name} needs attention`
+                : fleet.attention.length ? `${fleet.attention.length} need attention`
+                  : fleet.nodesOnline === fleet.nodes ? "All online" : `${fleet.nodesOnline} online`}
             />
             <MetricTile
               label="Servers"
@@ -576,10 +580,8 @@ export function NodesPage({
           <Toolbar
             className="nodesToolbar"
             primary={<SearchField label="Search nodes and servers" value={query} onChange={setQuery} />}
-            meta={`${fleet.nodesOnline} of ${fleet.nodes} ${fleet.nodes === 1 ? "node" : "nodes"} online`}
             secondary={(
               <>
-                {addNodeButton}
                 {canImportServers && (
                   <Button variant="secondary" onClick={onImportServers} disabled={busy}>
                     <AppIcon name="fileUp" /> Import server
@@ -596,6 +598,7 @@ export function NodesPage({
                   <AppIcon name="refresh" />
                   {refreshing ? "Refreshing…" : "Refresh"}
                 </Button>
+                {addNodeButton}
               </>
             )}
           />
@@ -626,25 +629,20 @@ export function NodesPage({
             const nodePlayers = node.servers.reduce((total, server) => total + onlinePlayers(playerSnapshots[server.id]), 0);
             const showStatusBadge = Boolean(operation) || node.status !== "online";
             const showUpdateNote = nodeUpdateAvailable(node) && (!nodeCanPanelUpdate(node) || !canManageNodes) && !operation;
-            const nodeMeta = [
-              node.isInternal ? "Panel host" : "Remote host",
-              node.isInternal ? "" : node.agentVersion ? `Agent ${node.agentVersion}` : "Agent version unknown"
-            ].filter(Boolean);
+            const problem = operation?.phase === "waiting" ? "" : nodeProblem(node, formatDate);
+            const failing = Boolean(problem) && node.status !== "unknown";
             return (
-              <Surface as="article" density="flush" key={node.id} className="nodeListItem" role="listitem">
+              <Surface as="article" density="flush" key={node.id} className={`nodeListItem ${failing ? "nodeListItem--failing" : ""}`.trim()} role="listitem">
                 <header className="nodeListRow">
-                  <div className="nodeListIdentity">
-                    <span className={`nodeListMark ${statusTone(node.status)}`} aria-hidden="true">{node.isInternal ? <Server /> : <Network />}</span>
-                    <div className="nodeListCopy">
-                      <h3 className="nodeListName" title={node.name}>{node.name}</h3>
-                      {!showStatusBadge && <span className="srOnly">Status: {node.status}</span>}
-                      <p className="nodeListMeta">{nodeMeta.join(" · ")}</p>
-                    </div>
+                  <div className="nodeListCopy">
+                    <h3 className="nodeListName" title={node.name}>{node.name}</h3>
+                    {!showStatusBadge && <span className="srOnly">Status: {node.status}</span>}
+                    <p className="nodeListMeta">
+                      <span>{node.servers.length} {node.servers.length === 1 ? "server" : "servers"}, {nodePlayers} {nodePlayers === 1 ? "player" : "players"}</span>
+                      {node.isInternal && <span>Runs this panel</span>}
+                      {showUpdateNote && <span className="nodeUpdateNote" title={canManageNodes ? nodeUpdateTitle(node) : "An agent update is available. Manage nodes permission is required to apply it."}>Update available</span>}
+                    </p>
                   </div>
-                  <p className="nodeListCounts">
-                    <span>{nodePlayers} {nodePlayers === 1 ? "player" : "players"}</span>
-                    <span>{node.servers.length} {node.servers.length === 1 ? "server" : "servers"}</span>
-                  </p>
                   <div className="nodeListBadges">
                     {showStatusBadge && (
                       <StatusBadge
@@ -655,6 +653,7 @@ export function NodesPage({
                         {operationLabel || nodeStatusText(node)}
                       </StatusBadge>
                     )}
+                    {!showStatusBadge && nodeBlockReason(node) && <StatusBadge tone="danger" className="nodeListStatus">Not ready</StatusBadge>}
                     {nodePanelUpdateRequired(node) && (
                       <StatusBadge tone="warning" className="nodeListStatus warning" title={`Node agent ${node.agentVersion} is newer than panel ${panelVersion}. Update the panel before changing this node.`}>Panel update required</StatusBadge>
                     )}
@@ -665,6 +664,25 @@ export function NodesPage({
                       <StatusBadge tone="danger" className="nodeListStatus danger" title={node.lastUpdateFailure.message}>Update failed</StatusBadge>
                     )}
                   </div>
+                  <div className="nodeListActions">
+                    {nodeUpdateAvailable(node) && !showUpdateNote && operation?.phase !== "waiting" && (
+                      <Button
+                        variant="secondary"
+                        compact
+                        className="nodeUpgradeButton"
+                        onClick={() => onUpdateNode(node)}
+                        disabled={busyNodeId === node.id || Boolean(operation) || !canManageNodes || !nodeCanPanelUpdate(node)}
+                        title={nodeUpdateTitle(node)}
+                      >
+                        {nodeBuildUpdateAvailable(node) ? "Update" : "Upgrade"}
+                      </Button>
+                    )}
+                    <Button variant="ghost" compact onClick={() => openNodeDetails(node)} disabled={busyNodeId === node.id} title={busyNodeId === node.id ? "This node is being updated" : "View node details"}>Details</Button>
+                    <Button variant="ghost" iconOnly compact onClick={() => onAddServer(node.id)} disabled={!canAddServer} aria-label={`Add server to ${node.name}`} title={canAddServer ? `Add server to ${node.name}` : addServerReason}>
+                      <AppIcon name="plus" />
+                    </Button>
+                  </div>
+                  {problem && <p className="nodeListProblem">{problem}</p>}
                 </header>
 
                 <section className="nodeServers" aria-label={`${node.name} servers`}>
@@ -678,10 +696,10 @@ export function NodesPage({
                           <button key={server.id} type="button" className="nodeServerRow" onClick={() => onSelectServer(server.id)}>
                             <span className={`nodeStatusDot ${state === "RUNNING" ? "online" : state === "STOPPED" ? "offline" : "unknown"}`} aria-hidden="true" />
                             <span className="nodeServerRowName" title={server.displayName}>{server.displayName}</span>
-                            <span className={`nodeServerRowState ${state.toLowerCase()}`}>
+                            <span className={`nodeServerRowState ${state === "RUNNING" ? "" : "nodeServerRowState--wide"}`.trim()}>
                               <span className={state === "RUNNING" ? "srOnly" : undefined}>{state.charAt(0)}{state.slice(1).toLowerCase()}</span>
                             </span>
-                            {snapshot?.online != null && snapshot.maxPlayers ? <Meter percent={snapshot.online / snapshot.maxPlayers * 100} /> : <span />}
+                            {state === "RUNNING" && (snapshot?.online != null && snapshot.maxPlayers ? <Meter percent={snapshot.online / snapshot.maxPlayers * 100} /> : <span />)}
                             <span className={`nodeServerRowPlayers${snapshot?.state === "stale" ? " unknown" : ""}`} title={playerLabel === "-" ? "Player count unavailable" : `${playerLabel} players online${snapshot?.state === "stale" ? " (last verified snapshot)" : ""}`}>
                               {playerLabel === "-" ? "—" : playerLabel}
                               {playerLabel !== "-" && <span className="srOnly"> players</span>}
@@ -692,7 +710,7 @@ export function NodesPage({
                       })}
                     </div>
                   ) : (
-                    <EmptyState compact className="nodeServersEmpty" title="No servers on this node yet" />
+                    <EmptyState compact className="nodeServersEmpty" title="No servers on this node yet" action={canAddServer ? <Button variant="secondary" compact onClick={() => onAddServer(node.id)}><AppIcon name="plus" /> Add server</Button> : undefined} />
                   )}
                   {node.servers.length > collapsedServerLimit && !search && (
                     <Button
@@ -708,28 +726,6 @@ export function NodesPage({
                     </Button>
                   )}
                 </section>
-                <footer className="nodeCardFooter">
-                  <Button variant="ghost" compact onClick={() => onAddServer(node.id)} disabled={!canAddServer} title={canAddServer ? `Add server to ${node.name}` : addServerReason}>
-                    <AppIcon name="plus" /> Add server
-                  </Button>
-                  <div className="nodeListActions">
-                    {showUpdateNote && <span className="nodeUpdateNote" title={canManageNodes ? nodeUpdateTitle(node) : "An agent update is available. Manage nodes permission is required to apply it."}>Update available</span>}
-                    {nodeUpdateAvailable(node) && !showUpdateNote && (
-                      <Button
-                        variant="secondary"
-                        compact
-                        className="nodeUpgradeButton"
-                        onClick={() => onUpdateNode(node)}
-                        disabled={busyNodeId === node.id || Boolean(operation) || !canManageNodes || !nodeCanPanelUpdate(node)}
-                        title={nodeUpdateTitle(node)}
-                        reserveLabel="Restarting…"
-                      >
-                        {operation?.phase === "waiting" ? operation.kind === "update" ? "Updating…" : "Restarting…" : nodeBuildUpdateAvailable(node) ? "Update" : "Upgrade"}
-                      </Button>
-                    )}
-                    <Button variant="ghost" compact onClick={() => openNodeDetails(node)} disabled={busyNodeId === node.id} title={busyNodeId === node.id ? "This node is being updated" : "View node details"}>Details<ArrowRight aria-hidden="true" /></Button>
-                  </div>
-                </footer>
               </Surface>
             );
           })}
@@ -775,10 +771,7 @@ export function NodesPage({
       {installResult && (
         <DialogSurface backdrop="nodeModalBackdrop" mobileFullscreen className="modalPanel nodeModalPanel" labelledBy="install-node-title" onClose={onClearInstall}>
           <header className="nodeModalHeader">
-            <div className="nodeModalTitle">
-              <span className="nodeModalGlyph" aria-hidden="true"><Network /></span>
-              <h2 id="install-node-title">Install node</h2>
-            </div>
+            <h2 id="install-node-title">Install node</h2>
             <Button variant="secondary" iconOnly className="iconButton modalCloseButton" onClick={onClearInstall} aria-label="Close install instructions" title="Close install instructions"><AppIcon name="x" /></Button>
           </header>
           <div className="nodeModalBody">

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import {
   flexRender,
   useTable,
@@ -6,7 +6,7 @@ import {
   type SortingState
 } from "@tanstack/react-table";
 import { sortableTableFeatures, type SortableTableFeatures } from "../utils/tableFeatures";
-import { ChartColumn, ChevronDown, Globe, MapPin, Users, Wifi, type LucideIcon } from "lucide-react";
+import { ChevronDown, Globe } from "lucide-react";
 import type { ManagedServer, PlayerActivityHour, PlayerInsightsEntry, PlayerInsightsResponse, PlayerRegionSummary } from "../types";
 import { SearchField } from "../components/SearchField";
 import { InlineState } from "../components/InlineState";
@@ -33,10 +33,6 @@ import {
 
 const rosterPageSize = 8;
 type PlayerMapScope = "online" | "all";
-
-function PlayerSectionTitle({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
-  return <><span className="playerSectionIcon" aria-hidden="true"><Icon /></span>{children}</>;
-}
 
 function LocationAccuracyBadge({ location }: { location: NonNullable<PlayerInsightsEntry["location"]> }) {
   const tooltipId = useId();
@@ -109,7 +105,7 @@ function ActivityHours({ hours, timeZone }: { hours: readonly PlayerActivityHour
               <span className="playerActivityBarFill" />
               <span className="playerActivityHourLabel" aria-hidden="true">
                 <strong>{clock}</strong>
-                <small>{hour.samples === 0 ? "Not observed" : `${hour.averagePlayers.toFixed(1)} avg · ${hour.peakPlayers} peak`}</small>
+                <small>{hour.samples === 0 ? "Not observed" : `${hour.averagePlayers.toFixed(1)} on average, peak ${hour.peakPlayers}`}</small>
               </span>
             </li>
           );
@@ -170,10 +166,12 @@ function PlayerRoster({
   players,
   serverId,
   playerHeadsEnabled,
+  onlinePlayers,
   formatDate,
   formatNumber
 }: {
   players: readonly PlayerInsightsEntry[];
+  onlinePlayers: number;
   serverId: string;
   playerHeadsEnabled: boolean;
   formatDate: (value: string | number | Date) => string;
@@ -207,7 +205,7 @@ function PlayerRoster({
     }
   });
   if (players.length === 0) {
-    return <EmptyState compact title="No players recorded yet" />;
+    return <EmptyState compact title="No players recorded yet" message="Players are listed here after they first join this server." />;
   }
   const rows = table.getRowModel().rows;
   const pages = Math.max(1, Math.ceil(rows.length / rosterPageSize));
@@ -217,7 +215,11 @@ function PlayerRoster({
 
   return (
     <>
-      <SearchField label="Search players and locations" value={query} onChange={(value) => { setQuery(value); setPage(0); }} />
+      <div className="playerRosterToolbar">
+        <SearchField label="Search players and locations" value={query} onChange={(value) => { setQuery(value); setPage(0); }} />
+        <span className="playerRosterCount">{onlinePlayers} online, {players.length} known</span>
+        <HelpTooltip label="player data">Locations are approximate. Ping is measured from the player's active TCP connection and is unavailable for offline or unmatched players.</HelpTooltip>
+      </div>
       <table className="playerRosterTable uiDataTable" aria-label="Player roster">
         <thead className="uiTableHeader">
           <tr>
@@ -300,7 +302,7 @@ function ServerLocationForm({
     setExpanded(!address || Boolean(error));
   }, [address, error]);
   if (!canManage) {
-    return <p className="playerCardNote">Distances are measured from {address || "a server address that has not been set"}. Configuring it needs the player insights management permission.</p>;
+    return <p className="playerCardNote">Distances are measured from {address || "a server address that has not been set"}. Changing it needs the player insights management permission.</p>;
   }
   const form = (
     <form
@@ -417,17 +419,10 @@ export function PlayersPage({
   const pingMeasurement = insights?.pingMeasurements.find((entry) => entry.serverId === server.id);
   const roster = (
     <Surface className="playerCard playerRosterCard">
-      <PanelHeader
-        title={<PlayerSectionTitle icon={Users}>Players</PlayerSectionTitle>}
-        help={<HelpTooltip label="player data">Locations are approximate. Ping is measured from the player's active TCP connection and is unavailable for offline or unmatched players.</HelpTooltip>}
-        actions={summary && (
-          <StatusBadge tone={summary.onlinePlayers ? "success" : "neutral"}>
-            {summary.onlinePlayers} online · {summary.knownPlayers} known
-          </StatusBadge>
-        )}
-      />
+      <h2 className="srOnly">Player list</h2>
       <PlayerRoster
         players={insights?.players ?? []}
+        onlinePlayers={summary?.onlinePlayers ?? 0}
         serverId={server.id}
         playerHeadsEnabled={playerHeadsEnabled}
         formatDate={formatDate}
@@ -496,7 +491,7 @@ export function PlayersPage({
           <div className="playerGeographyRow">
             <Surface className="playerCard playerGeographyCard">
               <PanelHeader
-                title={<PlayerSectionTitle icon={Globe}>Player geography</PlayerSectionTitle>}
+                title="Player geography"
                 description={serverLocation?.location
                   ? `Measured from ${serverLocation.location.country ?? serverLocation.location.label}`
                   : serverLocation?.address
@@ -511,7 +506,7 @@ export function PlayersPage({
                       aria-pressed={mapScope === "online"}
                       onClick={() => setMapScope("online")}
                     >
-                      <span className="playerMapOnlineDot" aria-hidden="true" /> Online
+                      Online
                     </Button>
                     <Button
                       variant={mapScope === "all" ? "secondary" : "ghost"}
@@ -540,18 +535,18 @@ export function PlayersPage({
               />
             </Surface>
 
-            <section className="playerCard playerRegionCard">
-              <PanelHeader title={<PlayerSectionTitle icon={MapPin}>Region overview</PlayerSectionTitle>} />
+            <Surface className="playerCard playerRegionCard">
+              <PanelHeader title="Regions" />
               <RegionTable regions={insights?.regions ?? []} />
-            </section>
+            </Surface>
           </div>
         )}
       </div>
 
       <div className="playerAnalysisRow">
-        <section className="playerCard playerLatencyCard">
+        <Surface className="playerCard playerLatencyCard">
           <PanelHeader
-            title={<PlayerSectionTitle icon={Wifi}>Connection quality</PlayerSectionTitle>}
+            title="Connection quality"
             help={<HelpTooltip label="connection quality">Ping is the round-trip time between the server and each connected player. {pingMeasurement?.status === "unsupported" ? "This server node does not support measurement." : pingMeasurement?.status === "unavailable" ? "Measurement is temporarily unavailable." : "Hover or focus the chart to inspect a moment."}</HelpTooltip>}
             actions={(
               <div className="playerRangeSwitch" role="group" aria-label="Latency history range">
@@ -572,12 +567,12 @@ export function PlayersPage({
             )}
           />
           <ConnectionQualityChart points={insights?.latency ?? []} timeZone={insights?.timeZone ?? "UTC"} compact={compactLayout} />
-        </section>
+        </Surface>
 
-        <section className="playerCard playerActivityCard">
-          <PanelHeader title={<PlayerSectionTitle icon={ChartColumn}>Activity by hour</PlayerSectionTitle>} help={<HelpTooltip label="activity by hour">Average players for each hour of the day in {insights?.timeZone ?? "UTC"}.</HelpTooltip>} />
+        <Surface className="playerCard playerActivityCard">
+          <PanelHeader title="Activity by hour" help={<HelpTooltip label="activity by hour">Average players for each hour of the day in {insights?.timeZone ?? "UTC"}.</HelpTooltip>} />
           <ActivityHours hours={insights?.activityHours ?? []} timeZone={insights?.timeZone ?? "UTC"} />
-        </section>
+        </Surface>
       </div>
 
       <footer className="playerAttribution">

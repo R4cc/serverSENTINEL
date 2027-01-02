@@ -119,10 +119,6 @@
   align-items: flex-start;
 }
 
-.nodesPage {
-  gap: var(--space-3);
-}
-
 .appForm {
   gap: var(--space-3);
 }
@@ -208,15 +204,6 @@
 .fileEditorBody {
   padding: 0;
   overflow: hidden;
-}
-
-.addNodeStatusCard {
-  border-width: 1px;
-  border-radius: 8px;
-}
-
-.addNodeStatusCard {
-  padding: var(--space-3);
 }
 
 @media (max-width: 1180px) {

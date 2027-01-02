@@ -1,13 +1,11 @@
 import { ActionMenu, type ActionMenuItem } from "../components/ActionMenu";
-import { Activity, Bell, Network } from "lucide-react";
 import { DialogSurface } from "../components/DialogSurface";
 import { AppIcon } from "../components/FileTypeIcon";
-import { Banner, Button, Spinner, StatusBadge } from "../components/UiPrimitives";
+import { Banner, Button, Spinner } from "../components/UiPrimitives";
 import type { NodeUpdateFailureStage } from "@serversentinel/contracts";
 import type { ContextNode, NodeView, NodeManualRecovery, NodeOperation } from "../types";
 import { formatAdaptiveBytes } from "../utils/format";
 import { nodeBlockReason, nodeDataPathLabel, nodeDockerLabel, nodeJoinTokenExpired, nodeWarnings } from "../utils/nodes";
-import { nodeStatusText } from "./serverSettingsHelpers";
 
 type PrimaryActionKind = "operation" | "check" | "rotate-token" | "install" | "update" | null;
 
@@ -91,14 +89,6 @@ function MoreIcon() {
   return <AppIcon name="moreHorizontal" />;
 }
 
-function NodeGlyph() {
-  return (
-    <span className="nodeDrawerGlyph" aria-hidden="true">
-      <Network />
-    </span>
-  );
-}
-
 export type NodeDetailsDrawerProps = {
   node: NodeView;
   contextNode?: ContextNode;
@@ -162,7 +152,7 @@ export function NodeDetailsDrawer({
   const primaryAction = nodeDetailsPrimaryAction({ node, operation, manualRecovery, updateAvailable, canManageNodes });
   const nodeBusy = busyNodeId === node.id;
   const capabilities = node.capabilities?.length ? node.capabilities : [];
-  const rawWarnings = nodeWarnings(node).filter((warning) => !((operation || manualRecovery) && warning === "Node is offline."));
+  const rawWarnings = nodeWarnings(node).filter((warning) => warning !== "Node is offline.");
   const warnings = [
     ...rawWarnings,
     ...(panelUpdateRequired ? [`Node agent ${node.agentVersion} is newer than this panel (${panelVersion}). Update the panel first.`] : []),
@@ -257,17 +247,8 @@ export function NodeDetailsDrawer({
     <DialogSurface mobileFullscreen className="nodeDetailsDrawer" labelledBy="node-details-title" describedBy="node-details-description" onClose={onClose}>
       <header className="nodeDrawerHeader">
         <div className="nodeDrawerTitle">
-          <NodeGlyph />
-          <div>
-            <div className="nodeDrawerTitleLine">
-              <h2 id="node-details-title" title={node.name}>{node.name}</h2>
-              <StatusBadge tone={operation?.phase === "waiting" ? "accent" : operation?.phase === "timed-out" ? "danger" : node.status === "online" ? "success" : node.status === "offline" ? "danger" : "neutral"}>
-                {operation?.phase === "waiting" && <Spinner size="xs" />}
-                {operation?.phase === "waiting" ? operation.kind === "update" ? "Updating" : "Restarting" : operation?.phase === "timed-out" ? "Attention" : nodeStatusText(node)}
-              </StatusBadge>
-            </div>
-            <p id="node-details-description">{node.isInternal ? "Internal panel node" : "Remote node"}</p>
-          </div>
+          <h2 id="node-details-title" title={node.name}>{node.name}</h2>
+          <p id="node-details-description">{node.isInternal ? "Internal panel node" : "Remote node"}</p>
         </div>
         <Button variant="secondary" iconOnly className="iconButton nodeDrawerClose" onClick={onClose} aria-label="Close node details" title="Close node details"><AppIcon name="x" /></Button>
       </header>
@@ -318,17 +299,22 @@ export function NodeDetailsDrawer({
 
         {warnings.length > 0 && (
           <Banner tone="warning" title="Needs attention">
-            <ul className="nodeDrawerAlertList">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+            {warnings.length === 1
+              ? <span className="uiBannerMessage">{warnings[0]}</span>
+              : <ul className="nodeDrawerAlertList">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
           </Banner>
         )}
 
-        <dl className="nodeVersionComparison" aria-label="Version comparison">
-          <div><dt>Agent version</dt><dd>{node.agentVersion || "Unknown"}</dd></div>
-          <div><dt>Panel version</dt><dd>{panelVersion || "Unknown"}</dd></div>
-        </dl>
+        <section className="nodeDrawerSection" aria-labelledby="node-versions-title">
+          <h3 id="node-versions-title">Versions</h3>
+          <dl className="nodeDrawerFacts nodeVersionComparison">
+            <div><dt>Agent</dt><dd>{node.agentVersion || "Unknown"}</dd></div>
+            <div><dt>Panel</dt><dd>{panelVersion || "Unknown"}</dd></div>
+          </dl>
+        </section>
 
         <section className="nodeDrawerSection" aria-labelledby="node-health-title">
-          <h3 id="node-health-title"><Activity aria-hidden="true" />Health and runtime</h3>
+          <h3 id="node-health-title">Health and runtime</h3>
           <dl className="nodeDrawerFacts">
             <div><dt>Docker</dt><dd className={valueTone(node.dockerStatus)}>{nodeDockerLabel(node)}</dd></div>
             <div><dt>Data path</dt><dd className={valueTone(node.dataPathStatus)}>{nodeDataPathLabel(node)}</dd></div>
@@ -338,11 +324,8 @@ export function NodeDetailsDrawer({
         </section>
 
         <section className="nodeDrawerSection" aria-labelledby="node-notifications-title">
-          <h3 id="node-notifications-title"><Bell aria-hidden="true" />Notifications</h3>
           <label className="nodeUpdateNotificationSetting">
-            <span>
-              <strong>Node update notifications</strong>
-            </span>
+            <strong id="node-notifications-title">Update notifications</strong>
             <span className="switch">
               <input
                 type="checkbox"

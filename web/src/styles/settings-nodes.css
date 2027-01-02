@@ -1,40 +1,17 @@
 .nodeInstallHeader h3 {
   margin: 0;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
 }
 
-.nodeInstallHeader,
+.nodeInstallHeader p {
+  margin: var(--space-1) 0 0;
+}
+
 .nodeModalHeader,
 .nodeModalFooter.inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-}
-
-.nodeInstallHeader p,
-.nodeModalHeader p {
-  margin: var(--space-1) 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-heading);
-}
-
-.nodeWarnings {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.nodeWarnings span {
-  border: var(--border-subtle) solid var(--sentinel-warning);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--surface-raised) 86%, var(--sentinel-warning) 14%);
-  color: color-mix(in srgb, var(--sentinel-warning) 72%, var(--text));
-  padding: 10px 12px;
-  font-size: 13px;
-  font-weight: var(--weight-heading);
-  line-height: 1.35;
 }
 
 .nodeModalPanel {
@@ -45,10 +22,10 @@
   overflow: hidden;
   padding: 0;
   border-color: var(--surface-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-surface);
   box-shadow: var(--glass-shadow-modal);
 }
+
+.modalPanel.nodeModalPanel { background: var(--surface-raised); }
 
 .nodeModalBackdrop {
   z-index: 150;
@@ -85,135 +62,22 @@
   padding: var(--space-4);
 }
 
-.nodeModalTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.nodeModalGlyph {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  box-shadow: none;
-  color: var(--accent);
-}
-
-.nodeModalGlyph svg {
-  width: 18px;
-  height: 18px;
-}
-
-.nodeConnectionSetup {
-  display: grid;
-  gap: var(--space-3);
-  border-block: 1px solid var(--border-row);
-  padding: var(--space-4) 0;
-}
-
-.nodeConnectionIntro {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: center;
-}
-
-.nodeConnectionIntro h3,
-.nodeConnectionIntro p,
-.panelAddressSuggestion p {
-  margin: 0;
-}
-
-.nodeConnectionIntro h3 {
-  color: var(--text);
-  font-size: 15px;
-}
-
-.nodeConnectionTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.nodeConnectionIntro p,
-.panelAddressSuggestion p,
-.nodeModalBody .fieldHint {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-body);
-  line-height: 1.45;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
-.nodeConnectionIntro p {
-  margin-top: var(--space-1);
-}
-
-.nodeConnectionDirection {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.nodeConnectionDirection span {
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-title);
-  line-height: 1.2;
-  text-align: center;
-}
-
-.nodeConnectionDirection span:last-child {
-  color: var(--accent);
-}
-
-.nodeConnectionDirection svg {
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-}
-
-.nodeModalBody .fieldHint {
-  display: block;
-}
-
 .panelAddressSuggestion {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-3);
+  display: flex;
   align-items: center;
-  border-left: 3px solid var(--accent);
-  background: var(--surface);
-  padding: var(--space-3);
-}
-
-.panelAddressSuggestion > div {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-1);
-}
-
-.panelAddressSuggestionLabel {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: var(--weight-title);
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+  margin: calc(-1 * var(--space-2)) 0 0;
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .panelAddressSuggestion code {
-  min-width: 0;
-  overflow-wrap: anywhere;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-meta-size);
 }
 
 .nodeModalFooter {
@@ -233,24 +97,25 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-4) 0 0;
+  padding: 0;
   border: 0;
-  border-top: 1px solid var(--border-row);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
 
+.installToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .installTabs {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: wrap;
-  width: fit-content;
-  max-width: 100%;
-  padding: 4px;
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
 }
 
 .installTabs .uiButton {
@@ -267,18 +132,13 @@
 }
 
 .installTabBadge {
-  border: var(--border-subtle) solid color-mix(in srgb, currentColor 34%, transparent);
-  border-radius: 999px;
-  padding: 2px 6px;
-  font-size: var(--type-badge-size);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-badge);
-  line-height: 1.1;
+  color: var(--text-muted);
+  font-weight: var(--weight-body);
 }
 
 .sensitiveHint {
   margin-top: var(--space-1);
-  color: var(--sentinel-warning) !important;
+  color: var(--status-warning-foreground) !important;
   font-weight: var(--weight-meta);
 }
 
@@ -290,37 +150,13 @@
   background: var(--terminal-bg);
 }
 
-.installCopyButton.uiButton {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 2;
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
-  display: grid;
-  place-items: center;
-  border-color: color-mix(in srgb, var(--terminal-text) 38%, transparent);
-  background: color-mix(in srgb, var(--terminal-text) 8%, transparent);
-  color: var(--terminal-text);
-  padding: 0;
-}
-
-.installCopyButton.uiButton:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--terminal-text) 16%, transparent);
-  color: var(--terminal-text);
-  transform: none;
-}
-
 .installSnippet {
   max-height: 360px;
   overflow: auto;
   margin: 0;
   background: transparent;
   color: var(--terminal-text);
-  padding: calc(var(--space-3) + 34px) var(--space-3) var(--space-3);
+  padding: var(--space-3);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.45;
@@ -350,12 +186,12 @@
 
 .addNodeConnector {
   position: absolute;
-  top: 18px;
+  top: 13px;
   right: 50%;
   width: 100%;
   height: 2px;
   background: var(--border-muted);
-  transform: translateX(-20px);
+  transform: translateX(-14px);
 }
 
 .addNodeConnector.complete {
@@ -374,21 +210,23 @@
 }
 
 .addNodeStepCircle {
-  width: 40px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   border: var(--border-strong) solid var(--border-muted);
   border-radius: 999px;
   background: var(--surface-raised);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-title);
   line-height: 1;
 }
 
 .addNodeStepLabel {
-  color: var(--text);
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-meta);
   line-height: 1.25;
   text-align: center;
 }
@@ -405,62 +243,30 @@
 }
 
 .addNodeStep.active .addNodeStepLabel {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .addNodeStatusCard {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  display: flex;
   gap: var(--space-3);
   align-items: center;
-  padding: var(--space-3) 0;
 }
 
 .addNodeStatusCard h3 {
   margin: 0;
-  font-size: 14px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
 }
 
 .addNodeStatusCard p {
-  margin: 5px 0 0;
-  font-size: 13px;
-  font-weight: var(--weight-heading);
-}
-
-.addNodeStatusCard.waiting {
-  border-color: var(--border);
-}
-
-.addNodeStatusCard.success {
-  background: transparent;
+  margin: 2px 0 0;
 }
 
 .addNodeStatusCard.success h3,
 .addNodeStatusCard.success .addNodeStatusIcon {
-  color: var(--sentinel-success);
+  color: var(--status-success-foreground);
 }
 
-.addNodeStatusIcon {
-  width: 56px;
-  height: 56px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  font-size: 32px;
-  font-weight: var(--weight-title);
-  line-height: 1;
-}
-
-.addNodeStatusIcon svg { width: 24px; height: 24px; }
-.addNodeStepCircle svg { width: 18px; height: 18px; }
-
-.addNodeSpinner {
-  justify-self: center;
-}
+.addNodeStatusIcon svg { display: block; width: 20px; height: 20px; }
+.addNodeStepCircle svg { width: 14px; height: 14px; }
 
 .addNodeModalActions {
   justify-content: space-between;
@@ -471,11 +277,6 @@
 }
 
 @media (max-width: 720px) {
-  .nodeConnectionIntro,
-  .panelAddressSuggestion {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .panelAddressSuggestion .uiButton {
     width: 100%;
   }
@@ -487,31 +288,10 @@
     padding: 0 var(--space-1);
   }
 
-  .addNodeStepCircle {
-    width: 32px;
-    height: 32px;
-    font-size: var(--type-meta-size);
-  }
-
-  .addNodeConnector {
-    top: 15px;
-    transform: translateX(-16px);
-  }
-
   .addNodeStepLabel {
     font-size: var(--type-badge-size);
   }
 
-  .addNodeStatusCard {
-    grid-template-columns: 44px minmax(0, 1fr);
-    padding: var(--space-3);
-  }
-
-  .addNodeStatusIcon {
-    width: 44px;
-    height: 44px;
-    font-size: 26px;
-  }
 }
 
 /* Form system: names in a rail on the left, values on the right, one line between rows. */
@@ -1234,10 +1014,8 @@ input.memoryRangeInput {
   height: 100dvh;
   min-height: 0;
   border-left: var(--border-subtle) solid var(--surface-border);
-  background: var(--glass-surface);
+  background: var(--surface-raised);
   box-shadow: var(--glass-shadow-modal);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
   animation: nodeDrawerSlideIn 100ms ease-out;
 }
 
@@ -1248,8 +1026,6 @@ input.memoryRangeInput {
 .nodeDrawerHeader,
 .nodeDrawerFooter {
   flex: 0 0 auto;
-  border-color: var(--border-row);
-  background: var(--fill-subtle);
 }
 
 .nodeDrawerHeader {
@@ -1257,66 +1033,25 @@ input.memoryRangeInput {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 84px;
-  padding: var(--space-5) var(--node-details-padding);
+  padding: var(--space-4) var(--node-details-padding);
   border-bottom: var(--border-subtle) solid var(--border-row);
 }
 
 .nodeDrawerTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
   min-width: 0;
 }
 
-.nodeDrawerTitle > div {
-  min-width: 0;
-}
-
-.nodeDrawerTitleLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.nodeDrawerTitleLine h2 {
-  min-width: 0;
+.nodeDrawerTitle h2 {
   overflow-wrap: anywhere;
-  margin: 0;
-  color: var(--text);
   font-size: var(--type-section-title-size);
   font-weight: var(--weight-heading);
   line-height: 1.25;
-}
-
-.nodeDrawerTitleLine .uiStatusBadge {
-  flex: 0 0 auto;
 }
 
 .nodeDrawerTitle p {
   margin: 3px 0 0;
   color: var(--text-muted);
   font-size: var(--type-helper-size);
-}
-
-.nodeDrawerGlyph {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  place-items: center;
-  border: var(--border-subtle) solid var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  box-shadow: none;
-  color: var(--accent);
-}
-
-.nodeDrawerGlyph svg {
-  width: 23px;
-  height: 23px;
 }
 
 .nodeDrawerClose {
@@ -1327,25 +1062,19 @@ input.memoryRangeInput {
   display: grid;
   flex: 1 1 auto;
   align-content: start;
-  gap: var(--space-5);
+  gap: var(--space-4);
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--node-details-padding);
+  padding: var(--space-5) var(--node-details-padding);
   min-width: 0;
 }
 
 .nodeOperationStatus {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: var(--space-3);
-  padding: 0 0 var(--space-5);
-  border-bottom: 1px solid var(--border-row);
-}
-
-.nodeOperationStatus.online {
-  color: var(--status-success-foreground);
 }
 
 .nodeOperationStatus.working {
@@ -1359,16 +1088,8 @@ input.memoryRangeInput {
 
 .nodeOperationStatusIcon {
   display: grid;
-  width: 34px;
-  height: 34px;
+  height: 20px;
   place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 8%, var(--surface-raised));
-}
-
-.nodeOperationStatus .nodeStatusDot {
-  width: 11px;
-  height: 11px;
 }
 
 .nodeOperationStatus strong {
@@ -1378,10 +1099,10 @@ input.memoryRangeInput {
 }
 
 .nodeOperationStatus p {
-  margin: 5px 0 0;
+  margin: 2px 0 0;
   color: var(--text-muted);
   font-size: var(--type-helper-size);
-  line-height: 1.6;
+  line-height: 1.45;
 }
 
 .nodeOperationStatus small {
@@ -1461,37 +1182,29 @@ input.memoryRangeInput {
 .nodeTechnicalDetails {
   min-width: 0;
   border-top: 1px solid var(--border-row);
-  padding: var(--space-5) 0 0;
+  padding: var(--space-4) 0 0;
 }
 
 .nodeDrawerSection h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   margin: 0 0 var(--space-2);
   color: var(--text);
-  font-size: var(--type-body-size);
+  font-size: var(--type-card-title-size);
+  font-weight: var(--weight-heading);
 }
-
-.nodeDrawerSection h3 svg { width: 16px; height: 16px; color: var(--text-muted); }
 
 .nodeUpdateNotificationSetting {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-4);
-  min-height: 54px;
+  min-height: 32px;
   cursor: pointer;
-}
-
-.nodeUpdateNotificationSetting > span:first-child {
-  display: grid;
-  gap: 4px;
 }
 
 .nodeUpdateNotificationSetting strong {
   color: var(--text);
-  font-size: var(--type-helper-size);
+  font-size: var(--type-card-title-size);
+  font-weight: var(--weight-heading);
 }
 
 .nodeUpdateNotificationSetting:has(input:disabled) {
@@ -1507,20 +1220,13 @@ input.memoryRangeInput {
   display: grid;
   grid-template-columns: minmax(118px, 0.85fr) minmax(0, 1.15fr);
   gap: var(--space-4);
-  min-height: 42px;
-  align-items: center;
-  padding: var(--space-3) 0;
-  border-bottom: var(--border-subtle) solid var(--border-row);
-}
-
-.nodeDrawerFacts > div:last-child {
-  border-bottom: 0;
+  align-items: baseline;
+  padding: 6px 0;
 }
 
 .nodeDrawerFacts dt {
   color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-strong);
+  font-size: var(--type-helper-size);
 }
 
 .nodeDrawerFacts dd {
@@ -1529,10 +1235,6 @@ input.memoryRangeInput {
   color: var(--text);
   font-size: var(--type-helper-size);
   overflow-wrap: anywhere;
-}
-
-.nodeDrawerFacts dd.ready {
-  color: var(--status-success-foreground);
 }
 
 .nodeDrawerFacts dd.limited {
@@ -1556,13 +1258,9 @@ input.memoryRangeInput {
   gap: var(--space-3);
   min-height: 40px;
   color: var(--text);
-  font-size: var(--type-helper-size);
-  font-weight: var(--weight-strong);
+  font-size: var(--type-card-title-size);
+  font-weight: var(--weight-heading);
   list-style: none;
-}
-
-.nodeTechnicalDetails summary:hover {
-  color: var(--sentinel-accent-strong);
 }
 
 .nodeTechnicalDetails summary::-webkit-details-marker {
@@ -1614,9 +1312,8 @@ input.memoryRangeInput {
 }
 
 .nodeCapabilityDetails code {
-  border: var(--border-subtle) solid var(--border-row);
-  border-radius: 999px;
-  background: var(--surface);
+  border-radius: 6px;
+  background: var(--fill-selected);
   padding: 4px 8px;
   color: var(--text);
   font-family: var(--font-mono);
@@ -1634,8 +1331,7 @@ input.memoryRangeInput {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 72px;
-  padding: var(--space-5) var(--node-details-padding);
+  padding: var(--space-3) var(--node-details-padding);
   border-top: var(--border-subtle) solid var(--border-row);
 }
 
@@ -1672,7 +1368,6 @@ input.memoryRangeInput {
   }
 
   .nodeDrawerHeader {
-    min-height: 76px;
     padding: var(--space-3) var(--space-4);
   }
 
@@ -1681,7 +1376,6 @@ input.memoryRangeInput {
   }
 
   .nodeDrawerFooter {
-    min-height: 68px;
     padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
   }
 
@@ -1712,22 +1406,12 @@ input.memoryRangeInput {
   }
 }
 
-.nodeVersionComparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin: 0; }
-.nodeVersionComparison > div { min-width: 0; padding: var(--space-2) 0; }
-.nodeVersionComparison > div:nth-child(2) { border-left: 1px solid var(--border-row); padding-left: var(--space-4); }
-.nodeVersionComparison dt { color: var(--text-muted); font-size: var(--type-meta-size); }
-.nodeVersionComparison dd { margin: var(--space-2) 0 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--type-body-size); font-weight: var(--weight-heading); }
 @media (max-width: 720px) {
   .nodeDetailsDrawer { --node-details-padding: var(--space-4); }
-  .nodeDrawerBody { gap: var(--space-4); }
-  .nodeDrawerSection, .nodeTechnicalDetails { padding: var(--space-4) 0 0; }
-  .nodeOperationStatus { padding: 0 0 var(--space-4); }
   .nodeDrawerHeader { align-items: flex-start; }
 }
 @media (max-width: 400px) {
-  .nodeDrawerFacts > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .nodeTechnicalDetails summary { flex-wrap: wrap; }
-  .nodeVersionComparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1758,11 +1442,6 @@ input.memoryRangeInput {
   overflow-x: auto;
   border-color: color-mix(in srgb, var(--border) 54%, var(--surface));
   box-shadow: var(--panel-shadow);
-}
-
-.nodeInstallHeader,
-.nodeModalHeader {
-  min-width: 0;
 }
 
 .nodeModalHeader h2 {
@@ -1815,16 +1494,9 @@ input.memoryRangeInput {
   }
 }
 
-.nodeModalBody .panel,
-.addNodeStatusCard {
+.nodeModalBody .panel {
   border-color: var(--border-row);
   box-shadow: none;
-}
-
-.nodeModalHeader,
-.nodeModalFooter.inline {
-  border-color: var(--border-row);
-  background: var(--fill-subtle);
 }
 
 .nodeModalBody {
@@ -1833,6 +1505,5 @@ input.memoryRangeInput {
 
 @media (max-width: 720px), (pointer: coarse) {
   .installTabs .uiButton { min-height: 44px; }
-  .installCopyButton.uiButton { width: 44px; min-width: 44px; height: 44px; }
-  .installSnippet { padding-top: calc(var(--space-3) + 44px); }
+  .installToolbar > .uiButton { min-height: 44px; }
 }
