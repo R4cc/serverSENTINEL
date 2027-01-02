@@ -175,12 +175,12 @@ export async function restartServerGracefully(server: ManagedServer) {
 
 async function restartAfterIntentRecorded(server: ManagedServer) {
   const running = await runtimeForServer(server).serverStatus(server).then(runtimeStatusRunning).catch(() => undefined);
-  if (running === true) {
-    await runtimeForServer(server).sendConsoleCommand(server, "stop").catch((error) => {
-      logWarn({ ...serverLogFields(server), ...errorLogFields(error), action: "graceful_restart" }, "Minecraft stop command failed; Docker stop fallback will be used");
-    });
-  }
-  let stopped = running === false || await waitForRuntimeState(server, false, 60_000);
+  const stopUndelivered = running === true && await runtimeForServer(server).sendConsoleCommand(server, "stop").then(() => false, (error) => {
+    logWarn({ ...serverLogFields(server), ...errorLogFields(error), action: "graceful_restart" }, "Minecraft stop command failed; Docker stop fallback will be used");
+    return true;
+  });
+  // Docker's stop signal saves the worlds too, so an undelivered command is not worth waiting for.
+  let stopped = running === false || (!stopUndelivered && await waitForRuntimeState(server, false, 60_000));
   if (!stopped) {
     await runtimeForServer(server).lifecycle(server, "stop");
     stopped = await waitForRuntimeState(server, false, 10_000);
