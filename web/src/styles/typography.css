@@ -99,20 +99,11 @@ textarea:not(.xterm-helper-textarea),
   font-weight: var(--weight-body);
 }
 
-.runtimeBadge,
-.settingsStatus {
+.runtimeBadge {
   font-size: var(--type-badge-size);
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-badge);
   line-height: 1.1;
-}
-
-.roleBadge {
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-  line-height: 1.15;
-  text-transform: none;
 }
 
 .modalHeader h2,
@@ -176,15 +167,11 @@ textarea:not(.xterm-helper-textarea),
 .appForm label textarea,
 .userModalForm label input,
 .userModalForm label select,
-.userModalForm label textarea,
-.keyForm label input {
+.userModalForm label textarea {
   font-size: var(--type-body-size);
   font-weight: var(--weight-body);
 }
 
-.checkLine,
-.appForm label.checkLine,
-.userModalForm label.checkLine,
 .permissionRow span {
   font-size: var(--type-helper-size);
   font-weight: var(--weight-body);
@@ -192,30 +179,13 @@ textarea:not(.xterm-helper-textarea),
   text-transform: none;
 }
 
-.permissionsHeader span,
-.permissionRow small,
-.presetSummary {
-  color: var(--text-muted);
-  font-size: var(--type-helper-size);
-  font-weight: var(--weight-body);
-  line-height: 1.45;
-}
 
-.settingsStatus {
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.usersTable td,
 .fileTableRow > span {
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   font-weight: var(--weight-body);
 }
 
-.userNameCell strong,
 .fileNameCell > span:last-child,
 .fileDetailsTitle h2 {
   color: var(--text);
@@ -260,15 +230,6 @@ textarea:not(.xterm-helper-textarea),
 
 .selectionSummary {
   color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.permissionGroup h4,
-.presetSummary strong,
-.currentUserMark {
   font-size: var(--type-meta-size);
   font-weight: var(--weight-meta);
   letter-spacing: 0;

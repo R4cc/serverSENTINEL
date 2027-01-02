@@ -48,7 +48,7 @@ function VersionSwitchGroups({ groups, label }: { groups: VersionSwitchGroup[]; 
         const heading = (
           <>
             <span>{group.title}</span>
-            <StatusBadge tone={group.tone}>{group.rows.length}</StatusBadge>
+            <StatusBadge tone={group.tone === "danger" || group.tone === "warning" ? group.tone : "neutral"}>{group.rows.length}</StatusBadge>
           </>
         );
         return group.collapsed ? (
@@ -203,7 +203,7 @@ export function VersionSwitchModal({
               Pick the version to move to. Every installed {singular} is checked against it before anything changes;
               {" "}{plural} without a matching version are disabled, never deleted.
             </p>
-            <div className="versionSwitchFields">
+            <div className="formFields">
               <FormField htmlFor={minecraftId} label="Minecraft version" descriptionPlacement="after" description={`Currently ${profile.minecraftVersion}`}>
                 <select
                   id={minecraftId}
@@ -249,7 +249,7 @@ export function VersionSwitchModal({
             )}
             <VersionSwitchGroups groups={planGroups} label={`Planned ${plural} changes`} />
             {downgrade && (
-              <label className="versionSwitchBackup" htmlFor={backupId}>
+              <label className="formCheck" htmlFor={backupId}>
                 <input id={backupId} type="checkbox" checked={backupConfirmed} disabled={busy} onChange={(event) => setBackupConfirmed(event.target.checked)} />
                 <span>I have a backup of this server's world.</span>
               </label>

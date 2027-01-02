@@ -1,371 +1,68 @@
 .settingsHub {
   width: 100%;
+  max-width: var(--form-measure);
+}
+
+.settingsHubShell {
+  min-width: 0;
   display: grid;
-  align-content: start;
   gap: var(--space-4);
 }
 
 .settingsMobileCategory { display: none; }
-@media (max-width: 720px) {
-  .settingsHubShell .settingsHubCategories { display: none; }
-  .settingsHubShell .settingsMobileCategory { display: grid; gap: var(--space-1); color: var(--text-muted); font-size: var(--type-meta-size); }
-  .settingsMobileCategory select { width: 100%; min-height: 44px; }
-  .settingsHub .settingsHubShell { grid-template-columns: minmax(0, 1fr); }
-}
-
-.settingsHubShell {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-4);
-  min-width: 0;
-}
 
 .settingsHubCategories {
   display: flex;
   min-width: 0;
-  gap: var(--space-4);
+  gap: var(--space-5);
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   border-bottom: 1px solid var(--border-row);
-  padding: 0 var(--space-1);
   scrollbar-width: thin;
 }
 
 .settingsHubCategories > button {
   flex: 0 0 auto;
   min-height: calc(var(--control-height-default) + 8px);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
   color: var(--text-muted);
-  padding: var(--space-2) var(--space-1);
-  text-align: left;
-  box-shadow: none;
-  transform: none;
+  padding: var(--space-2) 0;
 }
 
-.settingsHubCategories > button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text);
-  transform: none;
-}
+.settingsHubCategories > button:hover { color: var(--text); }
 
 .settingsHubCategories > button.active {
-  border-bottom-color: var(--text);
-  background: transparent;
+  border-bottom-color: var(--accent);
   color: var(--text);
 }
 
-.settingsHubCategories > button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
+.settingsHubCategories > button:focus-visible { outline-offset: -2px; }
+.settingsHubCategories strong { font-weight: var(--weight-button); }
 
 .settingsHubCategoryIcon,
-.settingsHubSectionIcon {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border-row);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--text-muted);
-}
-
-.settingsHubCategoryIcon {
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-}
-
-.settingsHubCategories > button.active .settingsHubCategoryIcon {
-  background: transparent;
-  color: inherit;
-}
-
 .settingsHubCategoryIcon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.settingsHubCategories strong {
-  color: inherit;
-  font-size: var(--type-helper-size);
-  font-weight: var(--weight-strong);
+  width: var(--control-icon-size);
+  height: var(--control-icon-size);
+  display: block;
 }
 
 .settingsHubContent {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--border-row);
-  border-radius: calc(var(--radius-md) + 2px);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-xs);
-}
-
-.settingsHubContent:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.settingsHubSectionHeader {
-  min-height: 64px;
-  border-bottom: 1px solid var(--border-row);
-  background: transparent;
-  padding: var(--space-4) var(--space-5);
-}
-
-.settingsHubSectionIcon {
-  width: 32px;
-  height: 32px;
-  background: var(--fill-subtle);
   border-color: var(--surface-border);
-  box-shadow: none;
-  color: var(--sentinel-accent-strong);
-}
-
-.settingsHubSectionIcon svg {
-  width: 17px;
-  height: 17px;
-}
-
-.settingsHubSectionHeader h3 { display: flex; align-items: center; gap: var(--space-3); }
-
-.settingsHubSystemActions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.settingsHubSystemActions .uiButton {
-  gap: 7px;
-}
-
-.settingsHubSystemActions svg {
-  width: 17px;
-  height: 17px;
-}
-
-.settingsHubRows {
-  display: grid;
-}
-
-.settingsModuleGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.settingsModuleDemoCallout {
-  margin: var(--space-4) var(--space-5) 0;
-}
-
-.settingsModuleCard {
-  position: relative;
-  min-width: 0;
-  min-height: 88px;
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 46px;
-  align-items: center;
-  gap: var(--space-3);
-  overflow: hidden;
-  border: 0;
-  border-bottom: 1px solid var(--border-row);
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  padding: var(--space-3) var(--space-5);
-  text-align: left;
-  white-space: normal;
-  box-shadow: none;
-  transform: none;
-  transition: background var(--control-transition);
-}
-
-.settingsModuleCard:last-child {
-  border-bottom: 0;
-}
-
-.settingsModuleCard:hover:not(:disabled) {
-  background: var(--fill-subtle);
-  color: var(--text);
-  transform: none;
-}
-
-.settingsModuleCard:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.settingsModuleCard:disabled {
-  cursor: not-allowed;
-  opacity: 1;
-}
-
-.settingsModuleCardIcon {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border-row);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  color: var(--text-muted);
-}
-
-.settingsModuleCardIcon svg {
-  width: 17px;
-  height: 17px;
-}
-
-.settingsModuleCard.is-enabled .settingsModuleCardIcon {
-  border-color: color-mix(in srgb, var(--accent) 24%, var(--border-row));
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface-raised));
-  color: var(--accent);
-}
-
-.settingsModuleCardSwitch {
-  grid-column: 3;
-  grid-row: 1;
-  width: 46px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--control-off-edge);
-  border-radius: 999px;
-  background: var(--surface-muted);
-  padding: 3px;
-}
-
-.settingsModuleCardSwitch > span {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--control-off-edge);
-  box-shadow: var(--shadow-xs);
-}
-
-.settingsModuleCard.is-enabled .settingsModuleCardSwitch {
-  border-color: var(--control-on-fill);
-  background: var(--control-on-fill);
-}
-
-.settingsModuleCard.is-enabled .settingsModuleCardSwitch > span {
-  transform: translateX(20px);
-  background: var(--swiss-white);
-}
-
-.settingsModuleCard:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.settingsModuleCardCopy {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
-  display: grid;
-  align-content: start;
-  gap: 4px;
-}
-
-.settingsModuleCardCopy strong {
-  color: var(--text);
-  font-size: var(--type-row-title-size);
-  font-weight: var(--weight-title);
-  line-height: 1.25;
-}
-
-.settingsModuleCardCopy > span {
-  display: block;
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-body);
-  line-height: 1.4;
-}
-
-.settingsModuleCard.is-disabled .settingsModuleCardIcon,
-.settingsModuleCard.is-disabled .settingsModuleCardCopy {
-  opacity: 0.78;
-}
-
-.settingsHubRow {
-  min-height: 76px;
-  display: grid;
-  grid-template-columns: minmax(220px, 340px) minmax(260px, 1fr);
-  align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-3) var(--space-5);
-}
-
-.settingsHubRow + .settingsHubRow {
-  border-top: 1px solid var(--border-row);
-}
-
-.settingsHubRow:hover,
-.settingsHubRow:focus-within {
-  background: var(--fill-subtle);
-}
-
-.settingsHubRowCopy {
-  min-width: 0;
-  display: grid;
-  gap: 5px;
-}
-
-.settingsHubRowTitle {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.settingsHubRowTitle .uiHelpTooltip {
-  display: inline-flex;
-  align-items: center;
-  height: 1lh;
-  margin-inline: -6px;
-}
-
-.settingsHubRowCopy strong {
-  color: var(--text);
-  font-size: var(--type-row-title-size);
-  font-weight: var(--weight-title);
-}
-
-.settingsHubRowCopy > span:not(.settingsHubRowTitle) {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  line-height: 1.45;
-}
-
-.settingsHubControl {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-.settingsHubControl > select {
-  width: min(100%, 310px);
-  min-height: var(--control-input-height);
+  background: var(--panel-surface);
+  box-shadow: var(--panel-shadow);
 }
 
 .settingsThemeChoice {
-  width: min(100%, 310px);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--control-secondary-edge);
+  border: 1px solid var(--border-muted);
   border-radius: var(--radius-sm);
+  background: var(--solid-control-surface);
 }
 
 .settingsThemeChoice > label {
@@ -375,7 +72,7 @@
   justify-content: center;
   gap: 6px;
   min-height: calc(var(--control-input-height) - 6px);
-  border-radius: 5px;
+  border-radius: 6px;
   color: var(--text-muted);
   font-size: var(--type-button-size);
   font-weight: var(--weight-button);
@@ -398,573 +95,197 @@
   cursor: pointer;
 }
 
-.settingsHubSlider {
-  width: min(100%, 310px);
-  min-height: var(--control-input-height);
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.settingsHubSlider > .uiRange {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.settingsHubSliderValue {
-  flex: 0 0 auto;
-  min-width: 4ch;
-  color: var(--text-muted);
-  font-size: var(--type-helper-size);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.settingsHubControlStack {
-  width: min(100%, 310px);
-  display: grid;
-  gap: 7px;
-}
-
-.settingsHubControlStack > select {
+.settingsModuleCard {
   width: 100%;
-  min-height: var(--control-input-height);
-}
-
-.settingsHubPreferenceExample {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  line-height: 1.4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3) var(--space-4);
+  border: 0;
+  border-top: 1px solid var(--border-row);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  padding: var(--space-3) var(--space-4);
   text-align: left;
+  white-space: normal;
 }
 
-.settingsHubControl > .uiButton {
-  min-height: var(--control-input-height);
+.settingsModuleCard:hover:not(:disabled) {
+  border-color: var(--border-row);
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
-.settingsHubToggle {
-  width: min(100%, 310px);
-  min-height: var(--control-input-height);
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-3);
-  cursor: pointer;
-}
+.settingsModuleCard:disabled { opacity: 1; }
+.settingsModuleCard:disabled .settingsModuleCardSwitch { opacity: 0.72; }
+.settingsModuleCard:focus-visible { outline-offset: -2px; }
 
-.settingsHubToggle:has(input:disabled) {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
+.settingsModuleCardSwitch,
+.settingsModuleCardSwitch .slider { cursor: inherit; }
 
-.settingsHubToggle input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
-}
-
-.settingsHubToggleTrack {
-  width: 46px;
-  height: 26px;
-  flex: 0 0 46px;
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--control-off-edge);
-  border-radius: 999px;
-  background: var(--surface-muted);
-  padding: 3px;
-  transition: background 150ms ease, border-color 150ms ease;
-}
-
-.settingsHubToggleTrack > span {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--control-off-edge);
-  box-shadow: var(--shadow-xs);
-  transition: transform 150ms ease, background 150ms ease;
-}
-
-.settingsHubToggle input:checked + .settingsHubToggleTrack {
+.settingsModuleCard.is-enabled .slider {
   border-color: var(--control-on-fill);
   background: var(--control-on-fill);
 }
 
-.settingsHubToggle input:checked + .settingsHubToggleTrack > span {
-  transform: translateX(20px);
+.settingsModuleCard.is-enabled .slider::before {
   background: var(--swiss-white);
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
 }
 
-.settingsHubToggle input:focus-visible + .settingsHubToggleTrack {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.settingsHubToggle > span:last-child {
-  min-width: 105px;
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-title);
-}
-
-.settingsHubToggle > span:last-child.enabled {
-  color: var(--text);
-}
-
-.settingsHubIntegrationRow {
-  align-items: start;
-  grid-template-columns: minmax(260px, 1fr) minmax(360px, 620px);
-}
-
-.settingsHubIntegrationRow .settingsHubRowCopy {
-  position: relative;
-}
-
-.settingsHubIntegrationRow .settingsHubRowCopy a {
-  color: var(--accent);
-}
-
-.settingsHubIntegrationRow .settingsHubControl {
-  width: 100%;
-}
-
-.playerHeadsSettingsControl {
-  width: 100%;
-  max-width: 620px;
-  grid-template-columns: minmax(0, 1fr) 168px;
-  align-items: end;
-  column-gap: var(--space-3);
-  row-gap: 7px;
-  justify-items: stretch;
-}
-
-.playerHeadsSettingsControl .settingsHubToggle {
-  justify-content: flex-start;
-}
-
-.playerHeadsSettingsControl .settingsHubPreferenceExample {
-  grid-column: 1 / -1;
-  text-align: left;
-}
-
-.playerHeadsSettingsControl > .uiButton {
-  grid-column: 2;
-  grid-row: 1;
-  width: 168px;
-  min-height: var(--control-input-height);
-}
-
-.playerHeadsOnboardingBackdrop {
-  z-index: 160;
-}
-
-.playerHeadsOnboardingModal {
-  width: min(560px, calc(100vw - 32px));
-}
-
-.playerHeadsOnboardingModal .modalHeader > div {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.playerHeadsOnboardingModal .modalHeader p,
-.playerHeadsOnboardingBody p {
-  margin: 0;
-}
-
-.playerHeadsOnboardingBody {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.playerHeadsOnboardingFreshness {
-  padding: var(--space-3);
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  color: var(--text-muted);
-}
-
-.settingsHubControl .keyForm {
-  width: 100%;
-  max-width: 620px;
-}
-
-.settingsHubControl .keyForm fieldset,
-.settingsHubControl .keyFormConfigured {
-  width: 100%;
-}
-
-.settingsHubControl .keyFormActions {
-  width: auto;
-}
-
-.settingsHubIntegrationRow .keyFormActions > .uiButton {
-  width: 168px;
-  min-height: var(--control-input-height);
-}
-
-.settingsHubIntegrationRow .secretPreview {
-  min-height: var(--control-input-height);
-}
-
-.settingsHubUsers {
+.settingsModuleCardCopy {
   min-width: 0;
-  overflow-x: auto;
-  padding: 0;
-}
-
-.settingsHubUsers .usersSettings {
-  min-width: 0;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: var(--space-4) var(--space-5);
-}
-
-.settingsHubUsers > .uiBanner { margin: var(--space-4) var(--space-4) 0; }
-
-.settingsHubUsers .usersTable {
-  background: transparent;
-}
-
-.settingsHubUsers .usersTable tbody tr {
-  background: transparent;
-}
-
-.settingsHubUsers .usersTable tbody tr:hover,
-.settingsHubUsers .usersTable tbody tr:focus-within {
-  background: var(--fill-subtle);
-}
-
-.settingsHubUsers .userNameCell strong {
-  max-width: 100%;
-}
-
-.settingsHubSystemOverview {
-  --settings-overview-inset: var(--space-5);
   display: grid;
-  gap: var(--space-4);
-  padding: var(--settings-overview-inset);
+  gap: 2px var(--space-5);
 }
 
-.settingsHubSystemOverview > .settingsHubRows {
-  margin-inline: calc(-1 * var(--settings-overview-inset));
+.settingsModuleCardCopy strong {
+  font-size: var(--type-row-title-size);
+  font-weight: var(--weight-row-title);
+  line-height: 1.4;
 }
 
-.settingsHubSystemOverview > .settingsHubRows > .settingsHubRow {
-  padding-inline: var(--settings-overview-inset);
-}
-
-.settingsHubHealth {
-  min-height: 70px;
-  display: grid;
-  grid-template-columns: 13px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  border: 1px solid var(--border-row);
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
-}
-
-.settingsHubHealth.ready {
-  border-color: color-mix(in srgb, var(--sentinel-success) 32%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-success) 7%, var(--surface-raised));
-}
-
-.settingsHubHealth.limited {
-  border-color: color-mix(in srgb, var(--sentinel-warning) 38%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-warning) 8%, var(--surface-raised));
-}
-
-.settingsHubHealthDot {
-  width: 11px;
-  height: 11px;
-  border-radius: 999px;
-  background: var(--sentinel-success);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sentinel-success) 16%, transparent);
-}
-
-.settingsHubHealth.limited .settingsHubHealthDot {
-  background: var(--sentinel-warning);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sentinel-warning) 16%, transparent);
-}
-
-.settingsHubHealth div,
-.settingsHubFacts dd,
-.settingsHubDemoCallout > div {
-  display: grid;
-  gap: 4px;
-}
-
-.settingsHubHealth strong,
-.settingsHubDemoCallout strong {
-  color: var(--text);
+.settingsModuleCardCopy > span {
+  color: var(--text-muted);
   font-size: var(--type-helper-size);
-}
-
-.settingsHubHealth span,
-.settingsHubDemoCallout span {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
+  font-weight: var(--weight-body);
   line-height: 1.45;
 }
 
-.settingsHubFacts,
-.settingsHubTechnical {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-5) var(--space-4);
-  margin: 0;
-  border-bottom: 1px solid var(--border-row);
-  padding: var(--space-2) 0 var(--space-5);
+@container form-panel (min-width: 620px) {
+  .settingsModuleCard {
+    min-height: 56px;
+    grid-template-columns: calc(var(--form-rail) + var(--space-3)) auto minmax(0, 1fr);
+    column-gap: var(--space-3);
+  }
+
+  .settingsModuleCardCopy { display: contents; }
+  .settingsModuleCardCopy > span { grid-area: 1 / 3; }
+  .settingsModuleCardSwitch { grid-area: 1 / 2; }
 }
 
-.settingsHubFacts > div,
-.settingsHubTechnical > div {
+.settingsHubHealth {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-row);
+}
+
+.settingsHubHealthDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sentinel-success);
+}
+
+.settingsHubHealthDot.limited { background: var(--sentinel-warning); }
+
+.settingsHubHealth > div:not(.settingsHubSystemActions) {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.settingsHubHealth strong {
+  font-size: var(--type-section-title-size);
+  line-height: 1.3;
+}
+
+.settingsHubHealth div > span:not(.uiHelpTooltip) {
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  line-height: 1.45;
+}
+
+.settingsHubSystemActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settingsHubFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(120px, 22%), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-4);
+}
+
+.settingsHubFacts > div {
   min-width: 0;
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 2px;
 }
 
 .settingsHubFacts dt,
-.settingsHubTechnical strong {
+.settingsHubFacts small {
   color: var(--text-muted);
   font-size: var(--type-meta-size);
-  font-weight: var(--weight-title);
 }
 
 .settingsHubFacts dd {
-  min-width: 0;
   margin: 0;
-}
-
-.settingsHubFacts dd strong {
   color: var(--text);
-  font-size: var(--type-card-title-size);
-  overflow-wrap: anywhere;
-}
-
-.settingsHubFacts dd > span:not(.uiStatusBadge) {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  line-height: 1.35;
-}
-
-.settingsHubFacts .uiStatusBadge {
-  justify-self: start;
-}
-
-.settingsHubTechnical span,
-.settingsHubTechnical code {
-  color: var(--text);
-  font-size: var(--type-meta-size);
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-row-title);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
-.settingsHubTechnical code {
-  font-family: var(--font-mono);
-}
-
-.settingsHubDemoCallout {
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-row));
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface-raised));
-  padding: var(--space-3) var(--space-4);
-}
-
-.settingsHubDemoCallout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  border-color: color-mix(in srgb, var(--sentinel-warning) 30%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-warning) 7%, var(--surface-raised));
-}
-
-@media (max-width: 560px), (pointer: coarse) {
-  .settingsHubRowTitle .uiHelpTooltip {
-    margin-inline: -14px;
-  }
-}
-
-@media (max-width: 1120px) {
-  .settingsHubFacts,
-  .settingsHubTechnical {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .settingsHub {
-    gap: var(--space-3);
-  }
-
-  .settingsHubSectionHeader {
-    min-height: 70px;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-  }
-
-  .settingsHubSystemActions {
-    justify-content: flex-start;
-    flex-wrap: nowrap;
-  }
-
-  .settingsHubSystemActions .uiButton {
-    min-height: 44px;
-  }
-
-  .settingsModuleCard {
-    padding-inline: var(--space-4);
-  }
-
-  .settingsModuleDemoCallout {
-    margin: var(--space-4) var(--space-4) 0;
-  }
-
-  .settingsHubRow {
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-    padding: var(--space-4);
-  }
-
-  .settingsHubRow:has(> .settingsHubControl > .settingsHubToggle) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .settingsHubControl {
-    justify-content: stretch;
-  }
-
-  .settingsHubControl > select,
-  .settingsThemeChoice,
-  .settingsHubControlStack,
-  .settingsHubControl > .uiButton,
-  .settingsHubControl .keyForm,
-  .settingsHubControl .keyFormActions .uiButton,
-  .settingsHubControl .keyFormConfigured .uiButton {
-    width: 100%;
-    max-width: none;
-  }
-
-  .settingsHubPreferenceExample,
-  .playerHeadsSettingsControl .settingsHubPreferenceExample {
-    text-align: left;
-  }
-
-  .playerHeadsSettingsControl {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: stretch;
-  }
-
-  .playerHeadsSettingsControl > .uiButton {
-    grid-column: 1;
-    grid-row: auto;
-    width: 100%;
-  }
-
-  .settingsHubControl > .settingsHubToggle {
-    flex-direction: row-reverse;
-  }
-
-  .settingsHubToggle > span:last-child {
-    min-width: 0;
-  }
-
-  .settingsHubIntegrationRow .settingsHubRowCopy {
-    padding-top: 0;
-  }
-
-  .settingsHubSystemOverview {
-    --settings-overview-inset: var(--space-4);
-  }
-
-  .settingsHubUsers .usersSettings {
-    padding: var(--space-4);
-  }
-
-  .settingsHubDemoCallout {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .settingsHubDemoCallout .uiButton {
-    width: 100%;
-  }
+.settingsHubFacts small {
+  display: block;
+  font-weight: var(--weight-body);
 }
 
 .keyForm {
-  display: block;
   width: 100%;
-}
-
-.keyForm fieldset {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 168px;
-  align-items: end;
-  gap: var(--space-3);
-  width: 100%;
-}
-
-.keyForm--credentials fieldset {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) 168px;
-}
-
-.keyForm.keyFormConfigured {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 168px;
-  align-items: end;
-  gap: var(--space-3);
-  width: 100%;
-}
-
-.keyForm.keyFormConfigured .keyFormActions {
   min-width: 0;
 }
 
 .keyForm fieldset {
+  min-width: 0;
   margin: 0;
-  padding: 0;
   border: 0;
+  padding: 0;
 }
 
+.keyForm fieldset,
+.keyFormConfigured {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.keyForm--credentials fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
 
 .keyFormActions {
-  display: grid;
-  align-items: stretch;
+  display: flex;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
 .secretPreview {
-  min-width: 0;
-  min-height: var(--control-height);
+  min-height: var(--control-input-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 0 var(--space-3);
-  border: var(--border-strong) solid var(--border-row);
+  border: 1px solid var(--border-row);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--surface-read-only);
+  padding-inline: 10px 5px;
 }
 
 .secretPreview code {
-  min-width: 0;
   overflow: hidden;
   color: var(--text-muted);
+  font-size: var(--type-code-size);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.secretPreview .settingsStatus {
-  flex: 0 0 auto;
 }
 
 .keyFormPending .integrationKeySkeleton {
@@ -977,127 +298,183 @@
   height: var(--control-height);
 }
 
-.usersSettings {
-  min-height: 232px;
-  padding: var(--space-3) var(--space-4) var(--space-4);
+@container form-panel (max-width: 520px) {
+  .keyForm fieldset,
+  .keyFormConfigured { grid-template-columns: minmax(0, 1fr); }
+
+  .keyFormActions > .uiButton:last-child { flex: 1; }
+}
+
+.usersSettings { background: transparent; }
+
+.usersToolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.usersToolbar > span {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+}
+
+.usersToolbar > .uiButton { margin-left: auto; }
+
+.usersTable { table-layout: fixed; }
+.usersTable thead th { border-top: 1px solid var(--border-row); }
+
+.usersTable :is(th, td) {
+  height: var(--table-row-height);
+  padding-block: var(--space-1);
+}
+
+.usersTable :is(th, td):first-child { padding-left: var(--space-4); }
+.usersTable :is(th, td):nth-child(2) { width: 40%; }
+
+.usersTable :is(th, td):last-child {
+  width: 72px;
+  padding-right: var(--space-4);
+  text-align: right;
+}
+
+.usersTable td {
+  color: var(--text);
+  font-size: var(--type-helper-size);
+}
+
+.usersTable th .uiSortHeaderButton { width: auto; }
+.usersTable th .uiHelpTooltip { margin: -8px 0 -8px 10px; vertical-align: middle; }
+
+.userNameCell {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+.userNameCell strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--type-row-title-size);
+  font-weight: var(--weight-row-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.currentUserMark {
+  color: var(--text-muted);
+  font-size: var(--type-meta-size);
+}
+
+.userActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.userSkeletonRow { pointer-events: none; }
+.userNameSkeleton { width: min(180px, 70%); height: 15px; }
+.userActionSkeleton { width: 32px; height: 28px; }
+
+.permissionsSection { margin-top: var(--space-5); }
+
+.permissionsHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border-row);
+  padding-top: var(--space-4);
+}
+
+.permissionsHeader p {
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+}
+
+.permissionGrid {
+  columns: 2;
+  column-gap: var(--space-5);
+}
+
+.permissionGroup {
+  break-inside: avoid;
+  padding-top: var(--space-4);
+}
+
+.permissionGroup h4 {
+  margin-bottom: var(--space-1);
+  font-size: var(--type-helper-size);
+}
+
+.permissionRow {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.permissionRow.dependent { padding-left: var(--space-5); }
+
+.permissionRow input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
 }
 
 .userModalForm input[readonly] {
   border-color: var(--border-row);
   background: var(--surface-read-only);
   color: var(--text-muted);
-  cursor: default;
 }
 
-.userModalForm .fieldHint {
-  display: block;
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-body);
-  letter-spacing: 0;
-  line-height: 1.45;
-  text-transform: none;
-}
-
-.notice {
-  border-radius: var(--radius-md);
-  font-size: var(--type-helper-size);
-  font-weight: var(--weight-body);
-  line-height: 1.45;
-}
-
-@media (max-width: 860px) {
-  .keyForm fieldset {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-  }
-
-  .keyForm.keyFormConfigured {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-  }
-
-  .keyFormActions,
-  .settingsHubIntegrationRow .keyFormActions {
-    width: 100%;
-  }
-
-  .secretPreview {
-    flex-wrap: wrap;
-    row-gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-  }
-
-  .secretPreview code {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .usersSettings {
-    padding: var(--space-3);
-  }
-}
-
-@media (max-width: 1100px) {
-
-  .keyForm {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .settingsPage {
-    grid-template-columns: 1fr;
-  }
-
-  .keyFormActions,
-  .secretPreview {
-    width: 100%;
-  }
-}
+.playerHeadsOnboardingBackdrop { z-index: 160; }
 
 @media (max-width: 720px) {
-  .secretPreview {
-    align-items: stretch;
-    flex-direction: column;
+  .settingsHubCategories { display: none; }
+
+  .settingsMobileCategory {
+    display: grid;
+    gap: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--type-meta-size);
   }
-}
 
-.settingsNavLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+  .settingsModuleCard,
+  .settingsHubHealth,
+  .settingsHubFacts { padding-inline: var(--space-3); }
 
-.keyForm,
-.secretPreview {
-  min-width: 0;
-}
+  .settingsHubHealth { grid-template-columns: 8px minmax(0, 1fr); }
+  .settingsHubHealth > .settingsHubSystemActions { grid-column: 2; }
 
-.settingsHubContent.uiSurface {
-  background: var(--panel-surface);
-  border-color: var(--surface-border);
-  box-shadow: var(--panel-shadow);
-}
+  .usersToolbar {
+    flex-wrap: wrap;
+    padding-inline: var(--space-3);
+  }
 
-.keyForm {
-  min-width: 0;
-}
-.secretPreview {
-  border-color: var(--border-row);
-  box-shadow: none;
-}
+  .usersToolbar > .uiSearchField { order: 1; flex: 1 0 100%; width: 100%; }
+  .usersTable :is(th, td):first-child { padding-left: var(--space-3); }
 
-@media (min-width: 721px) and (max-width: 980px) {
+  .usersTable :is(th, td):last-child {
+    width: 60px;
+    padding-right: var(--space-3);
+  }
 
-  .settingsPage {
-    grid-template-columns: minmax(0, 1fr);
+  .usersTable .userNameCell strong { white-space: normal; overflow-wrap: anywhere; }
+  .permissionGrid { columns: 1; }
+
+  .userModalPanel.uiDialog--mobileFullscreen .userModalForm {
+    flex: 1 1 auto;
+    max-height: none;
   }
 }
 
 @media (max-width: 720px), (pointer: coarse) {
-  .settingsHubUsers .userActionMenuTrigger.uiButton { width: 44px; min-width: 44px; }
-  .settingsHubUsers .userActionSkeleton { width: 44px; height: 44px; }
-  .userModalBody .permissionRows { gap: 0; }
-  .userModalBody .permissionRow { min-height: 40px; align-items: center; }
-  .userModalBody .permissionRow input { margin: 0; }
+  .permissionRow { min-height: 40px; }
 }

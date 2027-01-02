@@ -291,18 +291,6 @@ button:disabled {
   text-transform: none;
 }
 
-.checkLine,
-.appForm label.checkLine {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
 .settingsStatus,
 .runtimeBadge {
   display: inline-flex;

@@ -204,7 +204,7 @@ try {
         await navigate(page, "settings");
         await page.locator('.settingsHub[aria-busy="false"]').waitFor();
         await checkPagePanel(page.locator(".settingsHubContent"));
-        await checkStableHover(page.locator(".settingsHubRow").first());
+        await checkStableHover(page.locator(".settingsHubContent .formRow").first());
         if (phone) {
           const picker = page.getByRole("combobox", { name: "Settings category" });
           assert(await picker.isVisible());
@@ -323,7 +323,7 @@ try {
         await page.locator(".scheduleModalPanel").waitFor({ state: "detached" });
 
         await navigate(page, "properties");
-        await page.locator(".propertiesSection").first().waitFor();
+        await page.locator(".propertiesSettingsSurface .formRow").first().waitFor();
         await snapshot(page, `${label}-properties`);
 
         await navigate(page, "nodes");

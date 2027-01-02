@@ -1,9 +1,9 @@
 import { FormEvent, ReactNode, useId, useState } from 'react';
 import { Button, FormField, LoadingLabel, SkeletonBlock, StatusBadge } from './UiPrimitives';
 
-export function IntegrationControlField({ label, children, ariaHidden = false }: { label: string; children: ReactNode; ariaHidden?: boolean }) {
+function IntegrationControlField({ label, children, ariaHidden = false }: { label: string; children: ReactNode; ariaHidden?: boolean }) {
   return (
-    <FormField className="settingsHubIntegrationField" label={label} aria-hidden={ariaHidden || undefined}>{children}</FormField>
+    <FormField label={label} aria-hidden={ariaHidden || undefined}>{children}</FormField>
   );
 }
 
@@ -67,7 +67,7 @@ export function MaxmindCredentialsForm({
   return (
     <form onSubmit={submitCredentials} className="keyForm keyForm--credentials">
       <fieldset disabled={disabled} title={disabled ? "Manage integrations permission is required" : undefined}>
-        <FormField label="MaxMind account ID" htmlFor={`${fieldId}-account`} required>
+        <FormField label="MaxMind account ID" htmlFor={`${fieldId}-account`}>
           <input
             id={`${fieldId}-account`}
             name="maxmindAccountId"
@@ -80,7 +80,7 @@ export function MaxmindCredentialsForm({
             autoFocus={editing}
           />
         </FormField>
-        <FormField label={configured ? "New MaxMind license key" : "MaxMind license key"} htmlFor={`${fieldId}-license`} required>
+        <FormField label={configured ? "New MaxMind license key" : "MaxMind license key"} htmlFor={`${fieldId}-license`}>
           <input
             id={`${fieldId}-license`}
             name="maxmindLicenseKey"
@@ -92,8 +92,8 @@ export function MaxmindCredentialsForm({
           />
         </FormField>
         <div className="keyFormActions">
-          {configured && <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>}
-          <Button type="submit" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save credentials"}</Button>
+          {configured && <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>}
+          <Button type="submit" variant="secondary" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save credentials"}</Button>
         </div>
       </fieldset>
     </form>
@@ -160,7 +160,7 @@ export function ModrinthKeyForm({
   return (
     <form onSubmit={submitKey} className="keyForm">
       <fieldset disabled={disabled} title={disabled ? "Manage integrations permission is required" : undefined}>
-        <FormField label={configured ? "New Modrinth API key" : "Modrinth API key"} htmlFor={fieldId} required>
+        <FormField label={configured ? "New Modrinth API key" : "Modrinth API key"} htmlFor={fieldId}>
           <input
             id={fieldId}
             name="modrinthApiKey"
@@ -173,8 +173,8 @@ export function ModrinthKeyForm({
           />
         </FormField>
         <div className="keyFormActions">
-          {configured && <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>}
-          <Button type="submit" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save key"}</Button>
+          {configured && <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>}
+          <Button type="submit" variant="secondary" disabled={saving} aria-busy={saving}>{configured ? "Save replacement" : "Save key"}</Button>
         </div>
       </fieldset>
     </form>

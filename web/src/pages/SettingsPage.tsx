@@ -1,6 +1,6 @@
 import "../styles/settings.css";
 import { CSSProperties, FormEvent, KeyboardEvent, ReactNode, useMemo, useState } from "react";
-import { Blocks, CalendarDays, Copy, Monitor, Moon, Palette, PlugZap, Puzzle, RefreshCw, Settings as SettingsIcon, SquareTerminal, Sun, Users, type LucideIcon } from "lucide-react";
+import { Blocks, Copy, Monitor, Moon, Palette, PlugZap, RefreshCw, Settings as SettingsIcon, SquareTerminal, Sun, Users, type LucideIcon } from "lucide-react";
 import { MODULE_DESCRIPTORS, isModuleEnabled } from "@serversentinel/contracts";
 import type { DisplayTimeZonePreference, ModuleAccessState, ModuleId, PlayerHeadsState, PublicUser, RegionalFormatPreference, ThemePreference } from "../types";
 import type { ConsoleFontSize, ConsoleScrollback } from "../features/settings/settingsPreferences";
@@ -8,10 +8,11 @@ import { consoleFontSizes, consoleScrollbackSizes } from "../features/settings/s
 import { buildSystemDiagnostics, summarizeSettingsSystemInfo, type SettingsSystemInfo } from "../features/settings/settingsDiagnostics";
 import { themeOptions } from "../features/settings/themePreferences";
 import { appearanceSliderStep, defaultContrast, defaultTranslucency } from "../features/settings/appearancePreferences";
-import { IntegrationControlField, MaxmindCredentialsForm, ModrinthKeyForm } from "../components/SettingsPanels";
+import { MaxmindCredentialsForm, ModrinthKeyForm } from "../components/SettingsPanels";
+import { FormRow } from "../components/FormLayout";
 import { UserManagement } from "../components/UserManagement";
 import { InlineState } from "../components/InlineState";
-import { Button, HelpTooltip, PanelHeader, Spinner, StatusBadge, Surface } from "../components/UiPrimitives";
+import { Button, HelpTooltip, Spinner, StatusBadge, Surface } from "../components/UiPrimitives";
 import { resolveRegionalFormatLocale } from "../utils/format";
 
 type SettingsCategory = "appearance" | "console" | "integrations" | "modules" | "users" | "system";
@@ -120,51 +121,50 @@ function SettingsGlyph({ name }: { name: SettingsCategory | "refresh" | "copy" }
   return <Icon strokeWidth={1.8} aria-hidden="true" />;
 }
 
-const moduleIcons: Record<ModuleId, LucideIcon> = {
-  schedules: CalendarDays,
-  managedContent: Puzzle,
-  playerInsights: Users
-};
-
-function ModuleGlyph({ id }: { id: ModuleId }) {
-  const Icon = moduleIcons[id];
-  return <Icon strokeWidth={1.8} aria-hidden="true" />;
-}
-
-function PreferenceRow({ title, description, children, className = "", descriptionTooltip = false, optional = false }: { title: string; description?: ReactNode; children: ReactNode; className?: string; descriptionTooltip?: boolean; optional?: boolean }) {
+function PreferenceRow({ title, controlId, help, optional = false, aside, children }: { title: string; controlId?: string; help?: ReactNode; optional?: boolean; aside?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`settingsHubRow ${className}`.trim()}>
-      <div className="settingsHubRowCopy">
-        <span className="settingsHubRowTitle">
-          <strong>{title}</strong>
-          {optional && <StatusBadge tone="neutral">Optional</StatusBadge>}
-          {descriptionTooltip && description && <HelpTooltip label={title}>{description}</HelpTooltip>}
-        </span>
-        {!descriptionTooltip && description && <span>{description}</span>}
+    <FormRow
+      label={title}
+      htmlFor={controlId}
+      help={<>
+        {help && <HelpTooltip label={title}>{help}</HelpTooltip>}
+        {optional && <StatusBadge tone="neutral">Optional</StatusBadge>}
+      </>}
+    >
+      <div className="formInline">
+        {children}
+        {aside && <div className="formAside">{aside}</div>}
       </div>
-      <div className="settingsHubControl">{children}</div>
-    </div>
+    </FormRow>
   );
 }
 
 function Toggle({ checked, onChange, label, stateLabel, disabled = false, title }: { checked: boolean; onChange(value: boolean): void; label: string; stateLabel: string; disabled?: boolean; title?: string }) {
   return (
-    <label className="settingsHubToggle" title={title}>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} aria-label={label} disabled={disabled} />
-      <span className="settingsHubToggleTrack" aria-hidden="true"><span /></span>
-      <span className={checked ? "enabled" : ""}>{stateLabel}</span>
+    <label className="formToggle" title={title}>
+      <span className="switch">
+        <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} aria-label={label} disabled={disabled} />
+        <span className="slider" aria-hidden="true" />
+      </span>
+      <span>{stateLabel}</span>
     </label>
   );
 }
 
-function PercentSlider({ label, value, defaultValue, onChange }: { label: string; value: number; defaultValue: number; onChange(value: number): void }) {
+function PercentRow({ title, help, value, defaultValue, onChange }: { title: string; help: string; value: number; defaultValue: number; onChange(value: number): void }) {
   return (
-    <div className="settingsHubSlider">
-      {value !== defaultValue && <Button variant="ghost" compact onClick={() => onChange(defaultValue)} aria-label={`Reset ${label.toLowerCase()}`}>Reset</Button>}
+    <PreferenceRow
+      title={title}
+      help={help}
+      aside={<>
+        <output aria-hidden="true">{value}%</output>
+        {value !== defaultValue && <Button variant="ghost" compact onClick={() => onChange(defaultValue)} aria-label={`Reset ${title.toLowerCase()}`}>Reset</Button>}
+      </>}
+    >
       <input
         type="range"
-        className="uiRange"
-        aria-label={label}
+        className="uiRange formControl"
+        aria-label={title}
         min={0}
         max={100}
         step={appearanceSliderStep}
@@ -172,21 +172,7 @@ function PercentSlider({ label, value, defaultValue, onChange }: { label: string
         style={{ "--ui-range-progress": `${value}%` } as CSSProperties}
         onChange={(event) => onChange(Number(event.target.value))}
       />
-      <output className="settingsHubSliderValue" aria-hidden="true">{value}%</output>
-    </div>
-  );
-}
-
-function CategoryHeader({ category, description, actions }: { category: SettingsCategory; description?: ReactNode; actions?: ReactNode }) {
-  const details = categoryDetails[category];
-  return (
-    <PanelHeader
-      className="settingsHubSectionHeader"
-      headingLevel={3}
-      title={<><span className="settingsHubSectionIcon" aria-hidden="true"><SettingsGlyph name={category} /></span>{details.label}</>}
-      description={description}
-      actions={actions}
-    />
+    </PreferenceRow>
   );
 }
 
@@ -227,6 +213,7 @@ export function SettingsPage(props: SettingsPageProps) {
     window.requestAnimationFrame(() => document.getElementById(`settings-tab-${next}`)?.focus());
   }
 
+  const runtimeReady = props.systemInfo.panelOnlyMode || props.systemInfo.dockerSocketMounted || props.systemInfo.demoMode;
   const modulesUnavailable = !props.canManageModules || props.modulesBusy || props.loading;
   const moduleBlockedReason = props.systemInfo.demoMode
     ? "Module configuration is read-only in demo mode"
@@ -241,135 +228,107 @@ export function SettingsPage(props: SettingsPageProps) {
   const categoryContent: Record<SettingsCategory, ReactNode> = {
     appearance: (
       <>
-        <CategoryHeader category="appearance" description="Saved in this browser only." />
-        <div className="settingsHubRows">
-          <PreferenceRow title="Theme">
-            <div className="settingsThemeChoice" role="radiogroup" aria-label="Theme">
-              {themeOptions.map((option) => {
-                const Icon = themeIcons[option.mode];
-                return (
-                  <label key={option.value}>
-                    <input type="radio" name="theme" value={option.value} checked={props.themePreference === option.value} onChange={() => props.onThemeChange(option.value)} />
-                    <Icon aria-hidden="true" />{option.label}
-                  </label>
-                );
-              })}
-            </div>
-          </PreferenceRow>
-          <PreferenceRow title="Translucency" description="How see-through menus, dialogs and other floating layers are. At 0% they are solid." descriptionTooltip>
-            <PercentSlider label="Translucency" value={props.translucency} defaultValue={defaultTranslucency} onChange={props.onTranslucencyChange} />
-          </PreferenceRow>
-          <PreferenceRow title="Contrast" description="Strengthens secondary text and borders." descriptionTooltip>
-            <PercentSlider label="Contrast" value={props.contrast} defaultValue={defaultContrast} onChange={props.onContrastChange} />
-          </PreferenceRow>
-          <PreferenceRow title="Relative timestamps">
-            <Toggle checked={props.relativeTimestamps} onChange={props.onRelativeTimestampsChange} label="Use relative timestamps" stateLabel={props.relativeTimestamps ? "Relative" : "Full date and time"} />
-          </PreferenceRow>
-          <PreferenceRow title="Regional format">
-            <div className="settingsHubControlStack">
-              <select aria-label="Regional format" value={props.regionalFormatPreference} onChange={(event) => props.onRegionalFormatChange(event.target.value as RegionalFormatPreference)}>
-                <option value="user">Browser default</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="de-DE">Deutsch (Deutschland)</option><option value="fr-FR">Français (France)</option><option value="ja-JP">日本語 (日本)</option>
-              </select>
-              <span className="settingsHubPreferenceExample" aria-live="polite">Example: {regionalFormatExample}</span>
-            </div>
-          </PreferenceRow>
-          <PreferenceRow title="Time zone" description={<>Changes displayed timestamps only. Schedules continue to use {props.panelTimeZone}.</>} descriptionTooltip>
-            <div className="settingsHubControlStack">
-              <select aria-label="Time zone" value={props.displayTimeZonePreference} onChange={(event) => props.onDisplayTimeZoneChange(event.target.value as DisplayTimeZonePreference)}>
-                <option value="panel">Panel time — {props.panelTimeZone}</option><option value="browser">This device — {props.browserTimeZone}</option><option value="utc">UTC</option>
-              </select>
-              <span className="settingsHubPreferenceExample" aria-live="polite">Showing {props.displayTimeZone}. Example: {timeZoneExample}</span>
-            </div>
-          </PreferenceRow>
-        </div>
+        <p className="formNote">Saved in this browser only.</p>
+        <PreferenceRow title="Theme">
+          <div className="settingsThemeChoice formControl" role="radiogroup" aria-label="Theme">
+            {themeOptions.map((option) => {
+              const Icon = themeIcons[option.mode];
+              return (
+                <label key={option.value}>
+                  <input type="radio" name="theme" value={option.value} checked={props.themePreference === option.value} onChange={() => props.onThemeChange(option.value)} />
+                  <Icon aria-hidden="true" />{option.label}
+                </label>
+              );
+            })}
+          </div>
+        </PreferenceRow>
+        <PercentRow title="Translucency" help="How see-through menus, dialogs and other floating layers are. At 0% they are solid." value={props.translucency} defaultValue={defaultTranslucency} onChange={props.onTranslucencyChange} />
+        <PercentRow title="Contrast" help="Strengthens secondary text and borders." value={props.contrast} defaultValue={defaultContrast} onChange={props.onContrastChange} />
+        <PreferenceRow title="Relative timestamps">
+          <Toggle checked={props.relativeTimestamps} onChange={props.onRelativeTimestampsChange} label="Use relative timestamps" stateLabel={props.relativeTimestamps ? "Relative" : "Full date and time"} />
+        </PreferenceRow>
+        <PreferenceRow title="Regional format" controlId="settings-regional-format" aside={<span aria-live="polite">{regionalFormatExample}</span>}>
+          <select id="settings-regional-format" className="formControl" aria-label="Regional format" value={props.regionalFormatPreference} onChange={(event) => props.onRegionalFormatChange(event.target.value as RegionalFormatPreference)}>
+            <option value="user">Browser default</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="de-DE">Deutsch (Deutschland)</option><option value="fr-FR">Français (France)</option><option value="ja-JP">日本語 (日本)</option>
+          </select>
+        </PreferenceRow>
+        <PreferenceRow title="Time zone" controlId="settings-time-zone" help={<>Changes displayed timestamps only. Schedules continue to use {props.panelTimeZone}.</>} aside={<span aria-live="polite">{timeZoneExample}</span>}>
+          <select id="settings-time-zone" className="formControl" aria-label="Time zone" value={props.displayTimeZonePreference} onChange={(event) => props.onDisplayTimeZoneChange(event.target.value as DisplayTimeZonePreference)}>
+            <option value="panel">Panel time ({props.panelTimeZone})</option><option value="browser">This device ({props.browserTimeZone})</option><option value="utc">UTC</option>
+          </select>
+        </PreferenceRow>
       </>
     ),
     console: (
       <>
-        <CategoryHeader category="console" description="Saved in this browser only." />
-        <div className="settingsHubRows">
-          <PreferenceRow title="Remember command history">
-            <Toggle checked={props.rememberConsoleHistory} onChange={props.onRememberConsoleHistoryChange} label="Remember console command history" stateLabel={props.rememberConsoleHistory ? "Remembering" : "Session only"} />
-          </PreferenceRow>
-          <PreferenceRow title="Terminal font size">
-            <select aria-label="Terminal font size" value={props.consoleFontSize} onChange={(event) => props.onConsoleFontSizeChange(Number(event.target.value) as ConsoleFontSize)}>
-              {consoleFontSizes.map((size) => <option key={size} value={size}>{size}px{size === 14 ? " (default)" : ""}</option>)}
-            </select>
-          </PreferenceRow>
-          <PreferenceRow title="Retained output" description="Higher values use more browser memory." descriptionTooltip>
-            <select aria-label="Console retained output" value={props.consoleScrollback} onChange={(event) => props.onConsoleScrollbackChange(Number(event.target.value) as ConsoleScrollback)}>
-              {consoleScrollbackSizes.map((size) => <option key={size} value={size}>{size.toLocaleString()} lines{size === 5_000 ? " (default)" : ""}</option>)}
-            </select>
-          </PreferenceRow>
-          <PreferenceRow title="Command history" description={`${props.commandHistoryCount} command${props.commandHistoryCount === 1 ? "" : "s"} available in the current session.`} className="settingsHubRowDanger">
-            <Button variant="secondary" onClick={props.onClearConsoleHistory} disabled={props.commandHistoryCount === 0}>Clear history</Button>
-          </PreferenceRow>
-        </div>
+        <p className="formNote">Saved in this browser only.</p>
+        <PreferenceRow title="Remember command history">
+          <Toggle checked={props.rememberConsoleHistory} onChange={props.onRememberConsoleHistoryChange} label="Remember console command history" stateLabel={props.rememberConsoleHistory ? "Remembering" : "Session only"} />
+        </PreferenceRow>
+        <PreferenceRow title="Terminal font size" controlId="settings-font-size">
+          <select id="settings-font-size" className="formControl" aria-label="Terminal font size" value={props.consoleFontSize} onChange={(event) => props.onConsoleFontSizeChange(Number(event.target.value) as ConsoleFontSize)}>
+            {consoleFontSizes.map((size) => <option key={size} value={size}>{size}px{size === 14 ? " (default)" : ""}</option>)}
+          </select>
+        </PreferenceRow>
+        <PreferenceRow title="Retained output" controlId="settings-scrollback" help="Higher values use more browser memory.">
+          <select id="settings-scrollback" className="formControl" aria-label="Console retained output" value={props.consoleScrollback} onChange={(event) => props.onConsoleScrollbackChange(Number(event.target.value) as ConsoleScrollback)}>
+            {consoleScrollbackSizes.map((size) => <option key={size} value={size}>{size.toLocaleString()} lines{size === 5_000 ? " (default)" : ""}</option>)}
+          </select>
+        </PreferenceRow>
+        <PreferenceRow title="Command history" aside={`${props.commandHistoryCount} command${props.commandHistoryCount === 1 ? "" : "s"} in this session`}>
+          <Button variant="secondary" onClick={props.onClearConsoleHistory} disabled={props.commandHistoryCount === 0}>Clear history</Button>
+        </PreferenceRow>
       </>
     ),
     integrations: (
       <>
-        <CategoryHeader category="integrations" />
-        <div className="settingsHubRows">
-          {isModuleEnabled(props.modules, "managedContent") && (
-            <PreferenceRow title="Modrinth" description="Enable mod search, compatibility checks, and installs." className="settingsHubIntegrationRow" descriptionTooltip>
-              <ModrinthKeyForm onSubmit={props.onSubmitModrinthKey} configured={props.modrinthConfigured} disabled={!props.canManageIntegrations} loading={props.loading} />
-            </PreferenceRow>
-          )}
-          {isModuleEnabled(props.modules, "playerInsights") && (
-            <PreferenceRow
-              title="MaxMind GeoLite2"
-              description={<>Let the panel download the <a href="https://dev.maxmind.com/geoip/geolite2-free-geolocation-data" target="_blank" rel="noreferrer">GeoLite2 City</a> database it reads locally for Player insights. Player addresses are looked up against that local copy and are never sent to MaxMind or any other geolocation service.</>}
-              className="settingsHubIntegrationRow"
-              descriptionTooltip
-              optional
-            >
-              <MaxmindCredentialsForm onSubmit={props.onSubmitMaxmindCredentials} configured={props.geoIpConfigured} disabled={!props.canManageIntegrations} loading={props.loading} />
-            </PreferenceRow>
-          )}
-          <PreferenceRow
-            title="Player heads"
-            description={<>Show player heads through <a href="https://www.mc-heads.net/" target="_blank" rel="noreferrer">MCHeads</a>. Usernames are shared only when enabled; cached heads refresh on a rolling daily schedule.</>}
-            className="settingsHubIntegrationRow"
-            descriptionTooltip
-          >
-            <div className="settingsHubControlStack playerHeadsSettingsControl">
-              <IntegrationControlField label="Player head display">
-                <Toggle
-                  checked={props.playerHeads.enabled}
-                  onChange={props.onPlayerHeadsEnabledChange}
-                  label="Show player heads on Overview"
-                  stateLabel={props.playerHeads.enabled ? "Enabled" : "Disabled"}
-                  disabled={!props.canManageIntegrations || props.playerHeadsBusy}
-                  title={!props.canManageIntegrations ? "Manage integrations permission is required" : undefined}
-                />
-              </IntegrationControlField>
-              <span className="settingsHubPreferenceExample">
-                {props.playerHeads.cacheEntries.toLocaleString()} cached {props.playerHeads.cacheEntries === 1 ? "head" : "heads"} · {formatCacheSize(props.playerHeads.cacheBytes)}
-              </span>
-              <Button
-                variant="secondary"
-                onClick={props.onClearPlayerHeadCache}
-                disabled={!props.canManageIntegrations || props.playerHeadsBusy || props.playerHeads.cacheEntries === 0}
-                title={!props.canManageIntegrations ? "Manage integrations permission is required" : "Clear cached player heads"}
-              >
-                {props.playerHeadsBusy ? "Working…" : "Clear cache"}
-              </Button>
-            </div>
+        {isModuleEnabled(props.modules, "managedContent") && (
+          <PreferenceRow title="Modrinth" help="Enable mod search, compatibility checks, and installs.">
+            <ModrinthKeyForm onSubmit={props.onSubmitModrinthKey} configured={props.modrinthConfigured} disabled={!props.canManageIntegrations} loading={props.loading} />
           </PreferenceRow>
-        </div>
+        )}
+        {isModuleEnabled(props.modules, "playerInsights") && (
+          <PreferenceRow
+            title="MaxMind GeoLite2"
+            help={<>Let the panel download the <a href="https://dev.maxmind.com/geoip/geolite2-free-geolocation-data" target="_blank" rel="noreferrer">GeoLite2 City</a> database it reads locally for Player insights. Player addresses are looked up against that local copy and are never sent to MaxMind or any other geolocation service.</>}
+            optional
+          >
+            <MaxmindCredentialsForm onSubmit={props.onSubmitMaxmindCredentials} configured={props.geoIpConfigured} disabled={!props.canManageIntegrations} loading={props.loading} />
+          </PreferenceRow>
+        )}
+        <PreferenceRow
+          title="Player heads"
+          help={<>Show player heads through <a href="https://www.mc-heads.net/" target="_blank" rel="noreferrer">MCHeads</a>. Usernames are shared only when enabled; cached heads refresh on a rolling daily schedule.</>}
+          aside={<>
+            <span>{props.playerHeads.cacheEntries.toLocaleString()} cached {props.playerHeads.cacheEntries === 1 ? "head" : "heads"} · {formatCacheSize(props.playerHeads.cacheBytes)}</span>
+            <Button
+              variant="secondary"
+              onClick={props.onClearPlayerHeadCache}
+              disabled={!props.canManageIntegrations || props.playerHeadsBusy || props.playerHeads.cacheEntries === 0}
+              title={!props.canManageIntegrations ? "Manage integrations permission is required" : "Clear cached player heads"}
+            >
+              {props.playerHeadsBusy ? "Working…" : "Clear cache"}
+            </Button>
+          </>}
+        >
+          <Toggle
+            checked={props.playerHeads.enabled}
+            onChange={props.onPlayerHeadsEnabledChange}
+            label="Show player heads on Overview"
+            stateLabel={props.playerHeads.enabled ? "Enabled" : "Disabled"}
+            disabled={!props.canManageIntegrations || props.playerHeadsBusy}
+            title={!props.canManageIntegrations ? "Manage integrations permission is required" : undefined}
+          />
+        </PreferenceRow>
       </>
     ),
     modules: (
       <>
-        <CategoryHeader category="modules" description="Applies to every user of this panel." />
+        <p className="formNote">Applies to every user of this panel.</p>
         {props.systemInfo.demoMode && (
-          <div className="settingsHubDemoCallout settingsModuleDemoCallout" role="status">
-            <div>
-              <strong>Read-only in demo mode</strong>
-              <span>Sign in with a non-demo administrator account to enable or disable installation modules.</span>
-            </div>
-          </div>
+          <p className="formNote formNote--warning" role="status">
+            <strong>Read-only in demo mode.</strong> Sign in with a non-demo administrator account to enable or disable installation modules.
+          </p>
         )}
         <div className="settingsModuleGrid">
           {MODULE_DESCRIPTORS.map((descriptor) => {
@@ -390,12 +349,11 @@ export function SettingsPage(props: SettingsPageProps) {
                 title={title}
                 onClick={() => props.onModuleEnabledChange(descriptor.id, !enabled)}
               >
-                <span className="settingsModuleCardIcon"><ModuleGlyph id={descriptor.id} /></span>
-                <span className="settingsModuleCardSwitch" aria-hidden="true"><span /></span>
                 <span className="settingsModuleCardCopy">
                   <strong>{descriptor.label}</strong>
                   <span>{descriptor.summary}</span>
                 </span>
+                <span className="switch settingsModuleCardSwitch" aria-hidden="true"><span className="slider" /></span>
                 <span id={descriptionId} className="srOnly">
                   {enabled
                     ? `Enabled. Visible to accounts with the ${descriptor.accessPermission} permission.`
@@ -409,71 +367,76 @@ export function SettingsPage(props: SettingsPageProps) {
     ),
     users: (
       <>
-        <CategoryHeader category="users" actions={<Button onClick={props.userState.onOpenCreate} disabled={props.userState.busy || !props.userState.canManage} title={!props.userState.canManage ? "Manage users permission is required" : "Create user"}>New user</Button>} />
-        <div className="settingsHubUsers">
-          {props.userState.error && <InlineState tone="error" title="Could not load users" message={props.userState.error} actionLabel="Retry" onAction={props.userState.onRetry} busy={props.userState.loading} />}
-          <UserManagement
-            users={props.userState.users}
-            currentUserId={props.userState.currentUserId}
-            editingUser={props.userState.editingUser}
-            busy={props.userState.busy}
-            loading={props.userState.loading}
-            loadFailed={Boolean(props.userState.error)}
-            canManageUsers={props.userState.canManage}
-            onOpenEdit={props.userState.onOpenEdit}
-            onCloseModal={props.userState.onCloseModal}
-            onCreate={props.userState.onCreate}
-            onUpdate={props.userState.onUpdate}
-            onResetPassword={props.userState.onResetPassword}
-            onDelete={props.userState.onDelete}
-          />
-        </div>
+        {props.userState.error && <div className="formNote"><InlineState tone="error" title="Could not load users" message={props.userState.error} actionLabel="Retry" onAction={props.userState.onRetry} busy={props.userState.loading} /></div>}
+        <UserManagement
+          users={props.userState.users}
+          currentUserId={props.userState.currentUserId}
+          editingUser={props.userState.editingUser}
+          busy={props.userState.busy}
+          loading={props.userState.loading}
+          loadFailed={Boolean(props.userState.error)}
+          canManageUsers={props.userState.canManage}
+          onOpenCreate={props.userState.onOpenCreate}
+          onOpenEdit={props.userState.onOpenEdit}
+          onCloseModal={props.userState.onCloseModal}
+          onCreate={props.userState.onCreate}
+          onUpdate={props.userState.onUpdate}
+          onResetPassword={props.userState.onResetPassword}
+          onDelete={props.userState.onDelete}
+        />
       </>
     ),
     system: (
       <>
-        <CategoryHeader category="system" actions={<div className="settingsHubSystemActions"><Button variant="secondary" iconOnly aria-label="Refresh system information" title="Refresh system information" aria-busy={props.refreshingSystemInfo} onClick={props.onRefreshSystemInfo} disabled={props.refreshingSystemInfo}>{props.refreshingSystemInfo ? <Spinner size="sm" /> : <SettingsGlyph name="refresh" />}</Button><Button variant="secondary" onClick={() => props.onCopyDiagnostics(buildSystemDiagnostics(props.systemInfo))}><SettingsGlyph name="copy" />Copy diagnostics</Button><HelpTooltip label="copied diagnostics">Diagnostics include aggregate runtime information only. Usernames, credentials, commands, server and node names, and filesystem paths are excluded.</HelpTooltip></div>} />
-        <div className="settingsHubSystemOverview">
-          <div className={`settingsHubHealth ${props.systemInfo.panelOnlyMode || props.systemInfo.dockerSocketMounted || props.systemInfo.demoMode ? "ready" : "limited"}`}>
-            <span className="settingsHubHealthDot" aria-hidden="true" />
-            <div><strong>{props.systemInfo.demoMode ? "Demo environment" : props.systemInfo.panelOnlyMode ? "Remote-node mode" : props.systemInfo.dockerSocketMounted ? "Local control connected" : "Local control limited"}</strong><span>{props.systemInfo.panelOnlyMode ? "Docker control is provided by connected nodes and is not required on the panel." : props.systemInfo.dockerSocketMounted || props.systemInfo.demoMode ? "The panel runtime is available." : "Mount the Docker socket or connect an online remote node to enable runtime control."}</span></div>
+        <div className="settingsHubHealth">
+          <span className={`settingsHubHealthDot ${runtimeReady ? "ready" : "limited"}`} aria-hidden="true" />
+          <div>
+            <strong>{props.systemInfo.demoMode ? "Demo environment" : props.systemInfo.panelOnlyMode ? "Remote-node mode" : props.systemInfo.dockerSocketMounted ? "Local control connected" : "Local control limited"}</strong>
+            <span>{props.systemInfo.panelOnlyMode ? "Connected nodes provide Docker control, so the panel does not need it." : runtimeReady ? "The panel runtime is available." : "Mount the Docker socket or connect an online remote node to enable runtime control."}</span>
           </div>
-          <dl className="settingsHubFacts">
-            <div><dt>Panel release</dt><dd><strong>v{props.systemInfo.panelVersion}</strong><span>{props.systemInfo.buildId ? `Build ${props.systemInfo.buildId.slice(0, 12)}` : "Build unavailable"}</span></dd></div>
-            <div><dt>Runtime mode</dt><dd><strong>{props.systemInfo.runtimeMode || "Unknown"}</strong></dd></div>
-            <div><dt>Docker control</dt><dd><strong>{systemSummary.dockerStatus}</strong><span>Local container access</span></dd></div>
-            <div><dt>Managed servers</dt><dd><strong>{props.systemInfo.serverCount}</strong></dd></div>
-            <div><dt>Connected nodes</dt><dd><strong>{systemSummary.onlineNodeCount} / {systemSummary.nodeCount} online</strong><span>{systemSummary.nodeCount - systemSummary.onlineNodeCount} currently unavailable</span></dd></div>
-            <div><dt>Detected memory</dt><dd><strong>{systemSummary.memory}</strong><span>Panel host capacity</span></dd></div>
-            <div><dt>Modrinth</dt><dd><StatusBadge tone={props.systemInfo.modrinthConfigured ? "success" : "neutral"}>{props.systemInfo.modrinthConfigured ? "Configured" : "Not configured"}</StatusBadge></dd></div>
-          </dl>
-          <div className="settingsHubTechnical">
-            <div><strong>Time zones</strong><span>Panel: {props.systemInfo.panelTimeZone}</span><span>Display: {props.systemInfo.displayTimeZone}</span></div>
-            <div><strong>Agent versions</strong><code>{systemSummary.agentVersions}</code></div>
-            <div><strong>Protocol versions</strong><code>{systemSummary.protocolVersions}</code></div>
+          <div className="settingsHubSystemActions">
+            <Button variant="secondary" iconOnly aria-label="Refresh system information" title="Refresh system information" aria-busy={props.refreshingSystemInfo} onClick={props.onRefreshSystemInfo} disabled={props.refreshingSystemInfo}>{props.refreshingSystemInfo ? <Spinner size="sm" /> : <SettingsGlyph name="refresh" />}</Button>
+            <Button variant="secondary" onClick={() => props.onCopyDiagnostics(buildSystemDiagnostics(props.systemInfo))}><SettingsGlyph name="copy" />Copy diagnostics</Button>
+            <HelpTooltip label="copied diagnostics">Diagnostics include aggregate runtime information only. Usernames, credentials, commands, server and node names, and filesystem paths are excluded.</HelpTooltip>
           </div>
-          <div className="settingsHubRows">
-            <PreferenceRow title="UI cache" description="Removes cached panel files and browser data from this device, signs out, and reloads the application." descriptionTooltip>
-              <Button
-                variant="critical"
-                onClick={props.onClearUiCache}
-                disabled={props.clearingUiCache || Boolean(props.clearUiCacheDisabledReason)}
-                aria-busy={props.clearingUiCache}
-                reserveLabel="Clearing UI cache"
-                title={props.clearUiCacheDisabledReason || "Clear cached UI files and browser data"}
-              >
-                {props.clearingUiCache ? "Clearing UI cache" : "Clear UI cache"}
-              </Button>
-            </PreferenceRow>
-          </div>
-          {props.systemInfo.demoMode && <div className="settingsHubDemoCallout"><div><strong>Demo mode</strong></div><Button variant="secondary" onClick={props.onExitDemo} disabled={props.exitDemoDisabled}>Exit demo mode</Button></div>}
         </div>
+        <dl className="settingsHubFacts">
+          <div><dt>Panel release</dt><dd>v{props.systemInfo.panelVersion}<small>{props.systemInfo.buildId ? `Build ${props.systemInfo.buildId.slice(0, 12)}` : "Build unavailable"}</small></dd></div>
+          <div><dt>Runtime mode</dt><dd>{props.systemInfo.runtimeMode || "Unknown"}</dd></div>
+          <div><dt>Docker control</dt><dd>{systemSummary.dockerStatus}</dd></div>
+          <div><dt>Managed servers</dt><dd>{props.systemInfo.serverCount}</dd></div>
+          <div><dt>Connected nodes</dt><dd>{systemSummary.onlineNodeCount} of {systemSummary.nodeCount} online</dd></div>
+          <div><dt>Panel host memory</dt><dd>{systemSummary.memory}</dd></div>
+          <div><dt>Panel time zone</dt><dd>{props.systemInfo.panelTimeZone}</dd></div>
+          <div><dt>Display time zone</dt><dd>{props.systemInfo.displayTimeZone}</dd></div>
+          <div><dt>Modrinth</dt><dd>{props.systemInfo.modrinthConfigured ? "Configured" : "Not configured"}</dd></div>
+          <div><dt>Agent versions</dt><dd>{systemSummary.agentVersions}</dd></div>
+          <div><dt>Protocol versions</dt><dd>{systemSummary.protocolVersions}</dd></div>
+        </dl>
+        <PreferenceRow title="UI cache" help="Removes cached panel files and browser data from this device, signs out, and reloads the application.">
+          <Button
+            variant="secondary"
+            className="quietDangerButton"
+            onClick={props.onClearUiCache}
+            disabled={props.clearingUiCache || Boolean(props.clearUiCacheDisabledReason)}
+            aria-busy={props.clearingUiCache}
+            reserveLabel="Clearing UI cache"
+            title={props.clearUiCacheDisabledReason || "Clear cached UI files and browser data"}
+          >
+            {props.clearingUiCache ? "Clearing UI cache" : "Clear UI cache"}
+          </Button>
+        </PreferenceRow>
+        {props.systemInfo.demoMode && (
+          <PreferenceRow title="Demo mode">
+            <Button variant="secondary" onClick={props.onExitDemo} disabled={props.exitDemoDisabled}>Exit demo mode</Button>
+          </PreferenceRow>
+        )}
       </>
     )
   };
 
   return (
-    <section className="settingsHub layoutWide" aria-busy={props.loading}>
+    <section className="settingsHub" aria-busy={props.loading}>
       <div className="settingsHubShell">
         <label className="settingsMobileCategory">
           <span>Settings category</span>
@@ -488,7 +451,7 @@ export function SettingsPage(props: SettingsPageProps) {
             return <button key={category} id={`settings-tab-${category}`} type="button" role="tab" aria-selected={selected} aria-controls={`settings-panel-${category}`} tabIndex={selected ? 0 : -1} className={selected ? "active" : ""} onClick={() => setActiveCategory(category)} onKeyDown={(event) => handleCategoryKeyDown(event, index)}><span className="settingsHubCategoryIcon"><SettingsGlyph name={category} /></span><strong>{details.label}</strong></button>;
           })}
         </nav>
-        <Surface density="flush" className="settingsHubContent" id={`settings-panel-${selectedCategory}`} role="tabpanel" aria-labelledby={`settings-tab-${selectedCategory}`} tabIndex={0}>
+        <Surface density="flush" className="settingsHubContent formPanel" id={`settings-panel-${selectedCategory}`} role="tabpanel" aria-labelledby={`settings-tab-${selectedCategory}`} tabIndex={0}>
           {categoryContent[selectedCategory]}
         </Surface>
       </div>

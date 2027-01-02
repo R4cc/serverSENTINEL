@@ -1,6 +1,7 @@
 import "../styles/server-properties.css";
 import { useJavaMemory, useMinecraftVersions, useRuntimeVersions } from "./useServerSettings";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { defaultDockerImageForMinecraftVersion, javaMajorVersionForMinecraft, serverRuntimeDefinitions, serverRuntimeTypes, type ServerRuntimeDefinition, type ServerRuntimeType } from "@serversentinel/contracts";
 import { dockerContainerNameInputPattern } from "../utils/inputPatterns";
 import type { ContextNode, RuntimeVersion } from "../types";
@@ -14,7 +15,8 @@ import {
 } from "../utils/format";
 import { isNodeRuntimeUsable, nodeBlockReason } from "../utils/nodes";
 import { AppIcon } from "../components/FileTypeIcon";
-import { Banner, Button, EmptyState, HelpTooltip } from "../components/UiPrimitives";
+import { FormDisclosure, FormRow, StepProgress, UnitInput } from "../components/FormLayout";
+import { Banner, Button, FormField, formFieldErrorId, HelpTooltip, Surface } from "../components/UiPrimitives";
 import { validateDisplayName, validateDockerContainerName, validateJavaArgs, validateRuntimeJarFilename } from "../utils/validation";
 import {
   fallbackFabricRuntimeVersions,
@@ -24,7 +26,6 @@ import {
   memoryBoundsForNode,
   nodeDisplayName,
   nodeStatusText,
-  nodeStatusTextLabel,
   preferredMinecraftVersion,
   runtimeMinecraftOptions,
   usedPortKeysForNode,
@@ -33,7 +34,7 @@ import {
   type CreateWizardMinecraftVersion,
   type CreateWizardPortBinding
 } from "./serverSettingsHelpers";
-import { MemoryNumberInput, MemoryRangeControl } from "./ServerSettingsShared";
+import { MemoryFields } from "./ServerSettingsShared";
 
 export function ManagedServerForm({
   nodes = [],
@@ -80,7 +81,6 @@ export function ManagedServerForm({
   const [queryPort, setQueryPort] = useState(String(defaultQueryPort));
   const [serverPortCustomized, setServerPortCustomized] = useState(false);
   const [queryPortCustomized, setQueryPortCustomized] = useState(false);
-  const [additionalPortsOpen, setAdditionalPortsOpen] = useState(false);
   const [additionalPortBindings, setAdditionalPortBindings] = useState<CreateWizardPortBinding[]>([]);
   const [acceptEula, setAcceptEula] = useState(false);
   const [wizardError, setWizardError] = useState("");
@@ -246,7 +246,6 @@ export function ManagedServerForm({
   }
 
   function addAdditionalPort() {
-    setAdditionalPortsOpen(true);
     setAdditionalPortBindings((current) => [...current, makeCreatePortBinding()]);
   }
 
@@ -330,9 +329,9 @@ export function ManagedServerForm({
 
   return (
     <form className="createWizardPage" onSubmit={submitWizard}>
-      <CreateServerStepper activeStep={activeWizardStep} />
+      <StepProgress steps={createWizardSteps} activeStep={activeWizardStep} label="Create server progress" />
 
-      <section className="createWizardCard" ref={wizardCardRef}>
+      <Surface density="flush" className="createWizardCard formPanel" ref={wizardCardRef}>
         {wizardError && <Banner tone="error" className="createWizardAlert" title="Check server details" message={wizardError} />}
         {activeWizardStep === 1 ? (
           <>
@@ -340,69 +339,62 @@ export function ManagedServerForm({
               <h3 tabIndex={-1}>Placement & identity</h3>
             </div>
 
-            <div className="createWizardFields">
-              <div className="createWizardField">
-                <label htmlFor="create-node-select">Node</label>
-                <div className="nodeSelectRow">
-                  <select
-                    id="create-node-select"
-                    name="nodeId"
-                    value={selectedNodeId}
-                    onChange={(event) => { nodePickedByUserRef.current = true; setSelectedNodeId(event.target.value); }}
-                    disabled={provisioning || nodes.length === 0}
-                    required
-                    aria-invalid={placementBlocked}
-                    aria-describedby={placementBlocked ? "create-node-error" : undefined}
-                  >
-                    <option value="">{nodes.length === 0 ? "No nodes available" : "Choose a node"}</option>
-                    {nodes.map((node) => {
-                      const usable = isNodeRuntimeUsable(node);
-                      const reason = nodeBlockReason(node);
-                      const label = node.isInternal ? "Internal Node" : node.name;
-                      return (
-                        <option key={node.id} value={node.id} disabled={!usable}>
-                          {usable ? label : `${label} (${reason || "Unavailable"})`}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <Button
-                    variant="secondary"
-                    iconOnly
-                    className="iconButton"
-                    onClick={() => void refreshNodeStatus()}
-                    disabled={provisioning || refreshingNodes || !onRefreshNodes}
-                    aria-label="Refresh node list"
-                    title={refreshingNodes ? "Refreshing node list" : "Refresh node list"}
-                  >
-                    <AppIcon name="refresh" />
-                  </Button>
-                </div>
-                {placementBlocked && nodes.length > 0 && (
-                  <p id="create-node-error" className="fieldError">{placementBlockedReason} If none are ready, open Nodes to see what needs attention.</p>
-                )}
-              </div>
-
-              <div className="createWizardField">
-                <label htmlFor="create-display-name">Display name</label>
-                <input
-                  ref={displayNameInputRef}
-                  id="create-display-name"
-                  name="displayName"
-                  placeholder="e.g. Survival"
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  onBlur={() => setDisplayNameTouched(true)}
+            <FormRow label="Node" htmlFor="create-node-select">
+              <div className="nodeSelectRow">
+                <select
+                  id="create-node-select"
+                  name="nodeId"
+                  value={selectedNodeId}
+                  onChange={(event) => { nodePickedByUserRef.current = true; setSelectedNodeId(event.target.value); }}
+                  disabled={provisioning || nodes.length === 0}
                   required
-                  maxLength={80}
-                  aria-invalid={displayNameErrorVisible}
-                  aria-describedby={displayNameErrorVisible ? "create-display-name-error" : undefined}
-                />
-                {displayNameErrorVisible && <span id="create-display-name-error" className="fieldError">{displayNameError}</span>}
+                  aria-invalid={placementBlocked}
+                  aria-describedby={placementBlocked ? "create-node-error" : "create-node-facts"}
+                >
+                  <option value="">{nodes.length === 0 ? "No nodes available" : "Choose a node"}</option>
+                  {nodes.map((node) => {
+                    const usable = isNodeRuntimeUsable(node);
+                    const reason = nodeBlockReason(node);
+                    const label = node.isInternal ? "Internal Node" : node.name;
+                    return (
+                      <option key={node.id} value={node.id} disabled={!usable}>
+                        {usable ? label : `${label} (${reason || "Unavailable"})`}
+                      </option>
+                    );
+                  })}
+                </select>
+                <Button
+                  variant="secondary"
+                  iconOnly
+                  onClick={() => void refreshNodeStatus()}
+                  disabled={provisioning || refreshingNodes || !onRefreshNodes}
+                  aria-label="Refresh node list"
+                  title={refreshingNodes ? "Refreshing node list" : "Refresh node list"}
+                >
+                  <AppIcon name="refresh" />
+                </Button>
               </div>
+              {placementBlocked ? (
+                <p id="create-node-error" className="uiFormFieldError">{placementBlockedReason}{nodes.length > 0 && " If none are ready, open Nodes to see what needs attention."}</p>
+              ) : <NodeFacts node={selectedNode} fallbackMemory={totalMemory} />}
+            </FormRow>
 
-              <NodeOverviewCard node={selectedNode} fallbackMemory={totalMemory} />
-            </div>
+            <FormRow label="Display name" htmlFor="create-display-name">
+              <input
+                ref={displayNameInputRef}
+                id="create-display-name"
+                name="displayName"
+                placeholder="e.g. Survival"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                onBlur={() => setDisplayNameTouched(true)}
+                required
+                maxLength={80}
+                aria-invalid={displayNameErrorVisible}
+                aria-describedby={displayNameErrorVisible ? "create-display-name-error" : undefined}
+              />
+              {displayNameErrorVisible && <span id="create-display-name-error" className="uiFormFieldError">{displayNameError}</span>}
+            </FormRow>
           </>
         ) : activeWizardStep === 2 ? (
           <RuntimeWizardStep
@@ -449,7 +441,6 @@ export function ManagedServerForm({
             portConflict={portConflict}
             serverPortInUse={serverPortInUse}
             queryPortInUse={queryPortInUse}
-            additionalPortsOpen={additionalPortsOpen}
             additionalPortBindings={additionalPortBindings}
             additionalPortsValid={additionalPortsValid}
             javaArgsError={javaArgsError}
@@ -467,7 +458,6 @@ export function ManagedServerForm({
             onDockerContainerChange={updateDockerContainer}
             onServerPortChange={updateServerPort}
             onQueryPortChange={updateQueryPort}
-            onAdditionalPortsOpenChange={setAdditionalPortsOpen}
             onAddAdditionalPort={addAdditionalPort}
             onUpdateAdditionalPort={updateAdditionalPort}
             onRemoveAdditionalPort={removeAdditionalPort}
@@ -494,10 +484,9 @@ export function ManagedServerForm({
             onEditStep={setActiveWizardStep}
           />
         )}
-        <div className="modInstallFooter createWizardFooter" key={`footer-${activeWizardStep}`}>
+        <div className="createWizardFooter" key={`footer-${activeWizardStep}`}>
           {activeWizardStep === 1 ? (
             <>
-              <span className="modInstallFooterSpacer" />
               <Button
                 onClick={continueFromPlacement}
                 disabled={nextDisabled}
@@ -514,9 +503,8 @@ export function ManagedServerForm({
                 setActiveWizardStep(1);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Placement & identity</span>
+                <span>Back</span>
               </Button>
-              <span className="modInstallFooterSpacer" />
               <Button onClick={continueFromRuntime} disabled={!runtimeCompatible}>
                 <span>Next: Resources & network</span>
                 <AppIcon name="chevronRight" />
@@ -529,9 +517,8 @@ export function ManagedServerForm({
                 setActiveWizardStep(2);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Runtime</span>
+                <span>Back</span>
               </Button>
-              <span className="modInstallFooterSpacer" />
               {!resourcesReady && resourcesBlockedReason && <span className="createWizardFooterHint" role="status">{resourcesBlockedReason}</span>}
               <Button
                 onClick={continueFromResources}
@@ -549,9 +536,8 @@ export function ManagedServerForm({
                 setActiveWizardStep(3);
               }}>
                 <AppIcon name="chevronLeft" />
-                <span>Back: Resources & network</span>
+                <span>Back</span>
               </Button>
-              <span className="modInstallFooterSpacer" />
               <Button
                 type="submit"
                 disabled={provisioning || Boolean(createDisabledReason)}
@@ -564,7 +550,7 @@ export function ManagedServerForm({
             </>
           )}
         </div>
-      </section>
+      </Surface>
       <input type="hidden" name="nodeId" value={selectedNodeId} />
       <input type="hidden" name="displayName" value={displayName} />
       <input type="hidden" name="dockerContainer" value={dockerContainer} />
@@ -623,40 +609,8 @@ export function RuntimeWizardStep({
         <h3 tabIndex={-1}>Runtime</h3>
       </div>
 
-      <div className="createWizardFields runtimeWizardFields">
-        <div className="createWizardField">
-          <label htmlFor="create-minecraft-version">Minecraft version</label>
-          <select
-            id="create-minecraft-version"
-            name="minecraftVersion"
-            value={minecraftVersion}
-            onChange={(event) => onMinecraftVersionChange(event.target.value)}
-            disabled={minecraftVersionsLoading || minecraftOptions.length === 0}
-            required
-          >
-            {minecraftOptions.map((version) => (
-              <option key={version.version} value={version.version}>
-                {version.version}{version.type === "snapshot" ? " (Snapshot)" : ""}
-              </option>
-            ))}
-          </select>
-          {minecraftVersionsLoading && (
-            <span className="fieldHint" role="status">Loading available {runtimeDefinition.displayName} Minecraft versions...</span>
-          )}
-          {runtimeVersionsLoading && (
-            <span className="fieldHint" role="status">Loading compatible {runtimeDefinition.displayName} builds...</span>
-          )}
-          {!minecraftVersionsLoading && !runtimeVersionsLoading && Boolean(minecraftVersion) && runtimeOptions.length === 0 && (
-            <span className="fieldHint" role="status">
-              No stable {runtimeDefinition.displayName} build is available for this Minecraft version. Choose another Minecraft version or enable development builds.
-            </span>
-          )}
-        </div>
-
-        <section className="runtimeLoaderSection" aria-labelledby="runtime-loader-title">
-          <div>
-            <strong id="runtime-loader-title">Server runtime</strong>
-          </div>
+      <FormRow label="Server runtime" headingId="runtime-loader-title">
+        <div className="runtimeChoices" role="group" aria-labelledby="runtime-loader-title">
           {serverRuntimeTypes.map((candidateType) => {
             const candidate = serverRuntimeDefinitions[candidateType];
             const selected = candidateType === runtimeType;
@@ -682,135 +636,81 @@ export function RuntimeWizardStep({
                   ) : <AppIcon name="server" />}
                 </span>
                 <span className="runtimeLoaderCopy">
-                  <span>
-                    <strong>{candidate.displayName}</strong>
-                    {!selected && (
-                      <mark className={`settingsStatus ${candidate.managedProvisioning ? "ready" : "neutral"}`}>
-                        {candidate.managedProvisioning ? "Available" : "Planned"}
-                      </mark>
-                    )}
-                  </span>
-                  <small>{candidate.description}</small>
+                  <strong>{candidate.displayName}</strong>
+                  <small>{candidate.managedProvisioning ? candidate.description : "Planned"}</small>
                 </span>
-                {selected && <span className="runtimeLoaderCheck" aria-hidden="true"><AppIcon name="check" /></span>}
+                {selected && <AppIcon name="check" />}
               </button>
             );
           })}
-        </section>
+        </div>
+      </FormRow>
 
-        <div className="createWizardField">
-          <label htmlFor="create-runtime-version">{runtimeDefinition.versionLabel}</label>
+      <FormRow label="Minecraft version" htmlFor="create-minecraft-version">
+        <div className="formInline">
           <select
-            id="create-runtime-version"
-            name="runtimeVersion"
-            value={runtimeVersion}
-            onChange={(event) => onRuntimeVersionChange(event.target.value)}
-            disabled={runtimeVersionsLoading || runtimeOptions.length === 0}
+            id="create-minecraft-version"
+            className="formControl"
+            name="minecraftVersion"
+            value={minecraftVersion}
+            onChange={(event) => onMinecraftVersionChange(event.target.value)}
+            disabled={minecraftVersionsLoading || minecraftOptions.length === 0}
             required
           >
-            {runtimeOptions.map((version) => (
-              <option key={version.id || version.runtimeVersion} value={version.runtimeVersion}>
-                {version.runtimeVersion}{version.runtimeVersion === recommendedRuntimeVersion ? " (Recommended)" : ""}
+            {minecraftOptions.map((version) => (
+              <option key={version.version} value={version.version}>
+                {version.version}{version.type === "snapshot" ? " (Snapshot)" : ""}
               </option>
             ))}
           </select>
+          <label className="formToggle">
+            <span className="switch">
+              <input
+                type="checkbox"
+                checked={showSnapshots}
+                onChange={(event) => onShowSnapshotsChange(event.target.checked)}
+              />
+              <span className="slider" />
+            </span>
+            <span>Show snapshot versions</span>
+          </label>
         </div>
-
-        <label className="runtimeSnapshotToggle">
-          <span className="switch">
-            <input
-              type="checkbox"
-              checked={showSnapshots}
-              onChange={(event) => onShowSnapshotsChange(event.target.checked)}
-            />
-            <span className="slider" />
+        {minecraftVersionsLoading && (
+          <span className="formHint" role="status">Loading available {runtimeDefinition.displayName} Minecraft versions...</span>
+        )}
+        {runtimeVersionsLoading && (
+          <span className="formHint" role="status">Loading compatible {runtimeDefinition.displayName} builds...</span>
+        )}
+        {!minecraftVersionsLoading && !runtimeVersionsLoading && Boolean(minecraftVersion) && runtimeOptions.length === 0 && (
+          <span className="formHint" role="status">
+            No stable {runtimeDefinition.displayName} build is available for this Minecraft version. Choose another Minecraft version or enable development builds.
           </span>
-          <span>
-            <strong>Show snapshot versions</strong>
-          </span>
-        </label>
+        )}
+      </FormRow>
 
-        <RuntimeSummary
-          runtimeDefinition={runtimeDefinition}
-          minecraftVersion={minecraftVersion}
-          runtimeVersion={runtimeVersion}
-          javaVersion={javaVersion}
-          runtimeCompatible={runtimeCompatible}
-        />
-      </div>
+      <FormRow label={runtimeDefinition.versionLabel} htmlFor="create-runtime-version">
+        <select
+          id="create-runtime-version"
+          className="formControl"
+          name="runtimeVersion"
+          value={runtimeVersion}
+          onChange={(event) => onRuntimeVersionChange(event.target.value)}
+          disabled={runtimeVersionsLoading || runtimeOptions.length === 0}
+          required
+        >
+          {runtimeOptions.map((version) => (
+            <option key={version.id || version.runtimeVersion} value={version.runtimeVersion}>
+              {version.runtimeVersion}{version.runtimeVersion === recommendedRuntimeVersion ? " (Recommended)" : ""}
+            </option>
+          ))}
+        </select>
+        <p className={`formHint ${runtimeCompatible ? "" : "formHint--warning"}`.trim()}>
+          {runtimeCompatible
+            ? `Compatible. Runs on Java ${javaVersion} as ${runtimeDefinition.serverJarFilename}.`
+            : "Choose a Minecraft version and a matching build to continue."}
+        </p>
+      </FormRow>
     </>
-  );
-}
-
-function RuntimeSummary({
-  runtimeDefinition,
-  minecraftVersion,
-  runtimeVersion,
-  javaVersion,
-  runtimeCompatible
-}: {
-  runtimeDefinition: ServerRuntimeDefinition;
-  minecraftVersion: string;
-  runtimeVersion: string;
-  javaVersion: number;
-  runtimeCompatible: boolean;
-}) {
-  return (
-    <section className="runtimeSummaryCard" aria-labelledby="runtime-summary-title">
-      <div className="runtimeSummaryHeader">
-        <strong id="runtime-summary-title">Runtime summary</strong>
-      </div>
-      <div className="runtimeSummaryGrid">
-        <RuntimeSummaryItem label="Minecraft version" value={minecraftVersion || "Choose version"} icon="grass" />
-        <RuntimeSummaryItem label="Server runtime" value={runtimeDefinition.displayName} icon="loader" />
-        <RuntimeSummaryItem label={runtimeDefinition.versionLabel} value={runtimeVersion || "Choose version"} />
-        <RuntimeSummaryItem label="Java version" value={`Java ${javaVersion}`} icon="java" />
-        <RuntimeSummaryItem label="Server JAR filename" value={runtimeDefinition.serverJarFilename} />
-        <RuntimeSummaryItem label="Compatibility" value={runtimeCompatible ? "Compatible" : "Incomplete"} tone={runtimeCompatible ? "ok" : "warning"} />
-      </div>
-    </section>
-  );
-}
-
-function RuntimeSummaryItem({
-  label,
-  value,
-  icon,
-  tone
-}: {
-  label: string;
-  value: string;
-  icon?: "grass" | "loader" | "java";
-  tone?: "ok" | "warning";
-}) {
-  return (
-    <div className="runtimeSummaryItem">
-      <span>{label}</span>
-      <strong className={tone ? `runtimeSummaryStatus ${tone}` : ""}>
-        {icon && <RuntimeSummaryIcon icon={icon} />}
-        {tone && <span className="runtimeSummaryDot" aria-hidden="true" />}
-        {value}
-      </strong>
-    </div>
-  );
-}
-
-function RuntimeSummaryIcon({ icon }: { icon: "grass" | "loader" | "java" }) {
-  if (icon === "java") return <span className="runtimeSummaryEmoji" aria-hidden="true">J</span>;
-  if (icon === "loader") {
-    return (
-      <svg className="runtimeSummaryIcon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M8 4h8l4 7-8 9-8-9Z" />
-        <path d="M8 4l4 16 4-16" />
-      </svg>
-    );
-  }
-  return (
-    <svg className="runtimeSummaryIcon grass" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 9 12 5l8 4-8 4Z" />
-      <path d="M4 9v6l8 4 8-4V9" />
-      <path d="M12 13v6" />
-    </svg>
   );
 }
 
@@ -829,7 +729,6 @@ function ResourcesNetworkWizardStep({
   portConflict,
   serverPortInUse,
   queryPortInUse,
-  additionalPortsOpen,
   additionalPortBindings,
   additionalPortsValid,
   javaArgsError,
@@ -844,7 +743,6 @@ function ResourcesNetworkWizardStep({
   onDockerContainerChange,
   onServerPortChange,
   onQueryPortChange,
-  onAdditionalPortsOpenChange,
   onAddAdditionalPort,
   onUpdateAdditionalPort,
   onRemoveAdditionalPort,
@@ -864,7 +762,6 @@ function ResourcesNetworkWizardStep({
   portConflict: boolean;
   serverPortInUse: boolean;
   queryPortInUse: boolean;
-  additionalPortsOpen: boolean;
   additionalPortBindings: CreateWizardPortBinding[];
   additionalPortsValid: boolean;
   javaArgsError: string | null;
@@ -879,7 +776,6 @@ function ResourcesNetworkWizardStep({
   onDockerContainerChange: (value: string) => void;
   onServerPortChange: (value: string) => void;
   onQueryPortChange: (value: string) => void;
-  onAdditionalPortsOpenChange: (value: boolean) => void;
   onAddAdditionalPort: () => void;
   onUpdateAdditionalPort: (id: string, patch: Partial<CreateWizardPortBinding>) => void;
   onRemoveAdditionalPort: (id: string) => void;
@@ -891,194 +787,136 @@ function ResourcesNetworkWizardStep({
         <h3 tabIndex={-1}>Resources & network</h3>
       </div>
 
-      <div className="createWizardFields resourcesWizardFields">
-        <section className="resourceStepSection" aria-labelledby="create-memory-title">
-          <div className="resourceSectionIntro">
-            <h4 id="create-memory-title">Memory</h4>
-          </div>
-          <div className="memoryRangeLayout">
-            <MemoryRangeControl
-              bounds={memoryBounds}
-              minimumHeapGb={minimumHeapGb}
-              maximumHeapGb={maximumHeapGb}
-              onMinimumHeapChange={onMinimumHeapChange}
-              onMaximumHeapChange={onMaximumHeapChange}
-            />
-            <div className="memoryNumberFields">
-              <MemoryNumberInput
-                id="create-minimum-heap"
-                label="Minimum heap (Xms)"
-                value={minimumHeapGb}
-                min={memoryBounds.min}
-                max={maximumHeapGb}
-                onChange={onMinimumHeapChange}
-              />
-              <MemoryNumberInput
-                id="create-maximum-heap"
-                label="Maximum heap (Xmx)"
-                value={maximumHeapGb}
-                min={minimumHeapGb}
-                max={memoryBounds.max}
-                onChange={onMaximumHeapChange}
-              />
-            </div>
-          </div>
-          <div className="memoryRangeMeta">
-            <span>Recommended: {memoryBounds.recommendedMin}–{memoryBounds.recommendedMax} GB</span>
-            <span>Total available: {memoryBounds.max} GB</span>
-          </div>
-          <input type="hidden" name="javaArgs" value={javaArgs} />
-        </section>
+      <FormRow heading="h4" label="Memory" description={`${memoryBounds.recommendedMin}–${memoryBounds.recommendedMax} GB suits most servers.`}>
+        <MemoryFields
+          idPrefix="create"
+          bounds={memoryBounds}
+          minimumHeapGb={minimumHeapGb}
+          maximumHeapGb={maximumHeapGb}
+          onMinimumHeapChange={onMinimumHeapChange}
+          onMaximumHeapChange={onMaximumHeapChange}
+        />
+      </FormRow>
 
-        <section className="resourceStepSection networkPortsSection" aria-labelledby="create-network-title">
-          <div className="resourceSectionIntro">
-            <h4 id="create-network-title">Network ports</h4>
-          </div>
-          <div className="networkPortGrid">
-            <ProtocolInput
-              id="create-server-port"
-              name="serverPort"
-              label="Server port"
-              helper="The port players use to join your server."
-              protocol="TCP"
-              value={serverPort}
-              invalid={!serverPortValid || portConflict || serverPortInUse}
-              error={!serverPortValid
-                ? `Use ${minServerPort}–${maxServerPort}.`
-                : serverPortInUse
-                  ? `${serverPort}/tcp is already used on this node.`
-                  : portConflict
-                    ? "Must differ from Query port."
-                    : ""}
-              onChange={onServerPortChange}
-            />
-            <ProtocolInput
-              id="create-query-port"
-              name="queryPort"
-              label="Query port"
-              helper="Lets Overview show who is online."
-              protocol="UDP"
-              value={queryPort}
-              invalid={!queryPortValid || portConflict || queryPortInUse}
-              error={!queryPortValid
-                ? `Use ${minServerPort}–${maxServerPort}.`
-                : queryPortInUse
-                  ? `${queryPort}/udp is already used on this node.`
-                  : portConflict
-                    ? "Must differ from Server port."
-                    : ""}
-              onChange={onQueryPortChange}
-            />
-          </div>
-
-          <AdditionalPortBindingsPanel
-            open={additionalPortsOpen}
-            bindings={additionalPortBindings}
-            valid={additionalPortsValid}
-            onOpenChange={onAdditionalPortsOpenChange}
-            onAdd={onAddAdditionalPort}
-            onUpdate={onUpdateAdditionalPort}
-            onRemove={onRemoveAdditionalPort}
+      <FormRow heading="h4" label="Network" description="Players join on the server port. The panel counts them through the query port.">
+        <div className="formFields">
+          <PortField
+            id="create-server-port"
+            label="Server port"
+            helper="The port players use to join your server."
+            protocol="TCP"
+            value={serverPort}
+            invalid={!serverPortValid || portConflict || serverPortInUse}
+            error={!serverPortValid
+              ? `Use ${minServerPort}–${maxServerPort}.`
+              : serverPortInUse
+                ? `${serverPort}/tcp is already used on this node.`
+                : portConflict
+                  ? "Must differ from Query port."
+                  : ""}
+            onChange={onServerPortChange}
           />
-        </section>
+          <PortField
+            id="create-query-port"
+            label="Query port"
+            helper="Lets Overview show who is online."
+            protocol="UDP"
+            value={queryPort}
+            invalid={!queryPortValid || portConflict || queryPortInUse}
+            error={!queryPortValid
+              ? `Use ${minServerPort}–${maxServerPort}.`
+              : queryPortInUse
+                ? `${queryPort}/udp is already used on this node.`
+                : portConflict
+                  ? "Must differ from Server port."
+                  : ""}
+            onChange={onQueryPortChange}
+          />
+        </div>
+        <AdditionalPortBindings
+          bindings={additionalPortBindings}
+          valid={additionalPortsValid}
+          onAdd={onAddAdditionalPort}
+          onUpdate={onUpdateAdditionalPort}
+          onRemove={onRemoveAdditionalPort}
+        />
+      </FormRow>
 
-        <section className="resourceStepSection eulaSection" aria-labelledby="create-eula-title">
-          <div className="resourceSectionIntro">
-            <h4 id="create-eula-title">EULA</h4>
-            <p>You must accept the Minecraft End User License Agreement to create a server.</p>
-          </div>
-          <div className="eulaActionRow">
-            <label className="resourceCheckboxLine">
-              <input
-                type="checkbox"
-                name="acceptEula"
-                checked={acceptEula}
-                onChange={(event) => onAcceptEulaChange(event.target.checked)}
-              />
-              <span>I accept the Minecraft EULA for this server.</span>
-            </label>
-            <a href="https://www.minecraft.net/eula" target="_blank" rel="noopener noreferrer" className="resourceInlineLink">
-              View Minecraft EULA
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                <path d="M15 3h6v6" />
-                <path d="M10 14 21 3" />
-              </svg>
-            </a>
-          </div>
-        </section>
+      <FormDisclosure title="Advanced" description="Container image, JAR, and Java arguments" className="advancedResourceDisclosure">
+        <div className="formFields formFields--wide">
+          <FormField label="Docker image" htmlFor="create-docker-image">
+            <select
+              id="create-docker-image"
+              value={dockerImage}
+              onChange={(event) => onDockerImageChange(event.target.value)}
+            >
+              <option value="eclipse-temurin:21-jre">Java 21 runtime</option>
+              <option value="eclipse-temurin:17-jre">Java 17 runtime</option>
+              <option value="eclipse-temurin:25-jre">Java 25 runtime</option>
+            </select>
+          </FormField>
+          <FormField label="Server JAR filename" htmlFor="create-server-jar" error={serverJarError}>
+            <input
+              id="create-server-jar"
+              type="text"
+              value={serverJar}
+              onChange={(event) => onServerJarChange(event.target.value)}
+              placeholder="server.jar"
+              aria-invalid={Boolean(serverJarError)}
+              aria-describedby={serverJarError ? formFieldErrorId("create-server-jar") : undefined}
+            />
+          </FormField>
+        </div>
+        <FormField label="Docker container name" htmlFor="create-docker-container" error={dockerContainerError}>
+          <input
+            id="create-docker-container"
+            type="text"
+            placeholder="Auto-generated"
+            value={dockerContainer}
+            onChange={(event) => onDockerContainerChange(event.target.value)}
+            pattern={dockerContainerNameInputPattern}
+            maxLength={128}
+            aria-invalid={Boolean(dockerContainerError)}
+            aria-describedby={dockerContainerError ? formFieldErrorId("create-docker-container") : undefined}
+          />
+        </FormField>
+        <FormField label="Java arguments" htmlFor="create-java-args" error={javaArgsError}>
+          <textarea
+            id="create-java-args"
+            className="javaArgsInput"
+            value={javaArgs}
+            onChange={(event) => onJavaArgsChange(event.target.value)}
+            rows={3}
+            spellCheck={false}
+            aria-invalid={Boolean(javaArgsError)}
+            aria-describedby={javaArgsError ? formFieldErrorId("create-java-args") : undefined}
+          />
+        </FormField>
+      </FormDisclosure>
 
-        <details className="resourceDisclosure advancedResourceDisclosure">
-          <summary>
-            <strong>Advanced settings <em>(optional)</em></strong>
-            <AppIcon name="chevronDown" />
-          </summary>
-          <div className="advancedResourceBody">
-            <div className="advancedResourceGrid">
-              <label className="advancedResourceField" htmlFor="create-java-args">
-                <span>Java arguments</span>
-                <textarea
-                  id="create-java-args"
-                  className="javaArgsInput"
-                  value={javaArgs}
-                  onChange={(event) => onJavaArgsChange(event.target.value)}
-                  rows={3}
-                  spellCheck={false}
-                  aria-invalid={Boolean(javaArgsError)}
-                />
-                {javaArgsError && <span className="fieldError">{javaArgsError}</span>}
-              </label>
-
-              <label className="advancedResourceField" htmlFor="create-docker-image">
-                <span>Docker image</span>
-                <select
-                  id="create-docker-image"
-                  value={dockerImage}
-                  onChange={(event) => onDockerImageChange(event.target.value)}
-                >
-                  <option value="eclipse-temurin:21-jre">Java 21 runtime</option>
-                  <option value="eclipse-temurin:17-jre">Java 17 runtime</option>
-                  <option value="eclipse-temurin:25-jre">Java 25 runtime</option>
-                </select>
-              </label>
-
-              <label className="advancedResourceField" htmlFor="create-server-jar">
-                <span>Server JAR filename</span>
-                <input
-                  id="create-server-jar"
-                  type="text"
-                  value={serverJar}
-                  onChange={(event) => onServerJarChange(event.target.value)}
-                  placeholder="server.jar"
-                  aria-invalid={Boolean(serverJarError)}
-                />
-                {serverJarError && <span className="fieldError">{serverJarError}</span>}
-              </label>
-
-              <label className="advancedResourceField" htmlFor="create-docker-container">
-                <span>Docker container name</span>
-                <input
-                  id="create-docker-container"
-                  type="text"
-                  placeholder="Auto-generated"
-                  value={dockerContainer}
-                  onChange={(event) => onDockerContainerChange(event.target.value)}
-                  pattern={dockerContainerNameInputPattern}
-                  maxLength={128}
-                  aria-invalid={Boolean(dockerContainerError)}
-                />
-                {dockerContainerError && <span className="fieldError">{dockerContainerError}</span>}
-              </label>
-            </div>
-          </div>
-        </details>
-      </div>
+      <FormRow label="Minecraft EULA">
+        <div className="formInline eulaActionRow">
+          <label className="formCheck">
+            <input
+              type="checkbox"
+              name="acceptEula"
+              checked={acceptEula}
+              onChange={(event) => onAcceptEulaChange(event.target.checked)}
+            />
+            <span>I accept the Minecraft EULA for this server.</span>
+          </label>
+          <a href="https://www.minecraft.net/eula" target="_blank" rel="noopener noreferrer">
+            Read the EULA
+            <ExternalLink aria-hidden="true" />
+          </a>
+        </div>
+      </FormRow>
     </>
   );
 }
-function ProtocolInput({
+
+function PortField({
   id,
-  name,
   label,
   helper,
   protocol,
@@ -1088,7 +926,6 @@ function ProtocolInput({
   onChange
 }: {
   id: string;
-  name: string;
   label: string;
   helper: string;
   protocol: "TCP" | "UDP";
@@ -1098,127 +935,97 @@ function ProtocolInput({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="protocolInputField">
-      <span className="protocolInputLabel"><label htmlFor={id}>{label}</label><HelpTooltip label={label}>{helper}</HelpTooltip></span>
-      <span className="protocolInputWrap">
-        <input
-          id={id}
-          name={name}
-          type="number"
-          inputMode="numeric"
-          min={minServerPort}
-          max={maxServerPort}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          aria-invalid={invalid}
-          aria-describedby={error ? `${id}-error` : undefined}
-        />
-        <strong>{protocol}</strong>
-      </span>
-      {error && <span id={`${id}-error`} className="fieldError" role="alert">{error}</span>}
-    </div>
+    <FormField label={label} htmlFor={id} help={<HelpTooltip label={label}>{helper}</HelpTooltip>} error={error}>
+      <UnitInput
+        unit={protocol}
+        id={id}
+        min={minServerPort}
+        max={maxServerPort}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={invalid}
+        aria-describedby={error ? formFieldErrorId(id) : undefined}
+      />
+    </FormField>
   );
 }
 
-function AdditionalPortBindingsPanel({
-  open,
+function AdditionalPortBindings({
   bindings,
   valid,
-  onOpenChange,
   onAdd,
   onUpdate,
   onRemove
 }: {
-  open: boolean;
   bindings: CreateWizardPortBinding[];
   valid: boolean;
-  onOpenChange: (value: boolean) => void;
   onAdd: () => void;
   onUpdate: (id: string, patch: Partial<CreateWizardPortBinding>) => void;
   onRemove: (id: string) => void;
 }) {
   return (
-    <section className={`resourceDisclosure additionalPortsDisclosure ${open ? "open" : ""}`} aria-labelledby="additional-ports-title">
-      <button type="button" className="resourceDisclosureSummary" onClick={() => onOpenChange(!open)} aria-expanded={open}>
-        <strong id="additional-ports-title">Additional port bindings <em>(optional)</em></strong>
-        <AppIcon name={open ? "chevronUp" : "chevronDown"} />
-      </button>
-      {open && (
-        <div className="additionalPortsBody">
-          <div className="additionalPortsGrid" role="group" aria-label="Additional port bindings">
-            <div className="additionalPortsHeader" aria-hidden="true">
-              <span>Container port</span>
-              <span>Protocol</span>
-              <span>Host port</span>
-              <span />
-            </div>
-            {bindings.map((binding) => (
-              <div className="additionalPortRow" key={binding.id}>
-                <label className="additionalPortField">
-                  <span className="additionalPortFieldLabel">Container port</span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={minServerPort}
-                    max={maxServerPort}
-                    value={binding.containerPort}
-                    onChange={(event) => onUpdate(binding.id, { containerPort: event.target.value })}
-                    aria-invalid={Boolean(binding.containerPort) && !isValidServerPort(binding.containerPort)}
-                    placeholder="8123"
-                    required
-                  />
-                </label>
-                <label className="additionalPortField">
-                  <span className="additionalPortFieldLabel">Protocol</span>
-                  <select
-                    value={binding.protocol}
-                    onChange={(event) => onUpdate(binding.id, { protocol: event.target.value as "tcp" | "udp" })}
-                  >
-                    <option value="tcp">TCP</option>
-                    <option value="udp">UDP</option>
-                  </select>
-                </label>
-                <label className="additionalPortField">
-                  <span className="additionalPortFieldLabel">Host port</span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={minServerPort}
-                    max={maxServerPort}
-                    value={binding.hostPort}
-                    onChange={(event) => onUpdate(binding.id, { hostPort: event.target.value })}
-                    aria-invalid={Boolean(binding.hostPort) && !isValidServerPort(binding.hostPort)}
-                    placeholder="8123"
-                    required
-                  />
-                </label>
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  className="iconDangerButton additionalPortRemoveButton"
-                  onClick={() => onRemove(binding.id)}
-                  aria-label="Remove port binding"
-                  title="Remove port binding"
-                >
-                  <AppIcon name="trash" />
-                </Button>
-              </div>
-            ))}
-          </div>
-          {bindings.length === 0 && <EmptyState compact title="No additional ports" />}
-          {!valid && bindings.length > 0 && <span className="fieldError">Each additional binding needs unique, valid host and container ports that do not reuse the server port, Query port, or another port on this node.</span>}
-          <Button variant="secondary" className="addPortBindingButton" onClick={onAdd}>
-            <AppIcon name="plus" />
-            <span>Add port binding</span>
-          </Button>
-          <input
-            type="hidden"
-            name="additionalPortBindings"
-            value={JSON.stringify(bindings.map(({ id: _id, ...binding }) => binding))}
-          />
+    <div className="portBindings" role="group" aria-label="Additional port bindings">
+      <div className="uiFormFieldLabelRow">
+        <span className="uiFormFieldLabel">Additional port bindings</span>
+      </div>
+      {bindings.length > 0 && (
+        <div className="portBindingHeader" aria-hidden="true">
+          <span>Host port</span>
+          <span>Container port</span>
+          <span>Protocol</span>
         </div>
       )}
-    </section>
+      {bindings.map((binding) => (
+        <div className="portBindingRow" key={binding.id}>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={minServerPort}
+            max={maxServerPort}
+            value={binding.hostPort}
+            onChange={(event) => onUpdate(binding.id, { hostPort: event.target.value })}
+            aria-invalid={Boolean(binding.hostPort) && !isValidServerPort(binding.hostPort)}
+            aria-label="Host port"
+            placeholder="8123"
+            required
+          />
+          <input
+            type="number"
+            inputMode="numeric"
+            min={minServerPort}
+            max={maxServerPort}
+            value={binding.containerPort}
+            onChange={(event) => onUpdate(binding.id, { containerPort: event.target.value })}
+            aria-invalid={Boolean(binding.containerPort) && !isValidServerPort(binding.containerPort)}
+            aria-label="Container port"
+            placeholder="8123"
+            required
+          />
+          <select
+            value={binding.protocol}
+            onChange={(event) => onUpdate(binding.id, { protocol: event.target.value as "tcp" | "udp" })}
+            aria-label="Protocol"
+          >
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+          </select>
+          <Button
+            variant="ghost"
+            iconOnly
+            className="quietDangerButton"
+            onClick={() => onRemove(binding.id)}
+            aria-label="Remove port binding"
+          >
+            <AppIcon name="trash" />
+          </Button>
+        </div>
+      ))}
+      {!valid && bindings.length > 0 && <span className="uiFormFieldError">Each additional binding needs unique, valid host and container ports that do not reuse the server port, Query port, or another port on this node.</span>}
+      <Button variant="secondary" compact className="portBindingAddButton" onClick={onAdd}>
+        <AppIcon name="plus" />
+        <span>Add port binding</span>
+      </Button>
+    </div>
   );
 }
 
@@ -1267,159 +1074,67 @@ function ReviewCreateWizardStep({
         <h3 tabIndex={-1}>Review & create</h3>
       </div>
 
-      <div className="createWizardFields reviewWizardFields">
-        <ReviewSummaryCard title="Placement & identity" onEdit={() => onEditStep(1)}>
-          <ReviewSummaryItem label="Node" value={nodeDisplayName(node)} icon="node" />
-          <ReviewSummaryItem label="Node status" value={nodeStatusTextLabel(node)} tone={node?.status === "online" ? "ok" : "warning"} />
-          <ReviewSummaryItem label="Display name" value={displayName || "Missing"} />
-          <ReviewSummaryItem label="Docker container name" value={dockerContainer || "Auto-generated"} />
-        </ReviewSummaryCard>
+      <ReviewSection title="Placement & identity" onEdit={() => onEditStep(1)}>
+        <ReviewItem label="Display name" value={displayName || "Missing"} />
+        <ReviewItem label="Node" value={node ? `${nodeDisplayName(node)} (${nodeStatusText(node).toLowerCase()})` : nodeDisplayName(node)} />
+      </ReviewSection>
 
-        <ReviewSummaryCard title="Runtime" onEdit={() => onEditStep(2)}>
-          <ReviewSummaryItem label="Minecraft version" value={minecraftVersion || "Missing"} icon="grass" />
-          <ReviewSummaryItem label="Server runtime" value={runtimeDefinition.displayName} icon="loader" />
-          <ReviewSummaryItem label={runtimeDefinition.versionLabel} value={runtimeVersion || "Missing"} />
-          <ReviewSummaryItem label="Java version" value={`Java ${javaVersion}`} icon="java" />
-          <ReviewSummaryItem label="Docker image" value={dockerImage || defaultDockerImageForMinecraftVersion(minecraftVersion)} />
-          <ReviewSummaryItem label="Server JAR filename" value={serverJar || runtimeDefinition.serverJarFilename} />
-        </ReviewSummaryCard>
+      <ReviewSection title="Runtime" onEdit={() => onEditStep(2)}>
+        <ReviewItem label="Server runtime" value={runtimeDefinition.displayName} />
+        <ReviewItem label="Minecraft version" value={minecraftVersion || "Missing"} />
+        <ReviewItem label={runtimeDefinition.versionLabel} value={runtimeVersion || "Missing"} />
+        <ReviewItem label="Java version" value={`Java ${javaVersion}`} />
+      </ReviewSection>
 
-        <ReviewSummaryCard title="Resources & network" onEdit={() => onEditStep(3)}>
-          <ReviewSummaryItem label="Minimum heap" value={`${minimumHeapGb} GB`} sublabel="Xms" />
-          <ReviewSummaryItem label="Maximum heap" value={`${maximumHeapGb} GB`} sublabel="Xmx" />
-          <ReviewSummaryItem label="Java arguments" value={javaArgs || "Default memory args"} />
-          <ReviewSummaryItem label="Server port" value={serverPort} sublabel="TCP" />
-          <ReviewSummaryItem label="Query port" value={queryPort} sublabel="UDP" />
-          <ReviewSummaryItem label="Additional ports" value={additionalCount ? `${additionalCount} ${additionalCount === 1 ? "binding" : "bindings"}` : "None"} />
-          <ReviewSummaryItem label="EULA" value={acceptEula ? "Accepted" : "Not accepted"} tone={acceptEula ? "ok" : "warning"} />
-        </ReviewSummaryCard>
-
-      </div>
+      <ReviewSection title="Resources & network" onEdit={() => onEditStep(3)}>
+        <ReviewItem label="Minimum heap (Xms)" value={`${minimumHeapGb} GB`} />
+        <ReviewItem label="Maximum heap (Xmx)" value={`${maximumHeapGb} GB`} />
+        <ReviewItem label="Server port" value={`${serverPort} TCP`} />
+        <ReviewItem label="Query port" value={`${queryPort} UDP`} />
+        <ReviewItem label="Additional ports" value={additionalCount ? `${additionalCount} ${additionalCount === 1 ? "binding" : "bindings"}` : "None"} />
+        <ReviewItem label="Minecraft EULA" value={acceptEula ? "Accepted" : "Not accepted"} />
+        <ReviewItem label="Server JAR filename" value={serverJar || runtimeDefinition.serverJarFilename} />
+        <ReviewItem label="Docker container name" value={dockerContainer || "Auto-generated"} />
+        <ReviewItem label="Docker image" value={dockerImage || defaultDockerImageForMinecraftVersion(minecraftVersion)} />
+        <ReviewItem label="Java arguments" value={javaArgs || "Default memory args"} />
+      </ReviewSection>
     </>
   );
 }
 
-export function ReviewSummaryCard({
-  title,
-  onEdit,
-  children
-}: {
-  title: string;
-  onEdit: () => void;
-  children: ReactNode;
-}) {
+function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
   return (
-    <section className="reviewSummaryCard" aria-labelledby={`review-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
-      <div className="reviewSummaryHeader">
-        <strong id={`review-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>{title}</strong>
-        <Button variant="ghost" compact className="reviewEditButton" onClick={onEdit} aria-label={`Edit ${title}`}>
-          <AppIcon name="edit" />
-          <span>Edit</span>
-        </Button>
-      </div>
-      <div className="reviewSummaryGrid">{children}</div>
-    </section>
+    <FormRow
+      heading="h4"
+      label={title}
+      action={<Button variant="ghost" compact className="reviewEditButton" onClick={onEdit} aria-label={`Edit ${title}`}>Edit</Button>}
+    >
+      <dl className="reviewSummaryGrid">{children}</dl>
+    </FormRow>
   );
 }
 
-function ReviewSummaryItem({
-  label,
-  value,
-  sublabel,
-  icon,
-  tone
-}: {
-  label: string;
-  value: string;
-  sublabel?: string;
-  icon?: "node" | "grass" | "loader" | "java";
-  tone?: "ok" | "warning";
-}) {
+function ReviewItem({ label, value }: { label: string; value: string }) {
   return (
     <div className="reviewSummaryItem">
-      <span>{label}</span>
-      <strong className={tone ? `reviewSummaryStatus ${tone}` : ""}>
-        {icon === "node" && <ReviewNodeIcon />}
-        {icon && icon !== "node" && <RuntimeSummaryIcon icon={icon} />}
-        {tone && <span className="runtimeSummaryDot" aria-hidden="true" />}
-        {value}
-      </strong>
-      {sublabel && <small>{sublabel}</small>}
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
 
-function ReviewNodeIcon() {
-  return (
-    <svg className="runtimeSummaryIcon node" viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="4" y="5" width="16" height="5" rx="1.5" />
-      <rect x="4" y="14" width="16" height="5" rx="1.5" />
-      <path d="M7 7.5h.01" />
-      <path d="M7 16.5h.01" />
-    </svg>
-  );
-}
+const createWizardSteps = ["Placement & identity", "Runtime", "Resources & network", "Review & create"];
 
-const createWizardSteps = [
-  { title: "Placement & identity" },
-  { title: "Runtime" },
-  { title: "Resources & network" },
-  { title: "Review & create" }
-];
-
-export function CreateServerStepper({ activeStep }: { activeStep: number }) {
+function NodeFacts({ node, fallbackMemory }: { node?: ContextNode; fallbackMemory: number }) {
+  if (!node) return null;
+  const totalMemory = node.totalMemory || fallbackMemory;
+  const uptime = formatNodeUptime(node);
   return (
-    <div className="createWizardStepper" aria-label="Create server progress" role="list">
-      {createWizardSteps.map((step, index) => {
-        const stepNumber = index + 1;
-        const completed = stepNumber < activeStep;
-        const active = stepNumber === activeStep;
-        return (
-          <div key={step.title} className={`createWizardStep ${active ? "active" : ""} ${completed ? "completed" : ""}`} role="listitem" aria-current={active ? "step" : undefined}>
-            <span>{completed ? <AppIcon name="check" /> : stepNumber}</span>
-            <div>
-              <strong>{step.title}</strong>
-              <span className="srOnly">{active ? "Current step" : completed ? "Completed" : "Not started"}</span>
-            </div>
-            {index < createWizardSteps.length - 1 && <i aria-hidden="true" />}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export function NodeOverviewCard({ node, fallbackMemory }: { node?: ContextNode; fallbackMemory: number }) {
-  const totalMemory = node?.totalMemory || fallbackMemory;
-  const status = node ? nodeStatusText(node) : "No node selected";
-  const uptime = node ? formatNodeUptime(node) : "Select a node";
-  const memory = totalMemory ? formatAdaptiveBytes(totalMemory) : "Unknown";
-  return (
-    <section className="createNodeOverview" aria-label="Node overview">
-      <strong>Node overview</strong>
-      <div className="createNodeOverviewGrid">
-        <div className="createNodeOverviewIcon" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <rect x="5" y="5" width="14" height="5" rx="1.5" />
-            <rect x="5" y="14" width="14" height="5" rx="1.5" />
-            <path d="M8 7.5h.01" />
-            <path d="M8 16.5h.01" />
-            <path d="M12 10v4" />
-          </svg>
-        </div>
-        <div className="createNodeOverviewMetric">
-          <span>Status</span>
-          <strong className={node?.status === "online" ? "successText" : ""}>{status}</strong>
-        </div>
-        <div className="createNodeOverviewMetric">
-          <span>Uptime</span>
-          <strong>{uptime}</strong>
-        </div>
-        <div className="createNodeOverviewMetric">
-          <span>Total memory</span>
-          <strong>{memory}</strong>
-        </div>
-      </div>
-    </section>
+    <p id="create-node-facts" className="formHint nodeFacts">
+      <span className={`nodeFactsDot ${node.status === "online" ? "online" : ""}`.trim()} aria-hidden="true" />
+      <span>{nodeStatusText(node)}</span>
+      {totalMemory > 0 && <span>{formatAdaptiveBytes(totalMemory)} memory</span>}
+      {/\d/.test(uptime) && <span>Up {uptime}</span>}
+    </p>
   );
 }

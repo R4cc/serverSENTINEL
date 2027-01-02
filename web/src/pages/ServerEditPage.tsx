@@ -3,10 +3,10 @@ import { useJavaMemory } from "./useServerSettings";
 import { VersionSwitchModal, type VersionSwitchSimulation } from "./VersionSwitchModal";
 import type { VersionSwitchResult } from "@serversentinel/contracts";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
-import { Archive, ArrowUpDown, ChevronDown, Cpu, Network, Power, Save, Settings2, SlidersHorizontal, Trash2, Undo2 } from "lucide-react";
+import { ArrowUpDown, Save, Trash2, Undo2 } from "lucide-react";
 import { defaultDockerImageForMinecraftVersion, serverRuntimeDefinition } from "@serversentinel/contracts";
 import { dockerContainerNameInputPattern, runtimeJarFilenameInputPattern } from "../utils/inputPatterns";
-import type { ManagedServer } from "../types";
+import type { ManagedServer, VersionResolution } from "../types";
 import {
   formatAdaptiveBytes,
   isValidServerPort,
@@ -17,11 +17,11 @@ import {
   parseJavaMemoryArgs,
   parseMaxMemoryGb,
   runtimeVersionInfo,
-  versionSourceLabel,
-  versionValue
+  versionSourceLabel
 } from "../utils/format";
 import { AppIcon } from "../components/FileTypeIcon";
-import { Banner, Button, EmptyState, FormField, HelpTooltip, PanelHeader, Spinner, StatusBadge, Surface } from "../components/UiPrimitives";
+import { Banner, Button, FormField, HelpTooltip, PanelHeader, Spinner, StatusBadge, Surface } from "../components/UiPrimitives";
+import { FormDisclosure, FormRow, UnitInput } from "../components/FormLayout";
 import { InlineState } from "../components/InlineState";
 import type { ServerExportArtifact, ServerExportState } from "../features/exports/useExportWorkspace";
 import {
@@ -35,7 +35,7 @@ import {
   wizardJavaArgs,
   type PortBindingRow
 } from "./serverSettingsHelpers";
-import { MemoryNumberInput, MemoryRangeControl } from "./ServerSettingsShared";
+import { MemoryFields } from "./ServerSettingsShared";
 
 function AdditionalPortBindingsEditor({
   initialValue,
@@ -75,44 +75,46 @@ function AdditionalPortBindingsEditor({
   }
 
   return (
-    <div className={`portBindingsEditor ${bindings.length > 1 ? "hasExtraBindings" : ""}`}>
+    <div className="portBindings">
       <div className="uiFormFieldLabelRow">
         <span className="uiFormFieldLabel">Additional port bindings</span>
-        <HelpTooltip label="additional port bindings">Use the host port on the left and the container port and protocol on the right, for example 24454 : 24454/udp.</HelpTooltip>
+        <HelpTooltip label="additional port bindings">Use the host port on the left and the container port and protocol on the right, for example 24454 and 24454/udp.</HelpTooltip>
       </div>
       <input type="hidden" name="dockerPorts" value={serializedBindings} />
-      <div className="portBindingRows">
-        {bindings.map((binding) => (
-          <div key={binding.id} className="portBindingRow">
-            <input
-              type="text"
-              inputMode="numeric"
-              value={binding.hostPort}
-              onChange={(event) => updateBinding(binding.id, { hostPort: event.target.value })}
-              placeholder="24454"
-              aria-label="Additional host port"
-            />
-            <span className="portBindingColon" aria-hidden="true">:</span>
-            <input
-              type="text"
-              value={binding.target}
-              onChange={(event) => updateBinding(binding.id, { target: event.target.value })}
-              placeholder="24454/udp"
-              aria-label="Additional container port and protocol"
-            />
-            <Button
-              variant="ghost"
-              iconOnly
-              className="iconDangerButton portBindingRemoveButton"
-              onClick={() => removeBinding(binding.id)}
-              aria-label="Remove port binding"
-              title="Remove port binding"
-            >
-              <AppIcon name="trash" />
-            </Button>
-          </div>
-        ))}
-      </div>
+      {bindings.length > 0 && (
+        <div className="portBindingHeader portBindingHeader--pair" aria-hidden="true">
+          <span>Host port</span>
+          <span>Container port</span>
+        </div>
+      )}
+      {bindings.map((binding) => (
+        <div key={binding.id} className="portBindingRow portBindingRow--pair">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={binding.hostPort}
+            onChange={(event) => updateBinding(binding.id, { hostPort: event.target.value })}
+            placeholder="24454"
+            aria-label="Additional host port"
+          />
+          <input
+            type="text"
+            value={binding.target}
+            onChange={(event) => updateBinding(binding.id, { target: event.target.value })}
+            placeholder="24454/udp"
+            aria-label="Additional container port and protocol"
+          />
+          <Button
+            variant="ghost"
+            iconOnly
+            className="quietDangerButton"
+            onClick={() => removeBinding(binding.id)}
+            aria-label="Remove port binding"
+          >
+            <AppIcon name="trash" />
+          </Button>
+        </div>
+      ))}
       <Button variant="secondary" compact className="portBindingAddButton" onClick={addBinding}>
         <AppIcon name="plus" />
         <span>Add port binding</span>
@@ -144,19 +146,18 @@ function MinecraftPortsSection({
   const queryPortError = queryPortValid ? undefined : `Use a Query port from ${minServerPort} to ${maxServerPort}.`;
 
   return (
-    <section className="minecraftPortsSection" aria-label="Minecraft network ports">
-      <div className="minecraftPortsGrid">
+    <div className="portFields">
+      <div className="formFields">
         <FormField
           label="Server port"
           htmlFor="properties-server-port"
-          required
           help={<HelpTooltip label="server port" id="properties-server-port-hint">TCP port used by Minecraft clients.</HelpTooltip>}
           error={serverPortError && <span id="properties-server-port-error">{serverPortError}</span>}
         >
-          <input
+          <UnitInput
+            unit="TCP"
             id="properties-server-port"
             name="serverPort"
-            type="number"
             min={minServerPort}
             max={maxServerPort}
             value={serverPort}
@@ -169,14 +170,13 @@ function MinecraftPortsSection({
         <FormField
           label="Query port"
           htmlFor="properties-query-port"
-          required
           help={<HelpTooltip label="query port" id="properties-query-port-hint">UDP port used by serverSENTINEL for quiet player metrics.</HelpTooltip>}
           error={queryPortError && <span id="properties-query-port-error">{queryPortError}</span>}
         >
-          <input
+          <UnitInput
+            unit="UDP"
             id="properties-query-port"
             name="queryPort"
-            type="number"
             min={minServerPort}
             max={maxServerPort}
             value={queryPort}
@@ -190,8 +190,14 @@ function MinecraftPortsSection({
       {portConflict && (
         <span className="uiFormFieldError" id="properties-port-conflict" role="alert">Server port and Query port must be different.</span>
       )}
-    </section>
+    </div>
   );
+}
+
+function detectedVersionNote(detected: VersionResolution, configured: string) {
+  return detected.version && configured && detected.version !== configured
+    ? `${versionSourceLabel(detected.source)}: ${detected.version}`
+    : undefined;
 }
 
 export function ServerEditForm({
@@ -243,12 +249,11 @@ export function ServerEditForm({
   const [startOnNodeStart, setStartOnNodeStart] = useState(server.startOnNodeStart ?? false);
   const [resetVersion, setResetVersion] = useState(0);
   const [dirty, setDirty] = useState(false);
-  const detectedMinecraftVersion = minecraftVersionInfo(server);
-  const detectedRuntimeVersion = runtimeVersionInfo(server);
+  const minecraftVersionNote = detectedVersionNote(minecraftVersionInfo(server), minecraftVersion);
+  const runtimeVersionNote = detectedVersionNote(runtimeVersionInfo(server), runtimeVersion);
   const serverPortValid = isValidServerPort(serverPort);
   const queryPortValid = isValidServerPort(queryPort);
   const portConflict = serverPort === queryPort;
-  const memoryWarning = maximumHeapGb > memoryBounds.max * 0.8;
 
   useEffect(() => {
     if (!dirty) resetFormState();
@@ -282,190 +287,121 @@ export function ServerEditForm({
         {disabled && disabledReason && !saving && <Banner tone="warning" compact title={disabledReason} />}
         <fieldset disabled={disabled}>
           <input type="hidden" name="runtimeType" value={server.runtimeProfile.runtimeType} />
-          <Surface density="flush" className="propertiesSettingsSurface" aria-label="Server configuration">
-            <section className="propertiesSection propertiesSectionGeneral">
-              <PanelHeader
-                title={<><span className="propertiesSectionIcon" aria-hidden="true"><Settings2 /></span>General</>}
-                description="Identity, runtime versions, and startup."
-                actions={<>
-                  <StatusBadge>{runtime.displayName}</StatusBadge>
-                  {runtime.managedProvisioning && onVersionSwitched && (
-                    <Button
-                      variant="secondary"
-                      compact
-                      onClick={() => setVersionSwitchOpen(true)}
-                      disabled={disabled || dirty}
-                      title={dirty ? "Save or discard your changes first" : disabled ? disabledReason || undefined : "Move this server and its content to another Minecraft version"}
-                    >
-                      <ArrowUpDown className="buttonIcon" aria-hidden="true" />
-                      Switch version
-                    </Button>
-                  )}
-                </>}
-              />
-              <div className="propertiesSectionBody">
-                <div className="propertiesFieldGrid three">
-                  <FormField htmlFor="properties-display-name" label="Display name" required>
-                    <input id="properties-display-name" name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required maxLength={80} />
-                  </FormField>
-                  <FormField className="propertiesVersionReadout" htmlFor="properties-minecraft-version" label="Minecraft version" descriptionPlacement="after" description={<>Current: {versionValue(detectedMinecraftVersion)} ({versionSourceLabel(detectedMinecraftVersion.source)})</>}>
-                    <input id="properties-minecraft-version" name="minecraftVersion" value={minecraftVersion} readOnly />
-                  </FormField>
-                  <FormField className="propertiesVersionReadout" htmlFor="properties-runtime-version" label={runtime.versionLabel} descriptionPlacement="after" description={<>Current: {versionValue(detectedRuntimeVersion)} ({versionSourceLabel(detectedRuntimeVersion.source)})</>}>
-                    <input id="properties-runtime-version" name="runtimeVersion" value={runtimeVersion} placeholder="Latest stable" readOnly />
-                  </FormField>
-                </div>
-                <label className="propertiesStartupToggle">
-                  <span className="propertiesStartupCopy">
-                    <Power aria-hidden="true" />
-                    <strong>Start when node starts</strong>
-                  </span>
-                  <span className="switch">
-                    <input
-                      name="startOnNodeStart"
-                      type="checkbox"
-                      checked={startOnNodeStart}
-                      onChange={(event) => setStartOnNodeStart(event.target.checked)}
-                    />
-                    <span className="slider" />
-                  </span>
-                </label>
+          <Surface density="flush" className="propertiesSettingsSurface formPanel" aria-label="Server configuration">
+            <FormRow heading="h3" label="General">
+              <FormField htmlFor="properties-display-name" label="Display name">
+                <input id="properties-display-name" name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required maxLength={80} />
+              </FormField>
+              <div className="propertiesVersions">
+                <FormField className="propertiesVersionReadout" htmlFor="properties-minecraft-version" label="Minecraft version" descriptionPlacement="after" description={minecraftVersionNote}>
+                  <input id="properties-minecraft-version" name="minecraftVersion" value={minecraftVersion} readOnly />
+                </FormField>
+                <FormField className="propertiesVersionReadout" htmlFor="properties-runtime-version" label={runtime.versionLabel} descriptionPlacement="after" description={runtimeVersionNote}>
+                  <input id="properties-runtime-version" name="runtimeVersion" value={runtimeVersion} placeholder="Latest stable" readOnly />
+                </FormField>
+                {runtime.managedProvisioning && onVersionSwitched && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setVersionSwitchOpen(true)}
+                    disabled={disabled || dirty}
+                    title={dirty ? "Save or discard your changes first" : disabled ? disabledReason || undefined : "Move this server and its content to another Minecraft version"}
+                  >
+                    <ArrowUpDown className="buttonIcon" aria-hidden="true" />
+                    Switch version
+                  </Button>
+                )}
               </div>
-            </section>
-
-            <div className="propertiesSecondarySections">
-              <section className="propertiesSection propertiesSectionResources">
-                <PanelHeader
-                  title={<><span className="propertiesSectionIcon" aria-hidden="true"><Cpu /></span>Resources</>}
-                  description="Memory reserved for the Minecraft runtime."
-                />
-                <section className="resourceStepSection propertiesMemorySection" aria-label="Minecraft memory">
-                  <div className="memoryRangeLayout">
-                    <MemoryRangeControl
-                      bounds={memoryBounds}
-                      minimumHeapGb={minimumHeapGb}
-                      maximumHeapGb={maximumHeapGb}
-                      onMinimumHeapChange={updateMinimumHeap}
-                      onMaximumHeapChange={updateMaximumHeap}
-                    />
-                    <div className="memoryNumberFields">
-                      <MemoryNumberInput
-                        id="edit-minimum-heap"
-                        label="Minimum heap (Xms)"
-                        value={minimumHeapGb}
-                        min={memoryBounds.min}
-                        max={maximumHeapGb}
-                        onChange={updateMinimumHeap}
-                      />
-                      <MemoryNumberInput
-                        id="edit-maximum-heap"
-                        label="Maximum heap (Xmx)"
-                        value={maximumHeapGb}
-                        min={minimumHeapGb}
-                        max={memoryBounds.max}
-                        onChange={updateMaximumHeap}
-                      />
-                    </div>
-                  </div>
-                  <div className="memoryRangeMeta">
-                    <span>Recommended <strong>{memoryBounds.recommendedMin}–{memoryBounds.recommendedMax} GB</strong></span>
-                    <span>Host capacity <strong>{memoryBounds.max} GB</strong></span>
-                  </div>
-                  {memoryWarning && (
-                    <Banner tone="warning" compact title="Leave some RAM for the host" message="Using nearly all available memory may cause host instability." />
-                  )}
-                  <input type="hidden" name="javaArgs" value={javaArgs} />
-                </section>
-              </section>
-
-              <section className="propertiesSection propertiesSectionNetwork">
-                <PanelHeader
-                  title={<><span className="propertiesSectionIcon" aria-hidden="true"><Network /></span>Network</>}
-                  description="Connection ports for players and monitoring."
-                />
-                <MinecraftPortsSection
-                  serverPort={serverPort}
-                  queryPort={queryPort}
-                  onServerPortChange={setServerPort}
-                  onQueryPortChange={setQueryPort}
-                  serverPortValid={serverPortValid}
-                  queryPortValid={queryPortValid}
-                  portConflict={portConflict}
-                />
-                <div className="propertiesNetworkProtocols">
-                  <span><span className="propertiesProtocol">TCP</span>Minecraft clients</span>
-                  <span><span className="propertiesProtocol">UDP</span>Query metrics</span>
-                </div>
-              </section>
-            </div>
-
-            <details className="resourceDisclosure advancedResourceDisclosure propertiesDisclosure">
-              <summary>
-                <span className="propertiesSectionIcon" aria-hidden="true"><SlidersHorizontal /></span>
-                <span className="propertiesDisclosureCopy">
-                  <strong>Advanced</strong>
-                  <small>Container runtime, Java arguments, and additional ports.</small>
+              <label className="formToggle propertiesStartupToggle">
+                <span className="switch">
+                  <input
+                    name="startOnNodeStart"
+                    type="checkbox"
+                    checked={startOnNodeStart}
+                    onChange={(event) => setStartOnNodeStart(event.target.checked)}
+                  />
+                  <span className="slider" />
                 </span>
-                <ChevronDown className="propertiesDisclosureChevron" aria-hidden="true" />
-              </summary>
-              <div className="advancedResourceBody propertiesAdvancedBody">
-                <div className="propertiesFieldGrid two">
-                  <FormField
-                    label="Docker image"
-                    htmlFor="edit-docker-image"
-                    help={<HelpTooltip label="Docker image" id="edit-docker-image-description">Java runtime image used for the server container.</HelpTooltip>}
-                  >
-                    <select id="edit-docker-image" name="dockerImage" value={dockerImage} onChange={(event) => setDockerImage(event.target.value)} aria-describedby="edit-docker-image-description">
-                      <option value="eclipse-temurin:21-jre">Java 21 runtime</option>
-                      <option value="eclipse-temurin:17-jre">Java 17 runtime</option>
-                      <option value="eclipse-temurin:25-jre">Java 25 runtime</option>
-                    </select>
-                  </FormField>
-                  <FormField
-                    label="Server JAR filename"
-                    htmlFor="edit-server-jar"
-                    help={<HelpTooltip label="server JAR filename" id="edit-server-jar-description">Use a local .jar filename, not a path.</HelpTooltip>}
-                  >
-                    <input id="edit-server-jar" name="serverJar" value={serverJar} onChange={(event) => setServerJar(event.target.value)} pattern={runtimeJarFilenameInputPattern} title="Use a local .jar filename, not a path." aria-describedby="edit-server-jar-description" />
-                  </FormField>
-                  <FormField
-                    className="propertiesFieldWide"
-                    label="Docker container name"
-                    htmlFor="edit-docker-container"
-                    help={<HelpTooltip label="Docker container name" id="edit-docker-container-description">Use letters, numbers, dots, dashes, and underscores.</HelpTooltip>}
-                  >
-                    <input
-                      id="edit-docker-container"
-                      name="dockerContainer"
-                      value={dockerContainer}
-                      onChange={(event) => setDockerContainer(event.target.value)}
-                      pattern={dockerContainerNameInputPattern}
-                      title="Use letters, numbers, dots, dashes, and underscores."
-                      aria-describedby="edit-docker-container-description"
-                    />
-                  </FormField>
-                  <FormField
-                    className="propertiesFieldWide"
-                    label="Java arguments"
-                    htmlFor="edit-java-args"
-                    help={<HelpTooltip label="Java arguments" id="edit-java-args-description">Launch flags used by the Minecraft runtime. Memory flags follow the heap sliders above.</HelpTooltip>}
-                  >
-                    <textarea
-                      id="edit-java-args"
-                      className="javaArgsInput"
-                      value={javaArgs}
-                      onChange={(event) => updateJavaArgs(event.target.value)}
-                      rows={4}
-                      spellCheck={false}
-                      aria-describedby="edit-java-args-description"
-                    />
-                  </FormField>
-                </div>
-                <div className="propertiesAdvancedPorts">
-                  <AdditionalPortBindingsEditor key={`${server.id}-${resetVersion}`} initialValue={server.dockerPorts} serverPort={serverPort} queryPort={queryPort} onChange={() => setDirty(true)} />
-                </div>
+                <span>Start when node starts</span>
+              </label>
+            </FormRow>
+
+            <FormRow heading="h3" label="Memory" description={`${memoryBounds.recommendedMin}–${memoryBounds.recommendedMax} GB suits most servers.`}>
+              <MemoryFields
+                idPrefix="edit"
+                bounds={memoryBounds}
+                minimumHeapGb={minimumHeapGb}
+                maximumHeapGb={maximumHeapGb}
+                onMinimumHeapChange={updateMinimumHeap}
+                onMaximumHeapChange={updateMaximumHeap}
+              />
+              <input type="hidden" name="javaArgs" value={javaArgs} />
+            </FormRow>
+
+            <FormRow heading="h3" label="Network" description="Players join on the server port. The panel counts them through the query port.">
+              <MinecraftPortsSection
+                serverPort={serverPort}
+                queryPort={queryPort}
+                onServerPortChange={setServerPort}
+                onQueryPortChange={setQueryPort}
+                serverPortValid={serverPortValid}
+                queryPortValid={queryPortValid}
+                portConflict={portConflict}
+              />
+              <AdditionalPortBindingsEditor key={`${server.id}-${resetVersion}`} initialValue={server.dockerPorts} serverPort={serverPort} queryPort={queryPort} onChange={() => setDirty(true)} />
+            </FormRow>
+
+            <FormDisclosure title="Advanced" description="Container image, JAR, and Java arguments" className="propertiesDisclosure">
+              <div className="formFields formFields--wide">
+                <FormField
+                  label="Docker image"
+                  htmlFor="edit-docker-image"
+                  help={<HelpTooltip label="Docker image" id="edit-docker-image-description">Java runtime image used for the server container.</HelpTooltip>}
+                >
+                  <select id="edit-docker-image" name="dockerImage" value={dockerImage} onChange={(event) => setDockerImage(event.target.value)} aria-describedby="edit-docker-image-description">
+                    <option value="eclipse-temurin:21-jre">Java 21 runtime</option>
+                    <option value="eclipse-temurin:17-jre">Java 17 runtime</option>
+                    <option value="eclipse-temurin:25-jre">Java 25 runtime</option>
+                  </select>
+                </FormField>
+                <FormField
+                  label="Server JAR filename"
+                  htmlFor="edit-server-jar"
+                  help={<HelpTooltip label="server JAR filename" id="edit-server-jar-description">Use a local .jar filename, not a path.</HelpTooltip>}
+                >
+                  <input id="edit-server-jar" name="serverJar" value={serverJar} onChange={(event) => setServerJar(event.target.value)} pattern={runtimeJarFilenameInputPattern} title="Use a local .jar filename, not a path." aria-describedby="edit-server-jar-description" />
+                </FormField>
               </div>
-            </details>
+              <FormField
+                label="Docker container name"
+                htmlFor="edit-docker-container"
+                help={<HelpTooltip label="Docker container name" id="edit-docker-container-description">Use letters, numbers, dots, dashes, and underscores.</HelpTooltip>}
+              >
+                <input
+                  id="edit-docker-container"
+                  name="dockerContainer"
+                  value={dockerContainer}
+                  onChange={(event) => setDockerContainer(event.target.value)}
+                  pattern={dockerContainerNameInputPattern}
+                  title="Use letters, numbers, dots, dashes, and underscores."
+                  aria-describedby="edit-docker-container-description"
+                />
+              </FormField>
+              <FormField
+                label="Java arguments"
+                htmlFor="edit-java-args"
+                help={<HelpTooltip label="Java arguments" id="edit-java-args-description">Launch flags used by the Minecraft runtime. Memory flags follow the heap sliders above.</HelpTooltip>}
+              >
+                <textarea
+                  id="edit-java-args"
+                  className="javaArgsInput"
+                  value={javaArgs}
+                  onChange={(event) => updateJavaArgs(event.target.value)}
+                  rows={4}
+                  spellCheck={false}
+                  aria-describedby="edit-java-args-description"
+                />
+              </FormField>
+            </FormDisclosure>
           </Surface>
         </fieldset>
         {(dirty || saving) && (
@@ -556,10 +492,12 @@ export function ExportServerPanel({
   const retainedIsPrevious = Boolean(artifact && latest && artifact.operationId !== latest.id);
 
   return (
-    <section className="propertiesSideCard exportPanel" aria-label={`Exports for ${server.displayName}`}>
+    <Surface className="exportPanel" aria-label={`Exports for ${server.displayName}`}>
       <PanelHeader
-        title={<><span className="propertiesSectionIcon" aria-hidden="true"><Archive /></span>Exports</>}
-        actions={<StatusBadge tone={statusTone}>{statusLabel}</StatusBadge>}
+        headingLevel={3}
+        title="Exports"
+        description={latest || loading || error ? undefined : "Nothing exported yet. An export bundles this server so you can restore it here or on another panel."}
+        actions={latest && <StatusBadge tone={statusTone}>{statusLabel}</StatusBadge>}
       />
       {latest ? (
         <div className="exportTaskSummary" role={active ? "status" : undefined}>
@@ -584,9 +522,7 @@ export function ExportServerPanel({
         <InlineState tone="loading" title="Loading export status…" />
       ) : error ? (
         <Banner tone="error" compact title="Could not load exports" message={error} />
-      ) : (
-        <EmptyState compact title="No export has been created yet." />
-      )}
+      ) : null}
 
       {artifact && (
         <div className="exportArtifactRow">
@@ -609,8 +545,9 @@ export function ExportServerPanel({
               </a>
               {onDelete && (
                 <Button
-                  variant="critical"
+                  variant="secondary"
                   compact
+                  className="quietDangerButton"
                   onClick={() => onDelete(artifact)}
                   disabled={disabled || deletingExportId === artifact.operationId}
                   aria-busy={deletingExportId === artifact.operationId}
@@ -630,12 +567,12 @@ export function ExportServerPanel({
           <AppIcon name="download" /> {latest ? "New export" : "Export server"}
         </Button>
         {active && latest.canCancel && (
-          <Button variant="critical" onClick={() => onCancel?.(latest.id)} disabled={cancelling} aria-busy={cancelling || undefined}>
+          <Button variant="secondary" className="quietDangerButton" onClick={() => onCancel?.(latest.id)} disabled={cancelling} aria-busy={cancelling || undefined}>
             <AppIcon name="x" /> {cancelling ? "Cancelling…" : "Cancel export"}
           </Button>
         )}
       </div>
-    </section>
+    </Surface>
   );
 }
 
@@ -656,37 +593,31 @@ export function DeleteServerPanel({
   }, [server.id]);
 
   return (
-    <details className="propertiesSideCard dangerPanel propertiesDeleteDisclosure">
-      <summary>
-        <span className="propertiesSectionIcon" aria-hidden="true"><Trash2 /></span>
-        <span className="propertiesDisclosureCopy">
-          <strong>Delete server</strong>
-          <small>Deleting a server is permanent and cannot be undone.</small>
-        </span>
-        <ChevronDown className="propertiesDisclosureChevron" aria-hidden="true" />
-      </summary>
-      <form onSubmit={onSubmit} className="appForm">
-        <fieldset disabled={disabled}>
-          <FormField htmlFor="delete-server-confirm" label="Type server name to confirm" descriptionPlacement="after" description={<span id="delete-server-confirm-hint">Enter “{server.displayName}” exactly to enable deletion.</span>}>
-            <input
-              id="delete-server-confirm"
-              name="confirmName"
-              placeholder={server.displayName}
-              value={confirmName}
-              onChange={(event) => setConfirmName(event.target.value)}
-              required
-              autoComplete="off"
-              aria-invalid={confirmName.length > 0 && !deleteConfirmed}
-              aria-describedby="delete-server-confirm-hint"
-            />
-          </FormField>
-          <label className="checkLine dangerCheck">
-            <input name="deleteFiles" type="checkbox" />
-            Also delete this server's files from disk
-          </label>
-          <Button type="submit" variant="critical" disabled={!deleteConfirmed} title={deleteConfirmed ? "Permanently delete this server" : `Enter “${server.displayName}” exactly to enable deletion`}><Trash2 aria-hidden="true" />Delete server</Button>
-        </fieldset>
-      </form>
-    </details>
+    <Surface density="flush" className="formPanel">
+      <FormDisclosure title="Delete server" description="Permanent. This cannot be undone." className="propertiesDeleteDisclosure">
+        <form onSubmit={onSubmit}>
+          <fieldset className="propertiesDeleteForm" disabled={disabled}>
+            <FormField htmlFor="delete-server-confirm" label="Type server name to confirm" descriptionPlacement="after" description={<span id="delete-server-confirm-hint">Enter “{server.displayName}” exactly to enable deletion.</span>}>
+              <input
+                id="delete-server-confirm"
+                name="confirmName"
+                placeholder={server.displayName}
+                value={confirmName}
+                onChange={(event) => setConfirmName(event.target.value)}
+                required
+                autoComplete="off"
+                aria-invalid={confirmName.length > 0 && !deleteConfirmed}
+                aria-describedby="delete-server-confirm-hint"
+              />
+            </FormField>
+            <label className="formCheck">
+              <input name="deleteFiles" type="checkbox" />
+              <span>Also delete this server's files from disk</span>
+            </label>
+            <Button type="submit" variant="critical" disabled={!deleteConfirmed} title={deleteConfirmed ? "Permanently delete this server" : `Enter “${server.displayName}” exactly to enable deletion`}><Trash2 aria-hidden="true" />Delete server</Button>
+          </fieldset>
+        </form>
+      </FormDisclosure>
+    </Surface>
   );
 }
