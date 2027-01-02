@@ -6,7 +6,7 @@ import { text } from "node:stream/consumers";
 import type { ManagedNode, ManagedServer, ServerRuntimeProfile } from "../types.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { nodeCapabilities, nodeFeatures, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolMaxActiveRequests, nodeProtocolVersion } from "./protocol.js";
+import { nodeCapabilities, nodeFeatures, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolLargeBundleFileBytes, nodeProtocolMaxActiveRequests, nodeProtocolVersion } from "./protocol.js";
 import { collectServerCategories } from "../servers/exportSelection.js";
 import { parseLogEvent } from "../servers/logEvents.js";
 import { RemoteNodeRuntime } from "./remoteNodeRuntime.js";
@@ -256,9 +256,11 @@ describe("RemoteNodeRuntime file bundles", () => {
   function bundlingRuntime(contents: Record<string, string | typeof omitted>, options: { capabilities?: string[]; bundleError?: Error } = {}) {
     const node = { ...testNode(), features: [...nodeFeatures], ...(options.capabilities ? { capabilities: options.capabilities } : {}) };
     const transfers: string[] = [];
+    const largeBundles: Array<boolean | undefined> = [];
     const connections = {
       connectedNode: () => node,
-      download: async (_node: ManagedNode, command: string, payload: { path: string; paths: string[] }) => {
+      download: async (_node: ManagedNode, command: string, payload: { path: string; paths: string[]; large?: boolean }) => {
+        largeBundles.push(payload.large);
         transfers.push(`${command} ${payload.paths ?? payload.path}`);
         if (command === "files.download") return { filename: payload.path, size: 1, stream: Readable.from([Buffer.from(`own:${payload.path}`)]) };
         if (options.bundleError) throw options.bundleError;
@@ -271,7 +273,7 @@ describe("RemoteNodeRuntime file bundles", () => {
         return { filename: "files.bundle", stream: Readable.from([Buffer.concat(parts)]) };
       }
     } as unknown as PanelNodeConnections;
-    return { runtime: remoteRuntime(node, connections), transfers };
+    return { runtime: remoteRuntime(node, connections), transfers, largeBundles };
   }
 
   async function openAll(runtime: RemoteNodeRuntime, files: Array<{ sourcePath: string; size: number }>) {
@@ -285,10 +287,24 @@ describe("RemoteNodeRuntime file bundles", () => {
 
   it("fetches runs of small files together and large ones on their own", async () => {
     const { runtime, transfers } = bundlingRuntime({ a: "one", b: "", c: "three", d: "four" });
-    const files = [...small("a", "b"), { sourcePath: "region", size: nodeProtocolBundleFileBytes + 1 }, ...small("c", "d")];
+    const files = [...small("a", "b"), { sourcePath: "region", size: nodeProtocolLargeBundleFileBytes + 1 }, ...small("c", "d")];
 
     expect(await openAll(runtime, files)).toEqual(["one", "", "own:region", "three", "four"]);
     expect(transfers).toEqual(["files.bundle a,b", "files.download region", "files.bundle c,d"]);
+  });
+
+  it("bundles files up to 1 MiB, but only up to 256 KiB on a node without large bundles", async () => {
+    const files = [...small("a"), { sourcePath: "b", size: nodeProtocolLargeBundleFileBytes }, ...small("c")];
+    const contents = { a: "one", b: "two", c: "three" };
+    const current = bundlingRuntime(contents);
+    expect(await openAll(current.runtime, files)).toEqual(["one", "two", "three"]);
+    expect(current.transfers).toEqual(["files.bundle a,b,c"]);
+    expect(current.largeBundles).toEqual([true]);
+
+    const older = bundlingRuntime(contents, { capabilities: nodeCapabilities.filter((capability) => capability !== "files.bundle.large") });
+    expect(await openAll(older.runtime, [...files, ...small("d")])).toEqual(["own:a", "own:b", "three", "own:d"]);
+    expect(older.transfers).toEqual(["files.download a", "files.download b", "files.bundle c,d", "files.download d"]);
+    expect(older.largeBundles).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("limits the files and bytes of one bundle", async () => {

@@ -13,6 +13,8 @@ export const nodeProtocolObservationBatchSize = 32;
 export const nodeProtocolTransferChunkBytes = 256 * 1024;
 export const nodeProtocolBundleMaxFiles = 512;
 export const nodeProtocolBundleFileBytes = 256 * 1024;
+/** What one bundled file may hold on a node that advertises files.bundle.large. */
+export const nodeProtocolLargeBundleFileBytes = 1024 * 1024;
 /** In place of a length: the file is not in the bundle and has to be downloaded on its own. */
 export const nodeProtocolBundleOmitted = 0xffffffff;
 
@@ -43,6 +45,7 @@ export const nodeCapabilities = [
   "files.upload",
   "files.download",
   "files.bundle",
+  "files.bundle.large",
   "files.delete",
   "files.rename",
   "files.move",

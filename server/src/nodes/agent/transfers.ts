@@ -19,6 +19,7 @@ import {
   nodeProtocolBundleFileBytes,
   nodeProtocolBundleMaxFiles,
   nodeProtocolBundleOmitted,
+  nodeProtocolLargeBundleFileBytes,
   nodeProtocolMaxActiveTransfers,
   type NodeTransferFinishMessage,
   type NodeTransferReadyMessage,
@@ -103,12 +104,12 @@ export async function prepareBinaryUpload(message: NodeTransferStartMessage): Pr
 }
 
 /** Each file as a 32-bit length and its content, in the order asked for. */
-async function* bundleParts(server: ManagedServer, paths: unknown[], maxBytes: number) {
+async function* bundleParts(server: ManagedServer, paths: unknown[], maxBytes: number, fileBytes: number) {
   const root = await serverRoot(server);
   let remainingBytes = maxBytes - paths.length * 4;
   for (let index = 0; index < paths.length; index += bundleReadConcurrency) {
     const files = await Promise.all(paths.slice(index, index + bundleReadConcurrency).map((path) => (
-      inside(server, path, true, root).then((target) => readContainedFile(target, nodeProtocolBundleFileBytes)).catch(() => undefined)
+      inside(server, path, true, root).then((target) => readContainedFile(target, fileBytes)).catch(() => undefined)
     )));
     yield Buffer.concat(files.flatMap((content) => {
       const included = content && content.byteLength <= remainingBytes ? content : undefined;
@@ -134,7 +135,7 @@ export async function prepareBinaryDownload(message: NodeTransferStartMessage) {
   if (message.command === "files.bundle") {
     const paths = payload.paths;
     if (!Array.isArray(paths) || paths.length > nodeProtocolBundleMaxFiles) throw new Error("Bundle paths are invalid");
-    const stream = Readable.from(bundleParts(server, paths, message.maxBytes ?? 0), { objectMode: false });
+    const stream = Readable.from(bundleParts(server, paths, message.maxBytes ?? 0, payload.large === true ? nodeProtocolLargeBundleFileBytes : nodeProtocolBundleFileBytes), { objectMode: false });
     return { filename: "files.bundle", size: undefined, stream };
   }
   if (message.command === "exports.download") {
