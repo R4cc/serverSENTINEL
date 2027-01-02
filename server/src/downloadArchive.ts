@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { constants as zlibConstants, crc32, deflateRaw, deflateRawSync } from "node:zlib";
 import { bulkStreamHighWaterMark, openContainedReadStream, wholeFileReadBytes } from "./core.js";
+import { deflatePadding } from "./paddedDeflate.js";
 
 export type FileArchiveEntry = {
   sourcePath: string;
@@ -44,19 +45,33 @@ const readAheadMembers = 8;
 const deflateBlockBytes = 1024 * 1024;
 /** Below this, handing a member to the thread pool costs more than compressing it here. */
 const inlineDeflateBytes = 16 * 1024;
-/** Leaves one of the four pool threads to file reads and the rest of the panel. */
-const deflateLanes = Math.min(availableParallelism(), 3);
+/** At most half the cores, as running game servers share them, and never the last pool thread. */
+const deflateLanes = Math.max(1, Math.min(availableParallelism() >> 1, 3));
 const strategySampleBytes = 16 * 1024;
+const sampleSectorBytes = 4096;
 /** An empty final block, closing a member made of blocks that each end on a byte boundary. */
 const deflateEnd = Buffer.from([0x03, 0x00]);
 const deflateRawAsync = promisify(deflateRaw);
 
+/** Four sectors spread over the block, so that one unusual part does not decide for the rest. */
+function spreadSample(block: Buffer) {
+  const sectors = Math.floor(block.byteLength / sampleSectorBytes);
+  return Buffer.concat([1, 3, 5, 7].map((eighth) => {
+    const start = Math.floor((sectors * eighth) / 8) * sampleSectorBytes;
+    return block.subarray(start, start + sampleSectorBytes);
+  }));
+}
+
 /** One independently compressed part of a member; concatenated parts form a single deflate stream. */
 async function deflateBlock(block: Buffer, level: number) {
+  const spread = spreadSample(block);
+  const squeezed = await deflateRawAsync(spread, { level });
+  // Region chunks are already deflated: only their padding shrinks, and that needs no compressor.
+  if (deflatePadding(spread).byteLength <= squeezed.byteLength * 1.02) return deflatePadding(block);
   const runLength = { level, strategy: zlibConstants.Z_RLE, memLevel: 9 };
   const start = Math.max(0, (block.byteLength - strategySampleBytes) >> 1);
   const sample = block.subarray(start, start + strategySampleBytes);
-  // Region chunks are already deflated: only their padding shrinks, which run-length matching finds 3x faster.
+  // Data that barely repeats shrinks as much with run-length matching, which is 3x faster.
   const [matched, runs] = await Promise.all([deflateRawAsync(sample, { level }), deflateRawAsync(sample, runLength)]);
   return deflateRawAsync(block, {
     ...(runs.byteLength <= matched.byteLength * 1.02 ? runLength : { level }),
