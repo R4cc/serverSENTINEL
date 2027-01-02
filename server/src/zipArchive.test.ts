@@ -1,5 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -8,12 +9,21 @@ import { ZipFile } from "yazl";
 import { extractZipArchive, indexZipArchive, planZipExtraction, readZipEntryBuffer } from "./zipArchive.js";
 
 const renamedPaths = vi.hoisted(() => [] as string[]);
+const archiveReads = vi.hoisted(() => ({ path: "", count: 0 }));
 const removalDelay = vi.hoisted(() => ({ match: "" }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...actual,
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const file = await actual.open(...args);
+      if (args[0] === archiveReads.path) {
+        const read = file.read.bind(file) as (...parameters: unknown[]) => unknown;
+        Object.assign(file, { read: (...parameters: unknown[]) => { archiveReads.count += 1; return read(...parameters); } });
+      }
+      return file;
+    },
     rename: async (source: string, target: string) => {
       renamedPaths.push(String(source));
       return actual.rename(source, target);
@@ -46,6 +56,7 @@ async function writeZip(path: string, entries: Array<{ name: string; content?: s
 
 afterEach(async () => {
   removalDelay.match = "";
+  archiveReads.path = "";
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -140,6 +151,50 @@ describe("ZIP extraction", () => {
     expect(renamedPaths).toHaveLength(1);
     expect(renamedPaths[0]).not.toBe(join(destination, "level.dat"));
     expect(await readFile(join(destination, "level.dat"), "utf8")).toBe("new");
+  });
+
+  it("writes straight into a private destination, and removes a member that failed there", async () => {
+    const root = await temporaryRoot();
+    const archive = join(root, "server.zip");
+    const modified = new Date("2024-03-05T06:07:08Z");
+    const zip = new ZipFile();
+    zip.addBuffer(Buffer.from("small"), "world/level.dat", { mtime: modified });
+    zip.addBuffer(Buffer.alloc(200_000, "large"), "world/region.bin", { mtime: modified });
+    zip.addBuffer(Buffer.from("integrity-check-payload"), "world/last.txt", { compress: false });
+    zip.end();
+    await pipeline(zip.outputStream, createWriteStream(archive));
+    renamedPaths.length = 0;
+    const extract = (name: string) => extractZipArchive({ archivePath: archive, destinationPath: join(root, name), conflictPolicy: "replace", limits, privateDestination: true });
+
+    expect((await extract("good")).extractedFiles).toBe(3);
+    expect(renamedPaths).toEqual([]);
+    expect(await readFile(join(root, "good", "world", "region.bin"))).toEqual(Buffer.alloc(200_000, "large"));
+    for (const name of ["level.dat", "region.bin"]) expect((await stat(join(root, "good", "world", name))).mtime).toEqual(modified);
+
+    const bytes = await readFile(archive);
+    bytes[bytes.indexOf("integrity-check-payload")] ^= 0xff;
+    await writeFile(archive, bytes);
+    await expect(extract("bad")).rejects.toThrow("CRC-32");
+    await expect(stat(join(root, "bad", "world", "last.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("reads small members in large blocks, whatever their order and the sizes between them", async () => {
+    const root = await temporaryRoot();
+    const archivePath = join(root, "mixed.zip");
+    const contents = new Map(Array.from({ length: 400 }, (_, index) => (
+      [`data/${(index * 7919) % 400}.bin`, randomBytes(index % 50 === 0 ? 150_000 : index % 5 === 0 ? 0 : 1 + (index * 997) % 9000)]
+    )));
+    const zip = new ZipFile();
+    for (const [name, content] of contents) zip.addBuffer(content, name, { compress: false });
+    zip.end();
+    await pipeline(zip.outputStream, createWriteStream(archivePath));
+    archiveReads.path = archivePath;
+    archiveReads.count = 0;
+
+    await extractZipArchive({ archivePath, destinationPath: join(root, "out"), conflictPolicy: "replace", limits: { maxEntries: 1000, maxExpandedBytes: 64 * 1024 * 1024 } });
+
+    expect(archiveReads.count).toBeLessThan(80);
+    for (const [name, content] of contents) expect((await readFile(join(root, "out", name))).equals(content), name).toBe(true);
   });
 
   it.each([

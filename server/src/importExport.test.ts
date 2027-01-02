@@ -9,7 +9,7 @@ import type { ManagedServer } from "./types.js";
 import { createExportPlan, serverArchiveKey, writeDownloadedExportArchive, writeExportArchive } from "./exportArchive.js";
 import { exportArchiveCompressionLevel } from "./exportCompression.js";
 import { assertExportManifest, readExportManifest, type ExportManifest } from "./exportManifest.js";
-import { applyImportArchive, validateImportArchive } from "./importArchive.js";
+import { applyImportArchive, sweepAbandonedStaging, validateImportArchive } from "./importArchive.js";
 import type { NodeRuntime } from "./nodes/types.js";
 import { openStorageDatabase, type StorageDatabase } from "./storage/database.js";
 import { ModPreferencesRepository } from "./storage/modPreferencesRepository.js";
@@ -529,16 +529,14 @@ describe("import manifest validation", () => {
       targetNodeId: "",
       localNodeId: nodeId,
       existingServers: [],
-      serversDir: "servers",
-      tmpDir: "tmp"
+      serversDir: "servers"
     }).issues.map((issue) => issue.code)).toContain("missing_node_target");
 
     const remote = validateImportArchive(manifest, {
       targetNodeId: "remote-node",
       localNodeId: nodeId,
       existingServers: [],
-      serversDir: "servers",
-      tmpDir: "tmp"
+      serversDir: "servers"
     });
     expect(remote.valid).toBe(false);
     expect(remote.issues[0].message).toMatch(/only be restored onto the local node/);
@@ -550,8 +548,7 @@ describe("import manifest validation", () => {
       targetNodeId: nodeId,
       localNodeId: nodeId,
       existingServers: [existing],
-      serversDir: "servers",
-      tmpDir: "tmp"
+      serversDir: "servers"
     });
 
     expect(result.valid).toBe(true);
@@ -569,8 +566,7 @@ describe("import manifest validation", () => {
       targetNodeId: nodeId,
       localNodeId: nodeId,
       existingServers: [],
-      serversDir: "servers",
-      tmpDir: "tmp"
+      serversDir: "servers"
     });
 
     expect(result.warnings.map((warning) => warning.code)).toContain("lockfile_download_required");
@@ -593,7 +589,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [existing],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository
@@ -619,7 +614,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository
@@ -639,14 +633,14 @@ describe("import application", () => {
     await expect(stat(join(imported.serverDir, "server.properties"))).resolves.toBeTruthy();
   });
 
-  it("restores a server when the staging directory is on another filesystem", async () => {
+  it("restores a server when the servers directory refuses renames between its disks", async () => {
     const root = await tempRoot("serversentinel-import-exdev-");
     const source = await tempRoot("serversentinel-import-source-");
     await seedServerDirectory(source);
     const repositories = await createRepositories(root);
     const { written } = await buildArchive(root, [managedServer({ serverDir: source })]);
     const manifest = await readExportManifest(written.path);
-    deviceBoundary.from = join(root, "tmp");
+    deviceBoundary.from = join(root, "servers", ".import-");
     deviceBoundary.to = join(root, "servers");
 
     const result = await applyImportArchive(written.path, manifest, {
@@ -654,7 +648,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository
@@ -663,7 +656,32 @@ describe("import application", () => {
     const imported = repositories.serversRepository.list().find((server) => server.id === result.imported[0].serverId)!;
     await expect(stat(join(imported.serverDir, "world", "region", "r.0.0.mca"))).resolves.toMatchObject({ size: 6 });
     await expect(stat(join(imported.serverDir, "server.properties"))).resolves.toBeTruthy();
-    await expect(readdir(join(root, "tmp"))).resolves.toEqual([]);
+    await expect(readdir(join(root, "servers"))).resolves.toEqual([imported.id]);
+  });
+
+  it("stages beside the servers, out of reach of the sweep, and leaves nothing behind", async () => {
+    const root = await tempRoot("serversentinel-import-staging-");
+    const source = await tempRoot("serversentinel-import-source-");
+    await seedServerDirectory(source);
+    const repositories = await createRepositories(root);
+    const { written } = await buildArchive(root, [managedServer({ serverDir: source })]);
+    const manifest = await readExportManifest(written.path);
+    const serversDir = join(root, "servers");
+    const sweeps: Array<Promise<number>> = [];
+
+    const result = await applyImportArchive(written.path, manifest, {
+      targetNodeId: nodeId,
+      localNodeId: nodeId,
+      existingServers: [],
+      serversDir,
+      storage: repositories.storage,
+      serversRepository: repositories.serversRepository,
+      modPreferencesRepository: repositories.modPreferencesRepository,
+      report: () => { sweeps.push(sweepAbandonedStaging(serversDir)); }
+    });
+
+    expect((await Promise.all(sweeps)).every((removed) => removed === 0)).toBe(true);
+    expect(await readdir(serversDir)).toEqual([result.imported[0].serverId]);
   });
 
   it("downloads the runtime jar the archive deliberately left out", async () => {
@@ -681,7 +699,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository,
@@ -705,7 +722,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository,
@@ -739,7 +755,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository,
@@ -765,7 +780,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: {
@@ -802,7 +816,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository
@@ -824,7 +837,6 @@ describe("import application", () => {
       localNodeId: nodeId,
       existingServers: [],
       serversDir: join(root, "servers"),
-      tmpDir: join(root, "tmp"),
       storage: repositories.storage,
       serversRepository: repositories.serversRepository,
       modPreferencesRepository: repositories.modPreferencesRepository,

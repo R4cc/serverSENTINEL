@@ -47,6 +47,18 @@ describe("abandoned import sweep", () => {
     expect(await readdir(join(root, "imports"))).toEqual(["import-00000000-0000-4000-8000-000000000002.zip"]);
   });
 
+  it("removes the staging folder of an import that was cut off and keeps the servers", async () => {
+    const root = await importsRoot();
+    const staging = ".import-00000000-0000-4000-8000-000000000004";
+    const server = "00000000-0000-4000-8000-000000000005";
+    await mkdir(join(root, "servers", staging, "world"), { recursive: true });
+    await mkdir(join(root, "servers", server), { recursive: true });
+
+    const sweep = await loadSweeper(root);
+    expect((await sweep()).removed).toBe(1);
+    expect(await readdir(join(root, "servers"))).toEqual([server]);
+  });
+
   it("leaves unrelated files alone and tolerates a missing directory", async () => {
     const root = await importsRoot();
     const unrelated = join(root, "imports", "notes.txt");

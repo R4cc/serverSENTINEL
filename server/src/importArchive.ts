@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, rename, rm } from "node:fs/promises";
+import { cp, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ExportLockfileEntry, ImportIssue, ImportValidationResult } from "@serversentinel/contracts";
 import { config } from "./config.js";
@@ -17,7 +17,6 @@ type ImportContext = {
   localNodeId: string;
   existingServers: ManagedServer[];
   serversDir: string;
-  tmpDir: string;
 };
 
 type ApplyImportContext = ImportContext & {
@@ -149,7 +148,7 @@ export function validateImportArchive(manifest: ExportManifest, context: ImportC
   };
 }
 
-/** The servers directory may be another mount, where rename fails with EXDEV. */
+/** A servers directory pooled from several disks can still refuse a rename with EXDEV. */
 export async function moveStagedServer(source: string, destination: string) {
   try {
     await rename(source, destination);
@@ -168,27 +167,43 @@ export async function moveStagedServer(source: string, destination: string) {
   await rm(source, { recursive: true, force: true });
 }
 
+const importStagingPattern = /^\.import-[0-9a-f-]{36}$/;
+const activeStagingDirs = new Set<string>();
+
+/** Removes what an import left behind when the process stopped. */
+export async function sweepAbandonedStaging(serversDir: string) {
+  const names = await readdir(serversDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const abandoned = names.filter((name) => importStagingPattern.test(name)).map((name) => join(serversDir, name)).filter((path) => !activeStagingDirs.has(path));
+  for (const path of abandoned) await rm(path, { recursive: true, force: true });
+  return abandoned.length;
+}
+
 export async function applyImportArchive(archivePath: string, manifest: ExportManifest, context: ApplyImportContext) {
   const validation = validateImportArchive(manifest, context);
   if (!validation.valid) {
     throw new Error(`Import validation failed: ${validation.issues.map((issue) => issue.message).join("; ")}`);
   }
 
-  const stagingDir = join(context.tmpDir, `import-${randomUUID()}`);
+  // Beside the servers, so that taking over a server is a rename even where their directory is its own volume.
+  const stagingDir = join(context.serversDir, `.import-${randomUUID()}`);
   const imported: Array<{ sourceId: string; serverId: string; displayName: string; fileCount: number }> = [];
   const contentFailures: Array<{ serverName: string; filename: string; reason: string }> = [];
   const runtimeJarFailures: Array<{ serverName: string; reason: string }> = [];
   const writtenDirs: string[] = [];
 
+  activeStagingDirs.add(stagingDir);
   try {
     context.report?.(10, "Extracting archive");
-    await rm(stagingDir, { recursive: true, force: true });
     await mkdir(stagingDir, { recursive: true });
     await extractZipArchive({
       archivePath,
       destinationPath: stagingDir,
       conflictPolicy: "replace",
       limits: importZipLimits,
+      privateDestination: true,
       report: (progress, task) => context.report?.(10 + Math.round(progress * 0.5), task)
     });
 
@@ -269,6 +284,7 @@ export async function applyImportArchive(archivePath: string, manifest: ExportMa
     throw error;
   } finally {
     await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+    activeStagingDirs.delete(stagingDir);
   }
 
   context.report?.(100, "Import complete");
