@@ -6,7 +6,9 @@ import { playerActivityHours } from "./playerInsights.js";
 type ActivitySample = Awaited<ReturnType<ResourceStatsRepository["activitySamples"]>>[number];
 type QuarterRollup = { total: number; peak: number; samples: number };
 type CompletedHourRecord = {
-  samples: readonly ActivitySample[];
+  hourStart: number;
+  /** Milliseconds into the hour and players, in turn: as objects, twenty servers held 64 MB. */
+  samples: Int32Array;
   quarters: readonly [QuarterRollup, QuarterRollup, QuarterRollup, QuarterRollup];
 };
 
@@ -50,7 +52,11 @@ function buildCompletedHour(hourStart: number, samples: readonly ActivitySample[
       slots.set(slot, sample);
     }
   }
-  const compact = [...slots.values()].sort((left, right) => left.sampledAt - right.sampledAt);
+  const compact = new Int32Array(slots.size * 2);
+  [...slots.values()].sort((left, right) => left.sampledAt - right.sampledAt).forEach((sample, index) => {
+    compact[index * 2] = sample.sampledAt - hourStart;
+    compact[index * 2 + 1] = sample.playersOnline!;
+  });
   const quarters = emptyQuarters();
   for (const [slot, sample] of slots) {
     const q = Math.floor((slot - hourStart) / quarterMs);
@@ -61,17 +67,16 @@ function buildCompletedHour(hourStart: number, samples: readonly ActivitySample[
     bucket.samples += 1;
     if (players > bucket.peak) bucket.peak = players;
   }
-  return { samples: compact, quarters };
+  return { hourStart, samples: compact, quarters };
 }
 
 function combineCompletedHours(hourStart: number, records: readonly CompletedHourRecord[]): [QuarterRollup, QuarterRollup, QuarterRollup, QuarterRollup] {
   const slotTotals = new Map<number, number>();
   for (let r = 0; r < records.length; r += 1) {
     const list = records[r].samples;
-    for (let i = 0; i < list.length; i += 1) {
-      const sample = list[i];
-      const slot = Math.round(sample.sampledAt / 10_000) * 10_000;
-      slotTotals.set(slot, (slotTotals.get(slot) ?? 0) + sample.playersOnline!);
+    for (let i = 0; i < list.length; i += 2) {
+      const slot = Math.round((records[r].hourStart + list[i]) / 10_000) * 10_000;
+      slotTotals.set(slot, (slotTotals.get(slot) ?? 0) + list[i + 1]);
     }
   }
   const quarters = emptyQuarters();
@@ -219,9 +224,9 @@ export class PlayerActivityCache {
           if (start > from + slotRoundingMarginMs) break;
           const record = this.completedHours.peek(`${id}:${start}`);
           if (!record) continue;
-          for (let s = 0; s < record.samples.length; s += 1) {
-            const sample = record.samples[s];
-            if (sample.sampledAt >= from) list.push(sample);
+          for (let s = 0; s < record.samples.length; s += 2) {
+            const sampledAt = record.hourStart + record.samples[s];
+            if (sampledAt >= from) list.push({ sampledAt, playersOnline: record.samples[s + 1] });
           }
         }
         for (let s = 0; s < tail.length; s += 1) {
