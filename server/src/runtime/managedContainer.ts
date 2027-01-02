@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { defaultDockerImageForMinecraftVersion } from "@serversentinel/contracts";
 import { config } from "../config.js";
 import { parseDockerPorts } from "../core.js";
-import { dockerBufferRequest, dockerJsonRequest, dockerLogTailMaxBytes, dockerRequest, isMissingDockerNetworkError } from "../docker/dockerClient.js";
+import { dockerAvailable, dockerBufferRequest, dockerJsonRequest, dockerLogTailMaxBytes, dockerRequest, isMissingDockerNetworkError } from "../docker/dockerClient.js";
 import { dockerLogRotation, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
 import { ensureDockerImage } from "../docker/dockerImages.js";
 import { stripDockerLogHeaders } from "../docker/dockerLogs.js";
@@ -127,6 +127,21 @@ export async function ensureServerImage(server: ManagedServer) {
   const image = validateDockerImageName(server.dockerImage || defaultDockerImageForMinecraftVersion(runtimeTarget(server).minecraftVersion));
   await ensureDockerImage(image);
   return image;
+}
+
+/** Pulls the runtime image a changed server needs next while its jar downloads. */
+export async function withServerImagePull<T>(server: ManagedServer, download: () => Promise<T>) {
+  if (!dockerAvailable()) return download();
+  // Creating the container asks for the image again and reports what went wrong.
+  const pull = ensureServerImage(server).catch(() => undefined);
+  try {
+    return await download();
+  } catch (error) {
+    // The download has a fixed time limit, which a pull sharing a slow connection can use up.
+    if ((error as Error).name !== "TimeoutError") throw error;
+    await pull;
+    return download();
+  }
 }
 
 /** What differs between a container on the panel host and one on a remote node. */

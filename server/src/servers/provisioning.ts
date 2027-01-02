@@ -9,6 +9,7 @@ import { validateDockerContainerName, validateDockerImageName, validateJavaArgs 
 import { dockerReachable } from "../docker/dockerClient.js";
 import { defaultServerJarProvider } from "../runtime/serverJarProvider.js";
 import { downloadRuntimeArtifact } from "../runtime/artifact.js";
+import { withServerImagePull } from "../runtime/managedContainer.js";
 import { runtimeProfileForServer, type ServerJarProvider } from "../runtime/profile.js";
 import { runtimeSelection } from "../runtime/selection.js";
 import { ensureDockerContainer, removeManagedDockerContainer } from "../runtime/local/dockerContainers.js";
@@ -86,7 +87,7 @@ async function createServerFiles(
   await mkdir(ensureInsideServer(server, "logs"), { recursive: true });
   logInfo(serverLogFields(server), "Managed server files created");
   report?.(45, `Downloading ${runtime.displayName} server runtime`);
-  await downloadServerJar(server);
+  await withServerImagePull(server, () => downloadServerJar(server));
   report?.(65, "Writing Minecraft configuration");
   await updateServerProperties(server, defaultMinecraftServerProperties(serverPort, queryPort, server.runtimeProfile.minecraftVersion));
   await writeContainedFile(server, "eula.txt", `# Managed by serverSENTINEL\n# Only set true if you accept the Minecraft EULA.\neula=${acceptEula ? "true" : "false"}\n`);
