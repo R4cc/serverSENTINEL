@@ -51,9 +51,9 @@ export async function sendTransferBody(source: Readable, id: string, maxBytes: n
   return { size, sha256: hash.digest("hex") };
 }
 
-export function sendStreamData(socket: WebSocket, id: string, event: NodeStreamDataMessage["event"]) {
+export function sendStreamData(socket: WebSocket, id: string, event: NodeStreamDataMessage["event"], sent?: () => void) {
   if (socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "streamData", id, event } satisfies NodeStreamDataMessage));
+    socket.send(JSON.stringify({ type: "streamData", id, event } satisfies NodeStreamDataMessage), sent);
   }
 }
 
