@@ -195,4 +195,28 @@ describe("player ping collection", () => {
     expect(fixture.collector.latest(server.id).size).toBe(0);
     expect(fixture.collector.measurements([server.id])[0].status).toBe("idle");
   });
+
+  it("stops probing for logins that never match a connection until somebody logs in again", async () => {
+    const fixture = await collectorFixture();
+    const reader = vi.spyOn((fixture.collector as unknown as { options: { readConnections: () => Promise<PlayerConnectionObservation> } }).options, "readConnections");
+    const proxied = { player: "Alex", address: "198.51.100.8", port: 50001, at: "2026-09-02T11:00:00.000Z" };
+    const poll = async (times: number) => {
+      for (let index = 0; index < times; index += 1) {
+        fixture.collector.observeLogin(server, proxied);
+        await fixture.collector.collectAll();
+      }
+    };
+    await poll(20);
+    expect(reader).toHaveBeenCalledTimes(3);
+    expect(fixture.collector.measurements([server.id])[0]).toMatchObject({ status: "available", onlinePlayers: 2, measuredPlayers: 0 });
+    await poll(30);
+    expect(reader).toHaveBeenCalledTimes(4);
+
+    fixture.collector.observeLogin(server, { player: "Steve", address: "203.0.113.5", port: 50002, at: "2026-09-02T11:30:00.000Z" });
+    fixture.setObservation({ status: "available", instanceId: "container-1", connections: [{ remoteAddress: "203.0.113.5", remotePort: 50002, rttUs: 30_000 }] });
+    await poll(10);
+    expect(reader).toHaveBeenCalledTimes(14);
+    expect(fixture.collector.latest(server.id).get(playerGeoKey("Steve"))).toBe(30);
+    fixture.collector.stop();
+  });
 });

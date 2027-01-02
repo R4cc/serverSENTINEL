@@ -8,7 +8,7 @@ import { optionalStrictBoolean } from "../http/validation.js";
 import { ensureManagedServerDirectory, readServers } from "./store.js";
 import { allocateQueryPort, assertUniqueDockerHostPorts, dockerPortsWithManagedEntries, findExistingServerPortConflict, findProvisionPortConflict, normalizeManagedPorts, portConflictMessage, queryPortEntry, type CreateServerInput } from "./ports.js";
 import { dockerCommandInputCapability, dockerControlConfigured, dockerRecentLogs, dockerStatus, dockerStatusWithInspect, ensureDockerContainer, removeManagedDockerContainer, sendDockerStdinCommand } from "../runtime/local/dockerContainers.js";
-import { inspectDockerContainer, minecraftContainerNetworkingConfig } from "../runtime/managedContainer.js";
+import { inspectDockerContainer, minecraftContainerNetworkingConfig, withServerImagePull } from "../runtime/managedContainer.js";
 import { readLatestServerLog } from "../consoleLogs.js";
 import { updateServerProperties } from "../runtime/local/configurationFiles.js";
 import { serverLogFields } from "./serverLogFields.js";
@@ -98,7 +98,7 @@ export async function localUpdateServer(serverId: string, input: unknown) {
     };
 
     if (jarChanged) {
-      await downloadServerJar(updated);
+      await withServerImagePull(updated, () => downloadServerJar(updated));
     }
     // Persist first: the jar on disk is already the new one.
     services.serversRepository.replaceMetadata(updated);

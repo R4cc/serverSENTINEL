@@ -130,4 +130,33 @@ describe("Docker player connection probe", () => {
     expect(result).toMatchObject({ status: "unavailable", connections: [] });
     expect(JSON.stringify(result)).not.toContain("not json");
   });
+
+  it("probes less and less often where the probe cannot run, and at once in a new container run", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = (StartedAt: string) => mocks.inspect.mockResolvedValue({ Id: "container-blocked", State: { Running: true, StartedAt }, Config: { Labels: {} } });
+      const uploads = () => mocks.bufferRequest.mock.calls.filter(([method]) => method === "PUT").length;
+      const pollFor = async (polls: number) => {
+        for (let poll = 0; poll < polls; poll += 1) {
+          await expect(readDockerPlayerConnections(server("blocked"))).resolves.toMatchObject({ status: "unavailable", instanceId: "container-blocked" });
+          await vi.advanceTimersByTimeAsync(10_000);
+        }
+      };
+      run("first");
+      mocks.request.mockResolvedValue({ Running: false, ExitCode: 1 });
+      await pollFor(3);
+      expect(uploads()).toBe(3);
+      await pollFor(360);
+      expect(uploads()).toBeLessThan(20);
+
+      const before = uploads();
+      run("second");
+      await pollFor(1);
+      expect(uploads()).toBe(before + 1);
+      mocks.request.mockResolvedValue({ Running: false, ExitCode: 0 });
+      await expect(readDockerPlayerConnections(server("blocked"))).resolves.toMatchObject({ status: "available" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

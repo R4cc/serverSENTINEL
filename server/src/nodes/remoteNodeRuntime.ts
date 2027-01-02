@@ -10,7 +10,7 @@ import type { ManagedNode, ManagedServer, ServerEvent } from "../types.js";
 import type { PlayerObservation } from "../playerSnapshots.js";
 import type { ServersRepository } from "../storage/serversRepository.js";
 import type { PanelNodeConnections } from "./panelConnections.js";
-import { compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolControlMessageMaxBytes, type ServerObservationSection } from "./protocol.js";
+import { compactNodeServerSpec, nodeAdvertisesCapability, nodeAdvertisesFeature, nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolControlMessageMaxBytes, nodeProtocolLargeBundleFileBytes, type ServerObservationSection } from "./protocol.js";
 import type { RemoteObservationCoordinator } from "./observationCoordinator.js";
 import type { ExportArchiveDownloadResult, FileDownloadResult, ModIconResult, NodeRuntime, RuntimeAction, RuntimeProgressReporter, RuntimeUploadSource } from "./types.js";
 import type { ZipExtractionPlan, ZipExtractionResult } from "../zipArchive.js";
@@ -73,12 +73,12 @@ function publicRemotePath(path: string) {
 }
 
 /** The run of small files that starts at `index`. */
-function bundlePaths(files: ReadonlyArray<Pick<FileArchiveEntry, "sourcePath" | "size">>, index: number) {
+function bundlePaths(files: ReadonlyArray<Pick<FileArchiveEntry, "sourcePath" | "size">>, index: number, fileBytes: number) {
   const paths: string[] = [];
   let bytes = 0;
   for (const { sourcePath, size } of files.slice(index, index + nodeProtocolBundleMaxFiles)) {
     bytes += size;
-    if (size > nodeProtocolBundleFileBytes || bytes > bundleTargetBytes) break;
+    if (size > fileBytes || bytes > bundleTargetBytes) break;
     paths.push(sourcePath);
   }
   return paths;
@@ -433,8 +433,10 @@ export class RemoteNodeRuntime implements NodeRuntime {
     let bundle = new Map<string, Buffer | undefined>();
     return async (sourcePath: string) => {
       if (!bundle.has(sourcePath)) {
-        const paths = bundlePaths(files, positions.get(sourcePath) ?? files.length);
-        if (paths.length > 1) bundle = await this.downloadBundle(server, paths);
+        const node = this.connections.connectedNode(server.nodeId);
+        const large = node !== undefined && nodeAdvertisesCapability(node, "files.bundle.large");
+        const paths = bundlePaths(files, positions.get(sourcePath) ?? files.length, large ? nodeProtocolLargeBundleFileBytes : nodeProtocolBundleFileBytes);
+        if (paths.length > 1) bundle = await this.downloadBundle(server, paths, large);
       }
       const content = bundle.get(sourcePath);
       bundle.delete(sourcePath);
@@ -443,12 +445,12 @@ export class RemoteNodeRuntime implements NodeRuntime {
   }
 
   /** A file without content here has to be downloaded on its own, which also reports why it cannot be read. */
-  private async downloadBundle(server: ManagedServer, paths: string[]) {
+  private async downloadBundle(server: ManagedServer, paths: string[], large: boolean) {
     const files = new Map<string, Buffer | undefined>(paths.map((path) => [path, undefined]));
     const node = this.binaryTransferNode(server);
     if (!nodeAdvertisesCapability(node, "files.bundle")) return files;
     try {
-      const request = { server: compactNodeServerSpec(server), paths: paths.map(normalizeRemotePath) };
+      const request = { server: compactNodeServerSpec(server), paths: paths.map(normalizeRemotePath), ...(large ? { large } : {}) };
       const { stream } = await this.connections.download(node, "files.bundle", request, bundleMaxBytes + paths.length * 4, fileTransferTimeoutMs, false);
       const body = await buffer(stream);
       let offset = 0;

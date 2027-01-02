@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, type Stats } from "node:fs";
-import { lstat, mkdir, open, rename, rm, utimes, writeFile, type FileHandle } from "node:fs/promises";
+import { lstat, mkdir, open, rename, rm, utimes } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -108,32 +108,35 @@ function unsafeLink(entry: Entry) {
   return (unixMode(entry) & 0o170000) === 0o120000;
 }
 
-const directoryWindowBytes = 256 * 1024;
+const archiveWindowBytes = 256 * 1024;
+/** Extraction reads ahead in several members at once, so one window would be replaced while still in use. */
+const archiveWindows = 2;
 
-/** yauzl asks for two tiny reads per entry; `listing` answers them from one large read. */
+/** yauzl asks for several tiny reads per entry; while `windowed`, they come out of a few large ones. */
 async function openZip(path: string) {
   const { default: yauzl } = await loadYauzl();
   const file = await open(path, "r");
-  let window: Buffer = Buffer.alloc(0);
-  let windowStart = 0;
-  const source = { listing: false };
+  const windows: Array<{ start: number; content: Promise<Buffer> }> = [];
+  const readExactly = async (position: number, length: number) => {
+    const { bytesRead, buffer } = await file.read(Buffer.allocUnsafe(length), 0, length, position);
+    return buffer.subarray(0, bytesRead);
+  };
+  const read = async (position: number, length: number) => {
+    if (!source.windowed || length > archiveWindowBytes) return readExactly(position, length);
+    let window = windows.find(({ start }) => position >= start && position + length <= start + archiveWindowBytes);
+    if (!window) {
+      window = { start: position, content: readExactly(position, archiveWindowBytes) };
+      windows.unshift(window);
+      windows.splice(archiveWindows);
+    }
+    const content = await window.content;
+    const offset = position - window.start;
+    return offset + length <= content.byteLength ? content.subarray(offset, offset + length) : readExactly(position, length);
+  };
+  const source = { windowed: false, read };
   class ArchiveReader extends yauzl.RandomAccessReader {
     override read(buffer: Buffer, offset: number, length: number, position: number, callback: (error: Error | null, bytesRead?: number) => void) {
-      const copyFromWindow = () => window.copy(buffer, offset, position - windowStart, position - windowStart + length);
-      if (source.listing && position >= windowStart && position + length <= windowStart + window.byteLength) {
-        const bytesRead = copyFromWindow();
-        process.nextTick(callback, null, bytesRead);
-        return;
-      }
-      if (!source.listing || length > directoryWindowBytes) {
-        file.read(buffer, offset, length, position).then(({ bytesRead }) => process.nextTick(callback, null, bytesRead), (error) => process.nextTick(callback, error));
-        return;
-      }
-      file.read(Buffer.allocUnsafe(directoryWindowBytes), 0, directoryWindowBytes, position).then(({ bytesRead, buffer: content }) => {
-        window = content.subarray(0, bytesRead);
-        windowStart = position;
-        process.nextTick(callback, null, copyFromWindow());
-      }, (error) => process.nextTick(callback, error));
+      read(position, length).then((content) => process.nextTick(callback, null, content.copy(buffer, offset)), (error) => process.nextTick(callback, error));
     }
 
     override close(callback: (error: Error | null) => void) {
@@ -154,11 +157,11 @@ type OpenZip = Awaited<ReturnType<typeof openZip>>;
 
 /** Enforce the cap while reading; the entry count is untrusted. */
 function readZipEntries(zip: OpenZip, maxEntries: number, closeOnEnd = true) {
-  zip.source.listing = true;
+  zip.source.windowed = true;
   return new Promise<Entry[]>((resolvePromise, reject) => {
     const entries: Entry[] = [];
     const cleanup = () => {
-      zip.source.listing = false;
+      zip.source.windowed = false;
       zip.off("error", fail);
       zip.off("entry", onEntry);
       zip.off("end", onEnd);
@@ -275,11 +278,10 @@ async function openEntryStream(zip: ZipFile, archivePath: string, entryPath: str
   return verified;
 }
 
-async function readSmallEntry(zip: ZipFile, archive: FileHandle, entryPath: string, entry: Entry) {
+async function readSmallEntry(zip: OpenZip, entryPath: string, entry: Entry) {
   const { fileDataStart } = await zip.readLocalFileHeaderPromise(entry, { minimal: true });
-  const packed = Buffer.allocUnsafe(entry.compressedSize);
-  const { bytesRead } = await archive.read(packed, 0, packed.length, fileDataStart);
-  if (bytesRead !== packed.length) throw wrongEntrySize(entryPath);
+  const packed = await zip.source.read(fileDataStart, entry.compressedSize);
+  if (packed.length !== entry.compressedSize) throw wrongEntrySize(entryPath);
   let body = packed;
   if (entry.compressionMethod === 8) {
     try {
@@ -362,6 +364,16 @@ export async function readZipEntryBuffer(archivePath: string, entryPath: string,
     return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
   } finally {
     zip.close();
+  }
+}
+
+async function writeMember(path: string, body: Buffer, modified: Date) {
+  const file = await open(path, "wx");
+  try {
+    await file.writeFile(body);
+    if (!Number.isNaN(modified.getTime())) await file.utimes(modified, modified).catch(() => undefined);
+  } finally {
+    await file.close();
   }
 }
 
@@ -476,6 +488,8 @@ export async function extractZipArchive(input: {
   destinationPath: string;
   conflictPolicy: "replace" | "skip";
   limits: ZipArchiveLimits;
+  /** The caller alone uses the destination and discards it on failure, so members need no temporary name. */
+  privateDestination?: boolean;
   report?: (progress: number, task: string) => void;
   signal?: AbortSignal;
 }): Promise<ZipExtractionResult> {
@@ -493,10 +507,8 @@ export async function extractZipArchive(input: {
     if (!extractAbort.signal.aborted) extractAbort.abort(error);
   };
   zip.on("error", onZipError);
-  let archive: FileHandle | undefined;
 
   try {
-    const smallMembers = archive = await open(input.archivePath, "r");
     const rawEntries = await readZipEntries(zip, input.limits.maxEntries, false);
     const index = buildZipIndexFromEntries(rawEntries, input.limits);
     const plan = await planZipExtractionFromIndex(index, input.archivePath, input.destinationPath);
@@ -551,6 +563,8 @@ export async function extractZipArchive(input: {
       });
     }
 
+    fileEntries.sort((left, right) => left.rawEntry!.relativeOffsetOfLocalHeader - right.rawEntry!.relativeOffsetOfLocalHeader);
+    zip.source.windowed = true;
     await mapWithConcurrency(fileEntries, extractionConcurrency, async (entry) => {
       extractAbort.signal.throwIfAborted();
       const target = join(input.destinationPath, ...entry.path.split("/"));
@@ -569,7 +583,8 @@ export async function extractZipArchive(input: {
         ensuredDirectories.add(resolvedParent);
       }
 
-      const temporary = join(parentDir, `.${basename(target)}.extract-${randomUUID()}.tmp`);
+      const temporary = input.privateDestination && !conflict ? target : join(parentDir, `.${basename(target)}.extract-${randomUUID()}.tmp`);
+      const modified = new Date(entry.modifiedAt);
       let published = false;
       try {
         if (entry.encrypted) throw zipError(`Archive entry ${entry.path} is encrypted`, "zip_encrypted");
@@ -577,7 +592,9 @@ export async function extractZipArchive(input: {
         if (!entry.rawEntry) throw zipError("Archive file was not found", "zip_entry_not_found");
 
         if (Math.max(entry.size, entry.compressedSize) <= wholeFileReadBytes) {
-          await writeFile(temporary, await readSmallEntry(zip, smallMembers, entry.path, entry.rawEntry), { flag: "wx", signal: extractAbort.signal });
+          const body = await readSmallEntry(zip, entry.path, entry.rawEntry);
+          extractAbort.signal.throwIfAborted();
+          await writeMember(temporary, body, modified);
         } else {
           const entryStream = await openEntryStream(zip, input.archivePath, entry.path, entry.rawEntry);
           await pipeline(
@@ -585,13 +602,12 @@ export async function extractZipArchive(input: {
             createWriteStream(temporary, { flags: "wx", highWaterMark: bulkStreamHighWaterMark }),
             { signal: extractAbort.signal }
           );
+          if (!Number.isNaN(modified.getTime())) await utimes(temporary, modified, modified).catch(() => undefined);
         }
 
-        await rename(temporary, target);
+        if (temporary !== target) await rename(temporary, target);
         published = true;
         if (conflict) replacedFiles += 1;
-        const modified = new Date(entry.modifiedAt);
-        if (!Number.isNaN(modified.getTime())) await utimes(target, modified, modified).catch(() => undefined);
         extractedFiles += 1;
         completedBytes += entry.size;
         reportExtractionProgress(`Extracting ${entry.path}`);
@@ -615,6 +631,5 @@ export async function extractZipArchive(input: {
     if (input.signal) input.signal.removeEventListener("abort", onExternalAbort);
     zip.off("error", onZipError);
     zip.close();
-    await archive?.close();
   }
 }

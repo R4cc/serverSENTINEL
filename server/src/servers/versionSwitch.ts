@@ -135,6 +135,8 @@ export async function applyMinecraftVersionSwitch(
   }, "Server Minecraft version switched");
 
   const actionable = plan.content.some((entry) => entry.action === "update" || entry.action === "install" || entry.action === "disable");
+  // Only an update replaces a jar; a disabled one keeps its file.
+  const replaced = plan.content.filter((entry) => entry.action === "update").map((entry) => entry.filename);
   const { plural, Singular } = actionable ? managedContentRuntime(updatedServer) : { plural: "", Singular: "" };
   const outcomes = actionable
     ? await withRecordedModMutation(updatedServer, user, () => recordOperation({
@@ -144,7 +146,7 @@ export async function applyMinecraftVersionSwitch(
       createdBy: user.id,
       task: `Moving ${plural} to Minecraft ${plan.target.minecraftVersion}`,
       successTask: `${Singular} changes for Minecraft ${plan.target.minecraftVersion} complete`
-    }, () => applyContentPlan(updatedServer, plan, channels)))
+    }, () => applyContentPlan(updatedServer, plan, channels)), undefined, replaced)
     : await applyContentPlan(updatedServer, plan, channels);
 
   const coordinator = services.modUpdatePlanCoordinator;

@@ -10,7 +10,7 @@ export type PlayerLoginAddress = {
 
 const loggedInHint = /logged in\b/i;
 const bracketedLogin = /^(?<player>[^\s[\]]{1,64})\[\/?(?<address>.+)\]\s+logged in\b/i;
-const profileLogin = /name=(?<player>[^,}\]\s]{1,64})[^)]*\(\/?(?<address>[^)]+?)\)\s+logged in\b/i;
+const profileLogin = /name=(?<player>[^,}\]\s]{1,64})[^)]{0,512}\(\/?(?<address>[^()]{1,128})\)\s+logged in\b/i;
 
 export function addressEndpoint(value: string): { address: string; port?: number } {
   const trimmed = value.trim().replace(/^\//, "");

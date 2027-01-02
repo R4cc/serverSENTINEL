@@ -1,5 +1,5 @@
 import http from "node:http";
-import WebSocket from "ws";
+import type WebSocket from "ws";
 import { config } from "../../config.js";
 import { dockerAvailable, dockerErrorMessage } from "../../docker/dockerClient.js";
 import { dockerLogFollowPath, type DockerLogCursor } from "../../docker/dockerLogResume.js";
@@ -9,8 +9,7 @@ import type { ManagedServer } from "../../types.js";
 import { sendStreamData, sendStreamEnd } from "../transport.js";
 import { assertContainerOwnership } from "./containers.js";
 
-const consoleStreamHighWaterMark = 4 * 1024 * 1024;
-const consoleStreamDrainPollMs = 50;
+const consoleStreamMaxUnsentChars = 256 * 1024;
 const consoleStreamBatchMs = 8;
 const consoleStreamBatchMaxBytes = 32 * 1024;
 
@@ -66,7 +65,7 @@ export function startConsoleStream(server: ManagedServer, streamId: string, sock
         }
 
         const decoder = new DockerLogTextDecoder();
-        let drainTimer: NodeJS.Timeout | undefined;
+        let unsentChars = 0;
         let batchTimer: NodeJS.Timeout | undefined;
         const buffered: string[] = [];
         let bufferedLength = 0;
@@ -76,24 +75,6 @@ export function startConsoleStream(server: ManagedServer, streamId: string, sock
             clearTimeout(batchTimer);
             batchTimer = undefined;
           }
-        };
-
-        // Pause Docker while the panel socket is full, or frames pile up in memory.
-        const applyBackpressure = () => {
-          if (closed || drainTimer || socket.bufferedAmount <= consoleStreamHighWaterMark) return;
-          response.pause();
-          drainTimer = setInterval(() => {
-            if (closed || socket.readyState !== WebSocket.OPEN) {
-              clearInterval(drainTimer);
-              drainTimer = undefined;
-              return;
-            }
-            if (socket.bufferedAmount > consoleStreamHighWaterMark) return;
-            clearInterval(drainTimer);
-            drainTimer = undefined;
-            response.resume();
-          }, consoleStreamDrainPollMs);
-          drainTimer.unref?.();
         };
 
         flushPendingLogs = () => {
@@ -106,8 +87,13 @@ export function startConsoleStream(server: ManagedServer, streamId: string, sock
           const text = buffered.length === 1 ? buffered[0] : buffered.join("");
           buffered.length = 0;
           bufferedLength = 0;
-          sendStreamData(socket, streamId, { type: "log", source: "docker", text, at: new Date().toISOString(), container: resumable ? container : undefined });
-          applyBackpressure();
+          sendStreamData(socket, streamId, { type: "log", source: "docker", text, at: new Date().toISOString(), container: resumable ? container : undefined }, () => {
+            unsentChars -= text.length;
+            if (unsentChars <= consoleStreamMaxUnsentChars && response.isPaused()) response.resume();
+          });
+          // Pause Docker while the link is full, or queued lines delay every other message.
+          unsentChars += text.length;
+          if (unsentChars > consoleStreamMaxUnsentChars) response.pause();
         };
 
         const queueLogText = (text: string) => {
@@ -131,11 +117,7 @@ export function startConsoleStream(server: ManagedServer, streamId: string, sock
           const text = decoder.write(chunk);
           if (text) queueLogText(text);
         });
-        response.on("close", () => {
-          clearLogBatchTimer?.();
-          if (drainTimer) clearInterval(drainTimer);
-          drainTimer = undefined;
-        });
+        response.on("close", () => clearLogBatchTimer?.());
         response.on("end", () => {
           const trailing = decoder.end();
           if (trailing) queueLogText(trailing);

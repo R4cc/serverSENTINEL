@@ -218,6 +218,7 @@ export async function startNodeAgent() {
       if (message.type === "transferStart") return transfers.start(message);
       if (message.type === "transferFinish") return transfers.finish(message);
       if (message.type === "transferResult") return transfers.settle(message);
+      if (message.type === "transferWindow") return transfers.extend(message);
       if (message.type === "transferCancel") return transfers.cancel(message.id);
       if (message.type === "streamStart") {
         if (activeStreams.size >= nodeProtocolMaxActiveStreams && !activeStreams.has(message.id)) {

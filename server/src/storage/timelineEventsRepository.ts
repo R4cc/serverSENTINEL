@@ -19,6 +19,7 @@ const parseTimelineEvent = (json: string) => JSON.parse(json) as ServerTimelineE
 const chunkMs = 6 * 60 * 60 * 1000;
 const chunksPerWeek = 29;
 const cachedServers = 12;
+const pruneRows = 2_000;
 
 function playerSubjectKey(event: ServerTimelineEvent) {
   if ((event.eventType !== "player_joined" && event.eventType !== "player_left") || typeof event.subject !== "string") {
@@ -230,9 +231,14 @@ export class TimelineEventsRepository {
     this.storage.setMetadata(`${timelineLogPositionKey}${serverId}`, JSON.stringify(position));
   }
 
+  /** Bounded, because after days of downtime one delete blocks for seconds: the next calls remove the rest. */
   prune(cutoff: number) {
     this.prunedBefore = Math.max(this.prunedBefore, cutoff);
     this.serverKnownPlayers.clear();
-    return this.storage.sql<[number]>`DELETE FROM timeline_events WHERE occurred_at < ?`.run(cutoff).changes;
+    return this.storage.sql<[number, number]>`
+      DELETE FROM timeline_events WHERE rowid IN (
+        SELECT rowid FROM timeline_events WHERE occurred_at < ? ORDER BY occurred_at LIMIT ?
+      )
+    `.run(cutoff, pruneRows).changes;
   }
 }

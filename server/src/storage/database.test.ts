@@ -5,6 +5,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { currentSchemaName, currentSchemaVersion, oldestSupportedSchemaVersion, openStorageDatabase, type StorageDatabase } from "./database.js";
+import { ResourceStatsRepository } from "./resourceStatsRepository.js";
 
 const temporaryDirectories: string[] = [];
 const openDatabases: StorageDatabase[] = [];
@@ -83,7 +84,18 @@ describe("SQLite storage", () => {
       .toEqual([{ version: currentSchemaVersion, name: currentSchemaName }]);
   });
 
+  const schema27Changes = `
+    DROP VIEW resource_stats_all;
+    DROP TABLE resource_stats;
+    ALTER TABLE resource_stats_legacy RENAME TO resource_stats;
+    DROP INDEX scheduled_runs_schedule_idx;
+    CREATE INDEX scheduled_runs_schedule_idx ON scheduled_runs(server_id, schedule_id, ran_at DESC);
+    CREATE INDEX schedules_enabled_idx ON schedules(enabled);
+    CREATE INDEX player_geo_locations_last_seen_idx ON player_geo_locations(server_id, last_seen_at);
+  `;
+
   const schema26PerformanceIndexes = `
+    ${schema27Changes}
     DROP INDEX IF EXISTS sessions_created_at_idx;
     DROP INDEX IF EXISTS scheduled_runs_server_ran_at_idx;
     DROP INDEX IF EXISTS timeline_events_prune_idx;
@@ -163,6 +175,34 @@ describe("SQLite storage", () => {
     database.close();
   }
 
+  it("keeps the samples of schema 26 readable, pruned and deleted with their server, without copying them", async () => {
+    const path = await temporaryDatabasePath();
+    openStorageDatabase(path).close();
+    seedServer(path);
+    const old = new Database(path);
+    old.exec(`${schema27Changes} UPDATE schema_migrations SET version = 26`);
+    const stored = (sampledAt: number) => ({
+      available: true, running: true, cpuPercent: 1.5, memoryUsageBytes: 2, memoryLimitBytes: 4, playersOnline: 3,
+      readAt: new Date(sampledAt).toISOString(), sampledAt
+    });
+    const insert = old.prepare("INSERT INTO resource_stats (server_id, sampled_at, sample_json) VALUES ('server-1', ?, ?)");
+    for (const at of [1_000, 2_000, 3_000]) insert.run(at, JSON.stringify(stored(at)));
+    old.close();
+
+    const migrated = openStorageDatabase(path);
+    openDatabases.push(migrated);
+    const repository = new ResourceStatsRepository(migrated);
+    repository.append("server-1", stored(4_000));
+    expect(migrated.connection.prepare("SELECT version FROM schema_migrations").get()).toEqual({ version: currentSchemaVersion });
+    expect(repository.list("server-1", 0)).toEqual([1_000, 2_000, 3_000, 4_000].map(stored));
+    expect(repository.listRange("server-1", 4_000, 4_000, true)).toEqual([stored(3_000), stored(4_000)]);
+    expect((await repository.activitySamples("server-1", 0, 10_000)).map((sample) => sample.playersOnline)).toEqual([3]);
+    expect(repository.prune(2_500)).toBe(2);
+    expect(repository.list("server-1", 0)).toEqual([stored(3_000), stored(4_000)]);
+    migrated.connection.prepare("DELETE FROM servers").run();
+    expect(migrated.connection.prepare("SELECT COUNT(*) AS count FROM resource_stats_all").get()).toEqual({ count: 0 });
+  });
+
   it("migrates schema 25 to add hot-path pruning and lookup indexes without changing data", async () => {
     const path = await temporaryDatabasePath();
     openStorageDatabase(path).close();
@@ -185,6 +225,8 @@ describe("SQLite storage", () => {
     expect(planFor("SELECT * FROM operations WHERE server_id = 'server-1' AND status = 'running' ORDER BY created_at DESC LIMIT 10")).toContain("operations_server_status_idx");
     expect(planFor("SELECT * FROM operations WHERE finished_at IS NOT NULL AND finished_at < '2026-01-01' ORDER BY finished_at ASC")).toContain("operations_finished_at_idx");
     expect(planFor("SELECT * FROM scheduled_runs WHERE server_id = 'server-1' AND ran_at >= '2026-01-01' AND ran_at <= '2026-01-02' ORDER BY ran_at, id")).toContain("scheduled_runs_server_ran_at_idx");
+    expect(planFor("SELECT * FROM scheduled_runs WHERE server_id = 'server-1' AND schedule_id = 'a' ORDER BY ran_at DESC, id DESC LIMIT 25"))
+      .toBe("SEARCH scheduled_runs USING INDEX scheduled_runs_schedule_idx (server_id=? AND schedule_id=?)");
   });
 
   it("migrates schema 24 to persistent mod history without changing servers", async () => {

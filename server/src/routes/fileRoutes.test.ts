@@ -31,7 +31,8 @@ vi.mock("../auth/sessionService.js", () => ({
     return context.user;
   }
 }));
-vi.mock("../mods/modMutations.js", () => ({ withTrackedModMutation: (_server: unknown, action: () => Promise<unknown>) => action() }));
+const trackedModMutation = vi.hoisted(() => vi.fn((_server: unknown, action: () => Promise<unknown>, ..._rest: unknown[]) => action()));
+vi.mock("../mods/modMutations.js", () => ({ withTrackedModMutation: trackedModMutation }));
 vi.mock("../servers/lifecycle.js", () => ({
   operationErrorMessage: (error: Error) => error.message,
   requireServerStoppedForMutableConfiguration: async () => {
@@ -139,6 +140,28 @@ describe("file edit concurrency", () => {
     await draining;
     expect(operations.find(operationId)!.status).toBe(fail ? "failed" : "succeeded");
     expect(serverMutations.isActive("server")).toBe(false);
+  });
+
+  it("backs up only the mods a ZIP extraction writes", async () => {
+    context.user!.permissions.push("mods.upload");
+    const operations = new OperationsRepository(storage);
+    context.services.operationsRepository = operations;
+    const service = new OperationService(operations, { markRestartRequired: vi.fn(), clearRestartRequired: vi.fn(), errorDetails: String });
+    context.services.operationService = service;
+    context.services.exportCoordinator.assertMutationAllowed = () => {};
+    context.runtime!.planArchiveExtraction = async () => ({
+      blocked: [],
+      outputPaths: ["/config/a.toml", "/mods", "/mods/fabric-api.jar", "/mods/.index/fabric-api.toml"].map((path) => ({ path, type: "file" }))
+    }) as never;
+    context.runtime!.extractArchive = async () => ({ ok: true }) as never;
+    trackedModMutation.mockClear();
+
+    const response = await app.inject({ method: "POST", url: "/api/servers/server/files/archive/extract",
+      payload: { path: "archive.zip", destinationPath: "", conflictPolicy: "replace" } });
+
+    expect(response.statusCode, response.body).toBe(202);
+    await service.drain();
+    expect(trackedModMutation.mock.calls[0].slice(4)).toEqual([["fabric-api.jar"]]);
   });
 
   it("refuses saves during lifecycle or settings mutations before reading the file", async () => {

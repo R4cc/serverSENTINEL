@@ -232,6 +232,28 @@ describe("remote console across node sessions", () => {
     await settle(() => expect(rig.streams()).toBe(2));
   });
 
+  it("stops reading Docker while the link to the panel is full, and then continues without losing a line", async () => {
+    const lines = Array.from({ length: 20_000 }, (_, index) => `line ${index} ${"x".repeat(80)}\r\n`);
+    docker.create("container-a");
+    const waiting: Array<() => void> = [];
+    let text = "";
+    const socket = { readyState: 1, send: (payload: string, sent?: () => void) => {
+      text += JSON.parse(payload).event?.text ?? "";
+      if (sent) waiting.push(sent);
+    } } as unknown as WebSocket;
+    cleanups.push(startConsoleStream(server, "stream-1", socket, () => {}));
+    await settle(() => expect(docker.logRequests).toHaveLength(1));
+    docker.print(...lines.map((line) => line.trimEnd()));
+    await settle(() => expect(text.length).toBeGreaterThan(256 * 1024));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(text.length).toBeLessThan(512 * 1024);
+    await settle(() => {
+      for (const sent of waiting.splice(0)) sent();
+      expect(text.length).toBe(lines.join("").length);
+    });
+    expect(text === lines.join("")).toBe(true);
+  });
+
   it("sends an older panel plain text and tells it when there is no container", async () => {
     const events: Array<Record<string, any>> = [];
     const socket = { readyState: 1, bufferedAmount: 0, send: (payload: string) => { events.push(JSON.parse(payload)); } } as unknown as WebSocket;

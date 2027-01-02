@@ -134,16 +134,21 @@ async function requireArchiveExtractionPermissions(
 ) {
   const destinationPublicPath = runtime.publicPath(server, destination);
   const paths = new Set([destinationPublicPath, ...plan.outputPaths.map((entry) => entry.path)]);
+  const modFilenames: string[] = [];
   let touchesMods = false;
   let touchesServerSettings = false;
   for (const path of paths) {
     const permission = archiveOutputPermission(path);
     await requireRequestPermission(request, permission);
-    touchesMods ||= permission === "mods.upload";
+    if (permission === "mods.upload") {
+      touchesMods = true;
+      const [, filename, ...deeper] = path.slice(1).split("/");
+      if (filename && !deeper.length) modFilenames.push(filename);
+    }
     touchesServerSettings ||= permission === "servers.editSettings";
   }
   if (touchesServerSettings) await requireServerStoppedForMutableConfiguration(server);
-  return { touchesMods, touchesServerSettings };
+  return { touchesMods, modFilenames, touchesServerSettings };
 }
 
 app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: string; conflictPolicy?: string } }>("/api/servers/:id/files/archive/extract", destructiveRateLimit, async (request, reply) => {
@@ -175,11 +180,12 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
       });
       services.operationsRepository.start(operation.id, { progress: 5, task: `Validating ${basename(archive)}` });
       let touchesMods: boolean;
+      let modFilenames: string[];
       let touchesServerSettings: boolean;
       try {
         const plan = await runtime.planArchiveExtraction(server, archive, destination);
         if (plan.blocked.length) throwHttp(409, `Extraction is blocked by ${plan.blocked[0].path}`, { code: "EXTRACTION_BLOCKED" });
-        ({ touchesMods, touchesServerSettings } = await requireArchiveExtractionPermissions(request, server, runtime, destination, plan));
+        ({ touchesMods, modFilenames, touchesServerSettings } = await requireArchiveExtractionPermissions(request, server, runtime, destination, plan));
       } catch (error) {
         services.operationsRepository.fail(operation.id, operationErrorMessage(error, "ZIP extraction failed"), { task: "Extraction failed" });
         throw error;
@@ -187,7 +193,7 @@ app.post<{ Params: { id: string }; Body: { path?: string; destinationPath?: stri
       const extract = checkedFileMutation(server, touchesServerSettings, () => runtime.extractArchive(server, archive, destination, conflictPolicy, (progress, task) => {
         services.operationsRepository.update(operation.id, { progress: 10 + Math.round(progress * 0.85), task });
       }));
-      void services.operationService.track((touchesMods ? withTrackedModMutation(server, extract, await requireRequestPermission(request)) : withFileMutation(server, extract)).then(async (result) => {
+      void services.operationService.track((touchesMods ? withTrackedModMutation(server, extract, await requireRequestPermission(request), undefined, modFilenames) : withFileMutation(server, extract)).then(async (result) => {
         services.operationsRepository.succeed(operation.id, { progress: 100, task: "Extraction complete", result: { ...result, archivePath: runtime.publicPath(server, archive) } });
       }).catch((error) => {
         services.operationsRepository.fail(operation.id, operationErrorMessage(error, "ZIP extraction failed"), { task: "Extraction failed", logSummary: detailedErrorMessage(error) });

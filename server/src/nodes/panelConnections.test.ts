@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
 import { PanelNodeConnections } from "./panelConnections.js";
-import { encodeTransferChunk, nodeCapabilities, nodeFeatures, nodeProtocolVersion, normalizePanelToNodeMessage } from "./protocol.js";
+import { encodeTransferChunk, nodeCapabilities, nodeFeatures, nodeProtocolTransferChunkBytes, nodeProtocolVersion, normalizePanelToNodeMessage } from "./protocol.js";
+import { initialDownloadWindowBytes } from "./transport.js";
 
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
@@ -38,6 +39,9 @@ function node(): ManagedNode {
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z"
   };
 }
+
+/** A node from before transfer windows. */
+const olderNode = (): ManagedNode => ({ ...node(), capabilities: nodeCapabilities.filter((capability) => capability !== "transfer.window") });
 
 function emitJson(socket: FakeSocket, value: unknown) {
   socket.emit("message", Buffer.from(JSON.stringify(value)), false);
@@ -371,7 +375,7 @@ describe("PanelNodeConnections", () => {
         if (message.type !== "transferStart") return;
         queueMicrotask(() => emitJson(socket, { type: "transferReady", id: message.id, filename: "world.zip", size: 8 * 1024 * 1024 }));
       };
-      connections.connect(node(), socket as unknown as WebSocket);
+      connections.connect(olderNode(), socket as unknown as WebSocket);
       const download = await connections.download(node(), "files.download", {}, 8 * 1024 * 1024);
       const transferId = socket.sent.map(String).map((value) => JSON.parse(value)).find((value) => value.type === "transferStart").id;
 
@@ -408,7 +412,7 @@ describe("PanelNodeConnections", () => {
       ids.push(message.id);
       queueMicrotask(() => emitJson(socket, { type: "transferReady", id: message.id, filename: "world.zip", size: 1024 * 1024 }));
     };
-    connections.connect(node(), socket as unknown as WebSocket);
+    connections.connect(olderNode(), socket as unknown as WebSocket);
     try {
       const first = await connections.download(node(), "files.download", {}, 1024 * 1024);
       const second = await connections.download(node(), "files.download", {}, 1024 * 1024);
@@ -424,6 +428,61 @@ describe("PanelNodeConnections", () => {
     } finally {
       connections.close();
     }
+  });
+
+  it("limits how far a node may send ahead instead of pausing its socket for a slow consumer", async () => {
+    const connections = new PanelNodeConnections();
+    const socket = new FakeSocket();
+    const sent = (type: string) => socket.sent.map(String).map((value) => JSON.parse(value)).filter((value) => value.type === type);
+    socket.onSend = (value) => {
+      const message = JSON.parse(String(value));
+      if (message.type === "transferStart") queueMicrotask(() => emitJson(socket, { type: "transferReady", id: message.id, filename: "world.zip", size: 1024 ** 3 }));
+    };
+    connections.connect(node(), socket as unknown as WebSocket);
+    const download = await connections.download(node(), "files.download", {}, 1024 ** 3);
+    const { id, window } = sent("transferStart")[0];
+    expect(window).toBe(initialDownloadWindowBytes);
+
+    const chunk = encodeTransferChunk(id, Buffer.alloc(nodeProtocolTransferChunkBytes));
+    for (let bytes = 0; bytes < window; bytes += nodeProtocolTransferChunkBytes) socket.emit("message", chunk, true);
+    expect(socket.paused).toBe(false);
+    expect(sent("transferWindow")).toEqual([]);
+
+    let read = 0;
+    for await (const part of download.stream) if ((read += part.length) >= window / 2) break;
+    const limits = sent("transferWindow").map((message) => message.limit);
+    expect(limits.length).toBeGreaterThan(0);
+    expect(limits).toEqual([...limits].sort((left, right) => left - right));
+    expect(limits[0]).toBeGreaterThan(window);
+    connections.close();
+  });
+
+  it("closes the session of a node that sends past its limit", async () => {
+    const connections = new PanelNodeConnections();
+    const socket = new FakeSocket();
+    let id = "";
+    socket.onSend = (value) => {
+      const message = JSON.parse(String(value));
+      if (message.type === "transferStart") queueMicrotask(() => emitJson(socket, { type: "transferReady", id: id = message.id, filename: "world.zip", size: 1024 ** 3 }));
+    };
+    connections.connect(node(), socket as unknown as WebSocket);
+    await connections.download(node(), "files.download", {}, 1024 ** 3);
+    const chunk = encodeTransferChunk(id, Buffer.alloc(nodeProtocolTransferChunkBytes));
+    for (let bytes = 0; bytes <= initialDownloadWindowBytes; bytes += nodeProtocolTransferChunkBytes) socket.emit("message", chunk, true);
+    expect(socket.closed).toBeUndefined();
+    socket.emit("message", chunk, true);
+    expect(socket.closed).toMatchObject({ code: 1002 });
+    connections.close();
+  });
+
+  it("asks a node that cannot limit itself for a plain download", async () => {
+    const connections = new PanelNodeConnections();
+    const socket = new FakeSocket();
+    connections.connect(olderNode(), socket as unknown as WebSocket);
+    const rejected = expect(connections.download(olderNode(), "files.download", {}, 1024)).rejects.toMatchObject({ code: "node_offline" });
+    expect(JSON.parse(String(socket.sent[0]))).not.toHaveProperty("window");
+    connections.close();
+    await rejected;
   });
 
   it("fails a download stream instead of raising an unhandled error when the node drops", async () => {

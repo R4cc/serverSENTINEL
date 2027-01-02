@@ -18,7 +18,7 @@ import { runtimeRunning } from "../runtime/runningState.js";
 import { localNodeId } from "../nodes/nodeService.js";
 import { createExportPlan, exportArtifactFilename, writeDownloadedExportArchive, writeExportArchive, type ExportPlan } from "../exportArchive.js";
 import { readExportManifest } from "../exportManifest.js";
-import { applyImportArchive, validateImportArchive } from "../importArchive.js";
+import { applyImportArchive, sweepAbandonedStaging, validateImportArchive } from "../importArchive.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer } from "../types.js";
 import { exportInventoryCache } from "../exportInventoryCache.js";
@@ -140,7 +140,7 @@ async function assertExportDiskSpace(estimatedBytes: number) {
 }
 
 async function assertImportDiskSpace(archivePath: string) {
-  const free = await availableBytes(config.tmpDir);
+  const free = await availableBytes(config.serversDir);
   if (free === undefined) return;
   const archiveBytes = await stat(archivePath).then((info) => info.size).catch(() => 0);
   const needed = archiveBytes + config.exportMinFreeBytes;
@@ -304,8 +304,7 @@ export async function validateImportArchiveFile(archivePath: string, targetNodeI
       targetNodeId,
       localNodeId,
       existingServers: await listManagedServers(),
-      serversDir: config.serversDir,
-      tmpDir: config.tmpDir
+      serversDir: config.serversDir
     })
   };
 }
@@ -336,7 +335,6 @@ export function startImportOperation(input: { archivePath: string; targetNodeId:
       localNodeId,
       existingServers: await listManagedServers(),
       serversDir: config.serversDir,
-      tmpDir: config.tmpDir,
       storage: services.storageDatabase,
       serversRepository: services.serversRepository,
       modPreferencesRepository: services.modPreferencesRepository,
@@ -348,11 +346,15 @@ export function startImportOperation(input: { archivePath: string; targetNodeId:
 }
 
 export async function sweepAbandonedImports(now = Date.now(), maxAgeMs = config.importRetentionMs) {
+  let removed = await sweepAbandonedStaging(config.serversDir).catch((error) => {
+    logWarn({ action: "import_sweep", path: config.serversDir, errorDetails: detailedErrorMessage(error) }, "Could not remove an abandoned import folder");
+    return 0;
+  });
   let entries;
   try {
     entries = await readdir(config.importsDir, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { removed: 0 };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { removed };
     throw error;
   }
   const candidates = entries
@@ -363,7 +365,6 @@ export async function sweepAbandonedImports(now = Date.now(), maxAgeMs = config.
     ))
     .map((entry) => resolve(config.importsDir, entry.name));
 
-  let removed = 0;
   await mapWithConcurrency(candidates, 16, async (path) => {
     try {
       const info = await stat(path);

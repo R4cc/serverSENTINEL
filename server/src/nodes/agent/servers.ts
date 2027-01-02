@@ -6,7 +6,7 @@ import { dockerAvailable } from "../../docker/dockerClient.js";
 import { validateDockerContainerName, validateDockerImageName, validateJavaArgs } from "../../http/validation.js";
 import { downloadRuntimeArtifact } from "../../runtime/artifact.js";
 import { readServerConfiguration, updateServerProperties, writeServerConfiguration } from "../../runtime/local/configurationFiles.js";
-import { inspectDockerContainer, minecraftContainerNetworkingConfig } from "../../runtime/managedContainer.js";
+import { inspectDockerContainer, minecraftContainerNetworkingConfig, withServerImagePull } from "../../runtime/managedContainer.js";
 import { DEFAULT_MINECRAFT_JAVA_ARGS, defaultMinecraftServerProperties } from "../../runtime/minecraftRuntime.js";
 import { runtimeProfileForServer, runtimeTarget } from "../../runtime/profile.js";
 import { runtimeSelection } from "../../runtime/selection.js";
@@ -175,7 +175,7 @@ async function provisionServer(
   ), { flag: "wx" }).catch((e: any) => { if (e.code !== "EEXIST") throw e; });
   await writeFile(await writableInside(server, "eula.txt"), "eula=true\n", "utf8");
   await writeFile(await writableInside(server, "logs/latest.log"), "", { flag: "a" });
-  await downloadServerJar(server, signal);
+  await withServerImagePull(server, () => downloadServerJar(server, signal));
   if (dockerAvailable()) await ensureContainer(server);
 }
 
@@ -212,7 +212,7 @@ export async function updateServer(server: ManagedServer, input: UpdateInput, si
   await recovery.prepare(server, updated, root, [".serversentinel-version.json", "server.properties", ...(jarChanged ? [updated.runtimeProfile.jarArtifact.filename] : [])]);
   try {
     if (jarChanged) {
-      await downloadServerJar(updated, signal);
+      await withServerImagePull(updated, () => downloadServerJar(updated, signal));
     }
     await writeVersionMetadata(updated);
     if (serverPort || queryPort !== server.managedPorts?.find((port) => port.type === "query")?.externalPort) {

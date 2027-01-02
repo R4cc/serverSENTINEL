@@ -11,11 +11,20 @@ const maxCacheEntries = 64;
 
 export class RuntimeProviderCache {
   private readonly entries = new Map<string, CacheEntry>();
+  private readonly loading = new Map<string, Promise<unknown>>();
 
   async read<T>(key: string, load: () => Promise<T>, forceRefresh = false): Promise<T> {
     const now = Date.now();
     const cached = this.entries.get(key);
     if (!forceRefresh && cached && cached.expiresAt > now) return cached.value as T;
+    const pending = this.loading.get(key);
+    if (pending) return pending as Promise<T>;
+    const request = this.refresh(key, load, now, cached).finally(() => this.loading.delete(key));
+    this.loading.set(key, request);
+    return request;
+  }
+
+  private async refresh<T>(key: string, load: () => Promise<T>, now: number, cached: CacheEntry | undefined): Promise<T> {
     try {
       const value = await load();
       this.entries.delete(key);

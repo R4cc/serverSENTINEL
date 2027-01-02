@@ -76,8 +76,10 @@ export async function serverOverviewData(server: ManagedServer) {
 }
 
 export async function readLocalPlayerObservation(server: ManagedServer) {
-  const properties = await readServerConfiguration(server, "server.properties").catch(() => "");
-  const details = dockerControlConfigured(server) && dockerAvailable() ? await inspectDockerContainer(server) : null;
+  const [properties, details] = await Promise.all([
+    readServerConfiguration(server, "server.properties").catch(() => ""),
+    dockerControlConfigured(server) && dockerAvailable() ? inspectDockerContainer(server) : null
+  ]);
   return readContainerPlayerObservation(server, properties, details);
 }
 

@@ -19,11 +19,13 @@ import {
   nodeProtocolBundleFileBytes,
   nodeProtocolBundleMaxFiles,
   nodeProtocolBundleOmitted,
+  nodeProtocolLargeBundleFileBytes,
   nodeProtocolMaxActiveTransfers,
   type NodeTransferFinishMessage,
   type NodeTransferReadyMessage,
   type NodeTransferResultMessage,
-  type NodeTransferStartMessage
+  type NodeTransferStartMessage,
+  type NodeTransferWindowMessage
 } from "../protocol.js";
 import { sendTransferBody, writeTransferChunk, type NodeReadBackpressure } from "../transport.js";
 import { requireStoppedForMutableConfiguration } from "./containers.js";
@@ -102,12 +104,12 @@ export async function prepareBinaryUpload(message: NodeTransferStartMessage): Pr
 }
 
 /** Each file as a 32-bit length and its content, in the order asked for. */
-async function* bundleParts(server: ManagedServer, paths: unknown[], maxBytes: number) {
+async function* bundleParts(server: ManagedServer, paths: unknown[], maxBytes: number, fileBytes: number) {
   const root = await serverRoot(server);
   let remainingBytes = maxBytes - paths.length * 4;
   for (let index = 0; index < paths.length; index += bundleReadConcurrency) {
     const files = await Promise.all(paths.slice(index, index + bundleReadConcurrency).map((path) => (
-      inside(server, path, true, root).then((target) => readContainedFile(target, nodeProtocolBundleFileBytes)).catch(() => undefined)
+      inside(server, path, true, root).then((target) => readContainedFile(target, fileBytes)).catch(() => undefined)
     )));
     yield Buffer.concat(files.flatMap((content) => {
       const included = content && content.byteLength <= remainingBytes ? content : undefined;
@@ -133,7 +135,7 @@ export async function prepareBinaryDownload(message: NodeTransferStartMessage) {
   if (message.command === "files.bundle") {
     const paths = payload.paths;
     if (!Array.isArray(paths) || paths.length > nodeProtocolBundleMaxFiles) throw new Error("Bundle paths are invalid");
-    const stream = Readable.from(bundleParts(server, paths, message.maxBytes ?? 0), { objectMode: false });
+    const stream = Readable.from(bundleParts(server, paths, message.maxBytes ?? 0, payload.large === true ? nodeProtocolLargeBundleFileBytes : nodeProtocolBundleFileBytes), { objectMode: false });
     return { filename: "files.bundle", size: undefined, stream };
   }
   if (message.command === "exports.download") {
@@ -193,7 +195,7 @@ type UploadTransfer = {
   writeError?: Error;
   release: () => void;
 };
-type DownloadTransfer = { direction: "download"; stream?: Readable; cancelled: boolean };
+type DownloadTransfer = { direction: "download"; stream?: Readable; cancelled: boolean; sent: number; limit: number; resume?: () => void };
 
 /** Binary uploads and downloads of one panel session. */
 export class NodeTransfers {
@@ -263,6 +265,13 @@ export class NodeTransfers {
     this.active.delete(message.id);
   }
 
+  extend({ id, limit }: NodeTransferWindowMessage) {
+    const transfer = this.active.get(id);
+    if (transfer?.direction !== "download") return;
+    transfer.limit = Math.max(transfer.limit, limit);
+    transfer.resume?.();
+  }
+
   async cancel(id: string) {
     const preparation = this.preparing.get(id);
     if (preparation) preparation.cancelled = true;
@@ -289,6 +298,7 @@ export class NodeTransfers {
     transfer.cancelled = true;
     if (transfer.direction === "download") {
       transfer.stream?.destroy();
+      transfer.resume?.();
       return;
     }
     await transfer.writes.catch(() => undefined);
@@ -326,7 +336,7 @@ export class NodeTransfers {
   }
 
   private async startDownload(message: NodeTransferStartMessage) {
-    const transfer: DownloadTransfer = { direction: "download", cancelled: false };
+    const transfer: DownloadTransfer = { direction: "download", cancelled: false, sent: 0, limit: message.window ?? Infinity };
     this.active.set(message.id, transfer);
     try {
       const prepared = await prepareBinaryDownload(message);
@@ -337,9 +347,11 @@ export class NodeTransfers {
       }
       const ready: NodeTransferReadyMessage = { type: "transferReady", id: message.id, filename: prepared.filename, size: prepared.size };
       await sendWebSocket(this.socket, JSON.stringify(ready));
-      const observed = await sendTransferBody(prepared.stream, message.id, message.maxBytes ?? Number.MAX_SAFE_INTEGER, (frame) => {
+      const observed = await sendTransferBody(prepared.stream, message.id, message.maxBytes ?? Number.MAX_SAFE_INTEGER, async (frame, bytes) => {
+        while (!transfer.cancelled && transfer.sent >= transfer.limit) await new Promise<void>((resume) => { transfer.resume = resume; });
         if (transfer.cancelled) throw new Error("Transfer was cancelled");
-        return sendWebSocket(this.socket, frame);
+        transfer.sent += bytes;
+        await sendWebSocket(this.socket, frame);
       });
       if (prepared.size !== undefined && observed.size !== prepared.size) throw new Error(`Download declared ${prepared.size} bytes but streamed ${observed.size}`);
       const finished: NodeTransferFinishMessage = { type: "transferFinish", id: message.id, ...observed };

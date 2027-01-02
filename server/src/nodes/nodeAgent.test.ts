@@ -9,7 +9,7 @@ import { buffer } from "node:stream/consumers";
 import type { ManagedServer, ServerRuntimeProfile } from "../types.js";
 import { managedContainerLabels } from "../runtime/containerLabels.js";
 import { config } from "../config.js";
-import { nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted } from "./protocol.js";
+import { nodeProtocolBundleFileBytes, nodeProtocolBundleMaxFiles, nodeProtocolBundleOmitted, nodeProtocolLargeBundleFileBytes } from "./protocol.js";
 import { readZipEntryBuffer } from "../zipArchive.js";
 
 let tempRoot: string;
@@ -72,9 +72,9 @@ describe("node folder trees", () => {
 });
 
 describe("node file bundles", () => {
-  async function bundle(server: ManagedServer, paths: unknown, maxBytes = 1024 * 1024) {
+  async function bundle(server: ManagedServer, paths: unknown, maxBytes = 1024 * 1024, options = {}) {
     const { stream } = await hooks.prepareBinaryDownload({
-      type: "transferStart", id: "00000000-0000-4000-8000-000000000003", direction: "download", command: "files.bundle", payload: { server, paths }, maxBytes
+      type: "transferStart", id: "00000000-0000-4000-8000-000000000003", direction: "download", command: "files.bundle", payload: { server, paths, ...options }, maxBytes
     });
     const body = await buffer(stream);
     const files: Array<string | undefined> = [];
@@ -100,6 +100,18 @@ describe("node file bundles", () => {
 
     expect(await bundle(server, ["a.txt", "missing.txt", "outside.txt", "inside.txt", "outside/secret.txt", "../../secret.txt", "folder", "large.bin", 7, "empty.txt", "a.txt"]))
       .toEqual(["first", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, "", "first"]);
+  });
+
+  it("includes larger files only for a panel that asks for them", async () => {
+    const server = testServer();
+    const root = join(tempRoot, "servers", server.storageName!);
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "large.bin"), "x".repeat(nodeProtocolLargeBundleFileBytes));
+    await writeFile(join(root, "larger.bin"), "x".repeat(nodeProtocolLargeBundleFileBytes + 1));
+    const lengths = async (options?: object) => (await bundle(server, ["large.bin", "larger.bin"], 8 * 1024 * 1024, options)).map((content) => content?.length);
+
+    expect(await lengths()).toEqual([undefined, undefined]);
+    expect(await lengths({ large: true })).toEqual([nodeProtocolLargeBundleFileBytes, undefined]);
   });
 
   it("stays within the size and file limits of the request", async () => {

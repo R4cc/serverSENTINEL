@@ -2,12 +2,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { ManagedServer } from "../types.js";
 
 const fixtures = vi.hoisted(() => ({
-  lifecycle: vi.fn(), serverStatus: vi.fn(), setRuntimeLifecycle: vi.fn(),
+  lifecycle: vi.fn(), serverStatus: vi.fn(), sendConsoleCommand: vi.fn(), setRuntimeLifecycle: vi.fn(),
   invalidate: vi.fn(), noteRunning: vi.fn(), noteStopped: vi.fn()
 }));
 
 vi.mock("../appServices.js", () => ({
-  runtimeForServer: () => ({ lifecycle: fixtures.lifecycle, serverStatus: fixtures.serverStatus }),
+  runtimeForServer: () => ({ lifecycle: fixtures.lifecycle, serverStatus: fixtures.serverStatus, sendConsoleCommand: fixtures.sendConsoleCommand }),
   services: {
     exportCoordinator: { withMutation: (_id: string, operation: () => Promise<unknown>) => operation() },
     serversRepository: { setRuntimeLifecycle: fixtures.setRuntimeLifecycle, clearRestartRequired: vi.fn() },
@@ -51,6 +51,26 @@ it("restarts straight away when a node reports the container as missing", async 
   fixtures.serverStatus.mockResolvedValue({ docker: { available: true, running: false, state: "unknown", message: "Managed container is missing and will be recreated from persistent server files on start." } });
   await restartServerGracefully({ id: "a", runtimeIntent: "running" } as ManagedServer);
   expect(fixtures.lifecycle.mock.calls.map(([, action]) => action)).toEqual(["start"]);
+});
+
+it.each([
+  { delivered: true, actions: ["start"] },
+  { delivered: false, actions: ["stop", "start"] }
+])("restarts without waiting for a stop command that never arrived (delivered: $delivered)", async ({ delivered, actions }) => {
+  let running = true;
+  fixtures.serverStatus.mockImplementation(async () => ({ docker: { available: true, running, state: running ? "running" : "exited" } }));
+  fixtures.sendConsoleCommand.mockImplementation(async () => {
+    if (!delivered) throw new Error("stdin is closed");
+    running = false;
+  });
+  fixtures.lifecycle.mockImplementation(async (_server, action) => {
+    running = action === "start";
+    return { docker: { running } };
+  });
+  const startedAt = Date.now();
+  await restartServerGracefully({ id: "a", runtimeIntent: "running" } as ManagedServer);
+  expect(Date.now() - startedAt).toBeLessThan(5_000);
+  expect(fixtures.lifecycle.mock.calls.map(([, action]) => action)).toEqual(actions);
 });
 
 it("blocks a scheduled or recovery start during a mod mutation and permits a retry afterward", async () => {

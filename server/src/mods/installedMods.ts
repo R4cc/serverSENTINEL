@@ -38,6 +38,8 @@ type ModListRequest = {
 const localModHashCache = new ModHashCache();
 const modListRequests = new Map<string, ModListRequest>();
 const hashScanConcurrency = 4;
+/** Each may download an icon, and a first scan misses every one. */
+const modLookupConcurrency = 16;
 const scanReadLimit = 4 * 1024 * 1024 * 1024;
 
 function installedModCompatibility(server: ManagedServer, metadata?: InstalledModMetadata | null): ModCompatibility {
@@ -81,14 +83,14 @@ export function installedModReviewCanBeAcknowledged(server: ManagedServer, metad
 /** Reports each settled item; the caller has already reported the total. */
 function mapWithProgress<T, R>(items: readonly T[], onProgress: ModListOptions["onProgress"], worker: (item: T) => Promise<R>) {
   let checked = 0;
-  return Promise.all(items.map(async (item) => {
+  return mapWithConcurrency(items, modLookupConcurrency, async (item) => {
     try {
       return await worker(item);
     } finally {
       checked += 1;
       onProgress?.({ checked, total: items.length });
     }
-  }));
+  });
 }
 
 async function reconcileRemoteInstalledMods(server: ManagedServer, result: unknown, options: ModListOptions) {
@@ -344,7 +346,8 @@ async function identifyLocalMods(server: ManagedServer, files: Array<{ filename:
   return modified;
 }
 
-export async function buildModUpdatePlan(server: ManagedServer, options: ModListOptions & { channel?: ReleaseChannel; includeInstalled?: boolean } = {}): Promise<ModUpdateScan> {
+/** The installed mods with what an update check found for each. */
+export async function checkInstalledMods(server: ManagedServer, options: ModListOptions & { channel?: ReleaseChannel } = {}) {
   let mods = modsFromListResult(await listModsWithPanelMetadata(server, options));
   if (!options.forceRefresh) mods = withLastVersionChecks(server.id, mods);
   const { channel } = options;
@@ -357,6 +360,11 @@ export async function buildModUpdatePlan(server: ManagedServer, options: ModList
       ...(metadata ? { versionInfo: await lookupUpdate(metadata, sha1, channel).catch(() => null) } : {})
     })));
   }
+  return mods;
+}
+
+export async function buildModUpdatePlan(server: ManagedServer, options: ModListOptions & { channel?: ReleaseChannel; includeInstalled?: boolean } = {}): Promise<ModUpdateScan> {
+  const mods = await checkInstalledMods(server, options);
   const plan = createModUpdatePlan(server.id, mods);
   if (!options.includeInstalled) return plan;
   const enriched = options.forceRefresh ? await enrichInstalledModDependencies({ mods }) : { mods };

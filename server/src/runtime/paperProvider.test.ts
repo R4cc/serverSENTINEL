@@ -102,6 +102,20 @@ describe("PaperMC downloads provider", () => {
     });
   });
 
+  it("asks once for builds that several callers want at the same time", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse([build(132)]));
+    const provider = new PaperDownloadsProvider("https://fill.papermc.test", fetchMock as typeof fetch);
+
+    await Promise.all([
+      provider.listRuntimeVersions("paper", "1.21.11", { forceRefresh: true }),
+      provider.resolveServerJar({ runtimeType: "paper", minecraftVersion: "1.21.11" })
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await provider.listRuntimeVersions("paper", "1.21.11", { forceRefresh: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("accepts explicit development builds and legacy composite build identifiers", async () => {
     const provider = new PaperDownloadsProvider("https://fill.papermc.test", async () => jsonResponse([build(133, "BETA"), build(132)]));
 

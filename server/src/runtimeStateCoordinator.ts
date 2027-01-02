@@ -1,3 +1,4 @@
+import { startPolling } from "./polling.js";
 import { runtimeResultRunning } from "./runtime/runningState.js";
 import type { ManagedServer } from "./types.js";
 import { absentContainerMessage } from "./servers/mutableConfigurationGate.js";
@@ -63,7 +64,7 @@ export class RuntimeStateCoordinator {
   private readonly pollMs: number;
   private readonly exitConfirmationMs: number;
   private readonly observations = new Map<string, RuntimeObservation>();
-  private interval?: NodeJS.Timeout;
+  private stopPolling?: () => void;
   private closed = false;
   private revision = 0;
 
@@ -73,16 +74,15 @@ export class RuntimeStateCoordinator {
   }
 
   start() {
-    if (this.interval || this.closed) return;
+    if (this.stopPolling || this.closed) return;
     void this.poll();
-    this.interval = setInterval(() => void this.poll(), this.pollMs);
-    this.interval.unref?.();
+    this.stopPolling = startPolling(() => void this.poll(), this.pollMs);
   }
 
   stop() {
     this.closed = true;
-    if (this.interval) clearInterval(this.interval);
-    this.interval = undefined;
+    this.stopPolling?.();
+    this.stopPolling = undefined;
     this.observations.clear();
   }
 

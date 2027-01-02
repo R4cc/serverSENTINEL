@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { ManagedServer, ServerEvent } from "./types.js";
+import { startPolling } from "./polling.js";
+import type { ManagedServer, ServerEvent, ServerTimelineEvent } from "./types.js";
 import { forEachLogLine } from "./servers/logEvents.js";
 import type { TimelineEventsRepository, TimelineLogPosition } from "./storage/timelineEventsRepository.js";
 
@@ -38,6 +39,11 @@ function eventKey(identity: string, occurrence: number) {
 
 const anchorChars = 2_048;
 
+/** Parsed strings are slices of the log: stored as they are, each cached event would keep the whole tail in memory. */
+function withoutLogText(event: ServerTimelineEvent) {
+  return JSON.parse(JSON.stringify(event)) as ServerTimelineEvent;
+}
+
 function completeLines(text: string) {
   return text.slice(0, text.lastIndexOf("\n") + 1);
 }
@@ -56,7 +62,8 @@ export class TimelineEventCollector {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly logObservers = new Set<ServerLogObserver>();
   private readonly lastProcessed = new Map<string, TimelineLogPosition>();
-  private interval: NodeJS.Timeout | undefined;
+  private readonly storedPositions = new Map<string, TimelineLogPosition>();
+  private stopPolling: (() => void) | undefined;
   private closed = false;
 
   constructor(private readonly options: TimelineEventCollectorOptions) {}
@@ -69,18 +76,18 @@ export class TimelineEventCollector {
   }
 
   start() {
-    if (this.interval || this.closed) return;
+    if (this.stopPolling || this.closed) return;
     this.options.repository.prune(Date.now() - this.options.retentionMs);
     void this.collectAll();
-    this.interval = setInterval(() => void this.collectAll(), this.options.intervalMs);
-    this.interval.unref?.();
+    this.stopPolling = startPolling(() => void this.collectAll(), this.options.intervalMs);
   }
 
   stop() {
     this.closed = true;
-    if (this.interval) clearInterval(this.interval);
-    this.interval = undefined;
+    this.stopPolling?.();
+    this.stopPolling = undefined;
     this.lastProcessed.clear();
+    this.storedPositions.clear();
   }
 
   async collectAll() {
@@ -91,7 +98,9 @@ export class TimelineEventCollector {
       if (this.lastProcessed.size > 0) {
         const activeIds = new Set(servers.map((server) => server.id));
         for (const serverId of this.lastProcessed.keys()) {
-          if (!activeIds.has(serverId)) this.lastProcessed.delete(serverId);
+          if (activeIds.has(serverId)) continue;
+          this.lastProcessed.delete(serverId);
+          this.storedPositions.delete(serverId);
         }
       }
       await Promise.allSettled(servers.map((server) => this.collectServer(server)));
@@ -130,7 +139,7 @@ export class TimelineEventCollector {
         }
       }
       if (!this.current(server.id)) return;
-      const lastProcessed = this.lastProcessed.get(server.id) ?? this.options.repository.logPosition(server.id);
+      const lastProcessed = this.lastProcessed.get(server.id) ?? this.storedPosition(server.id);
       const previous = lastProcessed?.source === source ? lastProcessed.text : undefined;
       if (previous === text) return;
       // Time-only lines are dated to their latest occurrence, so recording a line again a day later would invent an event.
@@ -138,26 +147,50 @@ export class TimelineEventCollector {
       const referenceTime = referenceDate.getTime();
       const cutoff = referenceTime - this.options.retentionMs;
       const maxFuture = referenceTime + futureEventToleranceMs;
-      const events: Array<{ eventKey: string; event: ServerEvent & { occurredAt: number } }> = [];
-      const occurrences = new Map<string, number>();
+      const eventsIn = (part: string, from: number) => {
+        const found: Array<{ baseKey: string; event: ServerTimelineEvent }> = [];
+        forEachLogLine(part, (line, index) => {
+          const event = this.options.parseLine(line, source, index, referenceDate);
+          if (!event?.timestamp) return;
+          const occurredAt = Date.parse(event.timestamp);
+          if (!Number.isFinite(occurredAt) || occurredAt < cutoff || occurredAt > maxFuture) return;
+          found.push({ baseKey: eventIdentity(event), event: { ...event, occurredAt } });
+        }, from);
+        return found;
+      };
 
-      forEachLogLine(text, (line, index, offset) => {
-        const event = this.options.parseLine(line, source, index, referenceDate);
-        if (!event?.timestamp) return;
-        const occurredAt = Date.parse(event.timestamp);
-        if (!Number.isFinite(occurredAt) || occurredAt < cutoff || occurredAt > maxFuture) return;
-        const baseKey = eventIdentity(event);
-        const occurrence = occurrences.get(baseKey) ?? 0;
-        occurrences.set(baseKey, occurrence + 1);
-        if (offset >= recordFrom) events.push({ eventKey: eventKey(baseKey, occurrence), event: { ...event, occurredAt } });
-      });
-
-      if (events.length > 0) this.options.repository.appendMany(server.id, events);
+      const unseen = eventsIn(text, recordFrom);
+      if (unseen.length > 0) {
+        const occurrences = new Map<string, number>();
+        const numbered = (baseKey: string) => {
+          const occurrence = occurrences.get(baseKey) ?? 0;
+          occurrences.set(baseKey, occurrence + 1);
+          return eventKey(baseKey, occurrence);
+        };
+        for (const { baseKey } of eventsIn(text.slice(0, recordFrom), 0)) numbered(baseKey);
+        this.options.repository.appendMany(server.id, unseen.map(({ baseKey, event }) => ({ eventKey: numbered(baseKey), event: withoutLogText(event) })));
+      }
       if (!this.current(server.id)) return;
-      this.options.repository.setLogPosition(server.id, { source, text: completeLines(text).slice(-anchorChars) });
+      this.storePosition(server.id, source, text, unseen.length > 0);
       this.lastProcessed.set(server.id, { source, text });
     } catch (error) {
       this.options.onError?.(error, server);
     }
+  }
+
+  private storedPosition(serverId: string) {
+    const stored = this.options.repository.logPosition(serverId);
+    if (stored) this.storedPositions.set(serverId, stored);
+    return stored;
+  }
+
+  /** Lines without events may be read again after a restart, so their position is written only before the last one scrolls out of reach. */
+  private storePosition(serverId: string, source: ServerEvent["source"], text: string, recorded: boolean) {
+    const stored = this.storedPositions.get(serverId);
+    const reachable = stored?.source === source && stored.text ? text.lastIndexOf(stored.text) : -1;
+    if (!recorded && reachable !== -1 && reachable + stored!.text.length > text.length / 2) return;
+    const position = { source, text: completeLines(text).slice(-anchorChars) };
+    this.options.repository.setLogPosition(serverId, position);
+    this.storedPositions.set(serverId, position);
   }
 }

@@ -2,9 +2,9 @@ import { createHash, randomUUID, type Hash } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 import type WebSocket from "ws";
 import type { ManagedNode } from "../types.js";
-import { decodeTransferChunk, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolMaxDeadlineMs, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError, utf8ExceedsBytes } from "./protocol.js";
-import { NodeReadBackpressure, sendTransferBody } from "./transport.js";
-import type { NodeCancelMessage, NodeCapability, NodeRequestMessage, NodeStreamEvent, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferReadyMessage, NodeTransferResultMessage, NodeTransferStartMessage, NodeWireError } from "./protocol.js";
+import { decodeTransferChunk, nodeProtocolControlMessageMaxBytes, nodeProtocolMaxActiveRequests, nodeProtocolMaxActiveStreams, nodeProtocolMaxActiveTransfers, nodeProtocolMaxDeadlineMs, nodeProtocolTransferChunkBytes, nodeProtocolVersion, normalizeNodeToPanelMessage, requireNodeCapability, structuredNodeProtocolError, utf8ExceedsBytes } from "./protocol.js";
+import { DownloadWindow, NodeReadBackpressure, sendTransferBody } from "./transport.js";
+import type { NodeCancelMessage, NodeCapability, NodeRequestMessage, NodeStreamEvent, NodeStreamStartMessage, NodeStreamStopMessage, NodeTransferCancelMessage, NodeTransferFinishMessage, NodeTransferReadyMessage, NodeTransferResultMessage, NodeTransferStartMessage, NodeTransferWindowMessage, NodeWireError } from "./protocol.js";
 
 const heartbeatIntervalMs = 15_000;
 const heartbeatTimeoutMs = 35_000;
@@ -36,7 +36,7 @@ type StreamState = {
 
 type TransferBody =
   | { direction: "upload"; source: Readable }
-  | { direction: "download"; stream: PassThrough; hash: Hash; received: number; maxBytes: number };
+  | { direction: "download"; stream: PassThrough; hash: Hash; received: number; maxBytes: number; window?: DownloadWindow };
 
 type TransferState = TransferBody & {
   ready: (message: NodeTransferReadyMessage) => void;
@@ -277,11 +277,12 @@ export class PanelNodeConnections {
       connected.backpressure.resume(stream);
       if (connected.transfers.has(id)) this.cancelTransfer(connected, id, "Download consumer closed");
     });
+    const window = connected.capabilities.has("transfer.window") ? new DownloadWindow(performance.now()) : undefined;
     try {
       const { ready } = this.startTransfer(
         connected,
-        { type: "transferStart", id, direction: "download", command, payload, maxBytes },
-        { direction: "download", stream, hash: createHash("sha256"), received: 0, maxBytes },
+        { type: "transferStart", id, direction: "download", command, payload, maxBytes, window: window?.limit },
+        { direction: "download", stream, hash: createHash("sha256"), received: 0, maxBytes, window },
         timeoutMs
       );
       const metadata = await ready;
@@ -324,9 +325,12 @@ export class PanelNodeConnections {
       case "streamEnd":
         takeStream(connected, message.id)?.onClose?.(message.error && wireError(message.error));
         return;
-      case "transferReady":
-        connected.transfers.get(message.id)?.ready(message);
+      case "transferReady": {
+        const transfer = connected.transfers.get(message.id);
+        if (transfer?.direction === "download") transfer.window?.ready(performance.now());
+        transfer?.ready(message);
         return;
+      }
       case "transferFinish":
         this.finishDownload(connected, message);
         return;
@@ -354,7 +358,15 @@ export class PanelNodeConnections {
       transfer.received += payload.byteLength;
       if (transfer.received > transfer.maxBytes) throw new Error("Remote transfer exceeded its limit");
       transfer.hash.update(payload);
-      const { stream } = transfer;
+      const { stream, window } = transfer;
+      if (window) {
+        if (transfer.received > window.limit + nodeProtocolTransferChunkBytes) throw new Error("Remote transfer exceeded its window");
+        stream.write(payload, () => {
+          const limit = window.consume(payload.byteLength, performance.now());
+          if (limit !== undefined && connected.transfers.get(id) === transfer) this.notify(connected, { type: "transferWindow", id, limit });
+        });
+        return;
+      }
       if (!stream.write(payload) && connected.backpressure.pause(stream)) {
         stream.once("drain", () => connected.backpressure.resume(stream));
       }
@@ -431,7 +443,7 @@ export class PanelNodeConnections {
   }
 
   /** For messages whose loss does not matter: the socket is then closing and takes the work with it. */
-  private notify(connected: ConnectedNode, message: NodeCancelMessage | NodeStreamStopMessage | NodeTransferCancelMessage | NodeTransferResultMessage) {
+  private notify(connected: ConnectedNode, message: NodeCancelMessage | NodeStreamStopMessage | NodeTransferCancelMessage | NodeTransferResultMessage | NodeTransferWindowMessage) {
     if (isOpen(connected.socket)) this.send(connected, JSON.stringify(message)).catch(() => undefined);
   }
 

@@ -1,6 +1,7 @@
 import type { PlayerSnapshot, PlayerSnapshotErrorCode } from "./types.js";
 import type { ManagedServer } from "./types.js";
 import type { NodeRuntime } from "./nodes/types.js";
+import { startPolling } from "./polling.js";
 
 export type PlayerObservation =
   | {
@@ -127,22 +128,21 @@ export class PlayerSnapshotCoordinator {
   private readonly verifiedByServer = new Map<string, VerifiedSnapshot>();
   private readonly inFlight = new Map<string, Promise<PlayerSnapshot>>();
   private readonly generations = new Map<string, number>();
-  private interval: NodeJS.Timeout | undefined;
+  private stopPolling: (() => void) | undefined;
   private closed = false;
 
   constructor(private readonly options: CoordinatorOptions) {}
 
   start() {
-    if (this.interval || this.closed) return;
+    if (this.stopPolling || this.closed) return;
     void this.collectAll().catch(() => undefined);
-    this.interval = setInterval(() => void this.collectAll().catch(() => undefined), this.options.pollMs);
-    this.interval.unref?.();
+    this.stopPolling = startPolling(() => void this.collectAll().catch(() => undefined), this.options.pollMs);
   }
 
   stop() {
     this.closed = true;
-    if (this.interval) clearInterval(this.interval);
-    this.interval = undefined;
+    this.stopPolling?.();
+    this.stopPolling = undefined;
   }
 
   invalidate(serverId: string) {

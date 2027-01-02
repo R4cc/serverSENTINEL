@@ -32,6 +32,8 @@ function assertDockerPullSucceeded(image: string, body: Buffer) {
   }
 }
 
+const pendingPulls = new Map<string, Promise<void>>();
+
 export async function ensureDockerImage(image: string) {
   try {
     await dockerRequest("GET", `/images/${encodeURIComponent(image)}/json`, 200);
@@ -39,8 +41,13 @@ export async function ensureDockerImage(image: string) {
   } catch (error) {
     if (!/No such image|Docker API returned 404/i.test((error as Error).message)) throw error;
   }
-  logInfo({ image }, "Pulling Minecraft runtime image");
-  await pullDockerImage(image);
+  let pull = pendingPulls.get(image);
+  if (!pull) {
+    logInfo({ image }, "Pulling Minecraft runtime image");
+    pull = pullDockerImage(image).finally(() => pendingPulls.delete(image));
+    pendingPulls.set(image, pull);
+  }
+  await pull;
 }
 
 export async function pullDockerImage(image: string) {

@@ -5,7 +5,7 @@ import type { ManagedServer } from "../types.js";
 import { resetModrinthMetadataCachesForTests } from "../modrinth/compatibility.js";
 import { configureModrinthApiKeyProvider, resetModrinthClientStateForTests } from "../modrinth/modrinthClient.js";
 import { listModsWithPanelMetadata } from "./installedMods.js";
-import { updateModrinthMod } from "./modInstall.js";
+import { updateModrinthMod, updateModsSafely } from "./modInstall.js";
 import { withTrackedModMutation } from "./modMutations.js";
 
 vi.mock("../appServices.js", () => ({ services: {}, runtimeForServer: vi.fn() }));
@@ -100,6 +100,40 @@ describe("managed content request counts", () => {
     }
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(listMods.mock.calls.every(([, options]) => options.forceRefresh !== true)).toBe(true);
+  });
+
+  it("updates a batch from the versions its check found, without a lookup per mod", async () => {
+    const jar = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+    const installed = mods.slice(0, 20).map((mod, index) => ({ ...mod, sha1: String(index), compatibility: { status: "compatible", compatible: true } }));
+    const newer = (index: number) => ({
+      id: `new-${index}`, project_id: `project-${index}`, version_number: "2", version_type: "release", date_published: "2026-10-01T00:00:00Z",
+      loaders: ["fabric"], game_versions: ["1.21.4"],
+      files: [{ filename: `mod-${index}-2.jar`, url: `https://cdn.modrinth.com/mod-${index}-2.jar`, primary: true }]
+    });
+    const uploadMod = vi.fn(async () => ({ ok: true }));
+    listMods.mockResolvedValue({ mods: installed });
+    vi.mocked(runtimeForServer).mockReturnValue({
+      listMods, uploadMod, renameFile: vi.fn(), deleteFile: vi.fn(), resolveExistingPath: async (_server: unknown, path: string) => path
+    } as unknown as NodeRuntime);
+    Object.assign(services, { modPreferencesRepository: { list: () => ({}), replaceAll: vi.fn() } });
+    const requests: string[] = [];
+    fetchMock.mockImplementation(async (url, init) => {
+      const { hostname, pathname, searchParams } = new URL(String(url));
+      if (hostname === "cdn.modrinth.com") return new Response(jar);
+      requests.push(pathname);
+      if (pathname === "/v2/version_files/update") {
+        const { hashes } = JSON.parse(String(init!.body)) as { hashes: string[] };
+        return new Response(JSON.stringify(Object.fromEntries(hashes.map((hash) => [hash, newer(Number(hash))]))));
+      }
+      const ids = JSON.parse(searchParams.get("ids")!) as string[];
+      return new Response(JSON.stringify(ids.map((id) => id.startsWith("new-") ? newer(Number(id.slice(4))) : { ...newer(Number(id.slice(8))), id, version_number: "1", date_published: "2026-09-01T00:00:00Z" })));
+    });
+
+    const result = await updateModsSafely(server, {});
+
+    expect(result.counts).toMatchObject({ updated: 20, skipped: 0, failed: 0 });
+    expect(uploadMod).toHaveBeenCalledTimes(20);
+    expect(requests).toEqual(["/v2/version_files/update", "/v2/versions", "/v2/versions"]);
   });
 
   it("refuses an update whose target filename belongs to a different installed file", async () => {

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
-import { NodeReadBackpressure, sendTransferBody, writeTransferChunk } from "./transport.js";
+import { DownloadWindow, NodeReadBackpressure, sendTransferBody, writeTransferChunk } from "./transport.js";
 import { decodeTransferChunk, nodeProtocolTransferChunkBytes } from "./protocol.js";
 
 function socket() {
@@ -53,6 +53,43 @@ describe("node transport backpressure", () => {
     pressure.resume(owner);
     expect(pressure.paused).toBe(false);
     expect(ws.resume).not.toHaveBeenCalled();
+  });
+});
+
+describe("download window", () => {
+  const kib = 1024;
+  /** How far ahead of a steady consumer the node may end up. */
+  function ahead(bytesPerSecond: number, latencyMs = 10) {
+    const window = new DownloadWindow(0);
+    window.ready(latencyMs);
+    let consumed = 0;
+    for (let now = latencyMs; now < 100_000; now += 10) {
+      consumed += bytesPerSecond / 100;
+      window.consume(bytesPerSecond / 100, now);
+    }
+    return window.limit - consumed;
+  }
+
+  it("holds about half a second of a slow download and bounds both ends", () => {
+    expect(ahead(2_000 * kib)).toBeGreaterThan(700 * kib);
+    expect(ahead(2_000 * kib)).toBeLessThan(1_050 * kib);
+    expect(ahead(100 * kib)).toBeLessThanOrEqual(256 * kib);
+    expect(ahead(1_000_000 * kib)).toBeGreaterThan(8 * 1_024 * kib);
+    expect(ahead(1_000_000 * kib)).toBeLessThanOrEqual(16 * 1_024 * kib);
+  });
+
+  it("allows more in flight on a link slower to answer than the window lasts", () => {
+    expect(ahead(2_000 * kib, 600)).toBeGreaterThan(1_500 * kib);
+  });
+
+  it("raises the limit whenever everything allowed was consumed", () => {
+    const window = new DownloadWindow(0);
+    let consumed = 0;
+    for (let now = 0; now < 500_000; now += 5_000) {
+      const previous = window.limit;
+      expect(window.consume(previous - consumed, now)).toBeGreaterThan(previous);
+      consumed = previous;
+    }
   });
 });
 

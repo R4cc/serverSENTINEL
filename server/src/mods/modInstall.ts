@@ -13,7 +13,7 @@ import { managedContentFileSizeLimit } from "../managedContentLimits.js";
 import { allowedForChannel, fetchProject, fetchProjects, fetchProjectVersions, fetchVersions, installableFor, latestCompatibleVersionFor, minecraftVersionsInclude, modrinthJarFile, modrinthServerSideSupported, resolveSelectedProjectVersion, versionChannel, type ModrinthJarFile } from "../modrinth/compatibility.js";
 import { assertDownloadableModrinthFile, assertVersionInstallable, compatibilityFromSelectedVersion } from "../modrinth/installPolicy.js";
 import { downloadModrinthJar, downloadModrinthJarStream } from "../modrinth/jarDownload.js";
-import { executeSafeUpdatePlan } from "../modrinth/updatePlan.js";
+import { createModUpdatePlan, executeSafeUpdatePlan } from "../modrinth/updatePlan.js";
 import { RemoteNodeRuntime } from "../nodes/remoteNodeRuntime.js";
 import { toPublicServerPath } from "../runtime/local/fileService.js";
 import { serverLogFields } from "../servers/serverLogFields.js";
@@ -21,7 +21,7 @@ import { managedContentRuntime } from "../servers/versions.js";
 import { asArray, asObject, requiredString } from "../storage/valueValidation.js";
 import type { InstalledModMetadata, ManagedServer, ModPreference, ModrinthProject, ModrinthVersion, ReleaseChannel } from "../types.js";
 import { modrinthIconProxyUrl, saveModIcon } from "./icons.js";
-import { buildModUpdatePlan, enrichInstalledModDependencies, listModsWithPanelMetadata } from "./installedMods.js";
+import { checkInstalledMods, enrichInstalledModDependencies, listModsWithPanelMetadata } from "./installedMods.js";
 import { uploadManagedContentBuffer } from "./managedContent.js";
 import { readModPreferences, writeModPreferences } from "./modPreferences.js";
 
@@ -665,6 +665,16 @@ export async function installMissingDependencies(server: ManagedServer, filename
   }
 }
 
+/** The versions an update check just found, in bulk. A mod without one here is looked up when its turn comes. */
+async function plannedUpdateVersions(mods: Array<Record<string, unknown>>, filenames: ReadonlySet<unknown>) {
+  const versionIds = mods.flatMap((mod) => {
+    const versionId = (mod.versionInfo as { latestVersionId?: unknown } | null | undefined)?.latestVersionId;
+    return filenames.has(mod.filename) && typeof versionId === "string" ? [[mod.filename, versionId] as const] : [];
+  });
+  const versions = await fetchVersions(versionIds.map(([, versionId]) => versionId)).catch(() => new Map<string, ModrinthVersion>());
+  return new Map<unknown, ModrinthVersion | undefined>(versionIds.map(([filename, versionId]) => [filename, versions.get(versionId)]));
+}
+
 export async function updateModsSafely(server: ManagedServer, body: { filenames?: unknown; channel?: unknown }) {
   const channel = optionalReleaseChannel(body.channel);
   const filenames = body.filenames === undefined
@@ -672,8 +682,11 @@ export async function updateModsSafely(server: ManagedServer, body: { filenames?
     : asArray(body.filenames, "filenames").map((filename) => safeInstalledModFilename(requiredString(filename, "filename")));
   if (filenames && filenames.length > 100) badRequest(`A safe update batch is limited to 100 ${managedContentRuntime(server).plural}`, { code: "VALIDATION_ERROR" });
   const startedAt = Date.now();
-  const plan = await buildModUpdatePlan(server, { forceRefresh: true, channel });
-  const result = await executeSafeUpdatePlan(plan, filenames, (entry) => updateModrinthMod(server, { filename: entry.filename, channel }));
+  const mods = await checkInstalledMods(server, { forceRefresh: true, channel });
+  const plan = createModUpdatePlan(server.id, mods);
+  const selected = plan.updates.filter((entry) => entry.safeBatchEligible && (!filenames?.length || filenames.includes(entry.filename)));
+  const targets = await plannedUpdateVersions(mods, new Set(selected.map((entry) => entry.filename)));
+  const result = await executeSafeUpdatePlan(plan, filenames, (entry) => updateModrinthMod(server, { filename: entry.filename, channel }, targets.get(entry.filename)));
   for (const skipped of result.skipped) {
     logInfo({ ...serverLogFields(server), filename: skipped.filename, reason: skipped.reason, action: "update_mod_safe_batch_item", status: "skipped" }, "Safe batch mod update skipped item");
   }

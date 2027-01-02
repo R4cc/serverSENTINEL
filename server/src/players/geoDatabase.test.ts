@@ -72,7 +72,7 @@ describe("the local GeoLite2 database", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(database.state()).toMatchObject({ available: false, configured: false, updating: false });
     expect(database.state().error).toContain("No MaxMind credentials");
-    expect(database.cityReader).toBeUndefined();
+    expect(await database.openReader()).toBeUndefined();
   });
 
   it("downloads with basic auth and installs the verified database where lookups will find it", async () => {
@@ -95,7 +95,7 @@ describe("the local GeoLite2 database", () => {
 
     expect(await readFile(join(directory, geoDatabaseFilename), "utf8")).toBe("the database member");
     expect(database.state()).toMatchObject({ available: true, configured: true, buildDate: "2026-08-10T00:00:00.000Z" });
-    expect(database.cityReader).toBeDefined();
+    expect(await database.openReader()).toBeDefined();
     expect((await readdir(directory)).filter((name) => name.endsWith(".download"))).toEqual([]);
   });
 
@@ -214,7 +214,7 @@ describe("a download that outlives the switch that started it", () => {
     expect(await refresh).toBe(false);
 
     expect(existsSync(join(directory, geoDatabaseFilename))).toBe(false);
-    expect(database.cityReader).toBeUndefined();
+    expect(await database.openReader()).toBeUndefined();
     expect(await readdir(directory)).toEqual([]);
   });
 
@@ -275,9 +275,40 @@ describe("a download that outlives the switch that started it", () => {
       database.stop();
     }
 
-    expect(database.cityReader).toBeUndefined();
+    expect(await database.openReader()).toBeUndefined();
     expect(database.state()).toMatchObject({ available: false });
     await vi.waitFor(async () => expect((await readdir(directory)).filter((name) => name.endsWith(".download"))).toEqual([]));
+  });
+});
+
+describe("the memory a loaded database takes", () => {
+  it("is given back while nothing is looked up, and the database stays available", async () => {
+    vi.useFakeTimers();
+    try {
+      const openDatabase = vi.fn(opensAs("city"));
+      const database = new GeoDatabase({ directory: "unused", credentials: () => undefined, openDatabase });
+      const held = () => (database as unknown as { reader: unknown }).reader;
+      await database.load();
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(await database.openReader()).toBe(cityDatabase);
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(held()).toBe(cityDatabase);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(held()).toBeUndefined();
+      expect(database.state()).toMatchObject({ available: true, databaseType: "GeoLite2-City" });
+
+      expect(openDatabase).toHaveBeenCalledTimes(1);
+      expect(await Promise.all([database.openReader(), database.openReader()])).toEqual([cityDatabase, cityDatabase]);
+      expect(openDatabase).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      openDatabase.mockResolvedValue(undefined);
+      expect(await database.openReader()).toBeUndefined();
+      expect(database.state()).toMatchObject({ available: false });
+      database.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -285,18 +316,19 @@ describe("replacing a database that is already working", () => {
   it("keeps the database in use when the replacement cannot be opened", async () => {
     const directory = await temporaryDirectory();
     await writeFile(join(directory, geoDatabaseFilename), "the good database");
+    const loaded = { city: () => ({}) };
     const database = new GeoDatabase({
       directory,
       credentials: () => ({ accountId: "1", licenseKey: "k" }),
-      fetch: (async () => archiveResponse(geoArchive(Buffer.from("truncated rubbish")))) as unknown as typeof fetch
+      fetch: (async () => archiveResponse(geoArchive(Buffer.from("truncated rubbish")))) as unknown as typeof fetch,
+      openDatabase: async (path) => path.endsWith(".download") ? undefined : { reader: loaded, metadata: {} }
     });
-    const loaded = { city: () => ({}) };
-    Object.assign(database as unknown as { reader: unknown }, { reader: loaded });
+    await database.load();
 
     expect(await database.refresh({ force: true })).toBe(false);
 
     expect(await readFile(join(directory, geoDatabaseFilename), "utf8")).toBe("the good database");
-    expect(database.cityReader).toBe(loaded);
+    expect(await database.openReader()).toBe(loaded);
     expect(database.state()).toMatchObject({ available: true });
     expect(database.state().error).toContain("could not be opened as a database");
     expect((await readdir(directory)).filter((name) => name.endsWith(".download"))).toEqual([]);

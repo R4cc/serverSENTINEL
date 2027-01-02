@@ -23,6 +23,17 @@ describe("shared Docker image preparation", () => {
     await ensureDockerImage(image);
     expect(dockerBufferRequest).toHaveBeenCalledWith("POST", `/images/create?fromImage=${encodeURIComponent(fromImage)}&tag=${encodeURIComponent(tag)}`, 200, 600_000);
   });
+  it("joins a pull that is already running and pulls again once it has failed", async () => {
+    const gate = Promise.withResolvers<Buffer>();
+    vi.mocked(dockerBufferRequest).mockReturnValueOnce(gate.promise);
+    const waiting = Promise.allSettled([ensureDockerImage("minecraft:25"), ensureDockerImage("minecraft:25")]);
+    await vi.waitFor(() => expect(dockerBufferRequest).toHaveBeenCalled());
+    gate.reject(new Error("connection reset"));
+    expect((await waiting).map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+    expect(dockerBufferRequest).toHaveBeenCalledOnce();
+    await ensureDockerImage("minecraft:25");
+    expect(dockerBufferRequest).toHaveBeenCalledTimes(2);
+  });
   it("does not pull when the daemon could not say whether the image exists", async () => {
     vi.mocked(dockerRequest).mockRejectedValue(new Error("Docker socket request timed out"));
     await expect(ensureDockerImage("local/minecraft:21")).rejects.toThrow("timed out");

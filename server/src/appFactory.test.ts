@@ -91,6 +91,27 @@ describe("Fastify application factory", () => {
     await rebuiltApp.close();
   }, 20_000);
 
+  it("starts while Docker does not answer", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "serversentinel-slow-docker-"));
+    temporaryDirectories.push(dataDir);
+    process.env = { ...originalEnv, SS_MODE: "all-in-one", SERVERSENTINEL_DATA_DIR: dataDir, SERVERSENTINEL_ENABLE_DEMO: "false",
+      SERVERSENTINEL_SETUP_TOKEN: "0123456789abcdef", LOG_LEVEL: "silent", TZ: "UTC" };
+    vi.resetModules();
+    const dockerReachable = vi.fn(() => new Promise<boolean>(() => undefined));
+    vi.doMock("./docker/dockerClient.js", async (original) => ({
+      ...await original<typeof import("./docker/dockerClient.js")>(),
+      dockerReachable
+    }));
+    try {
+      const { buildApp } = await import("./app.js");
+      const app = await buildApp();
+      await vi.waitFor(() => expect(dockerReachable).toHaveBeenCalled());
+      await app.close();
+    } finally {
+      vi.doUnmock("./docker/dockerClient.js");
+    }
+  }, 20_000);
+
   it("settles lifecycle and ZIP jobs and preserves safe waits before closing storage", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "serversentinel-shutdown-jobs-"));
     temporaryDirectories.push(dataDir);

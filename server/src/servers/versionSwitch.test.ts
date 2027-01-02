@@ -3,6 +3,7 @@ import { runtimeForServer, services } from "../appServices.js";
 import { fetchProjects, fetchVersions, latestCompatibleVersionFor } from "../modrinth/compatibility.js";
 import { listModsWithPanelMetadata } from "../mods/installedMods.js";
 import { installModWithRemoteVersionFallback, updateModrinthMod } from "../mods/modInstall.js";
+import { withRecordedModMutation } from "../mods/modMutations.js";
 import type { NodeRuntime } from "../nodes/types.js";
 import type { ManagedServer, ModrinthVersion, StoredUser } from "../types.js";
 import { applyServerSettingsUpdate } from "./serverSettingsUpdate.js";
@@ -160,6 +161,8 @@ describe("applyMinecraftVersionSwitch", () => {
     expect(applyServerSettingsUpdate).toHaveBeenCalledWith(server, { runtime: { runtimeType: "fabric", minecraftVersion: "1.21.4", runtimeVersion: "0.16.14" } });
     expect(switched.runtimeProfile.minecraftVersion).toBe("1.21.4");
     expect(updateModrinthMod).toHaveBeenCalledWith(switched, { filename: "sodium.jar", channel: "beta" }, version("sodium", "0.6.0"));
+    expect(vi.mocked(withRecordedModMutation).mock.lastCall!.slice(3)).toEqual([undefined, expect.arrayContaining(["sodium.jar", "broken.jar"])]);
+    expect(vi.mocked(withRecordedModMutation).mock.lastCall![4]).not.toContain("lithium.jar");
     expect(toggleMod).toHaveBeenCalledWith(switched, "lithium.jar", false);
     expect(toggleMod).toHaveBeenCalledWith(switched, "broken.jar", false);
 

@@ -437,4 +437,28 @@ describe("RemoteObservationCoordinator", () => {
       coordinator.stop();
     }
   });
+
+  it("reads players and logs every second round, between the polls that consume them", async () => {
+    vi.useFakeTimers();
+    const rounds: Array<{ round: number; full: boolean }> = [];
+    const connections = {
+      isConnected: () => true,
+      request: async (_node: ManagedNode, _command: string, payload: { items: Array<{ sections: string[] }> }) => {
+        rounds.push({ round: Math.round(performance.now() / 5_000), full: payload.items[0].sections.includes("players") });
+        return { observedAt: new Date().toISOString(), items: [{ serverId: server(0).id, status: {} }] };
+      }
+    } as unknown as PanelNodeConnections;
+    const coordinator = new RemoteObservationCoordinator({ readServers: async () => [server(0)], lookupNode: async () => node(), connections });
+    try {
+      coordinator.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rounds.splice(0)).toMatchObject([{ full: true }]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(rounds).toHaveLength(12);
+      for (const { round, full } of rounds) expect(full).toBe(round % 2 === 1);
+    } finally {
+      coordinator.stop();
+      vi.useRealTimers();
+    }
+  });
 });
