@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { InstalledMod, ModUpdatePlanEntry } from "../../types";
 import { AppIcon } from "../../components/FileTypeIcon";
-import { Button, StatusBadge } from "../../components/UiPrimitives";
+import { Button } from "../../components/UiPrimitives";
 import { formatBytes } from "../../utils/format";
 import { modIconSource } from "../../utils/appHelpers";
 import { getInstalledModHealth, modVersion } from "./modHealth";
@@ -15,10 +15,6 @@ import type { ModDependencyLinks } from "./modDependencyGraph";
 function technicalValue(value?: string) {
   if (!value) return "Unknown";
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function technicalTone(value?: string) {
-  return `tone-${(value || "unknown").toLowerCase().replaceAll("_", "-")}`;
 }
 
 type Props = {
@@ -53,7 +49,7 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
   const [acknowledgingInstalledReview, setAcknowledgingInstalledReview] = useState(false);
   const canAcknowledgeInstalledReview = Boolean(mod.modrinth && health.key === "needs_review");
   const hasPlannedUpdate = Boolean(updatePlanEntry && ["safe_update", "needs_review", "blocked"].includes(updatePlanEntry.status));
-  const statusTone = updatePlanEntry?.status === "safe_update" ? "ready" : updatePlanEntry?.status === "blocked" ? "not-recommended" : updatePlanEntry?.status === "needs_review" ? "review" : health.tone;
+  const statusTone = updatePlanEntry?.status === "safe_update" ? "update" : updatePlanEntry?.status === "blocked" ? "not-recommended" : updatePlanEntry?.status === "needs_review" ? "review" : health.tone;
   const statusTitle = updatePlanEntry?.status === "safe_update"
     ? `Safe to update${updatePlanEntry.targetVersion ? ` to ${updatePlanEntry.targetVersion}` : ""}`
     : updatePlanEntry?.status === "needs_review"
@@ -62,13 +58,6 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
         ? "Update blocked"
         : health.label;
   const statusDescription = hasPlannedUpdate ? updatePlanEntry?.reason : health.shortDescription;
-  const reasonTone = health.tone === "ready"
-    ? "ready"
-    : health.tone === "not-recommended"
-      ? "not-recommended"
-      : health.tone === "review" || health.tone === "update"
-        ? "review"
-        : "unknown";
 
   useEffect(() => {
     setReviewingUpdate(false);
@@ -108,17 +97,54 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
     <DialogSurface mobileFullscreen className="modsDetailsDrawer" labelledBy="mod-details-title" onClose={onClose}>
       <div className="modsDrawerHeader">
         <div className="modsDetailsTitle">
-          <ModIconImage src={icon} fallback="JAR" />
-          <div><h2 id="mod-details-title" ref={titleRef} tabIndex={-1}>{mod.displayName}</h2><StatusBadge tone={mod.enabled ? "success" : "neutral"}>{mod.enabled ? "Enabled" : "Disabled"}</StatusBadge></div>
+          <ModIconImage src={icon} />
+          <div>
+            <h2 id="mod-details-title" ref={titleRef} tabIndex={-1}>{mod.displayName}</h2>
+            <p className={`modsHealthQuiet${mod.enabled ? "" : " isOff"}`}><span className="modsHealthQuietDot" aria-hidden="true" />{mod.enabled ? "Enabled" : "Disabled"}</p>
+          </div>
         </div>
         <Button variant="secondary" iconOnly className="iconButton" onClick={onClose} aria-label={`Close ${terminology.singular} details`} title={`Close ${terminology.singular} details`}><AppIcon name="x" /></Button>
       </div>
       <div className="modsDrawerBody" ref={bodyRef}>
         {mod.description && <p className="modsDetailsDescription">{mod.description}</p>}
-        {hasPlannedUpdate && health.key === "missing_dependencies" && <section className={`modsHealthReasonBanner ${reasonTone}`} aria-label="Compatibility reason">
-          <strong>{health.label}</strong>
-          <span>{health.detailDescription}</span>
+        <dl className="modsVersionComparison" aria-label="Version comparison">
+          <div><dt>Installed version</dt><dd>{modVersion(mod)}</dd></div>
+          {hasPlannedUpdate && updatePlanEntry?.targetVersion && <div><dt>Available version</dt><dd>{updatePlanEntry.targetVersion}</dd></div>}
+        </dl>
+        {hasPlannedUpdate && health.key === "missing_dependencies" && <section className={`modsCompatibilityCard ${health.tone}`} aria-label="Compatibility reason">
+          <h3>{health.label}</h3>
+          <p>{health.detailDescription}</p>
         </section>}
+        <section className={`modsCompatibilityCard ${statusTone}`}>
+          <h3>{statusTitle}</h3>
+          <p>{hasPlannedUpdate ? statusDescription : health.detailDescription}</p>
+          {reviewingUpdate && updatePlanEntry?.status === "needs_review" && (
+            <section ref={reviewRef} className="modsUpdateReview" aria-labelledby="review-update-title">
+              <h4 id="review-update-title">Confirm this update</h4>
+              <label className="modsRiskAcknowledgement">
+                <input type="checkbox" checked={updateAcknowledged} onChange={(event) => setUpdateAcknowledged(event.target.checked)} />
+                <span><strong>Compatibility is not fully verified.</strong> I understand this update may not be safe for this server.</span>
+              </label>
+              <div className="modsUpdateReviewActions">
+                <Button variant="secondary" onClick={() => { setReviewingUpdate(false); setUpdateAcknowledged(false); }}>Cancel</Button>
+                <Button onClick={() => onUpdate(mod)} disabled={locked || !updateAcknowledged}>Confirm update</Button>
+              </div>
+            </section>
+          )}
+          {reviewingInstalledVersion && canAcknowledgeInstalledReview && (
+            <section ref={reviewRef} className="modsUpdateReview" aria-labelledby="review-installed-title">
+              <h4 id="review-installed-title">Acknowledge installed version</h4>
+              <label className="modsRiskAcknowledgement">
+                <input type="checkbox" checked={installedReviewAcknowledged} onChange={(event) => setInstalledReviewAcknowledged(event.target.checked)} disabled={reviewAcknowledgementLocked || acknowledgingInstalledReview} />
+                <span><strong>Compatibility is not fully verified.</strong> I reviewed this installed version and want to mark it healthy until the version changes.</span>
+              </label>
+              <div className="modsUpdateReviewActions">
+                <Button variant="secondary" onClick={() => { setReviewingInstalledVersion(false); setInstalledReviewAcknowledged(false); }} disabled={acknowledgingInstalledReview}>Cancel</Button>
+                <Button onClick={() => void confirmInstalledReviewAcknowledgement()} disabled={reviewAcknowledgementLocked || acknowledgingInstalledReview || !installedReviewAcknowledged} aria-busy={acknowledgingInstalledReview} reserveLabel="Acknowledging…">{acknowledgingInstalledReview ? "Acknowledging…" : "Mark healthy"}</Button>
+              </div>
+            </section>
+          )}
+        </section>
         <ModDependencySection
           mod={mod}
           links={dependencyLinks ?? { requires: [], requiredBy: [] }}
@@ -126,56 +152,23 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
           terminology={terminology}
           onOpen={(target) => onOpenMod?.(target)}
         />
-        <dl className="modsVersionComparison" aria-label="Version comparison">
-          <div><dt>Installed version</dt><dd>{modVersion(mod)}</dd></div>
-          {hasPlannedUpdate && updatePlanEntry?.targetVersion && <div><dt>Available version</dt><dd>{updatePlanEntry.targetVersion}</dd></div>}
-        </dl>
-        <section className={`modsCompatibilityCard ${statusTone}`}>
-          <h3>{statusTitle}</h3>
-          <p>{hasPlannedUpdate ? statusDescription : health.detailDescription}</p>
+        <div className="modsDetailsDisclosures">
           <details>
             <summary>Technical compatibility details</summary>
-            <dl className="modsCompatibilityFacts">
-              <div className="modsCompatibilityReason"><dt>Health reason</dt><dd>{health.detailDescription}</dd></div>
+            <dl className="modsDetailsFacts">
+              <div><dt>Health reason</dt><dd>{health.detailDescription}</dd></div>
               {mod.compatibility && (
                 <>
-                <div><dt>Raw status</dt><dd><span className={technicalTone(mod.compatibility.status)}>{technicalValue(mod.compatibility.status)}</span></dd></div>
-                <div><dt>Server side</dt><dd><span className={technicalTone(mod.compatibility.serverSide)}>{technicalValue(mod.compatibility.serverSide)}</span></dd></div>
-                <div><dt>Client side</dt><dd><span className={technicalTone(mod.compatibility.clientSide)}>{technicalValue(mod.compatibility.clientSide)}</span></dd></div>
-                {Boolean(mod.compatibility.matchedGameVersions?.length) && <div><dt>Game versions</dt><dd>{mod.compatibility.matchedGameVersions?.map((version) => <span key={version}>{version}</span>)}</dd></div>}
-                {Boolean(mod.compatibility.matchedLoaders?.length) && <div><dt>Loaders</dt><dd>{mod.compatibility.matchedLoaders?.map((loader) => <span key={loader}>{technicalValue(loader)}</span>)}</dd></div>}
+                  <div><dt>Raw status</dt><dd>{technicalValue(mod.compatibility.status)}</dd></div>
+                  <div><dt>Server side</dt><dd>{technicalValue(mod.compatibility.serverSide)}</dd></div>
+                  <div><dt>Client side</dt><dd>{technicalValue(mod.compatibility.clientSide)}</dd></div>
+                  {Boolean(mod.compatibility.matchedGameVersions?.length) && <div><dt>Game versions</dt><dd>{mod.compatibility.matchedGameVersions?.join(", ")}</dd></div>}
+                  {Boolean(mod.compatibility.matchedLoaders?.length) && <div><dt>Loaders</dt><dd>{mod.compatibility.matchedLoaders?.map(technicalValue).join(", ")}</dd></div>}
                 </>
               )}
             </dl>
           </details>
-        {reviewingUpdate && updatePlanEntry?.status === "needs_review" && (
-          <section ref={reviewRef} className="modsUpdateReview" aria-labelledby="review-update-title">
-            <h4 id="review-update-title">Confirm this update</h4>
-            <label className="modsRiskAcknowledgement">
-              <input type="checkbox" checked={updateAcknowledged} onChange={(event) => setUpdateAcknowledged(event.target.checked)} />
-              <span><strong>Compatibility is not fully verified.</strong> I understand this update may not be safe for this server.</span>
-            </label>
-            <div className="modsUpdateReviewActions">
-              <Button variant="secondary" onClick={() => { setReviewingUpdate(false); setUpdateAcknowledged(false); }}>Cancel</Button>
-              <Button onClick={() => onUpdate(mod)} disabled={locked || !updateAcknowledged}>Confirm update</Button>
-            </div>
-          </section>
-        )}
-        {reviewingInstalledVersion && canAcknowledgeInstalledReview && (
-          <section ref={reviewRef} className="modsUpdateReview" aria-labelledby="review-installed-title">
-            <h4 id="review-installed-title">Acknowledge installed version</h4>
-            <label className="modsRiskAcknowledgement">
-              <input type="checkbox" checked={installedReviewAcknowledged} onChange={(event) => setInstalledReviewAcknowledged(event.target.checked)} disabled={reviewAcknowledgementLocked || acknowledgingInstalledReview} />
-              <span><strong>Compatibility is not fully verified.</strong> I reviewed this installed version and want to mark it healthy until the version changes.</span>
-            </label>
-            <div className="modsUpdateReviewActions">
-              <Button variant="secondary" onClick={() => { setReviewingInstalledVersion(false); setInstalledReviewAcknowledged(false); }} disabled={acknowledgingInstalledReview}>Cancel</Button>
-              <Button onClick={() => void confirmInstalledReviewAcknowledgement()} disabled={reviewAcknowledgementLocked || acknowledgingInstalledReview || !installedReviewAcknowledged} aria-busy={acknowledgingInstalledReview} reserveLabel="Acknowledging…">{acknowledgingInstalledReview ? "Acknowledging…" : "Mark healthy"}</Button>
-            </div>
-          </section>
-        )}
-        </section>
-        <details className="modsTechnicalDetails">
+          <details>
             <summary>File and source details</summary>
             <dl className="modsDetailsFacts">
               <div><dt>Source</dt><dd>{mod.modrinth ? "Modrinth" : "Manual upload"}</dd></div>
@@ -187,14 +180,15 @@ export function ModDetailsPanel({ terminology = fabricContentTerminology, mod, l
             </dl>
             {mod.modrinth && <a href={`https://modrinth.com/${terminology.modrinthProjectType}/${mod.modrinth.projectId}`} target="_blank" rel="noreferrer">View on Modrinth</a>}
           </details>
+        </div>
       </div>
       <div className="modsDrawerFooter">
-        {health.key === "missing_dependencies" && <Button onClick={() => onInstallDependencies?.(mod)} disabled={dependencyInstallLocked}>Install dependencies</Button>}
-        {updatePlanEntry?.status === "safe_update" && <Button onClick={() => onUpdate(mod)} disabled={locked}>Update{updatePlanEntry.targetVersion ? ` to ${updatePlanEntry.targetVersion}` : ""}</Button>}
-        {updatePlanEntry?.status === "needs_review" && !reviewingUpdate && <Button onClick={() => setReviewingUpdate(true)} disabled={locked}>Review update</Button>}
-        {canAcknowledgeInstalledReview && !reviewingInstalledVersion && <Button onClick={() => setReviewingInstalledVersion(true)} disabled={reviewAcknowledgementLocked}>Acknowledge review</Button>}
+        <Button variant="secondary" className="quietCriticalButton modsDrawerFooterStart" onClick={() => onRemove(mod)} disabled={locked}>Remove</Button>
         <Button variant="secondary" onClick={() => onToggle(mod, !mod.enabled)} disabled={locked}>{mod.enabled ? "Disable" : "Enable"}</Button>
-        <Button variant="critical" onClick={() => onRemove(mod)} disabled={locked}>Remove</Button>
+        {canAcknowledgeInstalledReview && !reviewingInstalledVersion && <Button onClick={() => setReviewingInstalledVersion(true)} disabled={reviewAcknowledgementLocked}>Acknowledge review</Button>}
+        {updatePlanEntry?.status === "needs_review" && !reviewingUpdate && <Button onClick={() => setReviewingUpdate(true)} disabled={locked}>Review update</Button>}
+        {updatePlanEntry?.status === "safe_update" && <Button variant={health.key === "missing_dependencies" ? "secondary" : "primary"} onClick={() => onUpdate(mod)} disabled={locked}>Update{updatePlanEntry.targetVersion ? ` to ${updatePlanEntry.targetVersion}` : ""}</Button>}
+        {health.key === "missing_dependencies" && <Button onClick={() => onInstallDependencies?.(mod)} disabled={dependencyInstallLocked}>Install dependencies</Button>}
       </div>
     </DialogSurface>
   );

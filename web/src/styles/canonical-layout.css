@@ -36,7 +36,6 @@
 }
 
 .workspaceActions,
-.selectionActions,
 .modInstallFooter,
 .modalFooter,
 .userModalFooter,
@@ -138,93 +137,9 @@
   gap: var(--space-3);
 }
 
-.fileTableRow {
-  min-height: 0;
-}
-
-.consolePanel,
-.filesPage,
 .schedulePage,
 .createServerPanel {
   min-width: 0;
-}
-
-.consolePanel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  gap: var(--space-3);
-  width: 100%;
-}
-
-.terminal {
-  min-height: 0;
-}
-
-.consolePanel .terminal {
-  flex: 1 1 auto;
-  width: 100%;
-}
-
-.fileNavBar,
-.fileToolbar,
-.selectionActionBar {
-  min-height: var(--toolbar-min-height);
-  padding: var(--space-3);
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.fileNavBar {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-
-.fileNavBar .fileToolbar {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  gap: var(--space-2);
-  justify-content: end;
-}
-
-.fileToolbar,
-.selectionActionBar {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-
-.fileTableHead,
-.fileTableRow {
-  min-height: 42px;
-}
-
-.fileTableHead,
-.fileTableRow {
-  padding-inline: var(--space-3);
-}
-
-.fileNameCell {
-  min-width: 0;
-}
-
-.fileDetailsContent dl {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-2) var(--space-3);
-}
-
-.fileDetailsContent dl div {
-  grid-template-columns: minmax(76px, 0.32fr) minmax(0, 1fr);
-  gap: var(--space-2) var(--space-3);
-}
-
-.fileDetailsContent dd {
-  overflow-wrap: break-word;
-  word-break: normal;
 }
 
 .scheduleEditOptions {
@@ -439,13 +354,6 @@
 
   .runtimeControlButton {
     flex: 1 1 120px;
-  }
-
-.fileNavBar,
-.fileToolbar,
-.selectionActionBar {
-    display: grid;
-    grid-template-columns: 1fr;
   }
 
   .modalBackdrop {

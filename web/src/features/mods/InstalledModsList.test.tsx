@@ -93,7 +93,7 @@ describe("InstalledModsList", () => {
       type: "mod", identity: "file:lithium-fabric-0.16.0.jar", displayName: "Lithium", filename: "lithium-fabric-0.16.0.jar", action: "updated"
     }]);
 
-    expect((html.match(/Requires restart/g) ?? [])).toHaveLength(2);
+    expect((html.match(/Restart required/g) ?? [])).toHaveLength(2);
   });
 
   it("keeps populated rows visible during background refreshes", () => {

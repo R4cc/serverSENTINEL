@@ -1,8 +1,8 @@
 import { memo, useDeferredValue, useMemo, useRef, useState, type DragEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { InstalledMod, ModUpdatePlan, ModUpdatePlanEntry, RestartRequiredChange } from "../../types";
 import { AppIcon } from "../../components/FileTypeIcon";
-import { Button, EmptyState, LoadingLabel, PanelHeader, SkeletonBlock, Surface } from "../../components/UiPrimitives";
-import { ArrowUp, Download, Puzzle } from "lucide-react";
+import { Button, EmptyState, LoadingLabel, PanelHeader, SkeletonBlock, Surface, Toolbar } from "../../components/UiPrimitives";
+import { Download } from "lucide-react";
 import { modIconSource } from "../../utils/appHelpers";
 import { getInstalledModHealth, modVersion } from "./modHealth";
 import { applyUpdatePlanEntry, updatePlanEntryLookup } from "./modUpdatePlan";
@@ -33,6 +33,10 @@ type Props = {
   onDropFiles?: (files: File[]) => void;
   dropLocked?: boolean;
   updatePlan?: ModUpdatePlan | null;
+  headerActions?: ReactNode;
+  toolbarMeta?: ReactNode;
+  toolbarActions?: ReactNode;
+  placeholder?: ReactNode;
 };
 
 // A new array on every render would rebuild every row.
@@ -42,7 +46,7 @@ function canonicalModFilename(filename: string) {
   return filename.replace(/\.jar\.disabled$/i, ".jar").toLowerCase();
 }
 
-export const InstalledModsList = memo(function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = noRestartRequiredChanges, query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan }: Props) {
+export const InstalledModsList = memo(function InstalledModsList({ terminology = fabricContentTerminology, mods, restartRequiredChanges = noRestartRequiredChanges, query, busy, locked, switchLocked = locked, dependencyInstallLocked = locked, onQueryChange, onToggle, onUpdate, onInstallDependencies, onSwitchVersion, onDetails, onDropFiles, dropLocked = false, updatePlan, headerActions, toolbarMeta, toolbarActions, placeholder }: Props) {
   const deferredQuery = useDeferredValue(query);
   const dependencyGraph = useMemo(() => buildModDependencyGraph(mods), [mods]);
   const modsByFilename = useMemo(() => new Map(mods.map((mod) => [mod.filename, mod])), [mods]);
@@ -103,17 +107,20 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
 
   return (
     <Surface className="modsWorkspaceInstalled" density="flush" aria-labelledby="installed-mods-title">
-      <PanelHeader
-        className="modsWorkspaceListHeader"
-        headingId="installed-mods-title"
-        title={<><span className="modsSectionIcon" aria-hidden="true"><Puzzle /></span>Installed {terminology.plural}</>}
-        description={<span role="status">{initialLoading ? <SkeletonBlock className="modsTotalSkeleton" /> : deferredQuery.trim() ? `${visible.length} of ${mods.length}` : `${mods.length} total`}</span>}
-        actions={<div className="modsWorkspaceSearch">
-          <SearchField label={`Search installed ${terminology.plural}`} value={query} onChange={onQueryChange} disabled={initialLoading} />
-        </div>}
-      />
+      <div className="modsWorkspaceListHeader">
+        <PanelHeader headingId="installed-mods-title" title={`Installed ${terminology.plural}`} actions={headerActions} />
+        <Toolbar
+          className="modsWorkspaceToolbar"
+          primary={<>
+            <SearchField label={`Search installed ${terminology.plural}`} value={query} onChange={onQueryChange} disabled={initialLoading || Boolean(placeholder)} />
+            {!placeholder && <span className="modsWorkspaceCount" role="status">{initialLoading ? <SkeletonBlock className="modsTotalSkeleton" /> : deferredQuery.trim() ? `${visible.length} of ${mods.length}` : `${mods.length} ${mods.length === 1 ? terminology.singular : terminology.plural}`}</span>}
+          </>}
+          meta={toolbarMeta}
+          secondary={toolbarActions}
+        />
+      </div>
 
-      <div
+      {placeholder ? <div className="modsWorkspacePlaceholder">{placeholder}</div> : <div
         className={`modsWorkspaceTable ${draggingFiles ? "isDragTarget" : ""}`}
         role={!initialLoading && visible.length > 0 ? "list" : undefined}
         aria-busy={busy}
@@ -128,7 +135,7 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
       >
         {draggingFiles && <div className="modsWorkspaceDropOverlay" role="status"><AppIcon name="fileUp" /><strong>Drop JAR files to upload</strong></div>}
         <div className="modsWorkspaceTableHead uiTableHeader" aria-hidden="true">
-          <span>{terminology.singularTitle}</span><span>Status</span><span>Installed version</span><span>Update</span><span>Enabled</span><span>Actions</span>
+          <span>{terminology.singularTitle}</span><span>Status</span><span>Installed</span><span>Update</span><span>Enabled</span>
         </div>
         {initialLoading && <LoadingLabel>Loading installed {terminology.plural}</LoadingLabel>}
         {initialLoading ? (
@@ -149,7 +156,7 @@ export const InstalledModsList = memo(function InstalledModsList({ terminology =
             actions={rowActions}
           />
         )}</ProgressiveRows>}
-      </div>
+      </div>}
     </Surface>
   );
 });
@@ -214,28 +221,29 @@ const InstalledModRow = memo(function InstalledModRow({
         }}
       >
         <button type="button" className="modsWorkspaceIdentity" onClick={() => actions.details(mod)} title={`Open details for ${mod.displayName}`}>
-          <ModIconImage src={icon} fallback="JAR" />
+          <ModIconImage src={icon} />
           <span><strong title={mod.displayName}>{mod.displayName}</strong>{mod.description && <small title={mod.description}>{mod.description}</small>}</span>
           <AppIcon name="chevronRight" />
         </button>
         <div className="modsWorkspaceMetadata">
           <div className="modsWorkspaceStatus">
-            {health.tone === "ready"
-              ? <span className="modsHealthQuiet"><span className="modsHealthQuietDot" aria-hidden="true" />{health.label}</span>
-              : <ModStatusBadge tone={health.tone}>{health.label}</ModStatusBadge>}
-            {requiresRestart && <ModStatusBadge tone="restart">Requires restart</ModStatusBadge>}
+            {/* The Update column already says that an update is waiting. */}
+            {health.tone !== "ready" && health.tone !== "update"
+              ? <ModStatusBadge tone={health.tone}>{health.key === "review_update_available" ? "Needs review" : health.label}</ModStatusBadge>
+              : !requiresRestart && <span className="modsHealthQuiet"><span className="modsHealthQuietDot" aria-hidden="true" />{mod.enabled ? "Healthy" : "Disabled"}</span>}
+            {requiresRestart && <ModStatusBadge tone="restart">Restart required</ModStatusBadge>}
             <RequiredByChip mod={mod} requiredBy={links.requiredBy} terminology={terminology} onOpen={actions.details} />
           </div>
           <div className="modsWorkspaceVersion" title={installedVersion}>{installedVersion}</div>
         </div>
         <div className="modsWorkspaceUpdate">
           {health.key === "missing_dependencies" && (
-            <Button variant="secondary" compact className="modsReviewAction" onClick={() => actions.installDependencies(mod)} disabled={dependencyInstallLocked} title={health.detailDescription}>
+            <Button variant="secondary" compact onClick={() => actions.installDependencies(mod)} disabled={dependencyInstallLocked} title={health.detailDescription}>
               Install dependencies
             </Button>
           )}
           {plannedUpdate?.status === "safe_update" && (
-            <ModUpdateCell targetVersion={targetVersion} actionTone="update">
+            <ModUpdateCell targetVersion={targetVersion}>
               <Button variant="secondary" compact className="modsUpdateAction" onClick={() => actions.update(mod)} disabled={locked} title={`Download and install${targetVersion ? ` ${targetVersion}` : " the available update"}`}>
                 <Download aria-hidden="true" />
                 <span className="modsUpdateActionLabel">Update</span>
@@ -244,8 +252,8 @@ const InstalledModRow = memo(function InstalledModRow({
             </ModUpdateCell>
           )}
           {plannedUpdate?.status === "needs_review" && (
-            <ModUpdateCell targetVersion={targetVersion} actionTone="review">
-              <Button variant="secondary" compact className="modsReviewAction" onClick={() => actions.details(mod)} disabled={locked} title={health.shortDescription}>
+            <ModUpdateCell targetVersion={targetVersion}>
+              <Button variant="secondary" compact onClick={() => actions.details(mod)} disabled={locked} title={health.shortDescription}>
                 {health.primaryActionLabel}
               </Button>
             </ModUpdateCell>
@@ -275,24 +283,21 @@ function InstalledModSkeletonRow() {
       </div>
       <div className="modsWorkspaceUpdate"><SkeletonBlock className="modsUpdateSkeleton" /></div>
       <div className="modsWorkspaceEnabled"><SkeletonBlock className="modsToggleSkeleton" /></div>
-      <SkeletonBlock className="uiSkeleton--button modsActionSkeleton" />
+      <SkeletonBlock className="uiSkeleton--icon modsActionSkeleton" />
     </div>
   );
 }
 
 function ModUpdateCell({
   targetVersion,
-  actionTone,
   children
 }: {
   targetVersion?: string;
-  actionTone: "update" | "review";
   children: ReactNode;
 }) {
   return (
-    <div className={`modsUpdateCell ${actionTone}`}>
+    <div className="modsUpdateCell">
       <div className="modsUpdateVersions">
-        <span className="modsUpdateArrow" aria-hidden="true"><ArrowUp /></span>
         <strong title={targetVersion || "Update available"}>{targetVersion || "Available"}</strong>
       </div>
       {children}

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Link2, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import type { InstalledMod } from "../../types";
 import { ActionMenu } from "../../components/ActionMenu";
 import { modIconSource } from "../../utils/appHelpers";
@@ -18,7 +18,7 @@ export function RequiredByChip({ mod, requiredBy, terminology, onOpen }: {
   const blocking = !mod.enabled && requiredBy.some((parent) => parent.enabled);
   const lead = blocking ? "Needed by" : "Required by";
   const className = `modsDependencyChip${blocking ? " isBlocking" : ""}`;
-  const icon = blocking ? <TriangleAlert aria-hidden="true" /> : <Link2 aria-hidden="true" />;
+  const icon = blocking && <TriangleAlert aria-hidden="true" />;
   const names = formatModNames(requiredBy);
 
   if (requiredBy.length === 1) {
@@ -26,9 +26,7 @@ export function RequiredByChip({ mod, requiredBy, terminology, onOpen }: {
     return (
       <button type="button" className={className} onClick={() => onOpen(parent)} title={`${lead} ${parent.displayName}. Open ${parent.displayName}.`}>
         {icon}
-        <span className="modsDependencyChipLead">{lead}</span>
-        <strong>{parent.displayName}</strong>
-        <ChevronRight className="modsDependencyChipEnd" aria-hidden="true" />
+        <span>{lead} {parent.displayName}</span>
       </button>
     );
   }
@@ -45,14 +43,13 @@ export function RequiredByChip({ mod, requiredBy, terminology, onOpen }: {
       note={`${mod.displayName} is shared by these ${terminology.plural}.`}
       trigger={<>
         {icon}
-        <span className="modsDependencyChipLead">{lead}</span>
-        <strong>{requiredBy.length} {terminology.plural}</strong>
+        <span>{lead} {requiredBy.length} {terminology.plural}</span>
         <ChevronDown className="modsDependencyChipEnd" aria-hidden="true" />
       </>}
       items={requiredBy.map((parent) => ({
         id: parent.filename,
         label: <span className="modsDependencyMenuLabel"><span>{parent.displayName}</span>{!parent.enabled && <small>Disabled</small>}</span>,
-        icon: <ModIconImage src={modIconSource(parent.iconUrl)} fallback="JAR" />,
+        icon: <ModIconImage src={modIconSource(parent.iconUrl)} />,
         title: `Open ${parent.displayName}`,
         onSelect: () => onOpen(parent)
       }))}
@@ -90,7 +87,7 @@ export function ModDependencySection({ mod, links, missing, terminology, onOpen 
             {unresolved.map((dependency, index) => (
               <li key={`${dependency.projectId || dependency.versionId || "dependency"}-${index}`}>
                 <div className="modsDependencyLink isMissing" title={dependency.title || dependency.projectId}>
-                  <ModIconImage src={modIconSource(dependency.iconUrl)} fallback="?" />
+                  <ModIconImage src={modIconSource(dependency.iconUrl)} />
                   <span className="modsDependencyLinkName"><strong>{dependency.title || dependency.projectId || "Required dependency"}</strong></span>
                   <span className="modsDependencyState blocking">{dependency.disabled ? "Disabled" : "Not installed"}</span>
                 </div>
@@ -129,7 +126,7 @@ function DependencyLink({ mod, state, onOpen }: {
 }) {
   return (
     <button type="button" className="modsDependencyLink" onClick={() => onOpen(mod)} title={`Open ${mod.displayName}`}>
-      <ModIconImage src={modIconSource(mod.iconUrl)} fallback="JAR" />
+      <ModIconImage src={modIconSource(mod.iconUrl)} />
       <span className="modsDependencyLinkName"><strong>{mod.displayName}</strong></span>
       {state && <span className={`modsDependencyState ${state.tone}`}>{state.label}</span>}
       <ChevronRight className="modsDependencyLinkEnd" aria-hidden="true" />

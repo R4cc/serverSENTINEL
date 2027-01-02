@@ -60,7 +60,7 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
       </div>
       <div className="modsDrawerBody">
         <div className="modsReviewHero">
-          <ModIconImage src={icon} fallback={terminology.iconFallback} />
+          <ModIconImage src={icon} />
           <div><strong>{title}</strong><span>For {terminology.runtimeName} {state.data?.target.minecraftVersion || ""}</span></div>
         </div>
         {locked && !state.installing && <InlineState tone="info" title={`Stop the server to install ${terminology.plural}`} message={lockedReason || `${terminology.singularTitle} changes require the server to be stopped.`} />}
@@ -77,7 +77,7 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
             <details className="modsAdvancedOptions" open={state.showOtherVersions} onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open !== state.showOtherVersions) onToggleAdvanced(); }}>
               <summary>Advanced options</summary>
               <div className="modsChannelPicker" role="group" aria-label="Release channel">
-                {(["release", "beta", "alpha"] as ReleaseChannel[]).map((channel) => <Button key={channel} variant={state.channel === channel ? "primary" : "secondary"} compact aria-pressed={state.channel === channel} onClick={() => onChannelChange(channel)} disabled={locked}>{channel}</Button>)}
+                {(["release", "beta", "alpha"] as ReleaseChannel[]).map((channel) => <Button key={channel} variant="secondary" compact aria-pressed={state.channel === channel} onClick={() => onChannelChange(channel)} disabled={locked}>{channel}</Button>)}
               </div>
               <div className="modsVersionList">
                 {[...versions, ...otherVersions].map((version) => {
@@ -90,7 +90,7 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
                   );
                 })}
               </div>
-              {selected && <Button onClick={() => onContinue()} disabled={locked || !canContinue}>Review selected version</Button>}
+              {selected && <Button variant="secondary" onClick={() => onContinue()} disabled={locked || !canContinue}>Review selected version</Button>}
             </details>
             {selectedHealth?.requiresAcknowledgement && (
               <label className="modsRiskAcknowledgement"><input type="checkbox" checked={state.acknowledgeMinecraftMismatch} onChange={(event) => onAcknowledge(event.target.checked)} disabled={locked} /><span><strong>{selectedHealth.label}.</strong>{selectedIncompatible ? ` This version is not marked compatible with the server Minecraft version (${state.data.target.minecraftVersion}).` : " serverSENTINEL cannot verify this version as safe for this server."} I understand the risk.</span></label>

@@ -105,7 +105,7 @@ export function FileEditorModal({
 }: FileEditorModalProps) {
   const editorFileName = useMemo(() => selectedPath.split("/").filter(Boolean).pop() ?? selectedPath, [selectedPath]);
   const editorFolderPath = useMemo(() => (selectedPath ? parentPath(selectedPath) : ""), [selectedPath]);
-  const editorLocation = editorFolderPath || "Root directory";
+  const editorLocation = !editorFolderPath || editorFolderPath === "/" ? "Server root" : editorFolderPath;
   const editorLanguage = useMemo(() => editorLanguageLabel(selectedPath), [selectedPath]);
   const [cursor, setCursor] = useState<EditorCursor>({ line: 1, column: 1 });
   useEffect(() => setCursor({ line: 1, column: 1 }), [selectedPath]);

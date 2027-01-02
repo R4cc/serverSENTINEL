@@ -1,36 +1,130 @@
-.tabPage.consoleTabPage[hidden] {
-  display: none;
+/* Checkboxes and radios in the file list, mods and export dialogs. */
+:is(.fileCheckboxCell, .filePhoneSelectAll, .modsCompatibilityToggle, .modsRiskAcknowledgement, .exportCategoryChoice) input {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: var(--border-strong) solid var(--control-off-edge);
+  border-radius: var(--radius-xs);
+  background: var(--solid-control-surface);
+  appearance: none;
+  cursor: inherit;
 }
 
-.terminal {
-  flex: 1 1 auto;
+:is(.fileCheckboxCell, .filePhoneSelectAll, .modsCompatibilityToggle, .modsRiskAcknowledgement, .exportCategoryChoice) input::before {
+  width: 10px;
+  height: 10px;
+  background: var(--control-primary-text);
+  clip-path: polygon(15% 46%, 2% 60%, 40% 94%, 98% 24%, 84% 11%, 39% 67%);
+  content: none;
+}
+
+:is(.fileCheckboxCell, .filePhoneSelectAll, .modsCompatibilityToggle, .modsRiskAcknowledgement, .exportCategoryChoice) input:is(:checked, :indeterminate) {
+  border-color: var(--control-on-fill);
+  background: var(--control-on-fill);
+}
+
+:is(.fileCheckboxCell, .filePhoneSelectAll, .modsCompatibilityToggle, .modsRiskAcknowledgement, .exportCategoryChoice) input:is(:checked, :indeterminate)::before { content: ""; }
+:is(.fileCheckboxCell, .filePhoneSelectAll) input:indeterminate::before { clip-path: inset(4px 1px); }
+.exportCategoryChoice input[type="radio"] { border-radius: 999px; }
+.exportCategoryChoice input[type="radio"]::before { clip-path: circle(3px); }
+
+/* Delete and remove stay quiet until the pointer or the keyboard reaches them. */
+.uiButton--secondary.quietCriticalButton { color: var(--status-danger-foreground); }
+.uiButton--secondary.quietCriticalButton:hover:not(:disabled) {
+  border-color: var(--sentinel-danger);
+  background: var(--sentinel-danger);
+  color: var(--sentinel-danger-contrast);
+}
+
+/* Console: the panel is the terminal. */
+
+.tabPage.consoleTabPage[hidden] { display: none; }
+
+.tabPage:has(.consolePanel) {
+  display: grid;
+  grid-template-rows: 1fr;
+  align-content: stretch;
+  max-width: none;
+  height: max(560px, calc(100vh - 238px));
+  min-height: 0;
+}
+
+.consolePanel.uiSurface {
+  --terminal-inset: var(--space-4);
+  --terminal-line: color-mix(in srgb, var(--terminal-text) 16%, var(--terminal-bg));
+  --terminal-quiet: color-mix(in srgb, var(--terminal-text) 72%, var(--terminal-bg));
   display: flex;
   flex-direction: column;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
-  border: var(--border-strong) solid color-mix(in srgb, var(--terminal-text) 22%, var(--terminal-bg));
-  border-radius: var(--radius-md);
-  background: var(--terminal-bg);
-  color: var(--terminal-text);
-  font-family: var(--font-mono);
   padding: 0;
+  border-color: var(--terminal-line);
+  background: var(--terminal-bg);
+  box-shadow: none;
+  color: var(--terminal-text);
+}
+
+.consolePanelHeader {
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--terminal-inset);
+  border-bottom: 1px solid var(--terminal-line);
+}
+
+.consolePanelHeader h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--terminal-text);
+}
+
+.consoleLineCount {
+  color: var(--terminal-quiet);
+  font-size: var(--type-meta-size);
+  font-weight: var(--weight-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.consoleOutputActions { display: flex; }
+.consoleOutputActions .uiButton { color: var(--terminal-quiet); }
+.consoleOutputActions .uiButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--terminal-text) 10%, transparent);
+  color: var(--terminal-text);
+}
+
+.consolePanel .uiButton:focus-visible { outline-color: var(--sentinel-accent-muted); outline-offset: -2px; }
+
+.consolePanel > .terminal {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .minecraftTerminalShell {
-  flex: 1 1 auto;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  min-height: 0;
   width: 100%;
+  min-height: 0;
   overflow: hidden;
-  border-radius: inherit;
   background: var(--terminal-bg);
 }
 
 .minecraftTerminal {
   position: relative;
   flex: 1 1 auto;
-  min-height: 0;
   width: 100%;
+  min-height: 0;
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -52,26 +146,22 @@
   min-height: 0;
 }
 
+.minecraftTerminal > .terminalLoadingSkeleton { padding: var(--space-3) var(--terminal-inset); }
+
 .consoleEmptyOutput {
   margin: 0;
-  padding: 8px 10px;
-  color: color-mix(in srgb, var(--terminal-text) 66%, var(--terminal-bg));
-  font-size: 13px;
+  padding: var(--space-3) var(--terminal-inset);
+  color: var(--terminal-quiet);
+  font-size: var(--type-helper-size);
   line-height: 1.45;
 }
 
 .minecraftTerminal .xterm {
   height: 100%;
-  padding: 8px 10px;
+  padding: var(--space-3) var(--terminal-inset);
   background: var(--terminal-bg);
   overscroll-behavior: contain;
   touch-action: pan-x pinch-zoom;
-}
-
-/* xterm's own root class is also `.terminal`. */
-.minecraftTerminalViewport > .terminal.xterm {
-  border: 0;
-  border-radius: 0;
 }
 
 .minecraftTerminal .xterm-helper-textarea {
@@ -112,49 +202,37 @@
 
 .consoleJumpToBottom {
   position: absolute;
-  right: 18px;
-  bottom: 12px;
+  right: var(--terminal-inset);
+  bottom: var(--space-3);
   z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 11px;
-  border: 1px solid color-mix(in srgb, var(--terminal-text) 26%, var(--terminal-bg));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--terminal-bg) 88%, var(--sentinel-accent-muted));
+  min-height: var(--control-height-default);
+  padding: 0 var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--terminal-text) 30%, var(--terminal-bg));
+  background: color-mix(in srgb, var(--terminal-text) 12%, var(--terminal-bg));
   box-shadow: 0 7px 20px color-mix(in srgb, var(--terminal-bg) 72%, transparent);
   color: var(--terminal-text);
   font-family: var(--font-sans);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-strong);
-  line-height: 1;
-  cursor: pointer;
 }
 
-.consoleJumpToBottom:hover {
-  background: color-mix(in srgb, var(--terminal-bg) 78%, var(--sentinel-accent-muted));
+.consoleJumpToBottom:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--terminal-text) 30%, var(--terminal-bg));
+  background: color-mix(in srgb, var(--terminal-text) 20%, var(--terminal-bg));
+  color: var(--terminal-text);
 }
 
-.consoleJumpToBottom:focus-visible {
-  outline: 2px solid var(--sentinel-accent-muted);
-  outline-offset: 2px;
-}
-
-.consoleJumpToBottom svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 2.2;
-}
+.consoleJumpToBottom:focus-visible { outline-color: var(--sentinel-accent-muted); }
+.consoleJumpToBottom svg { width: var(--control-icon-size); height: var(--control-icon-size); }
 
 .consolePromptStatus {
   flex: 0 0 auto;
-  border-top: var(--border-strong) solid color-mix(in srgb, var(--terminal-text) 36%, transparent);
-  padding: var(--space-2) var(--space-3);
-  color: color-mix(in srgb, var(--terminal-text) 74%, var(--terminal-bg));
+  padding: var(--space-2) var(--terminal-inset);
+  border-top: 1px solid var(--terminal-line);
+  color: var(--terminal-quiet);
   font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: var(--weight-meta);
+  font-size: var(--type-helper-size);
 }
 
 .consolePromptStatus:empty,
@@ -163,13 +241,12 @@
 }
 
 .consolePrompt {
-  flex: 0 0 auto;
   display: flex;
+  flex: 0 0 auto;
   align-items: baseline;
   gap: var(--space-2);
-  border-top: var(--border-strong) solid color-mix(in srgb, var(--terminal-text) 22%, transparent);
-  padding: var(--space-2) 10px;
-  background: var(--terminal-bg);
+  padding: var(--space-3) var(--terminal-inset);
+  border-top: 1px solid var(--terminal-line);
   font-size: var(--console-prompt-font-size, var(--type-code-size));
 }
 
@@ -192,6 +269,7 @@
   background: transparent;
   color: var(--terminal-text);
   font-family: var(--font-mono);
+  font-weight: 350;
   line-height: 1.4;
   caret-color: var(--sentinel-accent-muted);
 }
@@ -208,7 +286,7 @@
 
 .consolePromptSending {
   flex: 0 0 auto;
-  color: color-mix(in srgb, var(--terminal-text) 74%, var(--terminal-bg));
+  color: var(--terminal-quiet);
   font-size: var(--type-meta-size);
   white-space: nowrap;
 }
@@ -222,8 +300,8 @@
 }
 
 .consolePrompt:focus-within {
-  border-top-color: color-mix(in srgb, var(--sentinel-accent-muted) 55%, transparent);
-  background: color-mix(in srgb, var(--sentinel-accent-muted) 6%, var(--terminal-bg));
+  border-top-color: color-mix(in srgb, var(--sentinel-accent-muted) 70%, var(--terminal-bg));
+  background: color-mix(in srgb, var(--sentinel-accent-muted) 8%, var(--terminal-bg));
 }
 
 /* iOS zooms the page for inputs below 16px. */
@@ -236,22 +314,18 @@
   }
 
   .consolePromptMarker,
-  .consolePromptSending {
+  .consolePromptSending,
+  .consolePromptStatus {
     display: flex;
     align-items: center;
   }
 
   .consolePromptStatus {
-    display: flex;
-    align-items: center;
     min-height: 44px;
     padding-block: var(--space-1);
   }
 
-  .consoleJumpToBottom {
-    min-height: 44px;
-    padding-inline: 14px;
-  }
+  .consoleJumpToBottom { min-height: 44px; }
 
   /* Clears the home indicator; an open keyboard already does. */
   .minecraftTerminalShell:not(:has(.consolePromptInput:focus)) {
@@ -259,436 +333,163 @@
   }
 }
 
+@media (min-width: 721px) {
+  .workspacePage-console {
+    display: flex;
+    height: 100vh;
+    min-height: 0;
+    flex-direction: column;
+    align-content: normal;
+    overflow: hidden;
+  }
+
+  .workspacePage-console > .workspaceHeader { flex: 0 0 auto; }
+
+  .workspacePage-console > .tabPage {
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: auto;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 1100px) {
+
+  .appShell:has(.workspacePage-console),
+  .sidebarCollapsed.appShell:has(.workspacePage-console) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .appShell:has(.workspacePage-console) > .workspacePage-console {
+    height: 100%;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 1100px) and (max-height: 520px) {
+
+  .workspacePage-console {
+    padding: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .workspacePage-console > .activeServerStrip .serverStripPageTitle {
+    display: none;
+  }
+}
+
+@media (min-width: 2560px) {
+  .workspace.workspacePage-console { max-width: none; }
+}
+
+@media (max-height: 600px) {
+  .consolePanelHeader { display: none; }
+}
+
+@media (max-width: 720px) {
+  .workspacePage-console > .tabPage:has(.consolePanel) {
+    display: flex;
+    width: calc(100% + 2 * var(--space-4));
+    height: auto;
+    margin-inline: calc(-1 * var(--space-4));
+  }
+
+  .workspacePage-console .consolePanel {
+    --terminal-inset: var(--space-3);
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  .consolePanelHeader { display: none; }
+
+  .minecraftTerminal .xterm-helper-textarea {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    font-size: 16px !important;
+  }
+}
+
+@media (max-width: 720px) {
+
+  html:has(.workspacePage-console),
+  body:has(.workspacePage-console),
+  #root:has(.workspacePage-console) {
+    height: var(--visual-viewport-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .appShell:has(.workspacePage-console),
+  .sidebarCollapsed.appShell:has(.workspacePage-console) {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--visual-viewport-offset-top, 0px);
+    height: var(--visual-viewport-height, 100dvh);
+    min-height: 0;
+    grid-template-rows: 68px minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .workspace.workspacePage-console {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  .workspacePage-console.workspaceServerPage > .tabPage:has(.consolePanel) {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  .workspacePage-console.workspaceServerPage {
+    padding-block: var(--space-2) 0;
+  }
+}
+
+/* File type icons: the color names the type, so they need no tile. */
+
 .fileTypeIcon {
-  width: 34px;
-  height: 34px;
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  color: var(--text-muted);
-  display: grid;
-  place-items: center;
-  position: relative;
-}
-
-.fileTypeIcon svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.fileTypeIcon.folder {
-  color: var(--sentinel-warning);
-  background: color-mix(in srgb, var(--sentinel-warning) 14%, var(--surface));
-  border-color: color-mix(in srgb, var(--sentinel-warning) 36%, var(--border));
-}
-
-.fileTypeIcon.jar {
-  color: var(--sentinel-success);
-  background: color-mix(in srgb, var(--sentinel-success) 12%, var(--surface));
-  border-color: color-mix(in srgb, var(--sentinel-success) 34%, var(--border));
-}
-
-.fileTypeIcon.text {
-  color: var(--accent);
-  background: var(--sentinel-accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
-}
-
-.fileTypeIcon.config {
-  color: var(--sentinel-accent-strong);
-  background: color-mix(in srgb, var(--sentinel-accent-muted) 18%, var(--surface));
-  border-color: color-mix(in srgb, var(--sentinel-accent-muted) 38%, var(--border));
-}
-
-.fileTypeIcon.archive {
-  color: var(--sentinel-accent-strong);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
-}
-
-.fileTypeIcon > span {
-  position: absolute;
-  right: 3px;
-  bottom: 2px;
-  border: var(--border-subtle) solid currentColor;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  padding: 1px;
-  font-size: 5px;
-  font-weight: var(--weight-title);
-  line-height: 1;
-  letter-spacing: 0;
-}
-
-.filesExplorer {
-  display: grid;
-  grid-template-rows: 1fr;
-  gap: var(--space-3);
-  height: 100%;
-  min-height: 0;
-  min-width: 0;
-}
-
-.filesPanel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
-.fileNavBar {
-  grid-template-columns: auto minmax(160px, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  border-bottom: var(--border-strong) solid var(--border);
-  padding: var(--space-2) var(--space-3);
-}
-
-.fileNavButtons,
-.fileToolbar,
-.selectionActions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.iconOnlyButton {
-  width: var(--control-icon-button-size);
-  min-width: var(--control-icon-button-size);
-  min-height: var(--control-icon-button-size);
-  padding: 0;
-}
-
-.fileBreadcrumbs {
-  display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
-  min-width: 0;
-  padding: var(--space-1);
-}
-
-.fileBreadcrumbs button {
-  min-height: 34px;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-color: var(--border-muted);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.fileBreadcrumbs button.active {
-  border-color: var(--accent);
-  background: var(--sentinel-accent-soft);
-  color: var(--sentinel-accent-strong);
-}
-
-.selectionActionBar {
-  min-height: 56px;
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  border-bottom: var(--border-subtle) solid var(--border-muted);
-  background: var(--surface-muted);
-  padding: var(--space-2) var(--space-3);
-}
-
-.zipDestinationModal {
-  width: min(620px, calc(100vw - 32px));
-}
-
-.zipDestinationModal .modalHeader p {
-  margin: var(--space-1) 0 0;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-.zipDestinationBody {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  max-height: min(480px, 60vh);
-  overflow: auto;
-}
-
-.zipDestinationPath {
-  border: var(--border-subtle) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  padding: var(--space-2) var(--space-3);
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-
-.zipFolderChoice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  justify-content: flex-start;
-  width: 100%;
-  min-height: 42px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text);
-  padding-block: var(--space-1);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  text-align: left;
-  white-space: normal;
-}
-
-.zipFolderChoice:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--fill-hover);
-  color: var(--text);
-}
-
-.zipFolderChoice .fileTypeIcon {
+  display: inline-grid;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
-}
-
-.selectionSummary {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.selectionActions {
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.selectionActions button:disabled {
-  border-color: var(--border-muted);
-  background: var(--surface);
-  color: var(--text-soft);
-  opacity: 0.45;
-}
-
-.fileTable {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 760px;
-  overflow: auto;
-}
-
-.fileTableHead,
-.fileTableRow {
-  display: grid;
-  grid-template-columns: 42px minmax(220px, 1.6fr) minmax(160px, 0.8fr) minmax(120px, 0.6fr) minmax(90px, 0.4fr);
-  align-items: center;
-}
-
-.fileTableHead {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  min-height: var(--table-head-height);
-  border-bottom: var(--border-subtle) solid var(--border-muted);
-  background: var(--surface-muted);
-}
-
-.fileTableHead > label {
-  justify-content: center;
-  min-height: var(--table-head-height);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-
-.fileTableRow {
-  min-height: var(--table-row-height);
-  border-bottom: var(--border-subtle) solid var(--border-muted);
-  background: var(--surface);
-}
-
-.fileTableRow:hover {
-  background: var(--surface-muted);
-}
-
-.fileTableRow.selected {
-  background: var(--sentinel-accent-soft);
-  color: var(--sentinel-accent-strong);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
-}
-
-.fileTableRow.selected .fileNameCell strong {
-  font-weight: var(--weight-title);
-}
-
-.fileTableRow:has(.fileNameCell:focus-visible) {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.fileTableRow > span {
-  min-width: 0;
-  white-space: nowrap;
-  padding: 0 var(--space-3);
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.fileCheckboxCell {
-  display: grid;
   place-items: center;
-  height: 100%;
-}
-
-.fileSelectAllCell {
-  cursor: pointer;
-}
-
-.fileCheckboxCell input:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.fileCheckboxCell input {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-}
-
-.fileNameCell {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: start;
-  min-height: var(--table-row-height);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  padding: 0 var(--space-3);
-  text-align: left;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
-.fileNameCell:hover:not(:disabled) {
-  background: transparent;
-  color: var(--accent);
-  transform: none;
-}
-
-.fileNameCell:focus-visible {
-  outline: none;
-}
-
-.fileNameCell > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: var(--weight-heading);
-  line-height: 1.3;
-}
-
-.fileDetailsPanel {
-  display: grid;
-  height: 100%;
-  min-height: 0;
-  overflow: auto;
-}
-
-.fileDetailsContent {
-  display: grid;
-  align-content: start;
-  gap: var(--space-4);
-  min-height: 0;
-}
-
-.fileDetailsTitle {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: center;
-  padding-bottom: var(--space-3);
-  border-bottom: var(--border-strong) solid var(--border);
-}
-
-.fileDetailsTitle h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fileDetailsTitle > div > span {
+  width: 20px;
+  height: 20px;
   color: var(--text-muted);
-  font-size: 13px;
 }
 
-.fileDetailsContent dl {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-}
+.fileTypeIcon svg { width: 20px; height: 20px; stroke-width: 1.8; }
+.fileTypeIcon.folder { color: var(--status-warning-foreground); }
+.fileTypeIcon.jar { color: var(--status-success-foreground); }
+.fileTypeIcon:is(.text, .config, .archive) { color: var(--sentinel-accent-strong); }
 
-.fileDetailsContent dl div {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
-  gap: var(--space-2);
-}
+/* File editor: one bar above the code, and the code fills the dialog. */
 
-.fileDetailsContent dt {
-  color: var(--text-muted);
-  font-size: 12px;
-}
+.fileEditorBackdrop { z-index: 50; }
 
-.fileDetailsContent dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  font-weight: var(--weight-strong);
-}
+.modalPanel.fileEditorModal { width: 90vw; }
 
-.modalPanel.fileEditorModal {
-  width: 90vw;
-}
-
-.fileEditorBackdrop {
-  z-index: 50;
-}
-
-.fileEditorModal {
+.fileEditorModal.uiGlassSurface {
   border-color: var(--border-panel);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-elevated);
-}
-
-.fileEditorHeader,
-.fileEditorFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .fileEditorHeader {
-  border-bottom: var(--border-strong) solid var(--border);
-}
-
-.fileEditorHeader > div {
+  flex-wrap: nowrap;
   min-width: 0;
 }
+
+.fileEditorHeader > div { min-width: 0; }
 
 .fileEditorHeader h2,
 .fileEditorHeader p {
@@ -697,122 +498,225 @@
   white-space: nowrap;
 }
 
-.fileEditorHeader p {
-  margin-top: var(--space-1);
-  font-size: 12px;
-}
+.fileEditorHeader p { margin-top: 2px; }
 
-.fileEditorHeader .fileEditorLocation {
-  color: var(--text-muted);
+.fileEditorHeader,
+.fileEditorFooter {
+  background: color-mix(in srgb, var(--surface-raised) 78%, var(--surface-muted));
 }
 
 .fileEditorBody {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  overflow: hidden;
-  padding: var(--space-4);
+  gap: 0;
+  overscroll-behavior: contain;
 }
 
-.fileEditorBody > .inlineState:only-child {
-  align-self: center;
-}
-
-.fileEditorFooter {
-  border-top: var(--border-strong) solid var(--border);
-  background: var(--surface-muted);
-  justify-content: flex-end;
-}
-
-.discardEditorBackdrop {
-  z-index: 55;
-}
-
-.discardEditorModal {
-  width: min(440px, calc(100vw - 32px));
-  display: grid;
-  gap: var(--space-4);
-}
-
-.discardEditorModal p {
+.fileEditorMetaRow {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--border-row);
   color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--type-meta-size);
 }
 
-.discardEditorActions {
-  justify-content: flex-end;
+.fileEditorMode,
+.fileEditorMetaRow .dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--weight-meta);
 }
 
-.filePreviewPanel {
-  display: grid;
-  gap: var(--space-2);
-  min-height: 0;
-  border-top: var(--border-strong) solid var(--border);
-  padding-top: var(--space-3);
+.fileEditorMode { color: var(--text); }
+.fileEditorMetaRow .dirty { color: var(--status-warning-foreground); }
+
+.fileEditorModeDot,
+.fileEditorMetaRow .dirty::before {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-muted);
 }
 
-.filePreviewPanel h3 {
-  font-size: 12px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
+.fileEditorMode.editing .fileEditorModeDot { background: var(--accent); }
+.fileEditorMode.unavailable .fileEditorModeDot,
+.fileEditorMetaRow .dirty::before { background: var(--sentinel-warning); }
+.fileEditorMetaRow .dirty::before { content: ""; }
+
+.fileEditorMetaDivider {
+  width: 1px;
+  height: 14px;
+  background: var(--border-row);
 }
 
-.filePreviewPanel pre {
-  display: grid;
-  max-height: 280px;
-  overflow: auto;
-  margin: 0;
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  padding: var(--space-2) 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.filePreviewPanel pre span {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
+.fileEditorMetaActions {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  padding: 0 var(--space-2);
-  white-space: pre-wrap;
+  margin-left: auto;
 }
 
-.filePreviewPanel pre b {
-  color: var(--text-soft);
-  font-weight: var(--weight-strong);
-  text-align: right;
-  user-select: none;
-}
+.fileEditorCopyButton { flex: 0 0 auto; }
+.fileEditorPosition,
+.fileEditorLanguage { white-space: nowrap; }
+.fileEditorPosition { font-variant-numeric: tabular-nums; }
 
-.previewUnavailable {
-  display: grid;
-  min-height: 160px;
-  gap: var(--space-1);
-  place-items: center;
-  align-content: center;
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
+.fileEditorRestrictionReason {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-row);
   color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--type-helper-size);
+  overflow-wrap: anywhere;
+}
+
+.fileEditorMainArea {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.fileEditorMainArea.hasReadError { grid-template-rows: auto minmax(0, 1fr); }
+.fileEditorMainArea > .inlineState,
+.fileEditorMainArea > div > .inlineState.uiBanner { margin: var(--space-3) var(--space-4); }
+
+.fileCodeEditor {
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.fileCodeEditor-disabled { background: var(--surface-read-only); }
+
+.fileCodeEditor:has(.cm-editor.cm-focused .cm-content:not([aria-readonly="true"])) { box-shadow: inset 0 2px 0 var(--accent); }
+
+.fileCodeEditor.cm-theme,
+.fileCodeEditor .cm-theme,
+.fileCodeEditor .cm-editor {
+  height: 100%;
+  min-height: 0;
+}
+
+.fileCodeEditor .cm-scroller {
+  height: 100%;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  /* Non-auto values here disable the WebKit scrollbar rules below. */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.fileCodeEditor .cm-scroller::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.fileCodeEditor .cm-scroller::-webkit-scrollbar-corner,
+.fileCodeEditor .cm-scroller::-webkit-scrollbar-track {
+  background: var(--surface-muted);
+}
+
+.fileCodeEditor .cm-scroller::-webkit-scrollbar-track {
+  border-left: 1px solid var(--border-row);
+}
+
+.fileCodeEditor .cm-scroller::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 2px solid var(--surface-muted);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 72%, var(--surface));
+}
+
+.fileCodeEditor .cm-scroller::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 72%, var(--surface));
+}
+
+.fileCodeEditor .cm-line {
+  white-space: pre;
+}
+
+.fileCodeEditor .cm-gutter {
+  min-height: 100%;
+}
+
+.fileEditorStateFill {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  place-items: center;
   padding: var(--space-4);
-  text-align: center;
 }
 
-.previewUnavailable strong {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-title);
+.fileEditorStateFill .inlineState { width: min(560px, 100%); }
+
+@media (max-width: 1100px) {
+  .modalPanel.fileEditorModal {
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    height: calc(100dvh - 16px);
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
 }
 
-.previewUnavailable span {
-  max-width: 320px;
+@media (max-width: 720px) {
+  input:not([type="checkbox"]):not([type="radio"]):not(.consolePromptInput),
+  .fileCodeEditor .cm-content {
+    font-size: 16px !important;
+  }
+
+  .modalPanel.fileEditorModal {
+    height: calc(var(--visual-viewport-height, 100dvh) - 16px);
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 16px);
+  }
+
+  .fileEditorHeader,
+  .fileEditorFooter { padding: var(--space-3); }
+
+  .fileEditorHeader button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .fileEditorMetaRow { padding-left: var(--space-3); }
+  .fileEditorRestrictionReason { padding-inline: var(--space-3); }
+  .fileEditorPositionTotal { display: none; }
+
+  .fileEditorMetaRow:has(.dirty) :is(.fileEditorPosition + .fileEditorMetaDivider, .fileEditorLanguage) { display: none; }
+
+  .fileEditorFooter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fileEditorFooter button,
+  .discardEditorActions button { width: 100%; }
 }
+
+.discardEditorBackdrop { z-index: 55; }
+
+.discardEditorModal {
+  width: min(var(--modal-small-width), calc(100vw - 32px));
+  overflow: hidden;
+  padding: 0;
+}
+
+/* Shared with other pages */
 
 .hiddenInput {
   display: none;
@@ -898,569 +802,4 @@
 .emptyInline strong {
   color: var(--text);
   margin-bottom: var(--space-1);
-}
-
-@media (min-width: 721px) and (max-width: 1100px) {
-
-  .appShell:has(.workspacePage-console),
-  .sidebarCollapsed.appShell:has(.workspacePage-console) {
-    height: 100vh;
-    height: 100dvh;
-    min-height: 0;
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow: hidden;
-  }
-
-  .appShell:has(.workspacePage-console) > .workspacePage-console {
-    height: 100%;
-  }
-}
-
-@media (min-width: 721px) and (max-width: 1100px) and (max-height: 520px) {
-
-  .workspacePage-console {
-    padding: var(--space-3);
-    gap: var(--space-2);
-  }
-
-  .workspacePage-console > .activeServerStrip .serverStripPageTitle {
-    display: none;
-  }
-}
-
-@media (max-width: 720px) {
-
-  .minecraftTerminal {
-    height: 360px;
-  }
-}
-
-.tabPage:has(.consolePanel) {
-  display: grid;
-  grid-template-rows: 1fr;
-  height: max(560px, calc(100vh - 238px));
-  min-height: 0;
-}
-
-.tabPage:has(.consolePanel) {
-  max-width: none;
-  align-content: stretch;
-}
-
-.discardEditorModal {
-  width: min(520px, calc(100vw - 32px));
-  padding: 0;
-  gap: 0;
-  overflow: hidden;
-}
-
-.discardEditorActions {
-  margin: 0;
-}
-
-.fileEditorBody {
-  min-height: 0;
-}
-
-.fileEditorRestrictionReason { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--text-muted); font-size: var(--type-helper-size); overflow-wrap: anywhere; }
-
-.fileEditorMetaRow {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 0;
-  border-bottom: 1px solid var(--border-row);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.fileEditorMode {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-  font-weight: var(--weight-title);
-}
-
-.fileEditorModeDot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--text-muted);
-}
-
-.fileEditorMode.editing .fileEditorModeDot {
-  background: var(--accent);
-}
-
-.fileEditorMetaDivider {
-  width: 1px;
-  height: 14px;
-  background: var(--border-row);
-}
-
-.fileEditorMetaRow .dirty {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--status-warning-foreground);
-  font-weight: var(--weight-title);
-}
-
-.fileEditorMetaRow .dirty::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--sentinel-warning);
-}
-
-.fileEditorMode.unavailable .fileEditorModeDot {
-  background: var(--sentinel-warning);
-}
-
-.fileEditorMetaActions {
-  min-width: 0;
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.fileEditorCopyButton {
-  flex: 0 0 auto;
-}
-
-.fileEditorPosition,
-.fileEditorLanguage {
-  white-space: nowrap;
-}
-
-.fileEditorPosition {
-  font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 720px) {
-  .fileEditorPositionTotal { display: none; }
-
-  .fileEditorMetaRow:has(.dirty) :is(.fileEditorPosition + .fileEditorMetaDivider, .fileEditorLanguage) { display: none; }
-}
-
-.fileCodeEditor {
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-}
-
-.fileCodeEditor:has(.cm-editor.cm-focused) {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
-.fileCodeEditor:has(.cm-editor.cm-focused .cm-content[aria-readonly="true"]) {
-  border-color: var(--border-panel);
-  box-shadow: none;
-}
-
-.fileCodeEditor-disabled {
-  background: var(--surface-muted);
-  color: var(--text-muted);
-}
-
-.fileEditorMainArea {
-  flex: 1 1 0;
-  min-height: 0;
-  height: auto;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-3);
-}
-
-.fileEditorMainArea.hasReadError {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.fileCodeEditor.cm-theme,
-.fileCodeEditor .cm-theme,
-.fileCodeEditor .cm-editor {
-  height: 100%;
-  min-height: 0;
-}
-
-.fileCodeEditor .cm-scroller {
-  height: 100%;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: scroll;
-  scrollbar-gutter: stable;
-  /* Non-auto values here disable the WebKit scrollbar rules below. */
-  scrollbar-width: auto;
-  scrollbar-color: auto;
-}
-
-.fileCodeEditor .cm-scroller::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.fileCodeEditor .cm-scroller::-webkit-scrollbar-corner,
-.fileCodeEditor .cm-scroller::-webkit-scrollbar-track {
-  background: var(--surface-muted);
-}
-
-.fileCodeEditor .cm-scroller::-webkit-scrollbar-track {
-  border-left: 1px solid var(--border-row);
-}
-
-.fileCodeEditor .cm-scroller::-webkit-scrollbar-thumb {
-  min-height: 32px;
-  border: 2px solid var(--surface-muted);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-muted) 72%, var(--surface));
-}
-
-.fileCodeEditor .cm-scroller::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--text) 72%, var(--surface));
-}
-
-.fileCodeEditor .cm-line {
-  white-space: pre;
-}
-
-.fileCodeEditor .cm-gutter {
-  min-height: 100%;
-}
-
-.fileEditorStateFill {
-  min-height: 0;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  padding: var(--space-4);
-}
-
-.fileEditorStateFill .inlineState {
-  width: min(560px, 100%);
-}
-
-.terminal {
-  scrollbar-width: thin;
-}
-
-.fileEditorFooter {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.consolePanel.uiSurface {
-  border-color: var(--surface-border);
-  background: var(--panel-surface);
-  box-shadow: var(--panel-shadow);
-}
-
-.consolePanelHeader {
-  flex: 0 0 auto;
-  min-width: 0;
-  padding: 0 0 var(--space-3);
-  border-bottom: 0;
-}
-
-.consolePanelHeader h2 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.consoleSectionIcon {
-  display: inline-grid;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-sm);
-  background: var(--fill-subtle);
-  box-shadow: none;
-  color: var(--sentinel-accent-strong);
-}
-
-.consoleSectionIcon svg { width: 17px; height: 17px; }
-
-.consolePanelHeader .consoleLineCount {
-  margin-left: calc(var(--space-1) * -1);
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.consoleOutputActions {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.consoleTabPage .consolePanel { gap: 0; }
-.consoleTabPage .terminal { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--terminal-text) 4%, transparent); }
-
-.fileEditorModal.uiGlassSurface {
-  background: var(--surface-raised);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.fileEditorModal .fileEditorHeader,
-.fileEditorModal .fileEditorFooter { background: transparent; }
-.fileEditorModal .fileEditorBody { background: transparent; }
-.fileEditorModal .fileCodeEditor,
-.fileEditorModal .fileEditorStateFill { border-color: var(--border-row); box-shadow: none; }
-.fileEditorHeader {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.fileEditorHeader h2 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 720px) {
-
-  input:not([type="checkbox"]):not([type="radio"]):not(.consolePromptInput),
-  .fileCodeEditor .cm-content {
-    font-size: 16px !important;
-  }
-
-  .minecraftTerminal .xterm-helper-textarea {
-    min-width: 0 !important;
-    min-height: 0 !important;
-    padding: 0 !important;
-    border: 0 !important;
-    font-size: 16px !important;
-  }
-
-  .fileEditorHeader button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-  }
-
-  .modalPanel.fileEditorModal {
-    height: calc(var(--visual-viewport-height, 100dvh) - 16px);
-    max-height: calc(var(--visual-viewport-height, 100dvh) - 16px);
-  }
-
-  .fileEditorBody {
-    min-height: 0;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-}
-
-@media (min-width: 2560px) {
-
-  .workspace.workspacePage-console {
-    max-width: none;
-  }
-}
-
-@media (min-width: 721px) {
-
-  .workspacePage-console {
-    display: flex;
-    height: 100vh;
-    min-height: 0;
-    flex-direction: column;
-    align-content: normal;
-    overflow: hidden;
-  }
-
-  .workspacePage-console > .workspaceHeader {
-    flex: 0 0 auto;
-  }
-
-  .workspacePage-console > .tabPage {
-    height: auto;
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow: auto;
-  }
-}
-
-@media (max-width: 720px) {
-
-  .workspacePage-console > .tabPage:has(.consolePanel) {
-    display: flex;
-    height: auto;
-    min-height: 0;
-    width: calc(100% + var(--space-4) + var(--space-4));
-    margin-inline: calc(0px - var(--space-4));
-    overflow: hidden;
-  }
-
-  .workspacePage-console .consolePanel {
-    min-height: 0;
-    padding: 0;
-    gap: 0;
-    border-inline: 0;
-    border-radius: 0;
-    overflow: hidden;
-  }
-
-  .consolePanelHeader { display: none; }
-
-  .workspacePage-console .consolePanel .terminal,
-  .workspacePage-console .minecraftTerminal {
-    height: auto;
-    min-height: 0;
-  }
-
-  .workspacePage-console .consolePanel .terminal {
-    border-inline: 0;
-    border-radius: 0;
-  }
-}
-
-@media (max-height: 600px) {
-  .consolePanelHeader { display: none; }
-}
-
-.fileEditorHeader {
-  flex-wrap: nowrap;
-  border-color: var(--border-row);
-}
-
-.fileCodeEditor,
-.fileEditorStateFill {
-  border-color: var(--surface-border);
-  box-shadow: var(--panel-shadow);
-}
-
-.consolePanel,
-.fileEditorModal { border-color: var(--border-panel); }
-
-.fileEditorBody .panel {
-  border-color: var(--border-row);
-  box-shadow: none;
-}
-
-.fileEditorHeader,
-.fileEditorFooter {
-  border-color: var(--border-row);
-  background: color-mix(in srgb, var(--surface-raised) 78%, var(--surface-muted));
-}
-
-.fileEditorBody {
-  background: var(--surface-raised);
-}
-
-.terminal,
-.minecraftTerminal,
-.fileCodeEditor {
-  border-color: color-mix(in srgb, var(--border) 54%, var(--surface));
-}
-
-.terminal,
-.minecraftTerminal {
-  border-color: color-mix(in srgb, var(--terminal-text) 22%, var(--terminal-bg));
-}
-
-@media (max-width: 900px) {
-
-  .fileEditorFooter {
-    flex-wrap: wrap;
-  }
-}
-
-@media (max-width: 720px) {
-
-  .fileEditorHeader,
-  .fileEditorFooter {
-    padding: var(--space-3);
-  }
-
-  .fileEditorFooter {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fileEditorFooter button,
-  .discardEditorActions button {
-    width: 100%;
-  }
-
-  .fileEditorMetaRow {
-    align-items: center;
-  }
-
-  .fileEditorBody {
-    padding: var(--space-3);
-  }
-}
-
-@media (max-width: 1100px) {
-
-  .modalPanel.fileEditorModal {
-    width: calc(100vw - 16px);
-    height: calc(100vh - 16px);
-    height: calc(100dvh - 16px);
-    max-height: calc(100vh - 16px);
-    max-height: calc(100dvh - 16px);
-  }
-}
-
-@media (max-width: 720px) {
-
-  html:has(.workspacePage-console),
-  body:has(.workspacePage-console),
-  #root:has(.workspacePage-console) {
-    height: var(--visual-viewport-height, 100dvh);
-    min-height: 0;
-    overflow: hidden;
-    overscroll-behavior: none;
-  }
-
-  .appShell:has(.workspacePage-console),
-  .sidebarCollapsed.appShell:has(.workspacePage-console) {
-    position: fixed;
-    inset-inline: 0;
-    top: var(--visual-viewport-offset-top, 0px);
-    height: var(--visual-viewport-height, 100dvh);
-    min-height: 0;
-    grid-template-rows: 68px minmax(0, 1fr);
-    overflow: hidden;
-  }
-
-  .workspace.workspacePage-console {
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
-    overscroll-behavior-y: contain;
-  }
-
-  .workspacePage-console.workspaceServerPage > .tabPage:has(.consolePanel) {
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    overscroll-behavior-y: contain;
-  }
-
-  .workspacePage-console.workspaceServerPage {
-    padding-block: var(--space-2) 0;
-  }
 }

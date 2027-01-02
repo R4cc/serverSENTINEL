@@ -151,7 +151,6 @@ export function FileTypeIcon({ entry }: { entry: FileEntry }) {
           </>
         )}
       </svg>
-      {kind === "jar" && <span>JAR</span>}
     </span>
   );
 }
