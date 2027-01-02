@@ -204,9 +204,7 @@ function registerModuleRuntimes(app: FastifyInstance) {
   }));
 }
 
-async function logStartupConfiguration(app: FastifyInstance) {
-  const startupUsers = await readUsers().catch(() => []);
-  initializeOnboarding(services.storageDatabase, startupUsers.length);
+async function logStartupConfiguration(app: FastifyInstance, userCount: number) {
   const startupNodes = await readNodes().catch(() => []);
   const modrinthConfigured = Boolean(await modrinthApiKey().catch(() => ""));
   const playerHeadsEnabled = services.settingsRepository.get().playerHeadsEnabled;
@@ -228,7 +226,7 @@ async function logStartupConfiguration(app: FastifyInstance) {
     modrinthApiConfigured: modrinthConfigured,
     disabledModules: services.moduleRegistry.states().filter((module) => !module.enabled).map((module) => module.id),
     playerHeadsEnabled,
-    authEnabled: startupUsers.length > 0,
+    authEnabled: userCount > 0,
     logLevel: config.logLevel,
     port: config.port
   }, "serverSENTINEL startup configuration");
@@ -281,7 +279,12 @@ async function buildAppInstance(reservation: symbol) {
     app.addHook("onClose", async () => {
       await services.moduleRegistry.stopAll();
     });
-    await logStartupConfiguration(app);
+    const userCount = (await readUsers().catch(() => [])).length;
+    initializeOnboarding(services.storageDatabase, userCount);
+    // Not awaited: it asks Docker, which can take seconds to answer while the host boots.
+    void logStartupConfiguration(app, userCount).catch((error) => {
+      logWarn(errorLogFields(error), "Startup configuration could not be logged");
+    });
     return app;
   } catch (error) {
     await app.close().catch(() => undefined);
