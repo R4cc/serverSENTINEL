@@ -73,12 +73,11 @@ async function recheckUserManagement(context: AuthRoutesContext, request: Authen
 export function registerAuthRoutes(app: FastifyInstance, context: AuthRoutesContext) {
   app.get("/api/auth/session", async (request) => {
     pruneExpiredSessions(context);
-    const users = context.users.list();
     const user = await context.currentUserFromCookie(request.headers.cookie);
     setRequestLogActor(user);
     return {
       authenticated: Boolean(user),
-      setupRequired: users.length === 0,
+      setupRequired: !user && context.users.list().length === 0,
       demoEnabled: context.demoEnabled,
       demo: context.demoEnabled && context.isDemoUser(user),
       user: user ? context.publicUser(user) : null
