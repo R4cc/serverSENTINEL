@@ -5,7 +5,7 @@ import type { ManagedServer } from "../types.js";
 
 export const DEFAULT_MINECRAFT_JAVA_ARGS = "-Xms4G -Xmx4G";
 
-export const MINECRAFT_RUNTIME_OPTIMIZATION_VERSION = "3";
+export const MINECRAFT_RUNTIME_OPTIMIZATION_VERSION = "4";
 
 export const minecraftContainerSysctls: Readonly<Record<string, string>> = {
   "net.core.somaxconn": "4096",
@@ -73,7 +73,7 @@ function extractFlagKeys(argv: readonly string[]) {
 }
 
 export function parseMaxHeapMb(argv: readonly string[]): number | null {
-  return lastSizeMb(argv, /^-Xmx(\d+)([kKmMgG]?)$/);
+  return lastSizeMb(argv, /^-(?:Xmx|XX:MaxHeapSize=)(\d+)([kKmMgGtT]?)$/);
 }
 
 function lastSizeMb(argv: readonly string[], pattern: RegExp): number | null {
@@ -84,7 +84,8 @@ function lastSizeMb(argv: readonly string[], pattern: RegExp): number | null {
     const raw = Number(match[1]);
     if (!Number.isFinite(raw) || raw <= 0) continue;
     const unit = match[2].toLowerCase();
-    if (unit === "g") result = raw * 1024;
+    if (unit === "t") result = raw * 1024 * 1024;
+    else if (unit === "g") result = raw * 1024;
     else if (unit === "m") result = raw;
     else if (unit === "k") result = Math.max(1, Math.round(raw / 1024));
     else result = Math.max(1, Math.round(raw / (1024 * 1024)));
@@ -111,8 +112,11 @@ export function buildOptimizedMinecraftJavaArgv(
   const { xxKeys, systemProps, hasShareFlag } = extractFlagKeys(userArgv);
   const hasNonG1Gc = [...nonG1GcFlags].some((flag) => userArgv.includes(`-XX:+${flag}`));
   // The JVM refuses to start when asked to dump a CDS archive with an agent loaded.
-  const hasAgent = userArgv.some((token) => /^-(?:javaagent|agentlib|agentpath):/.test(token));
-  const maxHeapMb = parseMaxHeapMb(userArgv) ?? 4096;
+  const hasAgent = userArgv.some((token) => /^-(?:javaagent:|agentlib:|agentpath:|Xrun)/.test(token));
+  // It also refuses a CDS archive alongside any AOT cache option.
+  const hasAotCache = [...xxKeys].some((key) => key.startsWith("AOT"));
+  const requestedHeapMb = parseMaxHeapMb(userArgv);
+  const maxHeapMb = requestedHeapMb ?? 4096;
   const largeHeap = maxHeapMb >= 12 * 1024;
   const regionSizeMb = lastSizeMb(userArgv, /^-XX:G1HeapRegionSize=(\d+)([kKmMgG]?)$/) ?? (largeHeap ? 16 : 8);
   const profile = runtimeProfileForServer(server as ManagedServer);
@@ -136,7 +140,6 @@ export function buildOptimizedMinecraftJavaArgv(
     // Must precede the experimental flags below even when the operator's own copy follows them.
     injected.push("-XX:+UnlockExperimentalVMOptions");
     addXX("UseG1GC", "-XX:+UseG1GC");
-    addXX("ParallelRefProcEnabled", "-XX:+ParallelRefProcEnabled");
     addXX("MaxGCPauseMillis", "-XX:MaxGCPauseMillis=200");
     addXX("DisableExplicitGC", "-XX:+DisableExplicitGC");
     addXX("AlwaysPreTouch", "-XX:+AlwaysPreTouch");
@@ -153,10 +156,9 @@ export function buildOptimizedMinecraftJavaArgv(
     addXX("G1MixedGCLiveThresholdPercent", "-XX:G1MixedGCLiveThresholdPercent=90");
     addXX("G1RSetUpdatingPauseTimePercent", "-XX:G1RSetUpdatingPauseTimePercent=5");
     // HotSpot rejects a ratio above the number of heap regions.
-    if (maxHeapMb >= 32 * regionSizeMb) addXX("SurvivorRatio", "-XX:SurvivorRatio=32");
+    if (requestedHeapMb !== null && requestedHeapMb >= 32 * regionSizeMb) addXX("SurvivorRatio", "-XX:SurvivorRatio=32");
     addXX("PerfDisableSharedMem", "-XX:+PerfDisableSharedMem");
     if (!xxKeys.has("InitialTenuringThreshold")) addXX("MaxTenuringThreshold", "-XX:MaxTenuringThreshold=1");
-    addXX("UseStringDeduplication", "-XX:+UseStringDeduplication");
     addProp("using.aikars.flags", "-Dusing.aikars.flags=https://mcflags.emc.gs");
     addProp("aikars.new.flags", "-Daikars.new.flags=true");
   } else {
@@ -164,18 +166,21 @@ export function buildOptimizedMinecraftJavaArgv(
     addXX("PerfDisableSharedMem", "-XX:+PerfDisableSharedMem");
   }
 
-  addXX("UseNUMA", "-XX:+UseNUMA");
+  // A core file is as large as the heap and is usually written next to the worlds.
+  if (javaMajorVersion !== undefined && javaMajorVersion >= 17) addXX("CreateCoredumpOnCrash", "-XX:-CreateCoredumpOnCrash");
 
   if (
-    !hasNonG1Gc
-    && !hasShareFlag
+    !hasShareFlag
     && !hasAgent
+    && !hasAotCache
     && javaMajorVersion !== undefined
     && javaMajorVersion >= 19
     && !xxKeys.has("AutoCreateSharedArchive")
     && !xxKeys.has("SharedArchiveFile")
     && !xxKeys.has("ArchiveClassesAtExit")
   ) {
+    // Writing the archive logs a warning for every class it skips, thousands for a signed server jar.
+    injected.push("-Xlog:cds=off");
     addXX("AutoCreateSharedArchive", "-XX:+AutoCreateSharedArchive");
     addXX("SharedArchiveFile", "-XX:SharedArchiveFile=cache/.serversentinel-cds.jsa");
   }
