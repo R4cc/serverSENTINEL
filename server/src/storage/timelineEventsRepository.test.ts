@@ -98,3 +98,15 @@ it("hides pruned events and reads windows of any width", () => {
   expect(repository.list("a", 0, Number.MAX_SAFE_INTEGER)).toHaveLength(2);
   expect(repository.list("a", -Infinity, Infinity)).toHaveLength(2);
 });
+
+it("removes a long backlog over several calls and hides all of it at once", () => {
+  const { repository } = open();
+  repository.appendMany("a", Array.from({ length: 2_005 }, (_, index) => entry(start + index)));
+  repository.appendMany("a", [entry(start + hour)]);
+
+  expect(repository.prune(start + hour)).toBe(2_000);
+  expect(repository.list("a", 0, Number.MAX_SAFE_INTEGER)).toEqual([event(start + hour)]);
+  expect(repository.prune(start + hour)).toBe(5);
+  expect(repository.prune(start + hour)).toBe(0);
+  expect(repository.list("a", 0, Number.MAX_SAFE_INTEGER)).toEqual([event(start + hour)]);
+});
