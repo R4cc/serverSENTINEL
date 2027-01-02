@@ -8,24 +8,20 @@
 }
 
 .authPanel {
-  width: min(460px, 100%);
+  --control-input-height: 40px;
+  width: min(400px, 100%);
   box-sizing: border-box;
   border: var(--border-subtle) solid var(--surface-border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  padding: var(--space-5);
+  background: var(--panel-surface);
+  padding: var(--space-6);
   display: grid;
-  gap: var(--space-4);
-  box-shadow: var(--shadow-elevated);
+  gap: var(--space-5);
+  box-shadow: var(--panel-shadow);
 }
 
 .authPanel--setup {
-  width: min(620px, 100%);
-  gap: var(--space-3);
-}
-
-.authPanel--setup .brandLockup {
-  padding-bottom: var(--space-3);
+  width: min(560px, 100%);
 }
 
 .authPanel--setup .appForm fieldset {
@@ -38,14 +34,17 @@
   grid-column: 1 / -1;
 }
 
+@media (pointer: coarse), (max-width: 720px) {
+  .authPanel { --control-input-height: 44px; }
+}
+
 @media (max-width: 540px) {
   .authShell {
     padding: var(--space-3);
   }
 
   .authPanel {
-    padding: var(--space-4);
-    gap: var(--space-3);
+    padding: var(--space-5) var(--space-4);
   }
 
   .authPanel--setup .appForm fieldset {
@@ -57,26 +56,25 @@
   .authPanel--setup .appForm fieldset > .uiButton {
     grid-column: 1;
   }
-
-  .authPanel .uiButton {
-    min-height: 44px;
-  }
-}
-
-.authPanel .brandLockup {
-  padding-bottom: var(--space-4);
-  border-bottom: var(--border-strong) solid var(--border-row);
 }
 
 .authPanel .brandLogo {
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 7px;
+  width: 32px;
+  height: 32px;
+}
+
+.authPanel .brandWordmark {
+  font-size: 18px;
 }
 
 .authPanel .appForm fieldset {
   padding: 0;
+  gap: var(--space-4);
+}
+
+.authPanel .appForm fieldset > .uiButton {
+  min-height: var(--control-input-height);
+  margin-top: var(--space-1);
 }
 
 .authSetupIntro {
@@ -91,7 +89,7 @@
 
 .authSetupIntro h2 {
   color: var(--text);
-  font-size: var(--type-page-title-size);
+  font-size: 20px;
   text-wrap: balance;
 }
 

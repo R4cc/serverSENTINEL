@@ -38,16 +38,7 @@
     visibility: visible !important;
   }
 
-  .runtimeControls {
-    flex-wrap: wrap;
   }
-
-.settingsStatus {
-    justify-self: stretch;
-    max-width: none;
-  }
-
-}
 
 @media (min-width: 721px) and (max-width: 1100px) {
   .appShell,
@@ -92,75 +83,6 @@
   text-transform: none;
 }
 
-.switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  cursor: pointer;
-  user-select: none;
-  font-size: 13px;
-  font-weight: var(--weight-heading);
-}
-
-.switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-  position: absolute;
-}
-
-.switch .slider {
-  position: relative;
-  display: inline-block;
-  width: 38px;
-  height: 20px;
-  background-color: var(--surface-muted);
-  border: var(--border-strong) solid var(--control-off-edge);
-  border-radius: 999px;
-  transition: background-color var(--control-transition), border-color var(--control-transition);
-}
-
-.switch .slider::before {
-  content: "";
-  position: absolute;
-  height: 12px;
-  width: 12px;
-  left: 3px;
-  bottom: 3px;
-  background-color: var(--control-off-edge);
-  border-radius: 50%;
-  transition: background-color var(--control-transition), transform var(--control-transition);
-}
-
-@media (pointer: coarse) {
-  .switch::after {
-    content: "";
-    position: absolute;
-    inset: -12px -3px;
-  }
-}
-
-.switch input:checked + .slider {
-  background-color: var(--control-on-fill);
-  border-color: var(--control-on-fill);
-}
-
-.switch input:checked + .slider::before {
-  transform: translateX(18px);
-  background-color: var(--swiss-white);
-}
-
-.switch input:focus-visible + .slider {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.switch:has(input:disabled) { cursor: not-allowed; }
-.switch input:disabled + .slider {
-  opacity: 0.72;
-  cursor: not-allowed;
-}
-
 .emptyInline.noBorder {
   border: 0;
 }
@@ -197,17 +119,8 @@
   border-radius: var(--radius-sm);
 }
 
-button,
-.runtimeControlButton {
+button {
   min-height: var(--control-height-default);
-}
-
-.iconButton,
-.iconOnlyButton,
-.modalCloseButton,
-.iconDangerButton,
-.accountLogoutButton {
-  flex: 0 0 auto;
 }
 
 button:disabled {
@@ -303,48 +216,9 @@ button:disabled {
   text-transform: none;
 }
 
-.settingsStatus,
-.runtimeBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  border: var(--border-subtle) solid var(--border);
-  border-radius: 999px;
-  padding: 4px 9px;
-  background: var(--surface-muted);
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: var(--weight-title);
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.settingsStatus.ready,
-.runtimeBadge.running {
-  background: color-mix(in srgb, var(--sentinel-success) 12%, var(--surface));
+.settingsStatus.ready {
+  background: color-mix(in srgb, var(--sentinel-success) 14%, var(--surface));
   color: var(--status-success-foreground);
-}
-
-.settingsStatus.warning,
-.runtimeBadge.starting {
-  background: color-mix(in srgb, var(--sentinel-warning) 12%, var(--surface));
-  color: var(--status-warning-foreground);
-}
-
-.settingsStatus.limited,
-.runtimeBadge.stopped,
-.runtimeBadge.exited {
-  background: color-mix(in srgb, var(--sentinel-danger) 10%, var(--surface));
-  color: var(--status-danger-foreground);
-}
-
-.runtimeBadge.neutral,
-.settingsStatus.neutral {
-  border-color: var(--border-muted);
-  background: var(--surface-muted);
-  color: var(--status-neutral-foreground);
 }
 
 .modalPanel {
@@ -428,18 +302,13 @@ button:disabled {
   }
 
   .uiButton,
-  .iconButton,
-  .iconOnlyButton,
   .actionMenuItem,
-  .runtimeControlButton,
   .installTabs button,
   .modalHeader button {
     min-height: 44px;
   }
 
   .uiButton--icon,
-  .iconButton,
-  .iconOnlyButton,
   .modalHeader button {
     width: 44px;
     min-width: 44px;
@@ -523,7 +392,7 @@ button:disabled {
 
   .workspaceServerPage > .activeServerStrip .serverStripTitleRow {
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px 10px;
   }
 
   .workspaceServerPage > .activeServerStrip .serverStripTitleRow strong {
@@ -582,10 +451,6 @@ button:disabled {
   border-bottom: 0;
 }
 
-.brandLogo {
-  border-color: var(--border-muted);
-}
-
 .panel,
 .modalPanel {
   border-color: var(--surface-border);
@@ -595,81 +460,18 @@ button:disabled {
 .panel .panel,
 .modalPanel .panel,
 .inlineState:not(.uiBanner),
-.notice,
-.toast,
 .emptyInline,
 .eventEmpty {
   border-color: var(--border-row);
   box-shadow: none;
 }
 
-input,
-select,
-textarea,
-.iconButton,
-.iconOnlyButton,
-.modalCloseButton {
-  border-color: var(--border-muted);
-}
-
-input:hover:not(:disabled),
-select:hover:not(:disabled),
-textarea:hover:not(:disabled),
-.iconButton:hover:not(:disabled),
-.iconOnlyButton:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-muted));
-}
-
-.iconButton,
-.iconOnlyButton,
-.modalCloseButton {
-  background: color-mix(in srgb, var(--surface-raised) 86%, var(--surface-muted));
-  color: var(--text);
-}
-
-.iconButton:hover:not(:disabled),
-.iconOnlyButton:hover:not(:disabled),
-.modalCloseButton:hover:not(:disabled) {
-  background: var(--sentinel-accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 44%, var(--border-muted));
-  color: var(--sentinel-accent-strong);
-}
-
-.runtimeControlButton {
-  border-color: var(--text);
-}
-
-.settingsStatus,
-.runtimeBadge {
-  border-color: color-mix(in srgb, currentColor 34%, transparent);
-  letter-spacing: var(--tracking-label);
-}
-
-.settingsStatus.ready,
-.runtimeBadge.running {
-  border-color: color-mix(in srgb, var(--sentinel-success) 36%, transparent);
-}
-
-.settingsStatus.warning,
-.runtimeBadge.starting {
-  border-color: color-mix(in srgb, var(--sentinel-warning) 38%, transparent);
-}
-
-.settingsStatus.limited,
-.runtimeBadge.stopped,
-.runtimeBadge.exited {
-  border-color: color-mix(in srgb, var(--sentinel-danger) 38%, transparent);
-}
+.modalHeader,
+.modalFooter { border-color: var(--border-row); }
 
 .modalHeader,
-.modalFooter {
-  border-color: var(--border-row);
-  background: color-mix(in srgb, var(--surface-raised) 78%, var(--surface-muted));
-}
-
-.modalBody {
-  background: var(--surface-raised);
-}
+.modalBody,
+.modalFooter { background: var(--surface-raised); }
 
 .emptyInline,
 .eventEmpty,
@@ -781,7 +583,7 @@ textarea:hover:not(:disabled),
     min-width: 0;
     justify-content: flex-start;
     gap: 10px !important;
-    padding-inline: var(--space-3);
+    padding-inline: var(--space-2);
   }
 
   .navLabel,

@@ -1555,7 +1555,7 @@ export default function App() {
               health={serverStripHealth}
               healthDetail={consoleError || statusError || ""}
               alert={serverStripAlert}
-              nodeName={activeNode.name}
+              nodeName={activeServer.nodeName || activeNode.name}
               runtimeDisplayName={activeRuntimeDefinition?.displayName ?? "Runtime"}
               minecraftVersion={activeMinecraftVersion}
               playerSnapshot={playerSnapshots[activeServer.id]}

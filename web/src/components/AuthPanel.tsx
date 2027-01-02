@@ -1,6 +1,6 @@
 import { FormEvent } from 'react';
 import { Banner, Button, FormField, formFieldErrorId } from './UiPrimitives';
-import { BrandLogo } from './BrandLogo';
+import { BrandLogo, BrandWordmark } from './BrandLogo';
 import { usernameInputPattern } from '../utils/inputPatterns';
 import type { AuthField } from '../utils/authValidation';
 
@@ -32,20 +32,15 @@ export function AuthPanel({
       <section className={`authPanel ${setupRequired ? "authPanel--setup" : ""}`.trim()}>
         <div className="brandLockup">
           <BrandLogo />
-          <div>
-            <h1>serverSENTINEL</h1>
-          </div>
+          <BrandWordmark />
         </div>
         {setupRequired && (
           <div className="authSetupIntro">
             <h2>Create your administrator account</h2>
-            <p>This account owns the first-run setup and receives full access to servers, nodes, integrations, and users.</p>
+            <p>It gets full access to servers, nodes, integrations, and users.</p>
           </div>
         )}
         {notice && <Banner tone={notice.tone} role={notice.tone === "warning" ? "status" : undefined} title={notice.title} message={notice.message} />}
-        {demoEnabled && (
-          <Banner tone="info" data-testid="demo-credentials" title="Demo environment" message={<>Sign in with username <code>demo</code> and password <code>demo</code>. Do not create another user.</>} />
-        )}
         {setupRequired && (
           <Banner
             tone="warning"
@@ -92,7 +87,7 @@ export function AuthPanel({
                 minLength={3}
                 maxLength={32}
                 pattern={usernameInputPattern}
-                placeholder={setupRequired ? "admin" : "Username"}
+                placeholder={setupRequired ? "admin" : undefined}
                 autoCapitalize="none"
                 spellCheck={false}
                 aria-invalid={Boolean(fieldErrors.username)}
@@ -100,7 +95,7 @@ export function AuthPanel({
                 onInput={() => onFieldChange?.("username")}
               />
             </FormField>
-              <FormField className="authPasswordField" htmlFor="auth-password" label="Password" error={fieldErrors.password}>
+            <FormField className="authPasswordField" htmlFor="auth-password" label="Password" error={fieldErrors.password}>
               <input
                 id="auth-password"
                 name="password"
@@ -109,7 +104,7 @@ export function AuthPanel({
                 required
                 minLength={setupRequired ? 8 : 1}
                 maxLength={256}
-                placeholder={setupRequired ? "At least 8 characters" : "Password"}
+                placeholder={setupRequired ? "At least 8 characters" : undefined}
                 aria-invalid={Boolean(fieldErrors.password)}
                 aria-describedby={fieldErrors.password ? formFieldErrorId("auth-password") : undefined}
                 onInput={() => onFieldChange?.("password")}
@@ -135,6 +130,9 @@ export function AuthPanel({
             <Button type="submit" disabled={busy} aria-busy={busy} reserveLabel={setupRequired ? "Create admin" : "Checking…"}>{busy ? "Checking…" : setupRequired ? "Create admin" : "Sign in"}</Button>
           </fieldset>
         </form>
+        {demoEnabled && (
+          <Banner tone="info" data-testid="demo-credentials" title="Demo environment" message={<>Sign in with username <code>demo</code> and password <code>demo</code>. Do not create another user.</>} />
+        )}
       </section>
     </main>
   );

@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { LoadingLabel, SkeletonBlock } from "./UiPrimitives";
-import { BrandLogo } from "./BrandLogo";
+import { BrandLogo, BrandWordmark } from "./BrandLogo";
 import type { ActivePage } from "../types";
 
 function pageWidthClass(page: ActivePage) {
@@ -14,12 +14,12 @@ export function AuthLoadingSkeleton() {
         <LoadingLabel>Checking session</LoadingLabel>
         <div className="brandLockup" aria-hidden="true">
           <BrandLogo />
-          <div><SkeletonBlock className="authSkeletonTitle" /></div>
+          <BrandWordmark />
         </div>
         <div className="authSkeletonFields" aria-hidden="true">
           <SkeletonBlock className="authSkeletonLabel" /><SkeletonBlock className="authSkeletonInput" />
           <SkeletonBlock className="authSkeletonLabel" /><SkeletonBlock className="authSkeletonInput" />
-          <SkeletonBlock className="authSkeletonButton" />
+          <SkeletonBlock className="authSkeletonInput authSkeletonButton" />
         </div>
       </section>
     </main>
@@ -38,16 +38,19 @@ export function ApplicationLoadingSkeleton({ page = "overview" }: { page?: Activ
 function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
   if (page === "overview") {
     return (
-      <div className="applicationOverviewSkeleton" aria-hidden="true">
-        <div className="applicationSkeletonSummary">
-          {Array.from({ length: 7 }, (_, index) => <OverviewSkeletonMetricTile wide={index > 4} key={index} />)}
+      <div className="applicationSkeletonStack" aria-hidden="true">
+        <SkeletonMetrics count={6} />
+        <div className="applicationSkeletonPanel applicationSkeletonTimeline">
+          <SkeletonHeader action />
+          <SkeletonBlock className="applicationSkeletonChart" />
         </div>
-        <div className="applicationOverviewPanelGrid">
-          <OverviewSkeletonPanel className="applicationOverviewTimelinePanel" rows={4} />
-          <OverviewSkeletonPanel className="applicationOverviewPlayersPanel" rows={4} />
-          <OverviewSkeletonPanel className="applicationOverviewModsPanel" rows={1} />
-          <OverviewSkeletonPanel className="applicationOverviewAutomationPanel" rows={1} />
-          <OverviewSkeletonPanel className="applicationOverviewEventsPanel" rows={3} />
+        <div className="applicationSkeletonPanel applicationSkeletonPlayers">
+          <SkeletonHeader />
+          <SkeletonRows count={4} />
+        </div>
+        <div className="applicationSkeletonSplit">
+          <SkeletonListPanel rows={1} />
+          <SkeletonListPanel rows={1} />
         </div>
       </div>
     );
@@ -55,42 +58,27 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
 
   if (page === "files") {
     return (
-      <div className="applicationFilesSkeleton" aria-hidden="true">
-        <div className="applicationSkeletonPanel applicationFilesMainPanel">
-          <div className="applicationFilesToolbar">
-            <SkeletonBlock className="applicationSkeletonButtonGroup" />
-            <SkeletonBlock className="applicationSkeletonBreadcrumb" />
-            <SkeletonBlock className="applicationSkeletonButtonGroup applicationSkeletonButtonGroup--end" />
-          </div>
-          <SkeletonBlock className="applicationFilesSelectionBar" />
-          <div className="applicationFilesRows">
-            {Array.from({ length: 8 }, (_, index) => <SkeletonBlock className="applicationSkeletonRow applicationFilesRow" key={index} />)}
-          </div>
-        </div>
-        <SkeletonPanel className="applicationFilesDetailsPanel" rows={5} />
+      <div className="applicationSkeletonPanel applicationSkeletonFill" aria-hidden="true">
+        <SkeletonToolbar />
+        <SkeletonBlock className="applicationSkeletonField" />
+        <SkeletonRows count={6} dense />
       </div>
     );
   }
 
   if (page === "mods") {
     return (
-      <div className="applicationModsSkeleton" aria-hidden="true">
-        <div className="applicationModsToolbar">
-          <SkeletonBlock className="applicationSkeletonButtonGroup" />
-          <SkeletonBlock className="applicationSkeletonButtonGroup applicationSkeletonButtonGroup--end" />
-        </div>
-        <div className="applicationSkeletonPanel applicationModsTable">
-          <SkeletonBlock className="applicationSkeletonHeading" />
-          {Array.from({ length: 6 }, (_, index) => <SkeletonBlock className="applicationSkeletonRow" key={index} />)}
-        </div>
+      <div className="applicationSkeletonStack" aria-hidden="true">
+        <SkeletonToolbar />
+        <SkeletonListPanel rows={6} search />
       </div>
     );
   }
 
   if (page === "console") {
     return (
-      <div className="applicationConsoleSkeleton" aria-hidden="true">
-        <div className="applicationConsoleHeader"><SkeletonBlock className="applicationSkeletonHeading" /><SkeletonBlock className="applicationSkeletonButton" /></div>
+      <div className="applicationSkeletonPanel applicationSkeletonFill applicationConsoleSkeleton" aria-hidden="true">
+        <SkeletonHeader action />
         <TerminalLoadingSkeleton />
       </div>
     );
@@ -98,11 +86,30 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
 
   if (page === "schedule") {
     return (
-      <div className="applicationScheduleSkeleton" aria-hidden="true">
-        <div className="applicationScheduleToolbar"><SkeletonBlock className="applicationSkeletonButtonGroup" /><SkeletonBlock className="applicationSkeletonBreadcrumb" /></div>
-        <div className="applicationScheduleGrid">
-          <SkeletonPanel rows={6} />
-          <SkeletonPanel rows={4} />
+      <div className="applicationSkeletonStack" aria-hidden="true">
+        <SkeletonToolbar />
+        <SkeletonListPanel rows={2} search />
+        <SkeletonListPanel rows={2} />
+      </div>
+    );
+  }
+
+  if (page === "players") {
+    return (
+      <div className="applicationSkeletonStack applicationPlayersSkeleton" aria-hidden="true">
+        <SkeletonMetrics count={4} />
+        <SkeletonListPanel rows={8} search />
+      </div>
+    );
+  }
+
+  if (page === "nodes") {
+    return (
+      <div className="applicationSkeletonStack" aria-hidden="true">
+        <SkeletonMetrics count={3} />
+        <SkeletonToolbar />
+        <div className="applicationSkeletonSplit">
+          {Array.from({ length: 4 }, (_, index) => <SkeletonListPanel rows={4} key={index} />)}
         </div>
       </div>
     );
@@ -123,54 +130,90 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
             </div>
           ))}
         </div>
-        <SkeletonPanel className="applicationCreateCard" rows={5} />
+        <SkeletonFormPanel className="applicationCreateCard" fields={2} />
       </div>
     );
   }
 
-  return <SkeletonPanel className="applicationFormSkeleton" rows={6} />;
-}
-
-function OverviewSkeletonMetricTile({ wide }: { wide: boolean }) {
   return (
-    <div className={`applicationSkeletonTile${wide ? " applicationSkeletonWideTile" : ""}`}>
-      <SkeletonBlock className="applicationOverviewMetricIcon" />
-      <div className="applicationOverviewMetricCopy">
-        <SkeletonBlock className="applicationOverviewMetricLabel" />
-        <SkeletonBlock className="applicationOverviewMetricValue" />
-      </div>
+    <div className="applicationSkeletonStack" aria-hidden="true">
+      <SkeletonFormPanel fields={3} />
+      <SkeletonFormPanel fields={4} />
     </div>
   );
 }
 
-function OverviewSkeletonPanel({ rows, className }: { rows: number; className: string }) {
+function SkeletonMetrics({ count }: { count: number }) {
   return (
-    <div className={`applicationSkeletonPanel applicationOverviewSkeletonPanel ${className}`}>
-      <div className="applicationOverviewSkeletonHeader">
-        <SkeletonBlock className="applicationOverviewSkeletonTitle" />
-        <SkeletonBlock className="applicationOverviewSkeletonMeta" />
-      </div>
-      <div className="applicationOverviewSkeletonRows">
-        {Array.from({ length: rows }, (_, index) => (
-          <div className="applicationOverviewSkeletonRow" key={index}>
-            <SkeletonBlock className="applicationOverviewSkeletonRowIcon" />
-            <div className="applicationOverviewSkeletonRowCopy">
-              <SkeletonBlock className="applicationOverviewSkeletonRowTitle" />
-              <SkeletonBlock className="applicationOverviewSkeletonRowMeta" />
-            </div>
-            <SkeletonBlock className="applicationOverviewSkeletonRowAction" />
+    <div className={`uiMetricStrip applicationSkeletonMetrics applicationSkeletonMetrics--${count}`}>
+      {Array.from({ length: count }, (_, index) => (
+        <div className="uiMetricTile" key={index}>
+          <SkeletonBlock className="applicationSkeletonMetricLabel" />
+          <SkeletonBlock className="applicationSkeletonMetricValue" />
+          <SkeletonBlock className="applicationSkeletonMetricDetail" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkeletonToolbar() {
+  return (
+    <div className="applicationSkeletonToolbar">
+      <SkeletonBlock className="applicationSkeletonButton" />
+      <SkeletonBlock className="applicationSkeletonButton" />
+    </div>
+  );
+}
+
+function SkeletonHeader({ action = false }: { action?: boolean }) {
+  return (
+    <div className="applicationSkeletonHeader">
+      <SkeletonBlock className="applicationSkeletonHeading" />
+      {action && <SkeletonBlock className="applicationSkeletonButton" />}
+    </div>
+  );
+}
+
+function SkeletonRows({ count, dense = false }: { count: number; dense?: boolean }) {
+  return (
+    <div className={`applicationSkeletonRows${dense ? " applicationSkeletonRows--dense" : ""}`}>
+      {Array.from({ length: count }, (_, index) => (
+        <div className="applicationSkeletonRow" key={index}>
+          <SkeletonBlock className="applicationSkeletonRowIcon" />
+          <div>
+            <SkeletonBlock className="applicationSkeletonRowTitle" />
+            {!dense && <SkeletonBlock className="applicationSkeletonRowMeta" />}
+          </div>
+          <SkeletonBlock className="applicationSkeletonRowEnd" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkeletonListPanel({ rows, search = false }: { rows: number; search?: boolean }) {
+  return (
+    <div className="applicationSkeletonPanel">
+      <SkeletonHeader />
+      {search && <SkeletonBlock className="applicationSkeletonField" />}
+      <SkeletonRows count={rows} />
+    </div>
+  );
+}
+
+function SkeletonFormPanel({ fields, className = "" }: { fields: number; className?: string }) {
+  return (
+    <div className={`applicationSkeletonPanel ${className}`.trim()}>
+      <SkeletonHeader />
+      <div className="applicationSkeletonFields">
+        {Array.from({ length: fields }, (_, index) => (
+          <div key={index}>
+            <SkeletonBlock className="applicationSkeletonMetricLabel" />
+            <SkeletonBlock className="applicationSkeletonInput" />
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-function SkeletonPanel({ rows = 6, className = "" }: { rows?: number; className?: string }) {
-  return (
-    <div className={`applicationSkeletonPanel ${className}`.trim()}>
-      <SkeletonBlock className="applicationSkeletonHeading" />
-      {Array.from({ length: rows }, (_, index) => <SkeletonBlock className="applicationSkeletonRow" key={index} style={{ width: `${88 - (index % 3) * 9}%` }} />)}
     </div>
   );
 }

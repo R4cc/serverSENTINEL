@@ -50,7 +50,6 @@
 }
 
 .workspaceActions button,
-.runtimeControlButton,
 .modalFooter button,
 .userModalFooter button,
 .nodeModalFooter button,
@@ -84,8 +83,6 @@
 }
 
 .panel,
-.inlineState:not(.uiBanner),
-.notice,
 .modalPanel {
   border-width: 1px;
   border-radius: var(--radius-md);
@@ -112,25 +109,10 @@
   flex-wrap: wrap;
 }
 
-.runtimeControls {
-  gap: var(--space-1);
-}
-
-.runtimeControlButton {
-  height: var(--control-height);
-  padding: 0 var(--space-3);
-}
-
-.inlineState:not(.uiBanner),
 .eventEmpty {
   max-width: none;
   padding: var(--space-5);
   gap: var(--space-3);
-}
-
-.notice,
-.inlineState:not(.uiBanner) {
-  padding: var(--space-3) var(--space-4);
 }
 
 .overviewPage {
@@ -431,14 +413,6 @@
 .userModalBody,
 .nodeModalBody {
     padding: var(--space-3);
-  }
-
-  .runtimeControls {
-    width: 100%;
-  }
-
-  .runtimeControlButton {
-    flex: 1 1 120px;
   }
 
 .fileNavBar,

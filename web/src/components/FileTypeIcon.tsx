@@ -22,10 +22,13 @@ import {
   Hourglass,
   History,
   House,
+  Menu,
   Minus,
   MoreHorizontal,
   MoreVertical,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Puzzle,
@@ -160,10 +163,10 @@ export function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
   return (
     <>
       <span className="sidebarToggleIconDesktop" aria-hidden="true">
-        <AppIcon name={collapsed ? "chevronRight" : "chevronLeft"} />
+        {collapsed ? <PanelLeftOpen className="buttonIcon" /> : <PanelLeftClose className="buttonIcon" />}
       </span>
       <span className="sidebarToggleIconMobile" aria-hidden="true">
-        <AppIcon name={collapsed ? "chevronDown" : "chevronUp"} />
+        {collapsed ? <Menu className="buttonIcon" /> : <X className="buttonIcon" />}
       </span>
     </>
   );

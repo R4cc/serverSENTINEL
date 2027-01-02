@@ -45,7 +45,6 @@ strong {
 }
 
 button,
-.runtimeControlButton,
 .fileNameCell {
   font-size: var(--type-button-size);
   font-weight: var(--weight-button);
@@ -99,20 +98,11 @@ textarea:not(.xterm-helper-textarea),
   font-weight: var(--weight-body);
 }
 
-.runtimeBadge,
 .settingsStatus {
   font-size: var(--type-badge-size);
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-badge);
   line-height: 1.1;
-}
-
-.roleBadge {
-  font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
-  letter-spacing: 0;
-  line-height: 1.15;
-  text-transform: none;
 }
 
 .modalHeader h2,
@@ -139,8 +129,7 @@ textarea:not(.xterm-helper-textarea),
 .eventEmpty,
 .eventEmpty span,
 .inlineState:not(.uiBanner) > div > span,
-.modalBody p,
-.notice {
+.modalBody p {
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   font-weight: var(--weight-body);
@@ -149,8 +138,7 @@ textarea:not(.xterm-helper-textarea),
 
 .emptyInline strong,
 .eventEmpty strong,
-.inlineState:not(.uiBanner) strong,
-.notice strong {
+.inlineState:not(.uiBanner) strong {
   color: var(--text);
   font-size: var(--type-row-title-size);
   font-weight: var(--weight-strong);

@@ -9,18 +9,24 @@
   max-height: min(720px, calc(100dvh - var(--confirmation-top) - var(--space-4)));
 }
 
+.confirmationModal .modalHeader {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.confirmationModal .modalFooter {
+  border-top: 0;
+  padding-top: 0;
+}
+
 .confirmationModal .confirmContent {
   min-height: 0;
   overflow-y: auto;
+  gap: var(--space-4);
 }
 
 .confirmationModal .confirmContent > p:first-child {
   margin: 0;
-}
-
-.confirmationModal .confirmContent blockquote {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .confirmationTextField {
@@ -51,7 +57,6 @@
   line-height: 1.45;
 }
 
-
 .confirmModalPanel {
   width: min(520px, calc(100vw - 32px));
   padding: 0;
@@ -62,10 +67,8 @@
 
 .confirmContent blockquote {
   margin: 0;
-  border: var(--border-subtle) solid var(--border-row);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  padding: var(--space-2) var(--space-3);
+  padding: 0;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 

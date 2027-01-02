@@ -31,12 +31,7 @@
     box-shadow var(--motion-duration-base) var(--motion-ease-standard);
 }
 
-.restartRequirementTooltip {
-  transform-origin: top center;
-  transition:
-    opacity var(--motion-duration-fast) var(--motion-ease-standard),
-    transform var(--motion-duration-base) var(--motion-ease-spring);
-}
+.restartRequirementTooltip { transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
 
 @keyframes sentinelGlassEmerge {
   from { opacity: 0; transform: scale(0.94); }
@@ -49,9 +44,7 @@
 }
 
 .serverCommandStatusDot.running,
-.serverSwitcherStatus.running,
 .serverCommandStatusDot.starting,
-.serverSwitcherStatus.starting,
 .activeServerStrip.runtimeAction-start .serverCommandStatusDot,
 .activeServerStrip.runtimeAction-restart .serverCommandStatusDot {
   position: relative;
@@ -59,9 +52,7 @@
 }
 
 .serverCommandStatusDot.running::after,
-.serverSwitcherStatus.running::after,
 .serverCommandStatusDot.starting::after,
-.serverSwitcherStatus.starting::after,
 .activeServerStrip.runtimeAction-start .serverCommandStatusDot::after,
 .activeServerStrip.runtimeAction-restart .serverCommandStatusDot::after {
   content: "";
@@ -76,8 +67,7 @@
   pointer-events: none;
 }
 
-.serverCommandStatusDot.starting::after,
-.serverSwitcherStatus.starting::after {
+.serverCommandStatusDot.starting::after {
   border-color: color-mix(in srgb, var(--sentinel-warning) 68%, transparent);
   animation-duration: 1400ms;
 }
@@ -93,18 +83,6 @@
   transition: transform var(--motion-duration-base) var(--motion-ease-spring);
 }
 
-.runtimeControlButton.start:hover:not(:disabled) .controlGlyphSVG {
-  transform: translateX(2px) scale(1.08);
-}
-
-.runtimeControlButton.stop:hover:not(:disabled) .controlGlyphSVG {
-  transform: scale(0.88);
-}
-
-.runtimeControlButton.restart:hover:not(:disabled) .controlGlyphSVG {
-  transform: rotate(28deg);
-}
-
 .runtimeControlButton:active:not(:disabled) .controlGlyphSVG {
   transform: scale(0.82);
   transition-duration: var(--motion-duration-fast);
@@ -114,8 +92,8 @@
   isolation: isolate;
 }
 
-.activeServerStrip.runtimeFeedback-start .runtimeBadge,
-.activeServerStrip.runtimeFeedback-restart .runtimeBadge {
+.activeServerStrip.runtimeFeedback-start .serverStripStatus,
+.activeServerStrip.runtimeFeedback-restart .serverStripStatus {
   animation: sentinelRuntimeIgnition 700ms var(--motion-ease-spring) both;
 }
 
@@ -130,10 +108,6 @@
 
 .sideNav button:hover:not(:disabled) .sideIcon {
   transform: translateX(2px) scale(1.04);
-}
-
-.sonnerToast[data-type="success"] {
-  animation: sentinelSuccessToast 520ms var(--motion-ease-spring) both;
 }
 
 .sonnerToast[data-type="success"] .toastSeverityIcon {
@@ -151,11 +125,6 @@
   38% { transform: scale(1.08); }
 }
 
-@keyframes sentinelSuccessToast {
-  0%, 100% { filter: brightness(1); }
-  48% { filter: brightness(1.06) drop-shadow(0 7px 12px color-mix(in srgb, var(--sentinel-success) 18%, transparent)); }
-}
-
 @keyframes sentinelSuccessIcon {
   0% { opacity: 0; transform: scale(0.72); }
   65% { opacity: 1; transform: scale(1.12); }
@@ -171,8 +140,8 @@
   .modalBackdrop,
   .modalPanel,
   .authPanel,
-  .activeServerStrip.runtimeFeedback-start .runtimeBadge,
-  .activeServerStrip.runtimeFeedback-restart .runtimeBadge {
+  .activeServerStrip.runtimeFeedback-start .serverStripStatus,
+  .activeServerStrip.runtimeFeedback-restart .serverStripStatus {
     animation: none;
   }
 }
