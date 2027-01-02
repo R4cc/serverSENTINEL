@@ -75,7 +75,7 @@ try {
     assert.match(await page.locator(".createServerBlocked").textContent(), /demo mode/i);
 
     const stepper = await page.evaluate(() => {
-      const steps = [...document.querySelectorAll(".createWizardStep")];
+      const steps = [...document.querySelectorAll(".stepProgressItem")];
       const completed = steps.find((step) => step.classList.contains("completed")).querySelector(":scope > span");
       const style = getComputedStyle(completed);
       const last = steps.at(-1);
@@ -97,26 +97,28 @@ try {
   {
     const { context, page } = await openWizard({ width: 390, height: 844 }, "light");
     const layout = await page.evaluate(() => ({
-      stepperHeight: document.querySelector(".createWizardStepper").getBoundingClientRect().height,
+      stepperHeight: document.querySelector(".stepProgress").getBoundingClientRect().height,
       overflow: document.documentElement.scrollWidth - window.innerWidth
     }));
     assert(layout.stepperHeight <= 48, `the phone stepper should be a single compact row: ${JSON.stringify(layout)}`);
     assert(layout.overflow <= 0, `the wizard must not scroll sideways: ${JSON.stringify(layout)}`);
     assert.deepEqual(
-      await page.locator(".createWizardStep strong").allTextContents(),
+      await page.locator(".stepProgressItem strong").allTextContents(),
       ["Placement & identity", "Runtime", "Resources & network", "Review & create"],
       "step titles stay available to assistive technology"
     );
 
     await walkToResources(page);
-    const bubbles = await page.evaluate(() => {
+    const memory = await page.evaluate(() => {
       const card = document.querySelector(".createWizardCard").getBoundingClientRect();
-      return [...document.querySelectorAll(".memoryValueBubble")].map((bubble) => {
-        const rect = bubble.getBoundingClientRect();
+      return [...document.querySelectorAll(".memoryFields .unitInput, .memoryRange")].map((element) => {
+        const rect = element.getBoundingClientRect();
         return { left: rect.left - card.left, right: card.right - rect.right };
       });
     });
-    assert(bubbles.every((bubble) => bubble.left >= 0 && bubble.right >= 0), `memory values must stay inside the card: ${JSON.stringify(bubbles)}`);
+    assert.equal(memory.length, 3);
+    assert(memory.every((rect) => rect.left >= 0 && rect.right >= 0), `memory values must stay inside the card: ${JSON.stringify(memory)}`);
+    assert.match(await page.locator(".memoryFields .formHint").textContent(), /Up to \d+ of \d+ GB/, "the chosen heap should read against the host capacity");
 
     const maximum = page.locator("#create-maximum-heap");
     await maximum.fill("");

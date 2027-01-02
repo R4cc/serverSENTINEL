@@ -1,13 +1,18 @@
 import { useState, type CSSProperties } from "react";
-import { memoryScaleTicks, type MemoryBounds } from "./serverSettingsHelpers";
+import { TriangleAlert } from "lucide-react";
+import { UnitInput } from "../components/FormLayout";
+import { FormField } from "../components/UiPrimitives";
+import type { MemoryBounds } from "./serverSettingsHelpers";
 
-export function MemoryRangeControl({
+export function MemoryFields({
+  idPrefix,
   bounds,
   minimumHeapGb,
   maximumHeapGb,
   onMinimumHeapChange,
   onMaximumHeapChange
 }: {
+  idPrefix: string;
   bounds: MemoryBounds;
   minimumHeapGb: number;
   maximumHeapGb: number;
@@ -15,20 +20,35 @@ export function MemoryRangeControl({
   onMaximumHeapChange: (value: number) => void;
 }) {
   const span = Math.max(1, bounds.max - bounds.min);
-  const minPercent = ((minimumHeapGb - bounds.min) / span) * 100;
-  const maxPercent = ((maximumHeapGb - bounds.min) / span) * 100;
-  const ticks = memoryScaleTicks(bounds.min, bounds.max);
-  const sliderStyle = {
-    "--xms-percent": `${minPercent}%`,
-    "--xmx-percent": `${maxPercent}%`
+  const rangeStyle = {
+    "--xms-percent": (minimumHeapGb - bounds.min) / span,
+    "--xmx-percent": (maximumHeapGb - bounds.min) / span
   } as CSSProperties;
+  const spareGb = bounds.max - maximumHeapGb;
+  const tight = maximumHeapGb > bounds.max * 0.8;
 
   return (
-    <div className="memoryRangeControl" style={sliderStyle}>
-      <div className="memoryRangeTrackWrap">
-        <span className="memoryValueBubble xms">{minimumHeapGb} GB</span>
-        <span className="memoryValueBubble xmx">{maximumHeapGb} GB</span>
-        <div className="memoryRangeTrack" aria-hidden="true" />
+    <div className="memoryFields">
+      <div className="formFields">
+        <MemoryNumberInput
+          id={`${idPrefix}-minimum-heap`}
+          label="Minimum heap (Xms)"
+          value={minimumHeapGb}
+          min={bounds.min}
+          max={maximumHeapGb}
+          onChange={onMinimumHeapChange}
+        />
+        <MemoryNumberInput
+          id={`${idPrefix}-maximum-heap`}
+          label="Maximum heap (Xmx)"
+          value={maximumHeapGb}
+          min={minimumHeapGb}
+          max={bounds.max}
+          onChange={onMaximumHeapChange}
+        />
+      </div>
+      <div className="memoryRange" style={rangeStyle}>
+        <div className="uiMeter memoryRangeTrack" aria-hidden="true" />
         <input
           aria-label="Minimum heap Xms"
           type="range"
@@ -50,16 +70,18 @@ export function MemoryRangeControl({
           className="memoryRangeInput xmx"
         />
       </div>
-      <div className="memoryTicks" aria-hidden="true">
-        {ticks.map((tick) => (
-          <span key={tick.value} style={{ "--tick-percent": `${tick.percent}%` } as CSSProperties}>{tick.value} GB</span>
-        ))}
-      </div>
+      <p className={`formHint ${tight ? "formHint--warning" : ""}`.trim()}>
+        {tight && <TriangleAlert aria-hidden="true" />}
+        <span>
+          Up to <strong>{maximumHeapGb} of {bounds.max} GB</strong>, leaving {spareGb} GB for the host and other servers.
+          {tight && " The host may become unstable."}
+        </span>
+      </p>
     </div>
   );
 }
 
-export function MemoryNumberInput({
+function MemoryNumberInput({
   id,
   label,
   value,
@@ -88,20 +110,8 @@ export function MemoryNumberInput({
   }
 
   return (
-    <label className="memoryNumberField" htmlFor={id}>
-      <span className="memoryNumberLabel">{label}</span>
-      <span className="memoryNumberInputWrap">
-        <input
-          id={id}
-          type="number"
-          min={min}
-          max={max}
-          value={draft ?? value}
-          onChange={(event) => edit(event.target.value)}
-          onBlur={finish}
-        />
-        <strong>GB</strong>
-      </span>
-    </label>
+    <FormField label={label} htmlFor={id}>
+      <UnitInput id={id} unit="GB" min={min} max={max} value={draft ?? value} onChange={(event) => edit(event.target.value)} onBlur={finish} />
+    </FormField>
   );
 }

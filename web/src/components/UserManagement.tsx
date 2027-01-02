@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import type { PermissionKey, PublicUser, RolePreset } from '../types';
 import { AppIcon } from './FileTypeIcon';
-import { Banner, Button, EmptyState, FormField, HelpTooltip, LoadingLabel, SkeletonBlock, StatusBadge } from './UiPrimitives';
+import { Banner, Button, EmptyState, FormField, HelpTooltip, LoadingLabel, SkeletonBlock } from './UiPrimitives';
 import { DialogSurface } from './DialogSurface';
 import { ActionMenu } from './ActionMenu';
 import { SearchField } from "./SearchField";
@@ -31,6 +31,7 @@ export function UserManagement({
   currentUserId,
   editingUser,
   canManageUsers = true,
+  onOpenCreate,
   onOpenEdit,
   onCloseModal,
   onCreate,
@@ -48,6 +49,7 @@ export function UserManagement({
   loading?: boolean;
   loadFailed?: boolean;
   canManageUsers?: boolean;
+  onOpenCreate: () => void;
   onOpenEdit: (user: PublicUser) => void;
   onCloseModal: () => void;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
@@ -62,9 +64,7 @@ export function UserManagement({
   const initialLoading = loading && users.length === 0;
   const sortedUsers = useMemo(() => {
     const keyed = users.map((user) => {
-      const preset = displayedRolePreset(user);
-      const roleLabel = rolePresetLabel(preset);
-      return { user, preset, roleLabel };
+      return { user, roleLabel: rolePresetLabel(displayedRolePreset(user)) };
     });
     keyed.sort((left, right) => {
       const leftValue = sort.id === "username" ? left.user.username : left.roleLabel;
@@ -85,7 +85,11 @@ export function UserManagement({
 
   return (
     <div className="usersSettings uiTableViewport">
-      {users.length > 0 && <SearchField label="Search users and roles" value={query} onChange={setQuery} />}
+      <div className="usersToolbar">
+        {users.length > 0 && <SearchField label="Search users and roles" value={query} onChange={setQuery} />}
+        {users.length > 0 && <span>{users.length} {users.length === 1 ? "user" : "users"}</span>}
+        <Button onClick={onOpenCreate} disabled={busy || !canManageUsers} title={!canManageUsers ? "Manage users permission is required" : "Create user"}>New user</Button>
+      </div>
       <table className="usersTable uiDataTable" aria-label="Users" aria-busy={initialLoading}>
         <thead className="uiTableHeader">
           <tr>
@@ -94,8 +98,9 @@ export function UserManagement({
             </th>
             <th scope="col" aria-sort={simpleTableAriaSort(sort, "role")}>
               <TableSortButton sorted={sort.id === "role" ? (sort.desc ? "desc" : "asc") : false} onClick={() => setSort((current) => nextTableSort(current, "role"))} label="Role">Role</TableSortButton>
+              <HelpTooltip label="roles">Roles are presets. Actual access is controlled by permissions.</HelpTooltip>
             </th>
-            <th scope="col">Actions</th>
+            <th scope="col"><span className="srOnly">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -105,11 +110,11 @@ export function UserManagement({
           {initialLoading && Array.from({ length: 3 }, (_, index) => (
             <tr className="userSkeletonRow" key={`user-skeleton-${index}`} aria-hidden="true">
               <td data-label="User"><SkeletonBlock className="userNameSkeleton" /></td>
-              <td data-label="Role"><SkeletonBlock className="uiSkeleton--badge" /></td>
+              <td data-label="Role"><SkeletonBlock className="uiSkeleton--text" /></td>
               <td data-label="Actions"><div className="userActions"><SkeletonBlock className="userActionSkeleton" /></div></td>
             </tr>
           ))}
-          {visibleUsers.map(({ user, preset, roleLabel }) => (
+          {visibleUsers.map(({ user, roleLabel }) => (
             <tr className="uiTableRow" key={user.id}>
               <td data-label="User">
                 <div className="userNameCell">
@@ -118,12 +123,7 @@ export function UserManagement({
                 </div>
               </td>
               <td data-label="Role">
-                <div className="roleCell">
-                  <StatusBadge className={`roleBadge ${preset}`}>{roleLabel}</StatusBadge>
-                  <HelpTooltip label={`${roleLabel} role`} id={`role-tip-${user.id}`}>
-                    Roles are presets. Actual access is controlled by permissions.
-                  </HelpTooltip>
-                </div>
+                {roleLabel}
               </td>
               <td data-label="Actions">
                 <div className="userActions">
@@ -246,7 +246,7 @@ function UserPermissionModal({
   }
 
   return (
-    <DialogSurface backdrop dismissible={!busy} backdropDismiss={false} className="modalPanel userModalPanel" labelledBy="user-modal-title" onClose={onClose}>
+    <DialogSurface backdrop mobileFullscreen dismissible={!busy} backdropDismiss={false} className="modalPanel userModalPanel" labelledBy="user-modal-title" onClose={onClose}>
       <form onSubmit={onSubmit} className="userModalForm">
         <div className="userModalHeader">
           <h2 id="user-modal-title">{user ? "Edit user" : "New user"}</h2>
@@ -268,7 +268,7 @@ function UserPermissionModal({
           <input type="hidden" name="permissions" value={JSON.stringify(permissions)} />
 
           <div className="userModalFields">
-            <FormField label="Username" htmlFor={`${fieldId}-username`} required descriptionPlacement="after" description={<span id="user-modal-username-hint">3 to 32 characters: letters, numbers, dots, dashes, and underscores.</span>}>
+            <FormField label="Username" htmlFor={`${fieldId}-username`} descriptionPlacement="after" description={<span id="user-modal-username-hint">3 to 32 characters: letters, numbers, dots, dashes, and underscores.</span>}>
               <input
                 id={`${fieldId}-username`}
                 name="username"
@@ -283,16 +283,15 @@ function UserPermissionModal({
               />
             </FormField>
             {!user && (
-              <FormField label="Password" htmlFor={`${fieldId}-password`} required>
+              <FormField label="Password" htmlFor={`${fieldId}-password`}>
                 <input id={`${fieldId}-password`} name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={256} placeholder="At least 8 characters" />
               </FormField>
             )}
             <FormField
               label="Role preset"
               htmlFor={`${fieldId}-preset`}
-              descriptionPlacement="after"
-              description={<span className="presetSummary" aria-live="polite">Current preset: <strong>{rolePresetLabel(inferredPreset)}</strong></span>}
             >
+              <span className="srOnly" aria-live="polite">Current preset: {rolePresetLabel(inferredPreset)}</span>
               <select id={`${fieldId}-preset`} name="presetPicker" value={selectedPreset} onChange={changePreset} disabled={adminPermissionsLocked}>
                 <option value="viewer">Viewer</option>
                 <option value="operator">Operator</option>
@@ -316,8 +315,8 @@ function UserPermissionModal({
           <div className="permissionsSection">
             <div className="permissionsHeader">
               <h3>Permissions</h3>
-              {adminPermissionsLocked && <span>Admin permissions are locked.</span>}
-              {!canSave && <span id="user-modal-permission-hint">Choose at least one permission.</span>}
+              {adminPermissionsLocked && <p>Admin permissions are locked.</p>}
+              {!canSave && <p id="user-modal-permission-hint">Choose a role preset or at least one permission.</p>}
             </div>
             <div className="permissionGrid">
               {PERMISSION_GROUPS.map((group) => (
@@ -377,7 +376,7 @@ function ResetPasswordModal({
 }) {
   const fieldId = useId();
   return (
-    <DialogSurface backdrop dismissible={!busy} backdropDismiss={false} className="modalPanel userModalPanel" labelledBy="reset-password-title" onClose={onClose}>
+    <DialogSurface backdrop mobileFullscreen dismissible={!busy} backdropDismiss={false} className="modalPanel userModalPanel" labelledBy="reset-password-title" onClose={onClose}>
       <form onSubmit={onSubmit} className="userModalForm">
         <div className="userModalHeader">
           <h2 id="reset-password-title">Reset password</h2>
@@ -398,10 +397,10 @@ function ResetPasswordModal({
             <FormField className="userModalFieldWide" label="User" htmlFor={`${fieldId}-user`}>
               <input id={`${fieldId}-user`} value={user.username} readOnly />
             </FormField>
-            <FormField label="New password" htmlFor={`${fieldId}-password`} required>
+            <FormField label="New password" htmlFor={`${fieldId}-password`}>
               <input id={`${fieldId}-password`} name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={256} placeholder="At least 8 characters" />
             </FormField>
-            <FormField label="Confirm password" htmlFor={`${fieldId}-confirmPassword`} required>
+            <FormField label="Confirm password" htmlFor={`${fieldId}-confirmPassword`}>
               <input id={`${fieldId}-confirmPassword`} name="confirmPassword" type="password" autoComplete="new-password" required minLength={8} maxLength={256} placeholder="Repeat password" />
             </FormField>
           </div>

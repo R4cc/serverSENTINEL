@@ -136,8 +136,7 @@
   gap: var(--space-3);
 }
 
-.schedulePage,
-.createServerPanel {
+.schedulePage {
   min-width: 0;
 }
 
@@ -145,33 +144,11 @@
   align-items: flex-start;
 }
 
-.keyFormConfigured {
-  align-items: stretch;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-3);
-}
-
-@media (min-width: 1101px) {
-  .keyFormConfigured {
-    align-items: center;
-  }
-}
-
-.usersSettings {
-  padding: var(--space-3) var(--space-4) var(--space-4);
-}
-
-.usersTable {
-  margin: 0;
-}
-
 .nodesPage {
   gap: var(--space-3);
 }
 
-.appForm,
-.keyForm {
+.appForm {
   gap: var(--space-3);
 }
 
@@ -283,16 +260,6 @@
 
 .overviewPage > * {
     grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 860px) {
-  .usersSettings {
-    padding-inline: var(--space-3);
-  }
-
-  .usersTable {
-    margin-inline: 0;
   }
 }
 

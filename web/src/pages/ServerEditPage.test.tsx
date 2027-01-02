@@ -73,6 +73,16 @@ describe("ServerEditForm", () => {
     expect(argsFor("-Xms2G -Xmx4G -Xmx8G")).toBe("-Xms2G -Xmx4G");
   });
 
+  it("mentions a detected version only when it differs from the configured one", () => {
+    const detected = (version: string) => ({ version, source: "log" as const, lastCheckedAt: server.updatedAt });
+    const withDetected = (version: string) => renderToStaticMarkup(
+      <ServerEditForm server={{ ...server, resolvedVersions: { minecraftVersion: detected(version), runtimeVersion: detected("0.16.10") } }} totalMemory={16 * 1024 ** 3} onSubmit={vi.fn()} />
+    );
+
+    expect(withDetected("1.21.1")).toContain("Detected from logs: 1.21.1");
+    expect(withDetected("1.21.4")).not.toContain("Detected from logs");
+  });
+
   it("disables the version switch while settings are locked", () => {
     const html = renderForm(true, "Stop the server first.", false, vi.fn());
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Stop the server first."[^>]*>.*?Switch version/);

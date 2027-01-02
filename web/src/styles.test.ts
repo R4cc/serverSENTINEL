@@ -123,7 +123,7 @@ describe("stylesheet ownership", () => {
   });
 
   it("defines every token the stylesheets consume", () => {
-    const runtimeTokens = ["--visual-viewport-height", "--visual-viewport-offset-top", "--xms-percent", "--xmx-percent", "--console-prompt-font-size", "--player-activity-height", "--player-region-share", "--tick-percent", "--timeline-label-gutter"];
+    const runtimeTokens = ["--visual-viewport-height", "--visual-viewport-offset-top", "--xms-percent", "--xmx-percent", "--console-prompt-font-size", "--player-activity-height", "--player-region-share", "--timeline-label-gutter"];
     const allStyles = Object.values(featureStyles).join("\n");
     const defined = new Set([...allStyles.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
     const referenced = [...allStyles.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1]);
