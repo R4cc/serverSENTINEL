@@ -5,17 +5,35 @@
   align-items: center;
 }
 
-.brandLogoPicture {
+.brandLogo {
   display: block;
   flex: 0 0 auto;
-  line-height: 0;
 }
 
-.brandLogo {
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  background: var(--swiss-white);
+.brandLogoShield { fill: var(--brand-blue); }
+
+.brandLogoCheck {
+  fill: none;
+  stroke: var(--swiss-white);
+  stroke-width: 4.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.brandWordmark {
+  overflow: hidden;
+  margin: 0;
+  color: inherit;
+  font-size: 15px;
+  font-weight: var(--weight-heading);
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+
+.brandWordmark span:first-child {
+  opacity: 0.72;
+  font-weight: var(--weight-body);
 }
 
 .serverControlsToggle,
@@ -28,26 +46,6 @@
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.45;
-}
-
-.iconButton {
-  width: var(--control-icon-button-size);
-  min-width: var(--control-icon-button-size);
-  height: var(--control-icon-button-size);
-  min-height: var(--control-icon-button-size);
-  padding: 0;
-  display: inline-grid;
-  place-items: center;
-  background: var(--fill-subtle);
-  color: var(--text);
-  border: var(--border-subtle) solid var(--surface-border);
-  box-shadow: var(--shadow-xs);
-}
-
-.iconButton:hover:not(:disabled) {
-  background: var(--sentinel-accent-soft);
-  color: var(--sentinel-accent-strong);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--surface-border));
 }
 
 .buttonIcon {
@@ -156,29 +154,6 @@ button .buttonIcon {
   transition: opacity 80ms ease, max-width var(--sidebar-ease), visibility 80ms ease;
 }
 
-.brandBlock .brandLogo {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-}
-
-.sidebarBrandWordmark {
-  overflow: hidden;
-  margin: 0;
-  color: var(--sidebar-foreground);
-  font-size: 14px;
-  font-weight: var(--weight-heading);
-  letter-spacing: 0;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-}
-
-.sidebarBrandWordmark span:first-child {
-  color: var(--sidebar-foreground-muted);
-  font-weight: var(--weight-body);
-}
-
 .brandBlock .iconButton {
   width: var(--sidebar-rail-size);
   min-width: var(--sidebar-rail-size);
@@ -190,16 +165,12 @@ button .buttonIcon {
   box-shadow: none;
 }
 
-.brandBlock .iconButton:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--fill-hover);
-  color: var(--sidebar-foreground);
-  transform: none;
-}
+.brandBlock .iconButton:hover:not(:disabled) { color: var(--sidebar-foreground); }
 
-.sideNav {
+.sideNav,
+.serverSubNav {
   display: grid;
-  gap: 1px;
+  gap: 2px;
 }
 
 .sideNavBottom {
@@ -209,46 +180,36 @@ button .buttonIcon {
 .sideNav button {
   position: relative;
   width: 100%;
-  min-height: calc(var(--sidebar-row-height) + 6px);
+  min-height: calc(var(--sidebar-row-height) + 2px);
   display: flex;
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
   overflow: hidden;
   padding: 0 var(--space-2);
-  border: var(--border-subtle) solid transparent;
-  border-radius: var(--radius-sm);
+  border: 0;
   background: transparent;
   color: var(--sidebar-foreground-muted);
-  font-size: 13px;
   font-weight: var(--weight-meta);
   text-align: left;
   transition: padding var(--sidebar-ease), gap var(--sidebar-ease), background-color var(--control-transition), color var(--control-transition);
 }
 
 .sideNav button:hover:not(:disabled) {
-  border-color: transparent;
   background: var(--fill-hover);
   color: var(--sidebar-foreground);
-  transform: none;
 }
 
 .sideNav button:active:not(:disabled),
 .sideNav button.active {
-  border-color: transparent;
   background: var(--fill-selected);
   color: var(--sidebar-foreground);
-  box-shadow: none;
 }
 
-.sideNav button.active .navLabel {
-  font-weight: var(--weight-strong);
-}
+.sideNav button.active .sideIcon { color: var(--accent); }
 
 .sideNav button:disabled {
-  border-color: transparent;
   background: transparent;
-  opacity: var(--disabled-opacity);
 }
 
 .sideNav button .sideIcon {
@@ -285,17 +246,9 @@ button .buttonIcon {
 
 .serverNavigationGroup {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
-}
-
-.sidebarSectionLabel {
-  display: block;
-  padding: var(--space-3) var(--space-2) var(--space-1);
-  color: var(--sidebar-foreground-muted);
-  font-size: 11px;
-  font-weight: var(--weight-meta);
-  line-height: 1.3;
+  margin-top: var(--space-3);
 }
 
 .serverSwitcher,
@@ -305,26 +258,19 @@ button .buttonIcon {
   min-width: 0;
 }
 
-.serverSubNav {
-  display: grid;
-  gap: 1px;
-}
-
 .sidebar .serverSwitcherTrigger {
   width: 100%;
   min-width: 0;
   height: auto;
-  min-height: 44px;
+  min-height: 48px;
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) 16px;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
   align-items: center;
   justify-content: stretch;
   gap: 10px;
-  overflow: hidden;
   margin-bottom: var(--space-1);
-  padding: 6px var(--space-2) 6px 12px;
-  border: var(--border-subtle) solid var(--border-panel);
-  border-radius: var(--radius-sm);
+  padding: 6px 7px;
+  border: var(--border-subtle) solid var(--border-muted);
   background: transparent;
   color: var(--sidebar-foreground);
   text-align: left;
@@ -333,10 +279,9 @@ button .buttonIcon {
 
 .sidebar .serverSwitcherTrigger:hover:not(:disabled),
 .sidebar .serverSwitcherTrigger[aria-expanded="true"] {
-  border-color: var(--border-panel);
+  border-color: var(--border-muted);
   background: var(--fill-hover);
   color: var(--sidebar-foreground);
-  transform: none;
 }
 
 .sidebar .serverSwitcherTrigger:disabled {
@@ -363,13 +308,13 @@ button .buttonIcon {
 .serverSwitcherCopy strong {
   color: var(--sidebar-foreground);
   font-size: 13px;
-  font-weight: var(--weight-heading);
+  font-weight: var(--weight-row-title);
   line-height: 1.3;
 }
 
 .serverSwitcherCopy > span {
   color: var(--sidebar-foreground-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-body);
   line-height: 1.3;
 }
@@ -390,6 +335,8 @@ button .buttonIcon {
   background: var(--text-soft);
 }
 
+.serverSwitcherStatus { justify-self: center; }
+
 .serverSwitcherStatus.running,
 .serverSwitcherOptionDot.running { background: var(--sentinel-success); }
 
@@ -404,21 +351,12 @@ button .buttonIcon {
 .serverSwitcherOptionDot.exited { background: var(--sentinel-danger); }
 
 .sidebar .serverSwitcherMenu {
-  left: 0;
-  right: auto;
   width: 100%;
   min-width: 100%;
   max-height: min(520px, calc(100dvh - 260px));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  border-color: var(--glass-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-surface-menu);
-  color: var(--text);
-  box-shadow: var(--glass-shadow-floating);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
 }
 
 /* The stacked navigation has its own backdrop filter, so this menu cannot blur the page below it. */
@@ -428,27 +366,7 @@ button .buttonIcon {
   }
 }
 
-.sidebar .serverSwitcherMenu .actionMenuItem {
-  min-height: 44px;
-  display: flex;
-  width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.sidebar .serverSwitcherMenu .actionMenuItem:hover:not(:disabled),
-.sidebar .serverSwitcherMenu .actionMenuItem:focus-visible {
-  background: var(--fill-hover);
-  color: var(--text);
-}
-
-.sidebar .serverSwitcherMenu .actionMenuItem--active {
-  background: var(--fill-selected);
-  color: var(--text);
-}
+.serverSwitcherMenu .actionMenuItem { min-height: 44px; }
 
 .serverSwitcherOption {
   width: 100%;
@@ -475,19 +393,18 @@ button .buttonIcon {
 .serverSwitcherOptionCopy strong {
   color: inherit;
   font-size: 13px;
-  font-weight: var(--weight-heading);
+  font-weight: var(--weight-row-title);
 }
 
 .serverSwitcherOptionCopy small {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-weight: var(--weight-body);
 }
 
-.serverSwitcherCurrent {
-  color: var(--text-soft);
-  font-size: 11px;
-  font-weight: var(--weight-meta);
+.serverSwitcherState {
+  color: var(--text-muted);
+  font-size: var(--type-meta-size);
 }
 
 .settingsNavLabel {
@@ -500,7 +417,7 @@ button .buttonIcon {
 .settingsVersionText {
   margin-left: auto;
   color: var(--sidebar-foreground-muted);
-  font-size: 11px;
+  font-size: var(--type-meta-size);
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-body);
 }
@@ -512,7 +429,7 @@ button .buttonIcon {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) var(--control-icon-button-size);
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   padding: 0 0 0 4px;
   border-radius: var(--radius-sm);
   color: var(--sidebar-foreground);
@@ -547,29 +464,13 @@ button .buttonIcon {
 }
 
 .accountChip .accountLogoutButton {
-  width: var(--control-icon-button-size);
-  min-width: var(--control-icon-button-size);
-  height: var(--control-icon-button-size);
-  min-height: var(--control-icon-button-size);
   justify-content: center;
-  gap: 0;
+  width: var(--control-icon-button-size);
   padding: 0;
-  border-color: transparent;
-  background: transparent;
   color: var(--sidebar-foreground-muted);
-  box-shadow: none;
 }
 
-.accountChip .accountLogoutButton:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--fill-hover);
-  color: var(--sidebar-foreground);
-}
-
-.accountChip .accountLogoutButton svg {
-  width: 16px;
-  height: 16px;
-}
+.accountChip .accountLogoutButton:hover:not(:disabled) { color: var(--sidebar-foreground); }
 
 .sidebarCollapsed {
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
@@ -615,8 +516,7 @@ button .buttonIcon {
   margin: 0;
 }
 
-.sidebarCollapsed .serverSwitcher,
-.sidebarCollapsed .sidebarSectionLabel {
+.sidebarCollapsed .serverSwitcher {
   display: none;
 }
 
@@ -681,188 +581,54 @@ button .buttonIcon {
   gap: var(--space-4);
 }
 
-.panel,
-.toast,
-.notice {
-  border: var(--border-subtle) solid var(--surface-border);
-  border-radius: var(--radius-md);
-  background: var(--panel-surface);
-  box-shadow: var(--panel-shadow);
-}
-
-.runtimeBadge {
-  line-height: 1.2;
-}
-
 .runtimeControls {
   display: flex;
-  gap: var(--space-2);
   align-items: center;
-  position: relative;
-  z-index: 2;
+  gap: var(--space-2);
 }
 
-.runtimeControlButton {
-  min-height: var(--control-input-height);
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: var(--space-2);
-  border-radius: var(--radius-sm);
-  padding: 0 var(--space-4);
-  font-size: 11px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
-  border: var(--border-strong) solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
+.runtimeControlButton { min-width: 92px; }
+
+.runtimeControlButton :is(.controlGlyph-start, .controlGlyph-stop) {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
 }
 
 .runtimeControlButton.start {
-  min-width: 100px;
-  color: var(--sentinel-success);
-  border-color: var(--sentinel-success);
+  border-color: color-mix(in srgb, var(--sentinel-success) 50%, var(--control-secondary-edge));
+  background: color-mix(in srgb, var(--sentinel-success) 14%, var(--solid-control-surface));
+  color: var(--status-success-foreground);
 }
 
 .runtimeControlButton.start:hover:not(:disabled) {
-  background: var(--sentinel-success);
-  border-color: var(--sentinel-success);
-  color: var(--surface);
-}
-
-.runtimeControlButton.stop {
-  min-width: 100px;
-  color: var(--sentinel-danger);
-  border-color: var(--sentinel-danger);
+  border-color: color-mix(in srgb, var(--sentinel-success) 50%, var(--control-secondary-edge));
+  background: color-mix(in srgb, var(--sentinel-success) 24%, var(--solid-control-surface));
+  color: var(--status-success-foreground);
 }
 
 .runtimeControlButton.stop:hover:not(:disabled) {
-  background: var(--sentinel-danger);
-  border-color: var(--sentinel-danger);
-  color: var(--surface);
-}
-
-.runtimeControlButton.restart {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.runtimeControlButton.restart:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--swiss-white);
-}
-
-.runtimeControlButton:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none;
-  background: var(--surface);
-  color: var(--text-soft);
-  border-color: var(--border-muted);
-}
-
-.runtimeBadge {
-  border: var(--border-strong) solid var(--border);
-  border-radius: 999px;
-  padding: 8px 10px;
-  color: var(--text);
-  background: var(--surface);
-  font-size: var(--type-badge-size);
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
-  white-space: nowrap;
-}
-
-.runtimeBadge.running,
-.ok {
-  color: var(--sentinel-success);
-}
-
-.runtimeBadge.stopped {
-  color: var(--text-soft);
-}
-
-.runtimeBadge.exited {
-  color: var(--sentinel-danger);
-}
-
-.runtimeBadge.starting {
-  color: var(--sentinel-warning);
-}
-
-.runtimeBadge.running {
-  border-color: var(--sentinel-success);
-}
-
-.runtimeBadge.stopped {
-  border-color: var(--border-muted);
-}
-
-.runtimeBadge.exited {
-  border-color: var(--sentinel-danger);
-}
-
-.runtimeBadge.starting {
-  border-color: var(--sentinel-warning);
-}
-
-.runtimeBadge.neutral {
-  border-color: var(--sentinel-accent);
-  color: var(--sentinel-accent);
-}
-
-.notice {
-  border-color: var(--accent);
-  background: var(--surface);
-  color: var(--accent);
-  padding: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
-  font-weight: var(--weight-heading);
+  border-color: color-mix(in srgb, var(--sentinel-danger) 50%, var(--control-secondary-edge));
+  background: color-mix(in srgb, var(--sentinel-danger) 10%, var(--solid-control-surface));
+  color: var(--status-danger-foreground);
 }
 
 .inlineState:not(.uiBanner) {
-  border: var(--border-strong) solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  padding: var(--space-3);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin: var(--space-3) 0;
+  min-height: 64px;
+  border: var(--border-subtle) solid var(--surface-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel-surface);
 }
 
 .inlineState:not(.uiBanner) > div {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
-}
-
-.inlineState:not(.uiBanner) strong {
-  font-size: 13px;
-  font-weight: var(--weight-title);
-}
-
-.inlineState:not(.uiBanner) > div > span {
-  color: var(--text-soft);
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.inlineState.uiBanner {
-  margin: var(--space-3) 0;
-}
-
-.workspace > .inlineState.uiBanner,
-.tabPage > .inlineState.uiBanner {
-  margin-block: 0;
-}
-
-.inlineState-loading {
-  border-color: var(--accent);
-  background: var(--surface);
 }
 
 .failureDetails {
@@ -876,9 +642,8 @@ button .buttonIcon {
   width: fit-content;
   cursor: pointer;
   color: var(--accent);
-  font-size: 11px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-meta);
 }
 
 .failureDetails pre {
@@ -903,15 +668,12 @@ button .buttonIcon {
 
 .sonnerToast {
   --toast-severity: var(--sentinel-info);
-  --toast-severity-bg: color-mix(in srgb, var(--toast-severity) 7%, var(--glass-surface-menu));
-  --toast-severity-border: color-mix(in srgb, var(--toast-severity) 34%, var(--surface-border));
-  width: min(468px, var(--toast-max-width)) !important;
-  min-height: 58px !important;
-  padding: 14px 40px 14px 66px !important;
-  border: var(--border-strong) solid var(--toast-severity-border) !important;
-  border-left: 3px solid var(--toast-severity) !important;
+  width: min(420px, var(--toast-max-width)) !important;
+  min-height: 48px !important;
+  padding: 13px 44px 13px 44px !important;
+  border: var(--border-subtle) solid var(--glass-border) !important;
   border-radius: var(--radius-md) !important;
-  background: var(--toast-severity-bg) !important;
+  background: var(--glass-surface-menu) !important;
   color: var(--text) !important;
   box-shadow: var(--glass-shadow-floating) !important;
   -webkit-backdrop-filter: var(--glass-filter) !important;
@@ -921,58 +683,47 @@ button .buttonIcon {
 }
 
 .sonnerToast[data-type="success"] {
-  --toast-severity: var(--sentinel-success);
-}
-
-.sonnerToast[data-type="info"],
-.sonnerToast[data-type="loading"] {
-  --toast-severity: var(--sentinel-info);
+  --toast-severity: var(--status-success-foreground);
 }
 
 .sonnerToast[data-type="warning"] {
-  --toast-severity: var(--sentinel-warning);
+  --toast-severity: var(--status-warning-foreground);
 }
 
 .sonnerToast[data-type="error"] {
-  --toast-severity: var(--sentinel-danger);
-}
-
-.themeDark .sonnerToast {
-  --toast-severity-bg: color-mix(in srgb, var(--toast-severity) 11%, var(--glass-surface-menu));
-  --toast-severity-border: color-mix(in srgb, var(--toast-severity) 42%, var(--surface-border));
+  --toast-severity: var(--status-danger-foreground);
 }
 
 .sonnerToast [data-icon] {
   position: absolute !important;
-  left: 20px !important;
-  top: 50% !important;
-  transform: translateY(-50%) !important;
-  width: 28px !important;
-  height: 28px !important;
+  left: 16px !important;
+  top: 13px !important;
+  width: 18px !important;
+  height: 20px !important;
+  margin: 0 !important;
   color: var(--toast-severity) !important;
 }
 
 .sonnerToast [data-title] {
-  color: color-mix(in srgb, var(--toast-severity) 42%, var(--text)) !important;
-  font-size: 14px !important;
-  font-weight: var(--weight-title) !important;
-  line-height: 1.25 !important;
+  color: var(--text) !important;
+  font-size: var(--type-body-size) !important;
+  font-weight: var(--weight-strong) !important;
+  line-height: 20px !important;
   overflow-wrap: anywhere;
 }
 
 .sonnerToastDescription {
   color: var(--text-muted) !important;
-  font-size: 13px !important;
+  font-size: var(--type-helper-size) !important;
   font-weight: var(--weight-body) !important;
-  line-height: 1.35 !important;
+  line-height: 1.4 !important;
   overflow-wrap: anywhere;
 }
 
 .toastSeverityIcon {
   display: block;
-  width: 28px;
-  height: 28px;
-  filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--overlay) 25%, transparent));
+  width: 18px;
+  height: 18px;
 }
 
 .sonnerToast [data-content] {
@@ -1009,19 +760,19 @@ button .buttonIcon {
 .sonnerToast .uiSpinner { display: block; }
 
 .sonnerToast [data-button] {
-  min-height: 30px !important;
+  min-height: var(--control-height-compact) !important;
   height: auto !important;
-  padding: 5px 10px !important;
-  border: var(--border-subtle) solid color-mix(in srgb, var(--toast-severity) 42%, var(--border-row)) !important;
+  padding: 4px 10px !important;
+  border: var(--border-subtle) solid var(--control-secondary-edge) !important;
   border-radius: var(--radius-sm) !important;
-  background: color-mix(in srgb, var(--toast-severity) 10%, var(--surface-raised)) !important;
-  color: color-mix(in srgb, var(--toast-severity) 48%, var(--text)) !important;
+  background: var(--solid-control-surface) !important;
+  color: var(--text) !important;
   font-family: var(--font-sans) !important;
-  font-weight: var(--weight-strong) !important;
+  font-weight: var(--weight-button) !important;
 }
 
 .sonnerToast [data-button]:hover {
-  background: color-mix(in srgb, var(--toast-severity) 17%, var(--surface-raised)) !important;
+  background: color-mix(in srgb, var(--solid-control-surface), var(--text) 6%) !important;
 }
 
 .sonnerToast [data-button]:focus-visible {
@@ -1265,25 +1016,6 @@ button .buttonIcon {
   gap: var(--space-2);
 }
 
-.advanced {
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
-  background: var(--surface-muted);
-}
-
-.advanced summary {
-  cursor: pointer;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
-}
-
-.advanced label {
-  margin-top: var(--space-3);
-}
-
 .tabPage {
   display: grid;
   gap: var(--space-4);
@@ -1328,7 +1060,7 @@ button .buttonIcon {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-1) var(--space-4);
   min-width: 0;
 }
 
@@ -1336,7 +1068,7 @@ button .buttonIcon {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
 }
 
@@ -1362,23 +1094,21 @@ button .buttonIcon {
   top: calc(100% + 8px);
   left: 0;
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   width: max-content;
-  max-width: min(360px, calc(100vw - 32px));
-  border: 1px solid var(--surface-border);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
+  max-width: min(320px, calc(100vw - 32px));
+  border: var(--border-subtle) solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
   background: var(--glass-surface-menu);
   box-shadow: var(--glass-shadow-floating);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-helper-size);
   line-height: 1.45;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-4px);
-  transition: opacity 120ms ease, transform 120ms ease;
 }
 
 .restartRequirementTooltip ul {
@@ -1389,19 +1119,7 @@ button .buttonIcon {
 }
 
 .restartRequirement:hover .restartRequirementTooltip,
-.restartRequirement:focus-within .restartRequirementTooltip {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.activeServerStrip .serverStripName {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-}
+.restartRequirement:focus-within .restartRequirementTooltip { opacity: 1; }
 
 .activeServerStrip .serverStripTitleRow strong {
   flex: 0 1 auto;
@@ -1410,12 +1128,28 @@ button .buttonIcon {
   overflow: hidden;
   color: var(--text);
   font-size: var(--type-row-title-size);
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-ui);
-  line-height: 1.2;
+  font-weight: var(--weight-row-title);
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.serverStripStatus {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  line-height: 1.4;
+}
+
+.serverStripStatus.starting,
+.serverStripStatus.warning { color: var(--status-warning-foreground); }
+
+.serverStripStatus.stopped,
+.serverStripStatus.exited,
+.serverStripStatus.offline { color: var(--status-danger-foreground); }
 
 .serverCommandStatusDot {
   width: 8px;
@@ -1452,104 +1186,37 @@ button .buttonIcon {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--sentinel-danger) 14%, transparent);
 }
 
-.activeServerStrip .runtimeBadge {
-  flex: 0 0 auto;
-  padding: 4px 8px;
-  border-color: var(--surface-border);
-  background: var(--fill-subtle);
-  color: var(--text-muted);
-  font-size: var(--type-badge-size);
-  letter-spacing: var(--tracking-ui);
-  text-transform: none;
-}
-
-.activeServerStrip .runtimeBadge.running {
-  border-color: color-mix(in srgb, var(--sentinel-success) 38%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-success) 10%, var(--surface-raised));
-  color: color-mix(in srgb, var(--sentinel-success) 82%, var(--text));
-}
-
-.activeServerStrip .runtimeBadge.stopped,
-.activeServerStrip .runtimeBadge.exited {
-  border-color: color-mix(in srgb, var(--sentinel-danger) 34%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-danger) 10%, var(--surface-raised));
-  color: var(--status-danger-foreground);
-}
-
-.activeServerStrip .runtimeBadge.warning {
-  border-color: color-mix(in srgb, var(--sentinel-warning) 40%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-warning) 12%, var(--surface-raised));
-  color: color-mix(in srgb, var(--sentinel-warning) 82%, var(--text));
-}
-
-.activeServerStrip .runtimeBadge.offline {
-  border-color: color-mix(in srgb, var(--sentinel-danger) 42%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-danger) 11%, var(--surface-raised));
-  color: var(--status-danger-foreground);
-}
-
 .activeServerStrip .serverStripMetaRow {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1) var(--space-4);
   min-width: 0;
-  margin: 0;
+}
+
+.activeServerStrip .serverStripHealth,
+.activeServerStrip .serverStripMeta {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .activeServerStrip .serverStripHealth {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-meta);
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: var(--space-2);
 }
 
-.activeServerStrip .serverStripHealth.warning {
-  color: color-mix(in srgb, var(--sentinel-warning) 82%, var(--text));
-}
+.activeServerStrip .serverStripHealth.warning { color: var(--status-warning-foreground); }
 
-.activeServerStrip .serverStripHealth.error {
-  color: var(--status-danger-foreground);
-}
+.activeServerStrip .serverStripHealth.error { color: var(--status-danger-foreground); }
 
-.activeServerStrip .serverStripMeta,
-.activeServerStrip .serverStripSeparator {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-meta);
-  line-height: 1.3;
-}
-
-.activeServerStrip .serverStripMeta {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.activeServerStrip .serverStripPlayers {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.activeServerStrip .serverStripPlayers svg {
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-  opacity: 0.8;
-}
+.activeServerStrip .serverStripPlayers { font-variant-numeric: tabular-nums; }
 
 .activeServerStrip .serverStripRight {
   display: flex;
@@ -1572,84 +1239,7 @@ button .buttonIcon {
   white-space: nowrap;
 }
 
-.activeServerStrip .runtimeControlsCompact {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: nowrap;
-}
-
-.activeServerStrip .uiButton.runtimeControlButton {
-  min-height: var(--control-height-default);
-  height: var(--control-height-default);
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-sm);
-  font-size: var(--type-button-size);
-  font-weight: var(--weight-button);
-}
-
-.activeServerStrip .uiButton.runtimeControlButton.start {
-  min-width: 112px;
-  border-color: var(--sentinel-success);
-  background: var(--sentinel-success);
-  color: var(--sentinel-success-contrast);
-}
-
-.activeServerStrip .uiButton.runtimeControlButton.stop {
-  min-width: 112px;
-}
-
-.activeServerStrip .uiButton.runtimeControlButton.restart {
-  border-color: var(--control-secondary-edge);
-  background: var(--solid-control-surface);
-  color: var(--text);
-  box-shadow: var(--shadow-xs);
-}
-
-.activeServerStrip .uiButton.runtimeControlButton.restart:hover:not(:disabled) {
-  border-color: var(--control-secondary-edge);
-  background: color-mix(in srgb, var(--solid-control-surface), var(--text) 6%);
-  color: var(--text);
-}
-
-.activeServerStrip .uiButton.runtimeControlButton.start:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--sentinel-success) 78%, var(--text));
-  background: color-mix(in srgb, var(--sentinel-success) 86%, var(--text));
-  color: var(--sentinel-success-contrast);
-}
-
-.activeServerStrip .uiButton.runtimeControlButton.restart:disabled {
-  background: color-mix(in srgb, var(--surface-muted) 72%, var(--surface));
-  color: var(--text-soft);
-  opacity: 0.62;
-}
-
-.activeServerStrip .refreshStatusButton {
-  width: var(--control-height-default);
-  height: var(--control-height-default);
-  min-width: var(--control-height-default);
-  min-height: var(--control-height-default);
-  border-color: var(--control-secondary-edge);
-}
-
-@media (max-width: 640px) {
-  .activeServerStrip .serverStripRight,
-  .activeServerStrip .runtimeControlsCompact {
-    width: 100%;
-  }
-
-  .activeServerStrip .uiButton.runtimeControlButton {
-    flex: 1 1 140px;
-  }
-
-  .activeServerStrip .refreshStatusButton {
-    margin-left: auto;
-  }
-
-  .serverRuntimeAlert {
-    padding: var(--space-3);
-  }
-}
+.activeServerStrip .refreshStatusButton { color: var(--text-muted); }
 
 @media (prefers-reduced-motion: reduce) {
   .appShell { transition: none; }
@@ -1751,53 +1341,3 @@ button .buttonIcon {
   }
 }
 
-.uiButton.runtimeControlButton {
-  height: var(--control-height);
-  min-height: var(--control-height);
-  border-radius: var(--radius-sm);
-  padding-inline: var(--control-padding-inline);
-  box-shadow: none;
-}
-
-.uiButton.runtimeControlButton.start {
-  border-color: var(--sentinel-success);
-  background: var(--sentinel-success);
-  color: var(--sentinel-success-contrast);
-}
-
-.uiButton.runtimeControlButton.start:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--sentinel-success) 80%, var(--text));
-  background: color-mix(in srgb, var(--sentinel-success) 84%, var(--text));
-}
-
-.uiButton.runtimeControlButton.stop {
-  border-color: color-mix(in srgb, var(--sentinel-danger) 55%, var(--control-secondary-edge));
-  background: var(--solid-control-surface);
-  color: var(--status-danger-foreground);
-  box-shadow: var(--shadow-xs);
-}
-
-.uiButton.runtimeControlButton.stop:hover:not(:disabled) {
-  border-color: var(--sentinel-danger);
-  background: var(--sentinel-danger);
-  color: var(--sentinel-danger-contrast);
-}
-
-.uiButton.runtimeControlButton.restart {
-  border-color: var(--border-muted);
-  background: color-mix(in srgb, var(--surface-raised) 86%, var(--surface-muted));
-  color: var(--text);
-}
-
-.uiButton.runtimeControlButton.restart:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 44%, var(--border-muted));
-  background: var(--sentinel-accent-soft);
-  color: var(--sentinel-accent-strong);
-}
-
-.uiButton.runtimeControlButton:disabled {
-  border-color: var(--border-muted);
-  background: var(--surface-muted);
-  color: var(--text-soft);
-  opacity: 0.62;
-}

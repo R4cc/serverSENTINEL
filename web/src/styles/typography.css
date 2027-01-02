@@ -44,8 +44,7 @@ strong {
   font-weight: var(--weight-strong);
 }
 
-button,
-.runtimeControlButton {
+button {
   font-size: var(--type-button-size);
   font-weight: var(--weight-button);
   letter-spacing: var(--tracking-ui);
@@ -98,13 +97,6 @@ textarea:not(.xterm-helper-textarea),
   font-weight: var(--weight-body);
 }
 
-.runtimeBadge {
-  font-size: var(--type-badge-size);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-badge);
-  line-height: 1.1;
-}
-
 .modalHeader h2,
 .userModalHeader h2,
 .nodeModalHeader h2,
@@ -127,8 +119,7 @@ textarea:not(.xterm-helper-textarea),
 .emptyInline,
 .emptyInline span,
 .inlineState:not(.uiBanner) > div > span,
-.modalBody p,
-.notice {
+.modalBody p {
   color: var(--text-muted);
   font-size: var(--type-helper-size);
   font-weight: var(--weight-body);
@@ -136,8 +127,7 @@ textarea:not(.xterm-helper-textarea),
 }
 
 .emptyInline strong,
-.inlineState:not(.uiBanner) strong,
-.notice strong {
+.inlineState:not(.uiBanner) strong {
   color: var(--text);
   font-size: var(--type-row-title-size);
   font-weight: var(--weight-strong);

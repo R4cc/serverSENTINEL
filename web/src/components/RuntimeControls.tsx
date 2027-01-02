@@ -59,7 +59,7 @@ export function RuntimeControls({
         return (
           <Button
             key={action}
-            variant={action === "stop" ? "critical" : action === "restart" ? "secondary" : "primary"}
+            variant="secondary"
             className={`runtimeControlButton ${action}`}
             data-action={action}
             data-busy={busyAction === action || undefined}

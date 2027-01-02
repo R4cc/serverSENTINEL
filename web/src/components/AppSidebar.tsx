@@ -1,11 +1,11 @@
 import { memo, useId, useMemo, useRef, type RefObject } from "react";
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { Check, ChevronsUpDown, LogOut } from "lucide-react";
 import { demoServerId } from "../demoRuntime";
 import type { ActivePage, ManagedServer } from "../types";
 import { minecraftVersionInfo, versionValue } from "../utils/format";
 import type { ManagedContentTerminology } from "../features/mods/contentTerminology";
 import { ActionMenu } from "./ActionMenu";
-import { BrandLogo } from "./BrandLogo";
+import { BrandLogo, BrandWordmark } from "./BrandLogo";
 import { SidebarIcon, SidebarToggleIcon } from "./FileTypeIcon";
 import { Button } from "./UiPrimitives";
 
@@ -77,7 +77,11 @@ export const AppSidebar = memo(function AppSidebar({
             <strong>{server.displayName}</strong>
             <small>{server.runtimeIssues?.length ? "Unresolved port conflict" : server.nodeName || (minecraftVersion === "Unknown" ? "Version unknown" : `Minecraft ${minecraftVersion}`)}</small>
           </span>
-          {selected && <span className="serverSwitcherCurrent">Current</span>}
+          {selected
+            ? <Check className="serverSwitcherCurrent" aria-hidden="true" />
+            : statusTone === "stopped" || statusTone === "starting"
+              ? <span className="serverSwitcherState">{statusTone === "stopped" ? "Stopped" : "Starting"}</span>
+              : null}
         </span>
       )
     };
@@ -106,11 +110,7 @@ export const AppSidebar = memo(function AppSidebar({
       <div className="brandBlock">
         <div className="brandLockup">
           <BrandLogo />
-          <div>
-            <h1 className="sidebarBrandWordmark" aria-label="serverSENTINEL">
-              <span aria-hidden="true">server</span><span aria-hidden="true">SENTINEL</span>
-            </h1>
-          </div>
+          <div><BrandWordmark /></div>
         </div>
         <Button ref={sidebarToggleRef} variant="ghost" iconOnly className="iconButton sidebarToggleButton" onClick={onToggleCollapsed} aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} aria-expanded={!sidebarCollapsed} aria-controls="primary-navigation account-navigation" disabled={isProvisioning} title={isProvisioning ? provisioningNavigationReason : sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}>
           <SidebarToggleIcon collapsed={sidebarCollapsed} />
@@ -124,7 +124,6 @@ export const AppSidebar = memo(function AppSidebar({
         </button>
         {nodeUpdatesDescription && <span id={nodeUpdatesDescriptionId} className="srOnly">{nodeUpdatesDescription}</span>}
         <div className="serverNavigationGroup">
-          <span className="sidebarSectionLabel" aria-hidden="true">Server</span>
           <div className="serverSwitcher">
             <ActionMenu
               label={activeServer ? `Switch server. Current server: ${activeServer.displayName}` : "Select server"}

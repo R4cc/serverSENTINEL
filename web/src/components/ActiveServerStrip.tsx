@@ -1,17 +1,17 @@
 import { memo, useId, useState, type RefObject } from "react";
 import type { ManagedServer, PlayerSnapshot, ServerStatus } from "../types";
-import { UserRound } from "lucide-react";
 import { AppIcon } from "./FileTypeIcon";
 import { RestartRequiredBadge } from "./RestartRequiredBadge";
 import { RuntimeControls } from "./RuntimeControls";
-import { Banner, Button, Spinner, StatusBadge } from "./UiPrimitives";
+import { Banner, Button, Spinner } from "./UiPrimitives";
 
 export type ServerStripHealth = { tone: string; message: string } | null;
 export type ServerStripAlert = { title: string; message: string } | null;
 
 function playerCountLabel(snapshot: PlayerSnapshot | undefined) {
   if (!snapshot || snapshot.online === null) return null;
-  return snapshot.maxPlayers ? `${snapshot.online} / ${snapshot.maxPlayers}` : String(snapshot.online);
+  if (snapshot.maxPlayers) return `${snapshot.online} / ${snapshot.maxPlayers} players`;
+  return `${snapshot.online} ${snapshot.online === 1 ? "player" : "players"}`;
 }
 
 export const ActiveServerStrip = memo(function ActiveServerStrip({
@@ -80,13 +80,11 @@ export const ActiveServerStrip = memo(function ActiveServerStrip({
           <h2 ref={headingRef} tabIndex={-1} className="serverStripPageTitle">{pageTitle}</h2>
           <div className="serverStripDetails">
             <div className="serverStripTitleRow">
-              <span className="serverStripName">
+              <strong title={server.displayName}>{server.displayName}</strong>
+              <span className={`serverStripStatus ${serverCommandTone}`}>
                 <span className={`serverCommandStatusDot ${serverCommandTone}`} aria-hidden="true" />
-                <strong title={server.displayName}>{server.displayName}</strong>
-              </span>
-              <StatusBadge className={`runtimeBadge ${serverCommandTone}`}>
                 {lastKnownRuntimeLabel}
-              </StatusBadge>
+              </span>
               {server.restartRequiredSince && <RestartRequiredBadge changes={server.restartRequiredChanges} runtimeType={server.runtimeProfile.runtimeType} stopped={serverCommandTone === "stopped" || serverCommandTone === "exited"} />}
             </div>
             <div className="serverStripMetaRow">
@@ -97,32 +95,17 @@ export const ActiveServerStrip = memo(function ActiveServerStrip({
                 </small>
               ) : (
                 <>
+                  {playerCount && <small className="serverStripMeta serverStripPlayers">{playerCount}</small>}
                   <small className="serverStripMeta">
-                    {nodeName}
+                    {minecraftVersion === "Unknown" ? `${runtimeDisplayName}, version unknown` : `${runtimeDisplayName} ${minecraftVersion}`}
                   </small>
-                  <span aria-hidden="true" className="serverStripSeparator">·</span>
-                  <small className="serverStripMeta">
-                    {runtimeDisplayName}
-                  </small>
-                  <span aria-hidden="true" className="serverStripSeparator">·</span>
-                  <small className="serverStripMeta">
-                    MC {minecraftVersion === "Unknown" ? "unknown" : minecraftVersion}
-                  </small>
-                  {playerCount && (
-                    <>
-                      <span aria-hidden="true" className="serverStripSeparator">·</span>
-                      <small className="serverStripMeta serverStripPlayers" title="Players online" aria-label={`Players online: ${playerCount}`}>
-                        <UserRound strokeWidth={2.2} aria-hidden="true" />
-                        {playerCount}
-                      </small>
-                    </>
-                  )}
+                  <small className="serverStripMeta" title={`Node: ${nodeName}`}>{nodeName}</small>
                 </>
               )}
             </div>
           </div>
         </div>
-        <Button variant="secondary" iconOnly className="serverControlsToggle" aria-label="Server controls" title="Server controls" aria-expanded={controlsOpen} aria-controls={controlsId} aria-disabled={forcedOpen || undefined} onClick={() => { if (!forcedOpen) setExpandedServerId(userExpanded ? null : server.id); }}><AppIcon name="chevronDown" /></Button>
+        <Button variant="ghost" iconOnly className="serverControlsToggle" aria-label="Server controls" title="Server controls" aria-expanded={controlsOpen} aria-controls={controlsId} aria-disabled={forcedOpen || undefined} onClick={() => { if (!forcedOpen) setExpandedServerId(userExpanded ? null : server.id); }}><AppIcon name="chevronDown" /></Button>
         <div className="serverStripRight" id={controlsId}>
           <RuntimeControls
             status={status}
@@ -135,7 +118,7 @@ export const ActiveServerStrip = memo(function ActiveServerStrip({
             className="runtimeControlsCompact"
           />
           <Button
-            variant="secondary"
+            variant="ghost"
             iconOnly
             className="refreshStatusButton"
             onClick={onRetryConnection}
