@@ -184,7 +184,7 @@ try {
       const { context, page, errors } = await openSignedInContext(browser, harness.baseUrl, { width, height: 1000, reducedMotion: width === 1440 ? "no-preference" : "reduce" });
       await openAppShell(page, `${harness.baseUrl}/?mods-fixture=mixed`);
       await openWorkspace(page, "overview");
-      await page.locator(".modUpdatesListItem").first().waitFor();
+      await page.locator("button.modUpdatesListItem").first().waitFor();
       const events = page.locator(".eventsPanel");
       await events.getByRole("button", { name: /Automation runs/ }).click();
       assert.match(await events.innerText(), /Automation run/);
@@ -200,7 +200,7 @@ try {
       }
       await assertNoOverflow(page, ".overviewPage");
       await capture(page, `overview-${engine.name()}-${width}`);
-      await page.locator(".modUpdatesListItem").first().click();
+      await page.locator("button.modUpdatesListItem").first().click();
       await page.locator(".modsWorkspaceIdentity").first().waitFor();
       const search = page.getByRole("searchbox", { name: "Search installed mods", exact: true });
       await search.fill("  SAFE UPDATE  ");
@@ -284,7 +284,7 @@ try {
       assert.equal(await safeRow.locator(".modsWorkspaceVersion").textContent(), "0.6.0");
       await openWorkspace(page, "overview");
       await page.waitForFunction(() => document.querySelectorAll(".modUpdatesListItem").length === 1);
-      assert.equal(await page.locator(".modUpdatesListItem").count(), 1, "Overview retained a completed safe update");
+      assert.equal(await page.locator("button.modUpdatesListItem").count(), 1, "Overview retained a completed safe update");
       assert.deepEqual(errors, []);
       await context.close();
       console.log(`Overview and mods interactions passed in ${engine.name()} at ${width}px`);
