@@ -8,7 +8,7 @@ type AppliedMigration = {
   name: string;
 };
 
-export const currentSchemaVersion = 26;
+export const currentSchemaVersion = 27;
 export const currentSchemaName = "current-schema-baseline";
 
 const applicationTableNames = [
@@ -23,6 +23,7 @@ const applicationTableNames = [
   "scheduled_runs",
   "file_edit_leases",
   "resource_stats",
+  "resource_stats_legacy",
   "timeline_events",
   "mod_preferences",
   "mod_history",
@@ -42,6 +43,7 @@ const unchangedTableColumns: Readonly<Record<string, readonly string[]>> = {
   scheduled_runs: ["id", "server_id", "schedule_id", "schedule_name", "status", "message", "ran_at", "details_json"],
   file_edit_leases: ["lease_id", "server_id", "path", "user_id", "session_id", "display_name", "acquired_at", "refreshed_at", "expires_at", "file_revision"],
   resource_stats: ["server_id", "sampled_at", "sample_json"],
+  resource_stats_legacy: ["server_id", "sampled_at", "sample_json"],
   timeline_events: ["server_id", "event_key", "occurred_at", "event_json"],
   mod_preferences: ["server_id", "filename", "channel", "metadata_json"],
   mod_history: ["sequence", "id", "server_id", "entry_json", "reverted_at"],
@@ -55,7 +57,6 @@ const applicationIndexNames = [
   "sessions_created_at_idx",
   "servers_node_id_idx",
   "managed_ports_server_id_idx",
-  "schedules_enabled_idx",
   "scheduled_runs_schedule_idx",
   "scheduled_runs_server_ran_at_idx",
   "file_edit_leases_expiry_idx",
@@ -68,7 +69,6 @@ const applicationIndexNames = [
   "operations_server_status_idx",
   "operations_finished_at_idx",
   "player_head_cache_last_accessed_idx",
-  "player_geo_locations_last_seen_idx",
   "player_geo_locations_prune_idx",
   "mod_history_server_sequence_idx"
 ];
@@ -208,7 +208,6 @@ function createCurrentSchema(database: Database.Database) {
       last_message TEXT,
       PRIMARY KEY (server_id, id)
     );
-    CREATE INDEX schedules_enabled_idx ON schedules(enabled);
 
     CREATE TABLE scheduled_runs (
       id TEXT PRIMARY KEY,
@@ -221,7 +220,7 @@ function createCurrentSchema(database: Database.Database) {
       details_json TEXT,
       FOREIGN KEY (server_id, schedule_id) REFERENCES schedules(server_id, id) ON DELETE CASCADE
     );
-    CREATE INDEX scheduled_runs_schedule_idx ON scheduled_runs(server_id, schedule_id, ran_at DESC);
+    CREATE INDEX scheduled_runs_schedule_idx ON scheduled_runs(server_id, schedule_id, ran_at DESC, id DESC);
 
     CREATE TABLE file_edit_leases (
       lease_id TEXT PRIMARY KEY,
@@ -238,13 +237,13 @@ function createCurrentSchema(database: Database.Database) {
     );
     CREATE INDEX file_edit_leases_expiry_idx ON file_edit_leases(expires_at);
 
-    CREATE TABLE resource_stats (
+    CREATE TABLE resource_stats_legacy (
       server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
       sampled_at INTEGER NOT NULL,
       sample_json TEXT NOT NULL,
       PRIMARY KEY (server_id, sampled_at)
     );
-    CREATE INDEX resource_stats_sampled_at_idx ON resource_stats(sampled_at);
+    CREATE INDEX resource_stats_sampled_at_idx ON resource_stats_legacy(sampled_at);
 
     CREATE TABLE timeline_events (
       server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -305,8 +304,8 @@ function createCurrentSchema(database: Database.Database) {
       last_ping_at INTEGER,
       PRIMARY KEY (server_id, player_key, first_seen_at)
     );
-    CREATE INDEX player_geo_locations_last_seen_idx ON player_geo_locations(server_id, last_seen_at);
   `);
+  createResourceStatsTable(database);
   createPerformanceIndexes(database);
 }
 
@@ -482,6 +481,34 @@ function createPerformanceIndexes(database: Database.Database) {
   `);
 }
 
+/** One server's samples lie together: spread over the table by time, a week of them is 120,000 page reads. */
+function createResourceStatsTable(database: Database.Database) {
+  database.exec(`
+    CREATE TABLE resource_stats (
+      server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+      sampled_at INTEGER NOT NULL,
+      sample_json TEXT NOT NULL,
+      PRIMARY KEY (server_id, sampled_at)
+    ) WITHOUT ROWID;
+    CREATE VIEW resource_stats_all AS
+      SELECT server_id, sampled_at, sample_json FROM resource_stats
+      UNION ALL
+      SELECT server_id, sampled_at, sample_json FROM resource_stats_legacy;
+  `);
+}
+
+function migrateSchema26(database: Database.Database) {
+  // The old samples stay where they are and expire within a week: copying them can take minutes.
+  database.exec("ALTER TABLE resource_stats RENAME TO resource_stats_legacy");
+  createResourceStatsTable(database);
+  database.exec(`
+    DROP INDEX IF EXISTS schedules_enabled_idx;
+    DROP INDEX IF EXISTS player_geo_locations_last_seen_idx;
+    DROP INDEX IF EXISTS scheduled_runs_schedule_idx;
+    CREATE INDEX scheduled_runs_schedule_idx ON scheduled_runs(server_id, schedule_id, ran_at DESC, id DESC);
+  `);
+}
+
 function initializeSchema(database: Database.Database) {
   if (!tableExists(database, "schema_migrations")) {
     if (applicationTables(database).length !== 0) {
@@ -521,6 +548,7 @@ function initializeSchema(database: Database.Database) {
       if (baseline <= 23) migrateSchema23(database);
       if (baseline <= 24) createModHistoryTable(database);
       if (baseline <= 25) createPerformanceIndexes(database);
+      if (baseline <= 26) migrateSchema26(database);
       assertCurrentSchemaLayout(database);
       recordCurrentSchema(database);
     }).immediate();

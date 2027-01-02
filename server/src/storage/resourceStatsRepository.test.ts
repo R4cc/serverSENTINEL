@@ -96,3 +96,29 @@ describe("activity samples", () => {
     expect(await counts(30 * hour, 40 * hour)).toEqual([]);
   });
 });
+
+describe("stored samples", () => {
+  it("returns every field as it was written and leaves absent ones out", () => {
+    const full: ResourceStatsSample = {
+      ...sample(1_000, 0, [40, 55]), available: false, cpuPercent: 12.345678901234567, cpuCapacityCores: 8, networkRxBytes: 0, networkTxBytes: 7,
+      readAt: "2026-12-30T10:20:30.123456789Z", container: "mc", message: "slow"
+    };
+    const bare: ResourceStatsSample = { sampledAt: 2_000, available: true, running: false, cpuPercent: 0, memoryUsageBytes: 0, memoryLimitBytes: 0, readAt: "x" };
+    const extended = { ...bare, sampledAt: 3_000, diskBytes: 9 } as ResourceStatsSample;
+    const repository = repositoryWith({ a: [full, bare, extended] });
+    expect(repository.list("a", 0)).toStrictEqual([full, bare, extended]);
+    expect(repository.latest("a")).toStrictEqual(extended);
+  });
+
+  it("removes a long backlog in steps and never a sample that is still wanted", () => {
+    const hour = 60 * 60 * 1000;
+    const history = Array.from({ length: 9 }, (_, index) => sample(index * hour / 2, 1, []));
+    const repository = repositoryWith({ a: history, b: [sample(5 * hour, 1, [])] });
+    expect(repository.prune(3 * hour)).toBe(2);
+    expect(repository.prune(3 * hour)).toBe(2);
+    expect(repository.prune(3 * hour)).toBe(2);
+    expect(repository.prune(3 * hour)).toBe(0);
+    expect(repository.list("a", 0).map((entry) => entry.sampledAt)).toEqual([3 * hour, 3.5 * hour, 4 * hour]);
+    expect(repository.list("b", 0)).toHaveLength(1);
+  });
+});
