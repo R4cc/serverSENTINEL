@@ -265,9 +265,9 @@ async function assertSchedulePopoverIconContrast(page) {
 
 async function assertRosterDisclosure(page) {
   const panel = page.locator(".playersPanel");
-  const badgeText = (await panel.locator(".uiStatusBadge").innerText()).trim();
-  const onlineCount = Number.parseInt(badgeText.split("/")[0].trim(), 10);
-  assert(Number.isFinite(onlineCount) && onlineCount >= 10, `Unexpected demo player count: ${badgeText}`);
+  const countText = (await panel.locator(".activePlayerCount").innerText()).trim();
+  const onlineCount = Number.parseInt(countText.split("/")[0].trim(), 10);
+  assert(Number.isFinite(onlineCount) && onlineCount >= 10, `Unexpected demo player count: ${countText}`);
   assert.equal(await panel.locator(".activePlayer").count(), 8, "Collapsed roster does not show the eight-player preview");
 
   const expand = panel.locator('.activePlayerRosterToggle[aria-expanded="false"]');

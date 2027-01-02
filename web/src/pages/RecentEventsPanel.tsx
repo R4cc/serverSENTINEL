@@ -287,7 +287,7 @@ export function RecentEventsPanel({
     {
       id: "details",
       accessorFn: (group) => recentEventPresentation(group).details ?? relatedEventLabel(group) ?? "",
-      header: "Purpose / details"
+      header: "Details"
     },
     {
       id: "timestamp",
@@ -434,9 +434,8 @@ export function RecentEventsPanel({
         ) : (
           <EmptyState
             compact
-            className="eventEmpty"
             title={filter !== "all" && groupedEvents.length > 0 ? `No ${serverEventFilters.find((option) => option.id === filter)?.label.toLowerCase()} yet` : "No server events yet"}
-            message={filter !== "all" && groupedEvents.length > 0 ? "Choose another filter to view the rest of the event history." : undefined}
+            message={filter !== "all" && groupedEvents.length > 0 ? "Choose another filter to see the rest of the history." : "Joins, restarts and crashes will be listed here."}
           />
         )}
         {!loading && <TablePagination

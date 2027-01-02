@@ -12,7 +12,7 @@ import type {
 } from '../types';
 import { formatUptime } from '../utils/resourceFormatting';
 import { formatAdaptiveBytes, formatRelativeTimestamp, minecraftVersionInfo, versionValue } from '../utils/format';
-import { Button, LoadingLabel, MetricTile, PanelHeader, SkeletonBlock, StatusBadge, Surface } from '../components/UiPrimitives';
+import { Button, LoadingLabel, Meter, MetricTile, PanelHeader, SkeletonBlock, StatusBadge, Surface } from '../components/UiPrimitives';
 import { AppIcon, SidebarIcon } from '../components/FileTypeIcon';
 import { ModIconImage } from '../features/mods/ModIconImage';
 import { modIconSource } from '../utils/appHelpers';
@@ -22,6 +22,7 @@ import { schedulesNeedingAttention } from '../features/schedules/scheduleHealth'
 
 const activePlayerPreviewLimit = 8;
 const overviewSupportCardSlotCount = 4;
+const overviewSupportCardSkeletonCount = 2;
 const upcomingScheduleDisplayLimit = 4;
 const upcomingScheduleWindowMs = 24 * 60 * 60 * 1000;
 
@@ -239,6 +240,7 @@ export function OverviewSummary({
                 </span>
               )}
         />
+        <div className="overviewSummaryFacts">
         <MetricTile
           label="World size"
           value={worldSizeBytes === null
@@ -249,6 +251,7 @@ export function OverviewSummary({
         />
         <MetricTile label="Uptime" value={loading ? <SkeletonBlock className="overviewSummaryValueSkeleton" /> : running ? formatUptime(activity.lastStartedAt, running) : <span className="overviewSummaryTextState">Not running</span>} />
         <MetricTile label="Minecraft" value={versionValue(minecraftVersion)} />
+        </div>
       </section>
     </>
   );
@@ -271,18 +274,13 @@ export function ActivePlayersPanel({
   useEffect(() => setPlayersExpanded(false), [serverId]);
   const available = snapshot?.state === "live" || snapshot?.state === "stale" ? snapshot : undefined;
   const online = available?.online;
-  const countLabel = available
-    ? available.maxPlayers ? `${available.online} / ${available.maxPlayers}` : String(available.online)
-    : snapshot?.state === "stopped"
-      ? "Stopped"
-      : snapshot?.state === "unavailable"
-        ? "Retrying"
-        : "Checking";
-  const countTone = available?.state === "stale" || snapshot?.state === "unavailable"
-    ? "warning"
-    : running && online
-      ? "success"
-      : "neutral";
+  const headerStatus = available ? (
+    <span className="activePlayerCount">
+      {available.maxPlayers ? <><Meter percent={available.online / available.maxPlayers * 100} /><span>{available.online} / {available.maxPlayers}</span></> : <span>{available.online}</span>}
+    </span>
+  ) : snapshot?.state === "stopped" ? undefined : (
+    <StatusBadge tone={snapshot ? "warning" : "neutral"}>{snapshot ? "Retrying" : "Checking"}</StatusBadge>
+  );
 
   let content;
   if (loading && !snapshot) {
@@ -356,7 +354,7 @@ export function ActivePlayersPanel({
     <OverviewCard
       className="playersPanel overviewOperationsPanel"
       title="Active players"
-      actions={<StatusBadge tone={countTone}>{countLabel}</StatusBadge>}
+      actions={headerStatus}
       loading={loading}
     >
       {loading && <LoadingLabel>Loading active players</LoadingLabel>}
@@ -378,12 +376,9 @@ function ActivePlayerRow({
 }) {
   const { source, showHead, onHeadError } = usePlayerHead(serverId, playerName, version, playerHeadsEnabled);
   return (
-    <div className={`activePlayer ${showHead ? "activePlayer--withHead" : ""}`.trim()}>
+    <div className="activePlayer">
       {showHead ? (
-        <span className="activePlayerHead" aria-hidden="true">
-          <img src={source} alt="" loading="lazy" decoding="async" onError={onHeadError} />
-          <span className="activePlayerHeadStatus" />
-        </span>
+        <img className="activePlayerHead" src={source} alt="" loading="lazy" decoding="async" onError={onHeadError} />
       ) : <span className="activePlayerDot" aria-hidden="true" />}
       <strong title={playerName}>{playerName}</strong>
     </div>
@@ -516,7 +511,7 @@ function ModHealthPanelSkeleton({
     >
       <div className="overviewCardList overviewSupportList modUpdatesList" aria-hidden="true">
         <LoadingLabel>Loading {contentSingular} updates</LoadingLabel>
-        {Array.from({ length: overviewSupportCardSlotCount }, (_, index) => (
+        {Array.from({ length: overviewSupportCardSkeletonCount }, (_, index) => (
           <div className="overviewCardRow overviewSupportListItem modUpdatesListItem" key={index}>
             <SkeletonBlock className="modUpdatesIconSkeleton" />
             <span className="overviewSupportListCopy modUpdatesListCopy">
@@ -632,17 +627,20 @@ export function SchedulePanel({
       title="Schedules"
     >
       {attention.length > 0 && (
-        <div className="scheduleAttentionList">
+        <div className="overviewSupportList">
           {attention.map(({ schedule, health }) => (
             <button
               key={schedule.id}
               type="button"
-              className={`scheduleAttentionItem ${health.tone}`}
+              className={`overviewCardRow overviewSupportListItem scheduleHealthItem ${health.tone}`}
               onClick={() => onOpenSchedules({ kind: "schedule", scheduleId: schedule.id })}
               title={health.detail}
             >
-              <strong>{schedule.name}</strong>
-              <small>{health.label}</small>
+              <span className="overviewSupportListCopy">
+                <strong>{schedule.name}</strong>
+                <small><TriangleAlert aria-hidden="true" />{health.label}</small>
+              </span>
+              <AppIcon name="chevronRight" />
             </button>
           ))}
         </div>
@@ -660,6 +658,7 @@ export function SchedulePanel({
       ) : activeRuns.length === 0 && snapshot.schedules.length === 0 ? (
         <OverviewCardState
           title="No upcoming schedules"
+          message="Turn on a schedule to see its next run here."
           icon={<SidebarIcon name="schedule" />}
           onClick={() => onOpenSchedules()}
           ariaLabel="Open Schedules, no upcoming schedules"
@@ -677,11 +676,11 @@ export function SchedulePanel({
                 onClick={() => onOpenSchedules({ kind: "active-run", scheduleId: schedule.id, runId: run.id })}
                 title={`Open ${schedule.name}, ${status}, running for ${duration}`}
               >
-                <span className="overviewSupportListIcon scheduleActiveIcon" aria-hidden="true"><SidebarIcon name="schedule" /><i /></span>
                 <span className="overviewSupportListCopy">
                   <strong title={schedule.name}>{schedule.name}</strong>
-                  <small><span>{status}</span><span aria-hidden="true">·</span><time dateTime={run.startedAt} title={formatDate(run.startedAt)}>{duration}</time></small>
+                  <small><i className="scheduleActiveDot" aria-hidden="true" /><span>{status}</span></small>
                 </span>
+                <time dateTime={run.startedAt} title={formatDate(run.startedAt)}>{duration}</time>
                 <AppIcon name="chevronRight" />
               </button>
             );
@@ -697,11 +696,10 @@ export function SchedulePanel({
               onClick={() => onOpenSchedules({ kind: "schedule", scheduleId: schedule.id })}
               title={`Open ${schedule.name}, next run ${nextTime}`}
             >
-              <span className="overviewSupportListIcon" aria-hidden="true"><SidebarIcon name="schedule" /></span>
               <span className="overviewSupportListCopy">
                 <strong title={schedule.name}>{schedule.name}</strong>
-                <small><time dateTime={nextRunAt} title={formatDate(nextRunAt)}>{nextTime}</time></small>
               </span>
+              <time dateTime={nextRunAt} title={formatDate(nextRunAt)}>{nextTime}</time>
               <AppIcon name="chevronRight" />
             </button>
           );

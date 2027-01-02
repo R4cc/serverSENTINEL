@@ -143,7 +143,7 @@ describe("active player states", () => {
     expect(enabled).toContain('/api/servers/server%20one/player-head/Alex?v=');
     expect(enabled).toContain('loading="lazy"');
     expect(enabled).toContain('decoding="async"');
-    expect(enabled).toContain('class="activePlayerHeadStatus"');
+    expect(enabled).not.toContain("activePlayerDot");
     expect(enabled).not.toContain("mc-heads.net/avatar");
 
     const disabled = render(live());
