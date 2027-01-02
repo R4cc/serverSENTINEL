@@ -55,7 +55,7 @@
   --editor-punctuation: #4a4a4a;
   --editor-heading: #111827;
   --editor-link: #3858e9;
-  --overlay: rgb(23 28 40 / 0.32);
+  --overlay: rgb(243 245 249 / 0.64);
   --accent-contrast: var(--swiss-white);
   --control-primary-fill: var(--accent);
   --control-primary-text: var(--accent-contrast);

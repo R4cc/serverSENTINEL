@@ -564,11 +564,8 @@ button.modsDependencyLink:focus-visible { outline-offset: -2px; }
 
 .modsAdvancedOptions > :last-child:not(summary) { margin-bottom: 0; }
 
-.modsChannelPicker { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-2); }
+.modsChannelPicker { margin-bottom: var(--space-2); }
 .modsChannelPicker button { text-transform: capitalize; }
-.modsChannelPicker .uiButton[aria-pressed="false"] { border-color: transparent; background: transparent; box-shadow: none; color: var(--text-muted); }
-.modsChannelPicker .uiButton[aria-pressed="false"]:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
-.modsChannelPicker .uiButton[aria-pressed="true"] { border-color: transparent; background: var(--fill-selected); box-shadow: none; }
 
 .modsVersionList { display: grid; max-height: 270px; overflow: auto; margin-bottom: var(--space-3); }
 

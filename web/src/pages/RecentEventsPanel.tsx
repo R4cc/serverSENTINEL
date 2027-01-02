@@ -337,7 +337,7 @@ export function RecentEventsPanel({
       loading={loading}
     >
       <div className="serverEventsBody">
-        <div className="serverEventFilters" role="group" aria-label="Filter server events">
+        <div className="uiSegmented serverEventFilters" role="group" aria-label="Filter server events">
           {serverEventFilters.map((option) => {
             const count = option.id === "all" ? groupedEvents.length : filterCounts[option.id];
             return (

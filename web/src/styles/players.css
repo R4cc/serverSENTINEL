@@ -1140,12 +1140,6 @@ button.playerMapServer--stopped:hover:not(:disabled) {
   background: repeating-linear-gradient(90deg, var(--text-muted) 0 4px, transparent 4px 6px);
 }
 
-.playerMapScopeSwitch,
-.playerRangeSwitch {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-
 .playerRangeSwitch .uiButton[aria-busy="true"] {
   color: var(--accent);
   cursor: progress;

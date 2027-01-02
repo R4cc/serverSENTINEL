@@ -458,15 +458,6 @@ button:disabled {
   background: color-mix(in srgb, var(--surface-muted) 72%, var(--surface-raised));
 }
 
-.installTabs {
-  border-color: var(--border-muted);
-}
-
-.installTabs button.active {
-  background: var(--text);
-  color: var(--surface);
-}
-
 @media (max-width: 1366px) {
   .workspace {
     padding: var(--space-4);

@@ -25,8 +25,6 @@
   box-shadow: var(--glass-shadow-modal);
 }
 
-.modalPanel.nodeModalPanel { background: var(--surface-raised); }
-
 .nodeModalBackdrop {
   z-index: 150;
 }
@@ -110,25 +108,6 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.installTabs {
-  display: flex;
-  gap: var(--space-1);
-  flex-wrap: wrap;
-}
-
-.installTabs .uiButton {
-  min-height: var(--control-height-compact);
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.installTabs .uiButton.active {
-  background: var(--panel-surface);
-  border-color: var(--surface-border);
-  box-shadow: var(--shadow-xs);
-  color: var(--text);
 }
 
 .installTabBadge {
@@ -1014,8 +993,10 @@ input.memoryRangeInput {
   height: 100dvh;
   min-height: 0;
   border-left: var(--border-subtle) solid var(--surface-border);
-  background: var(--surface-raised);
+  background: var(--glass-surface);
   box-shadow: var(--glass-shadow-modal);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
   animation: nodeDrawerSlideIn 100ms ease-out;
 }
 

@@ -948,10 +948,11 @@ input.uiRange { height: var(--ui-range-thumb-size); }
   .switch::after { content: ""; position: absolute; inset: -12px -4px; }
 }
 
-.uiSegmented { display: inline-flex; gap: 2px; width: fit-content; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-sm); padding: 2px; background: var(--fill-subtle); }
-.uiSegmented > button { min-height: calc(var(--control-height-default) - 6px); border: 0; border-radius: 6px; padding-inline: var(--space-3); background: transparent; color: var(--text-muted); box-shadow: none; }
-.uiSegmented > button:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
-.uiSegmented > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background: var(--fill-selected); color: var(--text); }
+.uiSegmented { display: inline-flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-sm); padding: 2px; }
+.uiSegmented > .uiButton { border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); box-shadow: none; }
+.uiSegmented > .uiButton:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
+.uiSegmented > .uiButton[aria-pressed="true"],
+.uiSegmented > .uiButton[aria-pressed="true"]:hover:not(:disabled) { background: var(--fill-selected); color: var(--text); }
 
 .uiSearchField { display: flex; align-items: center; gap: var(--space-2); width: min(100%, 360px); min-width: 0; height: var(--control-input-height); border: 1px solid var(--control-off-edge); border-radius: var(--radius-sm); padding-inline: var(--space-2); background: var(--solid-control-surface); }
 .uiSearchField > svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }

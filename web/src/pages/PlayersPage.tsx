@@ -499,7 +499,7 @@ export function PlayersPage({
                     : "Set the server address for distance estimates."}
                 help={<HelpTooltip label="player geography">Locations are approximate. Player heads mark locations, stacked heads are clusters, the server badge marks the host, and rings show how accurate each location is. Zooming separates nearby clusters.</HelpTooltip>}
                 actions={(
-                  <div className="playerMapScopeSwitch" role="group" aria-label="Players shown on map">
+                  <div className="uiSegmented playerMapScopeSwitch" role="group" aria-label="Players shown on map">
                     <Button
                       variant={mapScope === "online" ? "secondary" : "ghost"}
                       compact
@@ -549,7 +549,7 @@ export function PlayersPage({
             title="Connection quality"
             help={<HelpTooltip label="connection quality">Ping is the round-trip time between the server and each connected player. {pingMeasurement?.status === "unsupported" ? "This server node does not support measurement." : pingMeasurement?.status === "unavailable" ? "Measurement is temporarily unavailable." : "Hover or focus the chart to inspect a moment."}</HelpTooltip>}
             actions={(
-              <div className="playerRangeSwitch" role="group" aria-label="Latency history range">
+              <div className="uiSegmented playerRangeSwitch" role="group" aria-label="Latency history range">
                 {playerInsightsRanges.map((option) => (
                   <Button
                     key={option.id}

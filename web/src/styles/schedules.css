@@ -363,7 +363,6 @@
 }
 
 .modalPanel.scheduleRunModalPanel {
-  background: var(--surface-raised);
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
@@ -800,41 +799,6 @@
   color: var(--status-warning-foreground);
 }
 
-.scheduleAttentionList {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-1);
-  padding: 0 var(--space-3) var(--space-2);
-}
-
-.scheduleAttentionItem {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  border: 1px solid color-mix(in srgb, var(--sentinel-danger) 30%, transparent);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2);
-  background: color-mix(in srgb, var(--sentinel-danger) 10%, var(--surface));
-  text-align: left;
-  white-space: normal;
-  cursor: pointer;
-}
-
-.scheduleAttentionItem.skipped {
-  border-color: color-mix(in srgb, var(--sentinel-warning) 30%, transparent);
-  background: color-mix(in srgb, var(--sentinel-warning) 10%, var(--surface));
-}
-
-.scheduleAttentionItem strong {
-  color: var(--text);
-  font-size: var(--type-row-title-size);
-}
-
-.scheduleAttentionItem small {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-}
 
 .scheduleHistoryList {
   min-width: 0;

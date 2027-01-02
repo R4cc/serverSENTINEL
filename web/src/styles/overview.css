@@ -416,27 +416,7 @@ button.overviewCardRow:focus-visible {
 
 .serverTimelineMode.tone-live i { background: var(--sentinel-success); }
 
-.serverTimelineRangeControls,
-.serverEventFilters {
-  gap: 2px;
-  padding: 2px;
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-}
-
-.serverTimelineRangeControls .uiButton,
-.serverEventFilters .uiButton {
-  border-radius: 6px;
-  color: var(--text-muted);
-}
-
 .serverTimelineRangeControls .uiButton { padding-inline: 10px; }
-
-.serverTimelineRangeControls .uiButton.active,
-.serverEventFilters .uiButton.active {
-  background: var(--fill-selected);
-  color: var(--text);
-}
 
 .serverTimelineToolbar { flex-wrap: wrap; margin-inline-start: calc(-1 * var(--space-2)); }
 .serverTimelineLayerGroup { flex-wrap: wrap; }

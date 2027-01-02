@@ -76,7 +76,7 @@ export function ModInstallReview({ terminology = fabricContentTerminology, state
             </section>
             <details className="modsAdvancedOptions" open={state.showOtherVersions} onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open !== state.showOtherVersions) onToggleAdvanced(); }}>
               <summary>Advanced options</summary>
-              <div className="modsChannelPicker" role="group" aria-label="Release channel">
+              <div className="uiSegmented modsChannelPicker" role="group" aria-label="Release channel">
                 {(["release", "beta", "alpha"] as ReleaseChannel[]).map((channel) => <Button key={channel} variant="secondary" compact aria-pressed={state.channel === channel} onClick={() => onChannelChange(channel)} disabled={locked}>{channel}</Button>)}
               </div>
               <div className="modsVersionList">

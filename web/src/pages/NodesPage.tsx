@@ -147,7 +147,7 @@ function InstallInstructions({
         {result.install.joinToken && <p className="sensitiveHint">This command contains a secret join token. Copy it only to the node host.</p>}
       </div>
       <div className="installToolbar">
-        <div className="installTabs" role="group" aria-label="Install method">
+        <div className="uiSegmented installTabs" role="group" aria-label="Install method">
           <Button variant="ghost" compact className={method === "run" ? "active" : ""} aria-pressed={method === "run"} onClick={() => onMethodChange("run")}>
             docker run<span className="installTabBadge">Recommended</span>
           </Button>

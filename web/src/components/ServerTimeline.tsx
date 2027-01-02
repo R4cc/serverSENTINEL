@@ -1326,7 +1326,7 @@ export function ServerTimeline({
         actions={<div className="serverTimelineHeaderControls">
           {selection === "custom" && <Button variant="ghost" compact onClick={resetView}>Reset view</Button>}
           {!live && <Button variant="secondary" compact onClick={jumpToNow}>Jump to now</Button>}
-          <div className="serverTimelineRangeControls" role="group" aria-label="Timeline range">
+          <div className="uiSegmented serverTimelineRangeControls" role="group" aria-label="Timeline range">
             {timelineRanges.map((candidate) => (
               <Button
                 variant="ghost"

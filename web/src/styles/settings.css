@@ -62,7 +62,6 @@
   padding: 2px;
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-sm);
-  background: var(--solid-control-surface);
 }
 
 .settingsThemeChoice > label {
