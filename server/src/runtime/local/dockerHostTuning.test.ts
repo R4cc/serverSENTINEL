@@ -71,6 +71,28 @@ describe("Minecraft container host tuning and one-shot stats", () => {
     expect(createBody.HostConfig?.Ulimits).toEqual([{ Name: "nofile", Soft: 65536, Hard: 65536 }]);
   });
 
+  it.each([
+    ["json-file", { Type: "json-file", Config: { "max-size": "32m", "max-file": "4" } }],
+    ["local", undefined],
+    ["journald", undefined],
+    [undefined, undefined]
+  ])("rotates container logs only for a driver that never does so itself (%s)", async (LoggingDriver, expected) => {
+    dockerRequestMock.mockImplementation(async (_method: string, path: string) => {
+      if (path === "/info") {
+        if (!LoggingDriver) throw new Error("Docker socket request timed out");
+        return { LoggingDriver };
+      }
+      if (path.startsWith("/containers/serversentinel-optimized/json")) throw new Error("No such container");
+      return {};
+    });
+    const { ensureDockerContainer } = await import("./dockerContainers.js");
+
+    await ensureDockerContainer(server);
+
+    const createBody = dockerJsonRequestMock.mock.calls.find(([, path]) => String(path).startsWith("/containers/create"))?.[2];
+    expect(createBody.HostConfig.LogConfig).toEqual(expected);
+  });
+
   it("retries container creation without Sysctls/Ulimits when the Docker daemon rejects host tuning", async () => {
     dockerRequestMock.mockImplementation(async (_method: string, path: string) => {
       if (path.startsWith("/containers/serversentinel-optimized/json")) throw new Error("No such container");

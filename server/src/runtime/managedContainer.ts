@@ -3,7 +3,7 @@ import { defaultDockerImageForMinecraftVersion } from "@serversentinel/contracts
 import { config } from "../config.js";
 import { parseDockerPorts } from "../core.js";
 import { dockerBufferRequest, dockerJsonRequest, dockerLogTailMaxBytes, dockerRequest, isMissingDockerNetworkError } from "../docker/dockerClient.js";
-import { dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
+import { dockerLogRotation, dockerStopQuery, dockerStopRequestTimeoutMs } from "../docker/dockerDaemon.js";
 import { ensureDockerImage } from "../docker/dockerImages.js";
 import { stripDockerLogHeaders } from "../docker/dockerLogs.js";
 import { validateDockerImageName } from "../http/validation.js";
@@ -147,11 +147,11 @@ export async function createMinecraftContainer(
 ) {
   const { exposedPorts, portBindings } = parseDockerPorts(spec.dockerPorts);
   const command = minecraftContainerCommand(server);
-  const caller = await currentContainerInspect().catch(() => null);
+  const [caller, logRotation] = await Promise.all([currentContainerInspect().catch(() => null), dockerLogRotation()]);
   const networkingConfig = options.networkingConfig
     ? withoutCallerIdentity(options.networkingConfig, caller)
     : minecraftContainerNetworkingConfig(null, caller);
-  const baseHostConfig = { ...spec.hostConfig, PortBindings: portBindings, RestartPolicy: { Name: "no" } };
+  const baseHostConfig = { ...logRotation, ...spec.hostConfig, PortBindings: portBindings, RestartPolicy: { Name: "no" } };
   const create = (withHostTuning: boolean) => dockerJsonRequest("POST", `/containers/create?name=${encodeURIComponent(dockerContainerName(server))}`, {
     Image: spec.image,
     WorkingDir: spec.workingDir,

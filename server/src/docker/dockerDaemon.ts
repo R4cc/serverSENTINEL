@@ -2,7 +2,7 @@ import { totalmem } from "node:os";
 import { config } from "../config.js";
 import { dockerAvailable, dockerRequest } from "./dockerClient.js";
 
-type DockerDaemonInfo = { LiveRestoreEnabled?: boolean; MemTotal?: number };
+type DockerDaemonInfo = { LiveRestoreEnabled?: boolean; LoggingDriver?: string; MemTotal?: number };
 
 const stopRequestSlackSeconds = 15;
 
@@ -22,6 +22,14 @@ async function dockerDaemonInfo() {
 export async function dockerLiveRestoreEnabled() {
   const info = await dockerDaemonInfo();
   return info && info.LiveRestoreEnabled === true;
+}
+
+/** The json-file driver never rotates by default, so a chatty server would fill the disk its worlds may share. */
+export async function dockerLogRotation() {
+  const info = await dockerDaemonInfo();
+  return info?.LoggingDriver === "json-file"
+    ? { LogConfig: { Type: "json-file", Config: { "max-size": "32m", "max-file": "4" } } }
+    : {};
 }
 
 const cachedDockerTotalMemory = new Map<string, number>();
