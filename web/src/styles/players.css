@@ -1391,6 +1391,10 @@ button.playerMapServer--stopped:hover:not(:disabled) {
     width: min(90px, 25vw);
   }
 
+  @media (max-width: 400px) {
+    .playerRegionBar { width: 32px; }
+  }
+
   .playerActivityBars {
     height: 96px;
   }

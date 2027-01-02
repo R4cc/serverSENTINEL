@@ -282,7 +282,12 @@ async function assertPlayerMarkerAnchorsAcrossTransforms(page, label, {
 
   await page.getByRole("button", { name: "Reset map view" }).click();
   await page.waitForFunction(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector(".playerMapTransformContent")).transform).a - 1) < 0.0001);
-  await page.waitForTimeout(160);
+  // Markers regroup shortly after the zoom ends, so wait until they hold still.
+  await page.waitForFunction(() => {
+    const layout = Array.from(document.querySelectorAll(".playerMapMarkerWrap"), (marker) => `${marker.style.left} ${marker.style.top}`).join();
+    if (layout !== window.__markerLayout) Object.assign(window, { __markerLayout: layout, __markerLayoutSince: performance.now() });
+    return performance.now() - window.__markerLayoutSince >= 400;
+  });
 }
 
 async function assertPlayerClusterPopupDismisses(page, label) {
