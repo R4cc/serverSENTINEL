@@ -51,6 +51,7 @@ export const nodeCapabilities = [
   "files.archive.plan",
   "files.archive.extract",
   "exports.download",
+  "transfer.window",
   "mods.list",
   "mods.install",
   "mods.upload",
@@ -279,14 +280,17 @@ export type NodeTransferStartMessage = {
   size?: number;
   sha256?: string;
   maxBytes?: number;
+  /** Bytes a download may send before the panel raises the limit. */
+  window?: number;
 };
+export type NodeTransferWindowMessage = { type: "transferWindow"; id: string; limit: number };
 export type NodeTransferReadyMessage = { type: "transferReady"; id: string; size?: number; filename?: string };
 export type NodeTransferFinishMessage = { type: "transferFinish"; id: string; size: number; sha256: string };
 export type NodeTransferResultMessage = { type: "transferResult"; id: string; ok: boolean; result?: unknown; error?: NodeWireError };
 export type NodeTransferCancelMessage = { type: "transferCancel"; id: string; reason?: string };
 
 type TransferOutcomeMessage = NodeTransferFinishMessage | NodeTransferResultMessage | NodeTransferCancelMessage;
-type PanelToNodeMessage = PanelWelcome | NodeRequestMessage | NodeCancelMessage | NodeStreamStartMessage | NodeStreamStopMessage | NodeTransferStartMessage | TransferOutcomeMessage;
+type PanelToNodeMessage = PanelWelcome | NodeRequestMessage | NodeCancelMessage | NodeStreamStartMessage | NodeStreamStopMessage | NodeTransferStartMessage | NodeTransferWindowMessage | TransferOutcomeMessage;
 type NodeToPanelMessage = NodeResponseMessage | NodeStreamDataMessage | NodeStreamEndMessage | NodeTransferReadyMessage | TransferOutcomeMessage;
 
 const nodeCapabilitySet = new Set<string>(nodeCapabilities);
@@ -413,8 +417,9 @@ export function normalizePanelToNodeMessage(value: unknown): PanelToNodeMessage 
     if (!transferCommandSet.has(command)) throw new Error(`Unsupported transfer command ${command}`);
     const direction = message.direction;
     if (direction !== "upload" && direction !== "download") throw new Error("transfer direction must be upload or download");
-    return { type: "transferStart", id, direction, command, payload: message.payload, size: optionalNonNegativeNumber(message.size, "size"), sha256: optionalSha256(message.sha256), maxBytes: optionalPositiveNumber(message.maxBytes, "maxBytes") };
+    return { type: "transferStart", id, direction, command, payload: message.payload, size: optionalNonNegativeNumber(message.size, "size"), sha256: optionalSha256(message.sha256), maxBytes: optionalPositiveNumber(message.maxBytes, "maxBytes"), window: optionalPositiveNumber(message.window, "window") };
   }
+  if (message.type === "transferWindow") return { type: "transferWindow", id, limit: positiveNumber(message.limit, "limit") };
   const outcome = transferOutcome(message, id);
   if (outcome) return outcome;
   throw new Error(`Unsupported panel message type ${String(message.type)}`);

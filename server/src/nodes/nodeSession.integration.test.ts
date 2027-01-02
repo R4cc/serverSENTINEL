@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import type { ManagedServer } from "../types.js";
-import { createTransferChunkEncoder, decodeTransferChunk, nodeFeatures, nodeProtocolVersion } from "./protocol.js";
+import { createTransferChunkEncoder, decodeTransferChunk, nodeFeatures, nodeProtocolTransferChunkBytes, nodeProtocolVersion } from "./protocol.js";
 
 const uploadId = "00000000-0000-4000-8000-0000000000a1";
 const downloadId = "00000000-0000-4000-8000-0000000000d1";
@@ -140,6 +140,32 @@ describe("node session", () => {
 
     send({ type: "transferStart", id: downloadId, direction: "download", command: "files.download", payload: { server, path: "missing.dat" }, maxBytes: 1024 });
     expect(await received("transferResult", downloadId)).toMatchObject({ ok: false, error: { code: "transfer_failed" } });
+  });
+
+  it("sends a windowed download only as far as the panel allows, and stops waiting when it is cancelled", async () => {
+    const chunk = nodeProtocolTransferChunkBytes;
+    const content = randomBytes(4 * chunk + 5);
+    await writeFile(serverPath("world.dat"), content);
+    const start = { type: "transferStart", id: downloadId, direction: "download", command: "files.download", payload: { server, path: "world.dat" }, maxBytes: content.length, window: chunk + 1 };
+    send(start);
+    await vi.waitFor(() => expect(frames).toHaveLength(2));
+    await expect(request("meanwhile", "files.list", { path: "." })).resolves.toMatchObject({ ok: true });
+    expect(frames).toHaveLength(2);
+    send({ type: "transferWindow", id: downloadId, limit: 3 * chunk });
+    await vi.waitFor(() => expect(frames).toHaveLength(3));
+    send({ type: "transferWindow", id: downloadId, limit: 100 * chunk });
+    expect(await received("transferFinish", downloadId)).toMatchObject({ size: content.length, sha256: sha256(content) });
+    expect(Buffer.concat(frames.map((frame) => decodeTransferChunk(frame).payload)).equals(content)).toBe(true);
+    send({ type: "transferResult", id: downloadId, ok: true });
+
+    for (let index = 0; index < 5; index += 1) {
+      frames = [];
+      send({ ...start, window: 1 });
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      send({ type: "transferCancel", id: downloadId });
+      await expect(request(`after-${index}`, "files.list", { path: "." })).resolves.toMatchObject({ ok: true });
+    }
+    expect(messages.filter((message) => message.type === "transferResult")).toEqual([]);
   });
 
   it("refuses more transfers than the protocol allows", async () => {

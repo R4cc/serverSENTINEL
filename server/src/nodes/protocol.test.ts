@@ -143,6 +143,15 @@ describe("node protocol v3.1", () => {
     })).toMatchObject({ command: "exports.download", direction: "download", maxBytes: 1024 });
   });
 
+  it("validates the download window", () => {
+    const id = "00112233-4455-4677-8899-aabbccddeeff";
+    const start = { type: "transferStart", id, direction: "download", command: "files.download", payload: {} };
+    expect(normalizePanelToNodeMessage({ ...start, window: 1024 })).toMatchObject({ window: 1024 });
+    expect(() => normalizePanelToNodeMessage({ ...start, window: 0 })).toThrow("window must be a positive number");
+    expect(normalizePanelToNodeMessage({ type: "transferWindow", id, limit: 2048 })).toEqual({ type: "transferWindow", id, limit: 2048 });
+    expect(() => normalizePanelToNodeMessage({ type: "transferWindow", id })).toThrow("limit must be a positive number");
+  });
+
   it("rejects malformed stream and observation messages", () => {
     expect(() => normalizeNodeToPanelMessage({ type: "streamData", id: "stream-1", event: { type: "progress", progress: 101, task: "bad" } })).toThrow("between 0 and 100");
     expect(() => normalizeNodeToPanelMessage({ type: "streamData", id: "stream-1", event: { type: "unknown" } })).toThrow("Unsupported stream event");

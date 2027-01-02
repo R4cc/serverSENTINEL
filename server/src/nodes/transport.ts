@@ -25,6 +25,44 @@ export class NodeReadBackpressure {
   }
 }
 
+export const initialDownloadWindowBytes = 4 * 1024 * 1024;
+const minDownloadWindowBytes = 256 * 1024;
+const maxDownloadWindowBytes = 16 * 1024 * 1024;
+const downloadWindowMs = 500;
+
+/** Lets a node send about half a second ahead of the consumer, so a download cannot hold up the messages behind it. */
+export class DownloadWindow {
+  limit = initialDownloadWindowBytes;
+  private durationMs = downloadWindowMs;
+  private size = initialDownloadWindowBytes;
+  private consumed = 0;
+  private sampledBytes = 0;
+
+  constructor(private sampledAt: number) {}
+
+  /** A link slower to answer than the window lasts needs more than that in flight. */
+  ready(now: number) {
+    this.durationMs = Math.max(downloadWindowMs, 2 * (now - this.sampledAt));
+    this.sampledAt = now;
+  }
+
+  /** The new limit, once it has moved far enough to be worth a message. */
+  consume(bytes: number, now: number) {
+    this.consumed += bytes;
+    const elapsed = now - this.sampledAt;
+    if (elapsed >= this.durationMs / 2) {
+      const wanted = (this.consumed - this.sampledBytes) / elapsed * this.durationMs;
+      this.size = Math.round(Math.min(maxDownloadWindowBytes, Math.max(minDownloadWindowBytes, wanted)));
+      this.sampledAt = now;
+      this.sampledBytes = this.consumed;
+    }
+    const limit = this.consumed + this.size;
+    if (limit - this.limit < this.size / 4) return undefined;
+    this.limit = limit;
+    return limit;
+  }
+}
+
 export async function writeTransferChunk(file: Pick<FileHandle, "write">, chunk: Buffer) {
   let offset = 0;
   while (offset < chunk.byteLength) {
@@ -34,7 +72,7 @@ export async function writeTransferChunk(file: Pick<FileHandle, "write">, chunk:
   }
 }
 
-export async function sendTransferBody(source: Readable, id: string, maxBytes: number, send: (frame: Buffer) => Promise<void>) {
+export async function sendTransferBody(source: Readable, id: string, maxBytes: number, send: (frame: Buffer, payloadBytes: number) => Promise<void>) {
   const encode = createTransferChunkEncoder(id);
   const hash = createHash("sha256");
   let size = 0;
@@ -45,7 +83,7 @@ export async function sendTransferBody(source: Readable, id: string, maxBytes: n
       size += chunk.byteLength;
       if (size > maxBytes) throw new Error("Transfer exceeded its declared limit");
       hash.update(chunk);
-      await send(encode(chunk));
+      await send(encode(chunk), chunk.byteLength);
     }
   }
   return { size, sha256: hash.digest("hex") };
