@@ -193,10 +193,6 @@
 }
 
 .emptyInline,
-.eventEmpty {
-  border-radius: var(--radius-sm);
-}
-
 button,
 .runtimeControlButton {
   min-height: var(--control-height-default);
@@ -221,8 +217,7 @@ button:disabled {
 }
 
 .themeDark .inlineState-empty,
-.themeDark .emptyInline,
-.themeDark .eventEmpty {
+.themeDark .emptyInline {
   background: var(--surface-muted);
 }
 
@@ -597,8 +592,7 @@ button:disabled {
 .inlineState:not(.uiBanner),
 .notice,
 .toast,
-.emptyInline,
-.eventEmpty {
+.emptyInline {
   border-color: var(--border-row);
   box-shadow: none;
 }
@@ -672,7 +666,6 @@ textarea:hover:not(:disabled),
 }
 
 .emptyInline,
-.eventEmpty,
 .inlineState-empty {
   background: color-mix(in srgb, var(--surface-muted) 72%, var(--surface-raised));
 }

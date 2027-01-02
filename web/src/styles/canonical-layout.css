@@ -121,8 +121,7 @@
   padding: 0 var(--space-3);
 }
 
-.inlineState:not(.uiBanner),
-.eventEmpty {
+.inlineState:not(.uiBanner) {
   max-width: none;
   padding: var(--space-5);
   gap: var(--space-3);

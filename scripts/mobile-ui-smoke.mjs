@@ -776,7 +776,7 @@ async function overviewDensityMetrics(page) {
       return { missing: true };
     }
     const children = [...grid.children];
-    const visibleSummaryTiles = [...summary.children].filter((element) => element instanceof HTMLElement && getComputedStyle(element).display !== "none").length;
+    const visibleSummaryTiles = [...summary.querySelectorAll(".uiMetricTile")].filter((element) => element instanceof HTMLElement && getComputedStyle(element).display !== "none").length;
     const summaryRect = summary.getBoundingClientRect();
     const playersRect = players instanceof HTMLElement ? players.getBoundingClientRect() : undefined;
     return {

@@ -32,12 +32,14 @@ import type { MarkerCluster, SeriesKey, TimelineMarker, TimelineWindow } from ".
 export type { MarkerCluster, SeriesKey, TimelineWindow } from "./timelineTypes";
 import { subscribeToPageReactivation } from "../app/pageReactivation";
 import {
+  buildTimelineAxisChartOption,
   buildTimelineChartOption,
   clampTimelineWindow,
   dataZoomWindow,
   defaultTimelinePalette,
   formatTimelineMetric,
   liveTimelineWindow,
+  timelineAxisHeight,
   timelineChartGrid,
   timelineMetricBandGrid,
   timelineHoverTooltipHtml,
@@ -45,7 +47,7 @@ import {
   timelineNeedsRefill,
   timelineQueryWindow,
   timelineRetentionMs,
-  type TimelinePalette
+  type ServerTimelinePalette
 } from "./serverTimelineChart";
 import { Banner, Button, HelpTooltip, LoadingLabel, PanelHeader } from "./UiPrimitives";
 import { playerHeadSource, playerHeadVersion } from "../utils/playerHeads";
@@ -610,7 +612,7 @@ export function timelineMarkerGlyph(marker: TimelineMarker) {
   return null;
 }
 
-function readTimelinePalette(element: HTMLElement): TimelinePalette {
+function readTimelinePalette(element: HTMLElement): ServerTimelinePalette {
   const styles = getComputedStyle(element);
   const read = (property: string, fallback: string) => styles.getPropertyValue(property).trim() || fallback;
   return {
@@ -627,6 +629,7 @@ function readTimelinePalette(element: HTMLElement): TimelinePalette {
     text: read("--text", defaultTimelinePalette.text),
     textMuted: read("--text-muted", defaultTimelinePalette.textMuted),
     border: read("--border-muted", defaultTimelinePalette.border),
+    gridLine: read("--border-row", defaultTimelinePalette.gridLine),
     surface: read("--surface-raised", defaultTimelinePalette.surface),
     fontFamily: read("--font-sans", defaultTimelinePalette.fontFamily)
   };
@@ -661,13 +664,12 @@ function PlayerSessionSectionContent({
   viewport,
   now,
   palette,
-  formatTime,
   formatShortTime,
-  formatDay,
   gridLeft,
   playerHeadSourceFor,
   interacting,
   measured,
+  pending,
   onDataZoom,
   onInteractionChange,
   onPointerEnter,
@@ -677,14 +679,13 @@ function PlayerSessionSectionContent({
   query: TimelineWindow;
   viewport: TimelineWindow;
   now: number;
-  palette: TimelinePalette;
-  formatTime: (value: string | number | Date) => string;
+  palette: ServerTimelinePalette;
   formatShortTime: (value: string | number | Date) => string;
-  formatDay: (value: string | number | Date) => string;
   gridLeft: number;
   playerHeadSourceFor?: (player: string) => string;
   interacting: boolean;
   measured: boolean;
+  pending: boolean;
   onDataZoom: (event: TimelineDataZoomEvent) => void;
   onInteractionChange: (interacting: boolean) => void;
   onPointerEnter: React.PointerEventHandler<HTMLElement>;
@@ -723,12 +724,10 @@ function PlayerSessionSectionContent({
     visibleLaneCount: laneWindowSize,
     now,
     palette,
-    formatTime,
     formatShortTime,
-    formatDay,
     gridLeft,
     playerHeadSource: playerHeadSourceFor
-  }), [displayRows, formatDay, formatShortTime, formatTime, gridLeft, laneWindowSize, lanes, now, palette, playerHeadSourceFor, query, resolvedPosition.endKey, resolvedPosition.startIndex, resolvedPosition.startKey, viewport]);
+  }), [displayRows, formatShortTime, gridLeft, laneWindowSize, lanes, now, palette, playerHeadSourceFor, query, resolvedPosition.endKey, resolvedPosition.startIndex, resolvedPosition.startKey, viewport]);
   const handleDataZoom = useCallback((event: TimelineDataZoomEvent) => {
     const nextPosition = playerTimelineLanePositionFromZoom(event, lanes);
     if (nextPosition) setVerticalPosition(nextPosition);
@@ -747,32 +746,34 @@ function PlayerSessionSectionContent({
         <div className="serverTimelinePlayerHeading">
           <strong>Player activity</strong>
           <span className="serverTimelinePlayerCounts">
-            {onlineCount > 0 && <span className="serverTimelinePlayerCount tone-online"><i aria-hidden="true" />{onlineCount} online</span>}
-            {offlineCount > 0 && <span className="serverTimelinePlayerCount tone-offline"><i aria-hidden="true" />{offlineCount} earlier</span>}
+            {onlineCount > 0 && <span className="serverTimelinePlayerCount tone-online">{onlineCount} online</span>}
+            {offlineCount > 0 && <span className="serverTimelinePlayerCount tone-offline">{offlineCount} earlier</span>}
           </span>
         </div>
         {collapsedOverflow && (
-          <Button
-            variant="ghost"
-            compact
-            className="serverTimelinePlayerToggle"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((current) => !current)}
-          >
-            {expanded ? "Show fewer" : "Show more players"}
-            {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-          </Button>
+          <div className="serverTimelinePlayerControls">
+            {hasRowOverflow && (
+              <div className="serverTimelinePlayerNavigation" role="group" aria-label="Player row navigation">
+                <span aria-live="polite">{precedingPlayerCount + 1}–{precedingPlayerCount + visiblePlayers.length} of {displayRows.length}</span>
+                <Button variant="ghost" compact iconOnly aria-label="Previous player rows" disabled={resolvedPosition.startIndex === 0}
+                  onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, -1))}><ArrowUp aria-hidden="true" /></Button>
+                <Button variant="ghost" compact iconOnly aria-label="Next player rows" disabled={resolvedPosition.endIndex >= lanes.length - 1}
+                  onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, 1))}><ArrowDown aria-hidden="true" /></Button>
+              </div>
+            )}
+            <Button
+              variant="ghost"
+              compact
+              className="serverTimelinePlayerToggle"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((current) => !current)}
+            >
+              {expanded ? "Show fewer" : "Show more players"}
+              {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+            </Button>
+          </div>
         )}
       </header>
-      {hasRowOverflow && (
-        <div className="serverTimelinePlayerNavigation" role="group" aria-label="Player row navigation">
-          <span aria-live="polite">Players {precedingPlayerCount + 1}–{precedingPlayerCount + visiblePlayers.length} of {displayRows.length}</span>
-          <Button variant="ghost" compact iconOnly aria-label="Previous player rows" disabled={resolvedPosition.startIndex === 0}
-            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, -1))}><ArrowUp aria-hidden="true" /></Button>
-          <Button variant="ghost" compact iconOnly aria-label="Next player rows" disabled={resolvedPosition.endIndex >= lanes.length - 1}
-            onClick={() => setVerticalPosition(movePlayerTimelineLaneWindow(lanes, resolvedPosition, laneWindowSize, 1))}><ArrowDown aria-hidden="true" /></Button>
-        </div>
-      )}
       {lanes.length ? (
         <>
           <div
@@ -790,9 +791,9 @@ function PlayerSessionSectionContent({
       ) : (
         <div
           className="serverTimelinePlayerChart serverTimelinePlayerEmpty"
-          style={{ height: playerTimelineChartHeight(0) }}
+          style={{ height: playerTimelineChartHeight(pending ? Infinity : 0) }}
         >
-          No player activity in this time range.
+          {!pending && "No one played in this time range. Choose a longer range to look further back."}
         </div>
       )}
     </section>
@@ -1061,13 +1062,15 @@ export function ServerTimeline({
     if (hoverFrameRef.current !== undefined) window.cancelAnimationFrame(hoverFrameRef.current);
   }, []);
 
+  // The clock is read after the window is set, so in live mode it would sit just outside the right edge.
+  const timelineNow = live ? viewport.to : clockNow;
   const allMarkers = useMemo(() => timelineMarkers(data), [data]);
   const markers = useMemo(() => allMarkers.filter((marker) => marker.schedule?.kind !== "active" && annotationEnabled[marker.tone]), [allMarkers, annotationEnabled]);
   const activeScheduleRanges = useMemo(
     () => annotationEnabled.automation
-      ? timelineActiveScheduleRanges(allMarkers, viewport.from, viewport.to, clockNow)
+      ? timelineActiveScheduleRanges(allMarkers, viewport.from, viewport.to, timelineNow)
       : [],
-    [allMarkers, annotationEnabled.automation, clockNow, viewport.from, viewport.to]
+    [allMarkers, annotationEnabled.automation, timelineNow, viewport.from, viewport.to]
   );
   const visibleActiveScheduleRanges = activeScheduleRanges.slice(0, visibleActiveScheduleLimit);
   const clusters = useMemo(() => clusterTimelineMarkers(markers, viewport.from, viewport.to), [markers, viewport.from, viewport.to]);
@@ -1090,17 +1093,27 @@ export function ServerTimeline({
   const query = useMemo<TimelineWindow>(() => data ? { from: data.from, to: data.to } : timelineQueryWindow(viewport, live), [data, live, viewport]);
   const labelGutter = Math.round(Math.max(180, Math.min(260, visualizationWidth * 0.17)));
   const metricGrid = useMemo(() => ({ ...timelineMetricBandGrid, left: labelGutter }), [labelGutter]);
+  const axisOption = useMemo(() => buildTimelineAxisChartOption({
+    query,
+    viewport,
+    now: timelineNow,
+    palette,
+    grid: metricGrid,
+    formatTime,
+    formatShortTime,
+    formatDay
+  }), [timelineNow, formatDay, formatShortTime, formatTime, metricGrid, palette, query, viewport]);
   const sharedGuide = hoverTooltip
-    ? { x: hoverTooltip.x, top: annotationGridTop, pinned: hoverTooltip.pinned, tone: undefined }
+    ? { x: hoverTooltip.x, top: timelineAxisHeight + annotationGridTop, pinned: hoverTooltip.pinned, tone: undefined }
     : selectedCluster && selectedPosition
       ? {
           x: metricGrid.left + annotationRailWidth * selectedPosition.leftPercent / 100,
-          top: annotationGridTop,
+          top: timelineAxisHeight + annotationGridTop,
           pinned: true,
           tone: selectedCluster.tone
         }
       : undefined;
-  const playerRows = useMemo(() => timelinePlayerRows(data, viewport, clockNow), [clockNow, data, viewport]);
+  const playerRows = useMemo(() => timelinePlayerRows(data, viewport, timelineNow), [timelineNow, data, viewport]);
   const metricBands = useMemo<MetricBand[]>(() => [
     ...(enabled.cpuUtilizationPercent ? [{ key: "cpu" as const, label: "CPU", series: ["cpuUtilizationPercent" as const], prominent: true }] : []),
     ...(enabled.memoryUsageBytes ? [{ key: "memory" as const, label: "Memory", series: ["memoryUsageBytes" as const], prominent: true }] : []),
@@ -1117,13 +1130,6 @@ export function ServerTimeline({
   ], [enabled]);
   const eventLayersEnabled = annotationEnabled.server || Boolean(annotationEnabled.automation && data?.scheduleAnnotationsAvailable);
   const allLayersHidden = !metricBands.length && !annotationEnabled.player && !eventLayersEnabled;
-  const resourceState = useMemo(() => {
-    if (!data?.samples.length) return "empty";
-    const available = data.samples.filter((point) => point.available && point.running && (point.cpuUtilizationPercent !== null || point.memoryUsageBytes !== null)).length;
-    if (available === 0) return "unavailable";
-    return "available";
-  }, [data]);
-
   const activateMarker = useCallback((marker: TimelineMarker) => {
     const schedule = marker.schedule;
     if (!schedule) return;
@@ -1303,22 +1309,23 @@ export function ServerTimeline({
     viewport,
     clusters,
     palette,
-    formatTime,
-    formatShortTime,
-    formatDay,
-    now: clockNow,
     grid: metricGrid,
     seriesKeys: band.series
-  })])), [clockNow, clusters, data?.samples, formatDay, formatShortTime, formatTime, metricBands, metricGrid, palette, query, viewport]);
+  })])), [clusters, data?.samples, metricBands, metricGrid, palette, query, viewport]);
 
   return (
     <section ref={panelRef} className="panel serverTimelinePanel" aria-busy={loading}>
       <PanelHeader
         compact
         title="Server timeline"
-        help={<HelpTooltip label="server timeline">Compare resource use with players, events, and schedules. Drag or scroll horizontally to pan; hold Ctrl or Command while scrolling to zoom.</HelpTooltip>}
-        actions={<div className="serverTimelineHeaderControls">
+        help={<>
+          <HelpTooltip label="server timeline">Compare resource use with players, events, and schedules. Drag or scroll horizontally to pan; hold Ctrl or Command while scrolling to zoom.</HelpTooltip>
           <span className={`serverTimelineMode tone-${live ? "live" : "history"}`} aria-live="polite"><i aria-hidden="true" />{live ? "Live" : "Historical"}</span>
+          {selection === "custom" && <span className="serverTimelineCustomRange" aria-live="polite">Custom</span>}
+        </>}
+        actions={<div className="serverTimelineHeaderControls">
+          {selection === "custom" && <Button variant="ghost" compact onClick={resetView}>Reset view</Button>}
+          {!live && <Button variant="secondary" compact onClick={jumpToNow}>Jump to now</Button>}
           <div className="serverTimelineRangeControls" role="group" aria-label="Timeline range">
             {timelineRanges.map((candidate) => (
               <Button
@@ -1330,71 +1337,62 @@ export function ServerTimeline({
                 aria-pressed={selection === candidate.label}
               >{candidate.label}</Button>
             ))}
-            {selection === "custom" && <span className="serverTimelineCustomRange" aria-live="polite">Custom</span>}
+          </div>
+          <div className="serverTimelineNavigation">
+            <Button variant="ghost" compact iconOnly onClick={() => pan(-1)} aria-label="Earlier timeline window"><ChevronLeft aria-hidden="true" /></Button>
+            <Button variant="ghost" compact iconOnly onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}><ChevronRight aria-hidden="true" /></Button>
           </div>
         </div>}
       />
       {loading && <LoadingLabel>Loading server timeline</LoadingLabel>}
       <div className="serverTimelineToolbar">
-        <div className="serverTimelineLayerGroups">
-          <div className="serverTimelineLayerGroup" role="group" aria-label="Metric layers">
-            <span className="serverTimelineLayerHeading">Metrics</span>
-            <div className="serverTimelineSeries">
-              {seriesOptions.map((series) => (
-                <button
-                  type="button"
-                  key={series.key}
-                  className={`timelineSeriesToggle series-${series.key}${enabled[series.key] ? " active" : ""}`}
-                  aria-pressed={enabled[series.key]}
-                  onClick={() => toggleMetricLayer(series.key)}
-                >
-                  <span aria-hidden="true" />{series.label}
-                </button>
-              ))}
-              {!metricBands.length && <span className="serverTimelineLayerHint">Metrics hidden</span>}
-            </div>
-          </div>
-          <div className="serverTimelineLayerGroup" role="group" aria-label="Event layers">
-            <span className="serverTimelineLayerHeading">Events</span>
-            <div className="serverTimelineSeries">
-              {annotationOptions.map((annotation) => (
-                <button
-                  type="button"
-                  key={annotation.key}
-                  className={`timelineSeriesToggle timelineAnnotationToggle tone-${annotation.key}${annotationEnabled[annotation.key] ? " active" : ""}`}
-                  aria-pressed={annotationEnabled[annotation.key]}
-                  disabled={annotation.key === "automation" && !data?.scheduleAnnotationsAvailable}
-                  title={annotation.key === "automation" && !data?.scheduleAnnotationsAvailable ? "Automation annotations are unavailable" : undefined}
-                  onClick={() => {
-                    setSelectedCluster(null);
-                    setAnnotationEnabled((current) => ({ ...current, [annotation.key]: !current[annotation.key] }));
-                  }}
-                >
-                  <span aria-hidden="true" />{annotation.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="serverTimelineLayerGroup" role="group" aria-label="Metric layers">
+          {seriesOptions.map((series) => (
+            <button
+              type="button"
+              key={series.key}
+              className={`timelineSeriesToggle series-${series.key}${enabled[series.key] ? " active" : ""}`}
+              aria-pressed={enabled[series.key]}
+              onClick={() => toggleMetricLayer(series.key)}
+            >
+              <span aria-hidden="true" />{series.label}
+            </button>
+          ))}
+          {!metricBands.length && <span className="serverTimelineLayerHint">Metrics hidden</span>}
         </div>
-        <div className="serverTimelineNavigation">
-          {!live && <Button variant="secondary" compact onClick={jumpToNow}>Jump to now</Button>}
-          <Button variant="secondary" compact onClick={resetView} disabled={selection !== "custom"}>Reset view</Button>
-          <Button variant="secondary" compact iconOnly onClick={() => pan(-1)} aria-label="Earlier timeline window"><ChevronLeft aria-hidden="true" /></Button>
-          <Button variant="secondary" compact iconOnly onClick={() => pan(1)} aria-label="Later timeline window" disabled={live}><ChevronRight aria-hidden="true" /></Button>
+        <div className="serverTimelineLayerGroup" role="group" aria-label="Event layers">
+          {annotationOptions.map((annotation) => (
+            <button
+              type="button"
+              key={annotation.key}
+              className={`timelineSeriesToggle timelineAnnotationToggle tone-${annotation.key}${annotationEnabled[annotation.key] ? " active" : ""}`}
+              aria-pressed={annotationEnabled[annotation.key]}
+              disabled={annotation.key === "automation" && !data?.scheduleAnnotationsAvailable}
+              title={annotation.key === "automation" && !data?.scheduleAnnotationsAvailable ? "Automation annotations are unavailable" : undefined}
+              onClick={() => {
+                setSelectedCluster(null);
+                setAnnotationEnabled((current) => ({ ...current, [annotation.key]: !current[annotation.key] }));
+              }}
+            >
+              <span aria-hidden="true" />{annotation.label}
+            </button>
+          ))}
         </div>
       </div>
-      {error && <Banner tone="warning" compact title="Timeline refresh failed" message={`${error.replace(/\.$/, "")}. Previously loaded data is still shown.`} />}
+      {error && <Banner tone="warning" compact title={data ? "Timeline refresh failed" : "Could not load the timeline"} message={`${error.replace(/[.]$/, "")}. ${data ? "Previously loaded data is still shown." : live ? "Trying again automatically." : "Choose a range to try again."}`} />}
       {data?.truncated.schedules && <Banner tone="warning" compact title="Schedule markers were limited" message="Some high-frequency markers were omitted because this window exceeds the annotation limit." />}
-      {!loading && resourceState === "unavailable" && <Banner tone="warning" compact title="Resource history is unavailable" message="Event and schedule annotations are still shown for this window." />}
       <div
         ref={visualizationRef}
         className="serverTimelineVisualization"
         role="group"
         aria-label="Server resource and event timeline"
-        style={{ "--timeline-label-gutter": `${labelGutter}px` } as React.CSSProperties}
+        style={{ "--timeline-label-gutter": `${labelGutter}px`, paddingTop: allLayersHidden ? 0 : timelineAxisHeight } as React.CSSProperties}
       >
+        {!allLayersHidden && <div className="serverTimelineAxis" aria-hidden="true">
+          {measuredWidth !== null && <EChartsCanvas option={axisOption} />}
+        </div>}
         {!allLayersHidden && <section
-          className={`serverTimelineEventRail${visibleEventCount ? "" : " is-empty"}`}
+          className="serverTimelineEventRail"
           aria-label="Timeline events"
           style={{ height: annotationGridTop }}
         >
@@ -1406,7 +1404,9 @@ export function ServerTimeline({
                 ? `${visibleEventCount} in this range`
                 : !eventLayersEnabled
                   ? "Layers hidden"
-                  : "None in this range"}</span>
+                  : data
+                    ? "None in this range"
+                    : error ? "Not loaded" : "Loading"}</span>
           </div>
           <div className="serverTimelineEventRailTrack" style={{ marginRight: metricGrid.right }}>
             <div ref={annotationRailRef} className="serverTimelineAnnotations" aria-label="Timeline annotations">
@@ -1477,11 +1477,6 @@ export function ServerTimeline({
                 ))}
               </div>
             )}
-            {!visibleEventCount && !loading && (
-              <span className="serverTimelineEventRailEmpty">{!eventLayersEnabled
-                ? "Enable an event layer to show events"
-                : "No events in the enabled layers for this range"}</span>
-            )}
             {selectedCluster && selectedPosition && (
               <section
                 ref={annotationPopoverRef}
@@ -1516,15 +1511,14 @@ export function ServerTimeline({
             rows={playerRows}
             query={query}
             viewport={viewport}
-            now={clockNow}
+            now={timelineNow}
             palette={palette}
-            formatTime={formatTime}
             formatShortTime={formatShortTime}
-            formatDay={formatDay}
             gridLeft={metricGrid.left}
             playerHeadSourceFor={playerHeadsEnabled ? playerHeadSourceFor : undefined}
             interacting={chartInteracting}
             measured={measuredWidth !== null}
+            pending={!data}
             onDataZoom={handleDataZoom}
             onInteractionChange={handleChartInteractionChange}
             onPointerEnter={clearHoverTooltip}
@@ -1534,7 +1528,7 @@ export function ServerTimeline({
         {annotationEnabled.player && data && (data.playerActivity?.snapshotState ?? "unavailable") === "unavailable" && (
           <Banner tone="warning" compact className="serverTimelinePlayerAlert" title="Current player status is unavailable" message="Retained sessions are shown as offline." />
         )}
-        {(metricBands.length > 0 || allLayersHidden) && <div className="serverTimelineMetricBands">
+        {(metricBands.length > 0 || allLayersHidden) && <div>
           {metricBands.map((band) => (
             <section className={`serverTimelineMetricBand${band.prominent ? " is-prominent" : " is-compact"}`} key={band.key} aria-label={`${band.label} timeline`}>
               <strong className={`serverTimelineMetricBandLabel tone-${metricBandTone(band.key, band.series)}`}>{metricBandLabel(band.label, band.series)}</strong>
@@ -1568,7 +1562,6 @@ export function ServerTimeline({
           />
         )}
       </div>
-      {!loading && !allLayersHidden && !data?.samples.length && !markers.length && !playerRows.length && <div className="serverTimelineEmpty">No timeline data is available for this window.</div>}
     </section>
   );
 }
@@ -1601,7 +1594,7 @@ function MetricBandSeriesLatest({ samples, seriesKey, viewport }: { samples: Ser
 
 function SingleMetricBandSummary({ samples, seriesKey, viewport }: { samples: ServerTimelineResourcePoint[] | undefined; seriesKey: SeriesKey; viewport: TimelineWindow }) {
   const summary = useMemo(() => timelineMetricSummary(samples ?? [], seriesKey, viewport), [samples, seriesKey, viewport]);
-  if (summary.latest === undefined) return null;
+  if (summary.latest === undefined) return samples ? <span className="serverTimelineMetricBandSummary is-empty"><small>No readings in this range</small></span> : null;
   return (
     <span className="serverTimelineMetricBandSummary">
       <span className="serverTimelineMetricBandValue">{formatTimelineMetric(seriesKey, summary.latest)}</span>

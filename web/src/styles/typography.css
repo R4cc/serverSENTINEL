@@ -136,8 +136,6 @@ textarea:not(.xterm-helper-textarea),
 
 .emptyInline,
 .emptyInline span,
-.eventEmpty,
-.eventEmpty span,
 .inlineState:not(.uiBanner) > div > span,
 .modalBody p,
 .notice {
@@ -148,7 +146,6 @@ textarea:not(.xterm-helper-textarea),
 }
 
 .emptyInline strong,
-.eventEmpty strong,
 .inlineState:not(.uiBanner) strong,
 .notice strong {
   color: var(--text);

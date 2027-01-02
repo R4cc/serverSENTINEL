@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerTimelineResourcePoint } from "../types";
 import type { MarkerCluster, SeriesKey } from "./timelineTypes";
 import {
+  buildTimelineAxisChartOption,
   buildTimelineChartOption,
   buildTimelineTimeAxisOption,
   clampTimelineWindow,
@@ -98,17 +99,14 @@ describe("server timeline ECharts option", () => {
       viewport: { from: 5_000, to: 15_000 },
       clusters,
       palette: defaultTimelinePalette,
-      formatTime: String,
-      formatShortTime: (value) => `short:${value}`,
-      now: 12_000,
       grid: timelineMetricBandGrid,
       seriesKeys
     }) as {
       animation: boolean;
       yAxis: Array<{ id: string }>;
       dataZoom: Array<{ startValue: number; endValue: number; zoomOnMouseWheel: string }>;
-      xAxis: { axisLabel: { formatter: (value: number) => string } };
-      series: Array<{ id: string; yAxisId: string; data: Array<[number, number | string]>; symbol?: string; silent?: boolean; smooth?: number; smoothMonotone?: string; connectNulls?: boolean; lineStyle?: { type?: string }; emphasis?: { disabled: boolean }; markLine?: { data: Array<{ lineStyle: { type: string; width: number } }> } }>;
+      xAxis: { show: boolean };
+      series: Array<{ id: string; yAxisId: string; data: Array<[number, number | string]>; symbol?: string; silent?: boolean; smooth?: number; smoothMonotone?: string; connectNulls?: boolean; lineStyle?: { type?: string }; emphasis?: { disabled: boolean } }>;
     };
     const cpu = band(["cpuUtilizationPercent"]);
     const memory = band(["memoryUsageBytes"]);
@@ -119,8 +117,7 @@ describe("server timeline ECharts option", () => {
       .toEqual([["timeline-cpu-axis"], ["timeline-memory-axis"], ["timeline-network-axis"], ["timeline-players-axis"]]);
     expect(network.series.map((series) => [series.id, series.yAxisId])).toEqual([
       ["networkRxBytesPerSecond", "timeline-network-axis"],
-      ["networkTxBytesPerSecond", "timeline-network-axis"],
-      ["timeline-annotations", "timeline-network-axis"]
+      ["networkTxBytesPerSecond", "timeline-network-axis"]
     ]);
     expect(cpu.dataZoom[0]).toMatchObject({ startValue: 5_000, endValue: 15_000, zoomOnMouseWheel: "ctrl" });
     const memorySeries = memory.series.find((series) => series.id === "memoryUsageBytes");
@@ -131,10 +128,31 @@ describe("server timeline ECharts option", () => {
     expect(cpuSeries?.connectNulls).toBe(false);
     expect(cpuSeries).toMatchObject({ symbol: "none", silent: true, smooth: 0.24, smoothMonotone: "x" });
     expect(cpuSeries?.emphasis).toEqual({ disabled: true });
-    const annotations = cpu.series.find((series) => series.id === "timeline-annotations");
-    expect(annotations?.markLine?.data).toHaveLength(1);
-    expect(annotations?.markLine?.data[0].lineStyle.type).toBe("dashed");
-    expect(cpu.xAxis.axisLabel.formatter(10_000)).toBe("10000");
+    expect(cpu.xAxis.show).toBe(false);
+  });
+
+  it("draws one time axis and one current-time line for all lanes", () => {
+    const axis = (now: number) => buildTimelineAxisChartOption({
+      query: { from: 0, to: 20_000 },
+      viewport: { from: 5_000, to: 15_000 },
+      now,
+      palette: defaultTimelinePalette,
+      grid: timelineMetricBandGrid,
+      formatTime: String,
+      formatShortTime: (value) => `short:${value}`
+    }) as {
+      grid: { left: number; right: number };
+      xAxis: { position: string; axisLabel: { formatter: (value: number) => string } };
+      dataZoom: Array<{ startValue: number; endValue: number }>;
+      series: Array<{ markLine: { data: Array<{ xAxis: number }> } }>;
+    };
+    const live = axis(12_000);
+    expect(live.grid).toMatchObject({ left: timelineMetricBandGrid.left, right: timelineMetricBandGrid.right });
+    expect(live.xAxis.position).toBe("top");
+    expect(live.xAxis.axisLabel.formatter(10_000)).toBe("10000");
+    expect(live.dataZoom[0]).toMatchObject({ startValue: 5_000, endValue: 15_000 });
+    expect(live.series[0].markLine.data).toMatchObject([{ xAxis: 12_000 }]);
+    expect(axis(18_000).series[0].markLine.data).toEqual([]);
   });
 
   it("keeps plotting memory usage when the Docker memory limit is unavailable", () => {
@@ -148,9 +166,6 @@ describe("server timeline ECharts option", () => {
       viewport: { from: 0, to: 30_000 },
       clusters: [],
       palette: defaultTimelinePalette,
-      formatTime: String,
-      formatShortTime: String,
-      now: 40_000,
       grid: timelineMetricBandGrid,
       seriesKeys: ["memoryUsageBytes"]
     }) as { yAxis: Array<{ min: number; max: number; interval?: number }>; series: Array<{ id: string; data: Array<[number, number]> }> };

@@ -1893,46 +1893,6 @@
   }
 }
 
-.eventsPanel {
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-
-.eventsPanel .uiPanelHeader {
-  margin: 0;
-}
-
-.eventEmpty {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-heading);
-}
-
-.eventEmpty {
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-muted);
-  padding: var(--space-4);
-  min-height: 92px;
-  display: grid;
-  gap: var(--space-1);
-  place-items: center;
-  text-align: center;
-}
-
-.eventEmpty strong {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-title);
-}
-
-.eventEmpty span {
-  max-width: 460px;
-  line-height: 1.45;
-}
-
 .textLinkButton {
   align-self: center;
   border: 0;

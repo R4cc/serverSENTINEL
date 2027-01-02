@@ -171,28 +171,27 @@ describe("player timeline lanes", () => {
     const next = movePlayerTimelineLaneWindow(lanes, first, 6, 1);
     expect(next.startIndex).toBe(5);
     const last = movePlayerTimelineLaneWindow(lanes, next, 6, 1);
-    expect(last.startIndex).toBe(7);
+    expect(last.startIndex).toBe(6);
     expect(movePlayerTimelineLaneWindow(lanes, last, 6, 1)).toEqual(last);
     expect(movePlayerTimelineLaneWindow(lanes, next, 6, -1).startIndex).toBe(0);
     expect(movePlayerTimelineLaneWindow([], first, 6, 1).startIndex).toBe(0);
     const reordered = [lanes[0], lanes[2], lanes[1], ...lanes.slice(3)];
     expect(resolvePlayerTimelineLaneWindow(reordered, next, 6).startKey).toBe(next.startKey);
   });
-  it("uses dedicated group lanes and stable online-first player keys", () => {
+  it("puts online players first and separates them from players who left", () => {
     expect(playerTimelineLanes(rows()).map((lane) => lane.key)).toEqual([
-      "group:online",
       "player:alex",
       "group:offline",
       "player:sam"
     ]);
   });
 
-  it("omits empty groups and keeps a valid vertical window after rows change", () => {
+  it("omits the separator without both groups and keeps a valid vertical window after rows change", () => {
     const lanes = playerTimelineLanes(rows().slice(1));
-    expect(lanes.map((lane) => lane.key)).toEqual(["group:offline", "player:sam"]);
+    expect(lanes.map((lane) => lane.key)).toEqual(["player:sam"]);
     expect(resolvePlayerTimelineLaneWindow(lanes, { startKey: "missing", startIndex: 9 })).toMatchObject({
       startIndex: 0,
-      startKey: "group:offline",
+      startKey: "player:sam",
       endKey: "player:sam"
     });
   });
@@ -200,7 +199,7 @@ describe("player timeline lanes", () => {
   it("routes only row data-zoom events into the vertical lane position", () => {
     const lanes = playerTimelineLanes(rows());
     expect(playerTimelineLanePositionFromZoom({ dataZoomId: playerTimelineRowsDataZoomId, startValue: "group:offline" }, lanes))
-      .toEqual({ startKey: "group:offline", startIndex: 2 });
+      .toEqual({ startKey: "group:offline", startIndex: 1 });
     expect(playerTimelineLanePositionFromZoom({ dataZoomId: playerTimelineTimeDataZoomId, startValue: viewport.from }, lanes)).toBeNull();
   });
 
@@ -214,8 +213,8 @@ describe("player timeline lanes", () => {
       { player: "Zoe", online: false, sessions: [] }
     ]);
     const next = previous.filter((lane) => lane.key !== "player:sam");
-    expect(preservePlayerTimelineLanePosition(previous, next, { startKey: "player:sam", startIndex: 3 }))
-      .toEqual({ startKey: "player:taylor", startIndex: 3 });
+    expect(preservePlayerTimelineLanePosition(previous, next, { startKey: "player:sam", startIndex: 2 }))
+      .toEqual({ startKey: "player:taylor", startIndex: 2 });
   });
 
   it("keeps the same top player through simultaneous joins, leaves, and group changes", () => {
@@ -238,11 +237,11 @@ describe("player timeline lanes", () => {
       { player: "Zoe", online: false, sessions: [] }
     ]);
 
-    expect(preservePlayerTimelineLanePosition(previous, next, { startKey: "player:nora", startIndex: 4 }, 3))
-      .toEqual({ startKey: "player:nora", startIndex: 4 });
+    expect(preservePlayerTimelineLanePosition(previous, next, { startKey: "player:nora", startIndex: 3 }, 3))
+      .toEqual({ startKey: "player:nora", startIndex: 3 });
   });
 
-  it("uses the next surviving player when an online group and its anchored player disappear", () => {
+  it("uses the next surviving player when the last online player disappears", () => {
     const previous = playerTimelineLanes([
       { player: "Alex", online: true, sessions: [] },
       { player: "Maya", online: false, sessions: [] },
@@ -253,8 +252,8 @@ describe("player timeline lanes", () => {
       { player: "Nora", online: false, sessions: [] }
     ]);
 
-    expect(preservePlayerTimelineLanePosition(previous, next, { startKey: "group:online", startIndex: 0 }, 3))
-      .toEqual({ startKey: "group:offline", startIndex: 0 });
+    expect(preservePlayerTimelineLanePosition(previous, next, { startKey: "player:alex", startIndex: 0 }, 3))
+      .toEqual({ startKey: "player:maya", startIndex: 0 });
   });
 });
 
@@ -281,7 +280,7 @@ describe("player timeline ECharts option", () => {
     const xAxis = option.xAxis as Record<string, unknown>;
     const yAxis = option.yAxis as Record<string, unknown>;
 
-    expect(series.map((entry) => entry.type)).toEqual(["custom", "custom", "custom"]);
+    expect(series.map((entry) => entry.type)).toEqual(["custom", "custom"]);
     expect(series[0]).toMatchObject({ id: "player-row-chrome", coordinateSystem: "cartesian2d", silent: true, clip: false });
     expect(series[1]).toMatchObject({ id: "player-sessions", coordinateSystem: "cartesian2d", silent: true, clip: false });
     expect(typeof series[1].renderItem).toBe("function");
@@ -291,9 +290,8 @@ describe("player timeline ECharts option", () => {
       playerTimelineRowsDataZoomId,
       playerTimelineRowsSliderId
     ]);
-    expect(xAxis).toMatchObject({ min: query.from, max: query.to, position: "top" });
+    expect(xAxis).toMatchObject({ min: query.from, max: query.to, show: false });
     expect(yAxis.data).toEqual([
-      "group:online",
       "player:alex",
       "group:offline",
       "player:offline 1",
@@ -320,7 +318,7 @@ describe("player timeline ECharts option", () => {
       children: Array<{ type: string; style?: { image?: string } }>;
     };
     const rendered = renderItem(
-      { dataIndex: 1, coordSys: { x: 220, y: 30, width: 700, height: 240 } },
+      { dataIndex: 0, coordSys: { x: 220, y: 30, width: 700, height: 240 } },
       { coord: () => [220, 70], size: () => [0, 40] }
     );
 

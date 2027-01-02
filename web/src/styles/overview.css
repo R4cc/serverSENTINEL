@@ -8,31 +8,52 @@
   gap: var(--space-4);
 }
 
-.overviewPage > .inlineState,
-.overviewPage > .overviewDashboardGrid {
-  grid-column: 1 / -1;
-}
-
-.overviewDashboardGrid {
-  width: 100%;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-areas:
-    "summary summary summary summary summary summary summary summary summary summary summary summary"
-    "timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline"
-    "mods mods mods mods mods mods automation automation automation automation automation automation"
-    "events events events events events events events events events events events events";
-  gap: var(--space-4);
-  align-items: start;
-}
-
 .overviewDashboardGrid {
   --timeline-cpu: #4169ff;
   --timeline-memory: #8b4cf6;
+  --timeline-network-in: #34a853;
+  --timeline-network-out: #159ca6;
+  --timeline-players: #667085;
+  --timeline-join: #2fa84f;
+  --timeline-leave: #8a909c;
+  --timeline-server: #f28b16;
+  --timeline-schedule: #d6409f;
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
 }
 
-.overviewDashboardGrid > .overviewSummary { grid-area: summary; }
+.overviewSupportStack {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+@media (min-width: 981px) {
+  .overviewSupportStack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overviewSupportStack > :only-child { grid-column: 1 / -1; }
+}
+
+@media (min-width: 2560px) {
+  .workspace.workspacePage-overview { max-width: none; }
+
+  .workspacePage-overview > .workspaceHeader,
+  .workspacePage-overview > .activeServerStrip,
+  .workspacePage-overview > .overviewPage.layoutWide {
+    width: 100%;
+    max-width: 3200px;
+    margin-inline: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .workspacePage-overview > .overviewPage { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+}
+
+/* Summary: one column per gauge, plain facts share the last column. */
 .overviewSummary .summaryCpu { --meter-color: var(--timeline-cpu); }
 .overviewSummary .summaryMemory { --meter-color: var(--timeline-memory); }
 .overviewSummary .uiMetricTile--warning { --meter-color: var(--sentinel-warning); }
@@ -40,129 +61,130 @@
 .overviewSummary .uiMetricTile--warning .summaryStatusText { color: var(--status-warning-foreground); }
 .overviewSummary .uiMetricTile--danger .summaryStatusText { color: var(--status-danger-foreground); }
 .overviewSummary .summaryStorageValue { display: flex; align-items: center; gap: 6px; }
+.overviewSummary .summaryStorageValue > svg { width: 16px; height: 16px; flex: none; color: var(--sentinel-warning); }
+
+.overviewSummaryFacts {
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  padding: var(--space-1) var(--space-4);
+  background: var(--panel-surface);
+}
+
+.overviewSummaryFacts > .uiMetricTile {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0;
+  background: transparent;
+}
+
+.overviewSummaryFacts > .uiMetricTile + .uiMetricTile { border-top: var(--border-subtle) solid var(--border-row); }
+.overviewSummaryFacts .uiMetricTileLabel { flex: none; }
+
+.overviewSummaryFacts > .uiMetricTile > strong {
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-row-title);
+  text-align: right;
+}
+
+.overviewSummary .overviewSummaryTextState {
+  color: var(--text-muted);
+  font-size: var(--type-row-title-size);
+  font-weight: var(--weight-row-title);
+}
+
+.overviewSummaryFacts .overviewSummaryTextState { font-size: inherit; }
+.overviewSummaryValueSkeleton { width: 72px; height: 15px; }
+
 @media (min-width: 721px) {
   .overviewSummary:not(:has(> :nth-child(5))) { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 }
-.overviewSummary .summaryStorageValue > svg { width: 16px; height: 16px; flex: none; color: var(--sentinel-warning); }
-.overviewDashboardGrid > .serverTimelinePanel { grid-area: timeline; align-self: stretch; }
-.overviewDashboardGrid > .playersPanel { grid-area: players; align-self: stretch; }
-.overviewDashboardGrid > .eventsPanel { grid-area: events; align-self: stretch; }
 
-.overviewDashboardGrid > .eventsPanel {
-  overflow: hidden;
+@media (max-width: 720px) {
+  .overviewSummary:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overviewSummary > :last-child:nth-child(3) { grid-column: 1 / -1; }
+  .overviewSummaryFacts { padding-inline: var(--space-3); }
 }
 
-.overviewDashboardGrid--chartless {
-  grid-template-areas:
-    "summary summary summary summary summary summary summary summary summary summary summary summary"
-    "players players players players mods mods mods mods automation automation automation automation"
-    "events events events events events events events events events events events events";
-}
-
-.overviewSupportStack {
-  display: contents;
-}
-
-.overviewSupportStack > .modsHealthPanel { grid-area: mods; }
-.overviewSupportStack > .schedulePanel { grid-area: automation; }
-
-.overviewCard {
+/* Cards */
+.overviewCard,
+.eventsPanel {
   min-width: 0;
-  min-height: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
   align-content: start;
-  gap: var(--space-3);
-  border-color: var(--surface-border);
-  border-radius: var(--radius-md);
-  background: var(--panel-surface);
-  box-shadow: var(--panel-shadow);
+  gap: var(--space-2);
+  padding: var(--space-4);
 }
 
-.overviewCard > .uiPanelHeader,
-.overviewCard .uiEmptyState {
-  margin: 0;
-}
+.overviewCard > .uiPanelHeader { min-height: 32px; }
 
-.overviewCard > .uiPanelHeader {
-  min-height: calc(var(--control-height-compact) + var(--space-3) + var(--border-subtle));
-  padding-bottom: var(--space-3);
-  border-bottom: var(--border-subtle) solid var(--border-row);
-}
+.overviewCardHeaderActions { display: flex; align-items: center; gap: var(--space-1); }
 
-.overviewCardHeaderActions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.overviewCardBody,
-.overviewCardList {
+.overviewSupportList {
   min-width: 0;
-  min-height: 0;
-}
-
-.overviewCardBody {
   display: grid;
-  align-content: start;
+  grid-auto-rows: minmax(52px, auto);
 }
 
 .overviewCardRow {
+  position: relative;
   min-width: 0;
-  margin-inline: calc(-1 * var(--space-2));
   min-height: 52px;
-  border: var(--border-subtle) solid transparent;
-  border-bottom-color: var(--border-muted);
+  margin-inline: calc(-1 * var(--space-2));
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
-  transition:
-    background var(--motion-duration-base) var(--motion-ease-standard),
-    border-color var(--motion-duration-base) var(--motion-ease-standard),
-    color var(--motion-duration-base) var(--motion-ease-standard);
+  white-space: normal;
+}
+
+.overviewCardRow + .overviewCardRow::before,
+.overviewSupportList + .overviewSupportList > .overviewCardRow:first-child::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--space-2) auto;
+  height: 1px;
+  background: var(--border-row);
+}
+
+button.overviewCardRow:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+button.overviewCardRow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.overviewCardRow > .buttonIcon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-soft);
 }
 
 .overviewCardStateItem {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 16px;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--space-3);
-  padding: 7px;
-}
-
-.overviewCardStateItem:not(button) {
-  grid-template-columns: 36px minmax(0, 1fr);
-}
-
-.overviewCardStateItem > .buttonIcon {
-  width: 15px;
-  height: 15px;
-  color: var(--text-muted);
+  padding: var(--space-2);
 }
 
 .overviewCardStateIcon {
-  width: 36px;
-  height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-muted) 12%, var(--surface-raised));
   color: var(--text-muted);
 }
 
-.overviewCardStateIcon.tone-success {
-  background: color-mix(in srgb, var(--sentinel-success) 16%, var(--surface-raised));
-  color: var(--sentinel-success);
-}
-
-.overviewCardStateIcon.tone-warning {
-  background: color-mix(in srgb, var(--sentinel-warning) 16%, var(--surface-raised));
-  color: var(--sentinel-warning);
-}
+.overviewCardStateIcon.tone-warning { color: var(--sentinel-warning); }
 
 .overviewCardStateIcon > .buttonIcon,
 .overviewCardStateIcon > .sideIcon {
@@ -170,126 +192,158 @@
   height: 20px;
 }
 
-.overviewCardStateCopy {
+.overviewCardStateCopy,
+.overviewSupportListCopy {
   min-width: 0;
   display: grid;
-  gap: 3px;
+  gap: 2px;
 }
 
-.overviewCardStateCopy > strong {
+.overviewCardStateCopy > strong,
+.overviewSupportListCopy > strong {
   overflow: hidden;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-title);
-  line-height: 17px;
+  font-size: var(--type-row-title-size);
+  font-weight: var(--weight-row-title);
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .overviewCardStateCopy > small {
+  color: var(--text-muted);
+  font-size: var(--type-meta-size);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.overviewSupportListItem {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 7px var(--space-2);
+}
+
+.scheduleUpcomingItem { grid-template-columns: minmax(0, 1fr) auto 16px; }
+.scheduleHealthItem { grid-template-columns: minmax(0, 1fr) 16px; }
+
+.overviewSupportListItem > img,
+.overviewSupportListItem > .modsWorkspaceFallback {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+}
+
+.overviewSupportListCopy > small {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
+  font-size: var(--type-meta-size);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.overviewCardRow:last-child {
-  border-bottom-color: transparent;
-}
-
-button.overviewCardRow {
-  cursor: pointer;
-}
-
-button.overviewCardRow:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-row));
-  background: color-mix(in srgb, var(--sentinel-accent-soft) 52%, var(--surface-raised));
-  color: var(--text);
-  box-shadow: none;
-  transform: none;
-}
-
-button.overviewCardRow:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.overviewOperationsPanel {
+.overviewSupportListCopy > small > span {
   min-width: 0;
-  display: grid;
-  align-content: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.overviewSupportListCopy > small > span[aria-hidden="true"] { flex: none; }
+
+.modUpdatesListCopy > small > span:last-child {
+  color: var(--text);
+  font-weight: var(--weight-row-title);
+}
+
+.overviewSupportListItem > time {
+  color: var(--text-muted);
+  font-size: var(--type-meta-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scheduleActiveDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--timeline-schedule);
+}
+
+.scheduleHealthItem small { color: var(--status-danger-foreground); }
+.scheduleHealthItem.skipped small { color: var(--status-warning-foreground); }
+.scheduleHealthItem small > svg { width: 14px; height: 14px; flex: none; }
+
+.overviewSupportMore {
+  justify-self: start;
+  margin-inline-start: calc(-1 * var(--space-3));
+  color: var(--text-muted);
+}
+
+.modUpdatesRefreshButton.isRefreshing > svg { animation: spin 800ms linear infinite; }
+.modUpdatesIconSkeleton { width: 36px; height: 36px; border-radius: var(--radius-sm); }
+.modUpdatesNameSkeleton { width: min(188px, 45%); height: 12px; }
+.modUpdatesVersionSkeleton { width: min(142px, 34%); height: 10px; }
+.modUpdatesChevronSkeleton { width: 16px; height: 16px; border-radius: var(--radius-xs); }
+
+/* Active players, shown instead of the timeline on portrait screens */
+.activePlayerCount {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-3);
-  padding: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--type-helper-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.overviewOperationsPanel .uiPanelHeader,
-.overviewOperationsPanel .uiEmptyState {
-  margin: 0;
-}
+.activePlayerCount > .uiMeter { --meter-color: var(--sentinel-success); width: 96px; }
 
-.overviewOperationsPanel .uiEmptyState {
-  min-height: 112px;
-  padding: var(--space-4);
-}
+.activePlayerRoster { display: grid; gap: var(--space-2); }
 
-.playersPanel .overviewCardStateItem {
-  min-height: 112px;
-  padding: var(--space-3) var(--space-2);
-}
-
+.activePlayerGrid,
 .overviewPanelSkeleton {
-  min-height: 116px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-4);
 }
 
-.playerNameSkeleton {
-  width: 100%;
-  height: 40px;
-}
-
-.activePlayerRoster {
-  display: grid;
-  gap: var(--space-2);
-  min-height: 0;
-}
-
-.activePlayerGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-}
+.activePlayer,
+.playerNameSkeleton { height: 32px; }
 
 .activePlayer {
   min-width: 0;
-  min-height: 40px;
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  padding: 8px 10px;
-}
-
-.activePlayerDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--sentinel-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sentinel-success) 14%, transparent);
 }
 
 .activePlayer strong {
-  min-width: 0;
   overflow: hidden;
-  color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-row-title);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.activePlayerHead {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  image-rendering: pixelated;
+}
+
+.activePlayerDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sentinel-success);
 }
 
 .activePlayerRosterFooter {
@@ -299,271 +353,129 @@ button.overviewCardRow:focus-visible {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding-top: var(--space-1);
-  border-top: var(--border-subtle) solid var(--border-row);
 }
 
 .activePlayerRosterToggle.uiButton {
-  min-width: 0;
-  justify-content: flex-start;
-  margin: calc(var(--space-1) * -1) 0;
-  padding-inline: var(--space-2);
-  color: var(--sentinel-accent-strong);
-}
-
-.activePlayerRosterToggle.uiButton:hover:not(:disabled) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--sentinel-accent-strong);
-}
-
-.activePlayerRosterToggle svg {
-  width: 16px;
-  height: 16px;
-}
-
-.activePlayerUpdatedAt {
-  margin-left: auto;
+  margin-inline-start: calc(-1 * var(--space-3));
   color: var(--text-muted);
-  font-size: 12px;
-  text-align: right;
-  white-space: nowrap;
 }
 
-.activePlayer--withHead {
-  grid-template-columns: 24px minmax(0, 1fr);
+.activePlayerUpdatedAt { margin-left: auto; color: var(--text-muted); font-size: var(--type-meta-size); }
+
+@media (min-width: 541px) {
+  .activePlayerGrid,
+  .overviewPanelSkeleton { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-.activePlayerHead {
-  position: relative;
-  width: 24px;
-  height: 24px;
-  overflow: visible;
-  border-radius: 4px;
-  background: var(--surface);
-  box-shadow: 0 0 0 var(--border-subtle) var(--border-muted);
-}
-
-.activePlayerHead img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  image-rendering: pixelated;
-}
-
-.activePlayerHeadStatus {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 7px;
-  height: 7px;
-  border: 2px solid var(--surface-muted);
-  border-radius: 999px;
-  background: var(--sentinel-success);
-  box-sizing: content-box;
-}
-
-.serverTimelineLoadingSkeleton {
-  padding: var(--space-4);
-  border-color: var(--border-panel);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-}
-
-.serverTimelineSkeletonContent {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.serverTimelineSkeletonHeader {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-bottom: var(--space-3);
-  border-bottom: var(--border-subtle) solid var(--border-row);
-}
-
-.serverTimelineSkeletonTitle { width: min(220px, 42%); height: 22px; }
-.serverTimelineSkeletonRange { width: min(280px, 46%); height: 34px; }
-.serverTimelineSkeletonToolbar { width: 100%; height: 50px; }
-.serverTimelineSkeletonChart { width: 100%; height: 775px; }
-
+/* Timeline */
 .serverTimelinePanel {
-  --timeline-network-in: #34a853;
-  --timeline-network-out: #159ca6;
-  --timeline-players: #667085;
-  --timeline-join: #2fa84f;
-  --timeline-leave: #8a909c;
-  --timeline-server: #f28b16;
-  --timeline-schedule: #d6409f;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
+  gap: var(--space-2);
   overflow: hidden;
-  border-color: var(--border-panel);
-  background: var(--surface-raised);
-  box-shadow: none;
+  padding: var(--space-4);
 }
 
-.serverTimelinePanel .uiPanelHeader {
-  align-items: start;
-}
-
-.serverTimelineRangeControls,
-.serverTimelineNavigation,
-.serverTimelineSeries,
-.serverTimelineToolbar {
-  display: flex;
-  align-items: center;
-}
+.serverTimelinePanel .uiButton { min-width: 32px; min-height: 32px; }
 
 .serverTimelineHeaderControls,
+.serverTimelineRangeControls,
+.serverTimelineNavigation,
+.serverTimelineToolbar,
 .serverTimelineLayerGroup,
-.serverTimelineLayerGroups {
+.serverTimelinePlayerHeader,
+.serverTimelinePlayerHeading,
+.serverTimelinePlayerCounts,
+.serverTimelinePlayerControls,
+.serverTimelinePlayerNavigation {
   min-width: 0;
   display: flex;
   align-items: center;
 }
 
-.serverTimelineHeaderControls { gap: var(--space-2); }
+.serverTimelineHeaderControls { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
-.serverTimelineMode {
-  min-height: 28px;
+.serverTimelineMode,
+.serverTimelineCustomRange {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px;
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: 999px;
-  background: var(--surface-muted);
+  margin-inline-start: var(--space-2);
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: var(--weight-title);
+  font-size: var(--type-meta-size);
+  font-weight: var(--weight-meta);
 }
 
 .serverTimelineMode i {
   width: 7px;
   height: 7px;
-  border-radius: 999px;
-  background: currentColor;
+  border-radius: 50%;
+  background: var(--text-soft);
 }
 
-.serverTimelineMode.tone-live { color: var(--status-success-foreground); }
+.serverTimelineMode.tone-live i { background: var(--sentinel-success); }
 
-.serverTimelineRangeControls {
+.serverTimelineRangeControls,
+.serverEventFilters {
   gap: 2px;
   padding: 2px;
-  border: var(--border-subtle) solid var(--border-panel);
+  border: var(--border-subtle) solid var(--border-muted);
   border-radius: var(--radius-sm);
-  background: transparent;
 }
 
-.serverTimelineRangeControls .uiButton.active {
-  color: var(--text);
-  background: var(--fill-selected);
-  box-shadow: none;
-}
-
-.serverTimelinePanel .uiButton { min-height: 32px; min-width: 32px; }
-.serverTimelinePanel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.serverTimelineCustomRange {
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--accent);
-  padding: 0 var(--space-2);
-  box-shadow: var(--shadow-xs);
-  font-size: 12px;
-  font-weight: var(--weight-title);
-}
-
-.serverTimelineToolbar {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-block: var(--space-2);
-  border-block: var(--border-subtle) solid var(--border-row);
-}
-
-.serverTimelineLayerGroups {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-3) var(--space-5);
-}
-
-.serverTimelineLayerGroup {
-  flex: 0 1 auto;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.serverTimelineLayerGroup .serverTimelineSeries { flex: 1 1 auto; }
-
-.serverTimelineLayerHeading {
-  min-width: 48px;
+.serverTimelineRangeControls .uiButton,
+.serverEventFilters .uiButton {
+  border-radius: 6px;
   color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-meta);
-  line-height: 32px;
 }
 
-.serverTimelineSeries {
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.serverTimelineRangeControls .uiButton { padding-inline: 10px; }
+
+.serverTimelineRangeControls .uiButton.active,
+.serverEventFilters .uiButton.active {
+  background: var(--fill-selected);
+  color: var(--text);
 }
 
-.serverTimelineLayerHint { align-self: center; color: var(--text-muted); font-size: 12px; }
+.serverTimelineToolbar { flex-wrap: wrap; margin-inline-start: calc(-1 * var(--space-2)); }
+.serverTimelineLayerGroup { flex-wrap: wrap; }
+
+.serverTimelineLayerGroup + .serverTimelineLayerGroup::before {
+  content: "";
+  width: 1px;
+  height: 16px;
+  margin-inline: var(--space-2);
+  background: var(--border-muted);
+}
+
+.serverTimelineLayerHint { padding-inline: var(--space-2); color: var(--text-muted); font-size: var(--type-meta-size); }
 
 .timelineSeriesToggle {
   --timeline-toggle-color: var(--text-muted);
   min-height: 32px;
-  display: inline-flex;
-  align-items: center;
   gap: 7px;
-  padding: 4px 8px;
-  border: var(--border-subtle) solid var(--border-row);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+  padding: 0 var(--space-2);
+  font-size: var(--type-meta-size);
 }
 
-.timelineSeriesToggle:hover:not(:disabled) {
-  transform: none;
-  border-color: color-mix(in srgb, var(--timeline-toggle-color) 55%, var(--border-muted));
-  background: color-mix(in srgb, var(--timeline-toggle-color) 6%, var(--surface-raised));
-  color: var(--text);
-}
+.timelineSeriesToggle:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
+.timelineSeriesToggle.active { color: var(--text); }
 
 .timelineSeriesToggle > span {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--timeline-toggle-color);
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.5px solid var(--control-off-edge);
   border-radius: 3px;
-  background: transparent;
-  color: var(--swiss-white);
 }
 
-.timelineSeriesToggle > span::after { content: ""; width: 4px; height: 7px; margin-top: -2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: 0; transform: rotate(45deg); }
-.timelineSeriesToggle.active { border-color: color-mix(in srgb, var(--timeline-toggle-color) 32%, var(--border-row)); background: color-mix(in srgb, var(--timeline-toggle-color) 8%, var(--surface-raised)); color: var(--text); }
-.timelineSeriesToggle.active > span { background: var(--timeline-toggle-color); }
-.timelineSeriesToggle.active > span::after { opacity: 1; }
+.timelineAnnotationToggle > span { border-radius: 50%; }
+.timelineSeriesToggle.active > span { border-color: var(--timeline-toggle-color); background: var(--timeline-toggle-color); }
 .timelineSeriesToggle.series-cpuUtilizationPercent { --timeline-toggle-color: var(--timeline-cpu); }
 .timelineSeriesToggle.series-memoryUsageBytes { --timeline-toggle-color: var(--timeline-memory); }
 .timelineSeriesToggle.series-networkRxBytesPerSecond { --timeline-toggle-color: var(--timeline-network-in); }
@@ -573,275 +485,125 @@ button.overviewCardRow:focus-visible {
 .timelineAnnotationToggle.tone-server { --timeline-toggle-color: var(--timeline-server); }
 .timelineAnnotationToggle.tone-automation { --timeline-toggle-color: var(--timeline-schedule); }
 
-.timelineTooltipSwatch {
-  width: 11px;
-  height: 11px;
-  flex: 0 0 auto;
-  border-radius: 3px;
-  background: currentColor;
-}
-
-.timelineTooltipSwatch.series-cpuUtilizationPercent { color: var(--timeline-cpu); }
-.timelineTooltipSwatch.series-memoryUsageBytes { color: var(--timeline-memory); }
-.timelineTooltipSwatch.series-networkRxBytesPerSecond { color: var(--timeline-network-in); }
-.timelineTooltipSwatch.series-networkTxBytesPerSecond { color: var(--timeline-network-out); }
-.timelineTooltipSwatch.series-playersOnline { color: var(--timeline-players); }
-
-.serverTimelineNavigation {
-  flex: 0 0 auto;
-  gap: var(--space-1);
-}
-
-.serverTimelineChart {
-  position: relative;
-  width: 100%;
-  height: calc(clamp(340px, 26vw, 400px) + var(--timeline-annotation-extra, 0px));
-  min-height: calc(340px + var(--timeline-annotation-extra, 0px));
-  color: var(--text-muted);
-}
-
-.modUpdatesRefreshButton {
-  width: var(--control-height-compact);
-  min-width: var(--control-height-compact);
-  height: var(--control-height-compact);
-  min-height: var(--control-height-compact);
-  padding: 0;
-}
-
-.modUpdatesRefreshButton > svg {
-  width: 17px;
-  height: 17px;
-}
-
-.modUpdatesRefreshButton.isRefreshing > svg {
-  transform-origin: center;
-  animation: spin 800ms linear infinite;
-}
-
-.serverTimelineEChart {
-  width: 100%;
-  height: 100%;
-}
-
+/* Every lane is transparent, so the grid of the shared axis runs through all of them. */
 .serverTimelineVisualization {
   position: relative;
-  min-width: 0;
-  display: grid;
-  gap: var(--space-3);
-}
-
-.serverTimelineEventRail {
-  position: relative;
-  min-height: 48px;
-  min-width: 0;
-  display: flex;
-  align-items: stretch;
-  border: var(--border-subtle) solid var(--border-row);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-}
-
-.serverTimelineEventRailGutter {
-  flex: 0 0 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 0 var(--space-3) 0 18px;
-}
-
-.serverTimelineEventRailGutter > strong {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-title);
-}
-
-.serverTimelineEventRailGutter > span {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.serverTimelineEventRailTrack {
-  position: relative;
-  flex: 1 1 auto;
+  isolation: isolate;
   min-width: 0;
 }
 
-.serverTimelineEventRailEmpty {
-  position: absolute;
-  bottom: 15px;
-  left: 0;
-  color: var(--text-muted);
-  font-size: 11px;
-  pointer-events: none;
-}
+.serverTimelineAxis { position: absolute; inset: 0; pointer-events: none; }
+.serverTimelineEChart { width: 100%; height: 100%; }
 
+.serverTimelineEventRail,
 .serverTimelinePlayers,
 .serverTimelineMetricBand {
-  min-width: 0;
-  overflow: hidden;
-  border: var(--border-subtle) solid var(--border-row);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-}
-
-.serverTimelinePlayerHeader {
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: 0 var(--space-2) 0 18px;
-  border-bottom: var(--border-subtle) solid var(--border-row);
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
-}
-
-.serverTimelinePlayers {
-  min-height: 347px;
-}
-
-.serverTimelinePlayerHeading {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.serverTimelinePlayerHeading > strong {
-  font-size: 13px;
-  font-weight: var(--weight-title);
-}
-
-.serverTimelinePlayerCounts {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.serverTimelinePlayerCount {
-  --player-count-color: var(--timeline-join);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--weight-title);
-}
-
-.serverTimelinePlayerCount.tone-offline { --player-count-color: var(--timeline-leave); }
-
-.serverTimelinePlayerCount i {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--player-count-color);
-}
-
-.serverTimelinePlayerToggle {
-  gap: 5px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.serverTimelinePlayerNavigation {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2) var(--space-1) 18px;
-  border-bottom: var(--border-subtle) solid var(--border-row);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.serverTimelinePlayerNavigation > span { margin-right: auto; }
-
-@media (pointer: coarse) {
-  .serverTimelinePanel .uiButton,
-  .serverTimelinePanel .timelineSeriesToggle,
-  .serverTimelinePanel .timelineAnnotationCluster { min-height: 44px; min-width: 44px; }
-}
-
-.serverTimelinePlayerChart {
   position: relative;
-  width: 100%;
   min-width: 0;
-  min-height: 70px;
-  overflow: hidden;
-  background: var(--surface-raised);
-  touch-action: pan-y;
+  border-top: var(--border-subtle) solid var(--border-row);
 }
 
+.serverTimelineEventRail { min-height: 48px; display: flex; }
+.serverTimelinePlayers { margin-bottom: -1px; }
 
-.serverTimelinePlayerEmpty {
-  min-height: 64px;
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.serverTimelinePlayerAlert {
-  margin-top: calc(var(--space-3) * -1);
-}
-
-.serverTimelineMetricBands {
+.serverTimelineEventRailGutter {
+  flex: none;
   min-width: 0;
   display: grid;
-  gap: var(--space-3);
-}
-
-.serverTimelineMetricBand {
-  position: relative;
-  height: 160px;
-}
-
-.serverTimelineMetricBand.is-prominent { height: clamp(172px, 11vw, 190px); }
-
-.serverTimelineMetricBandLabel {
-  position: absolute;
-  z-index: 2;
-  top: 13px;
-  left: 18px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-title);
-  pointer-events: none;
-}
-
-.serverTimelineMetricBandSummary {
-  position: absolute;
-  z-index: 2;
-  top: 36px;
-  left: 18px;
-  display: grid;
+  align-content: center;
   gap: 2px;
-  max-width: calc(var(--timeline-label-gutter, 180px) - 76px);
-  overflow: hidden;
-  white-space: nowrap;
-  pointer-events: none;
+  padding-inline-end: var(--space-3);
 }
 
-.serverTimelineMetricBandValue {
+.serverTimelineEventRailGutter > strong,
+.serverTimelinePlayerHeading > strong,
+.serverTimelineMetricBandLabel {
   color: var(--text);
-  font-size: var(--type-metric-value-size, 20px);
-  font-weight: var(--weight-title);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-row-title);
 }
 
+.serverTimelineEventRailGutter > span,
+.serverTimelinePlayerCounts,
+.serverTimelinePlayerNavigation,
 .serverTimelineMetricBandSummary small {
   color: var(--text-muted);
   font-size: var(--type-meta-size);
   font-variant-numeric: tabular-nums;
 }
 
-.serverTimelineMetricBand.is-compact .serverTimelineMetricBandSummary { top: 32px; }
+.serverTimelineEventRailTrack { position: relative; flex: 1 1 auto; min-width: 0; }
 
+.serverTimelinePlayerHeader {
+  min-height: 40px;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.serverTimelinePlayerHeading,
+.serverTimelinePlayerControls { background: var(--surface-raised); }
+
+.serverTimelinePlayerHeading { flex-wrap: wrap; gap: 0 var(--space-2); padding-inline-end: var(--space-2); }
+.serverTimelinePlayerCounts { gap: var(--space-2); }
+
+.serverTimelinePlayerControls,
+.serverTimelinePlayerNavigation { gap: var(--space-1); }
+
+.serverTimelinePlayerControls { padding-inline-start: var(--space-2); }
+.serverTimelinePlayerNavigation > span { margin-inline-end: var(--space-1); white-space: nowrap; }
+.serverTimelinePlayerToggle { color: var(--text-muted); }
+
+.serverTimelinePlayerChart {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.serverTimelinePlayerEmpty {
+  display: grid;
+  align-content: center;
+  color: var(--text-muted);
+  font-size: var(--type-meta-size);
+}
+
+.serverTimelinePlayerAlert { margin-block: var(--space-2); }
+
+.serverTimelineMetricBand { height: 132px; }
+.serverTimelineMetricBand.is-compact { height: 112px; }
+
+.serverTimelineMetricBandLabel {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 0;
+  pointer-events: none;
+}
+
+.serverTimelineMetricBandSummary {
+  position: absolute;
+  z-index: 2;
+  top: 34px;
+  left: 0;
+  display: grid;
+  gap: 2px;
+  max-width: calc(var(--timeline-label-gutter, 180px) - 64px);
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.serverTimelineMetricBandSummary.is-empty { max-width: none; }
+
+.serverTimelineMetricBandValue {
+  color: var(--text);
+  font-size: var(--type-section-title-size);
+  font-weight: var(--weight-title);
+  line-height: 1.3;
+}
+
+.serverTimelineMetricBandLabel::before,
 .serverTimelineMetricBandSeries::before {
   content: "";
   display: inline-block;
@@ -852,36 +614,19 @@ button.overviewCardRow:focus-visible {
   background: var(--series-swatch, currentColor);
   vertical-align: 1px;
 }
+
 .serverTimelineMetricBandSeries.series-networkRxBytesPerSecond { --series-swatch: var(--timeline-network-in); }
 .serverTimelineMetricBandSeries.series-networkTxBytesPerSecond { --series-swatch: var(--timeline-network-out); }
-.serverTimelineMetricBand.is-compact .serverTimelineMetricBandValue { font-size: var(--type-row-title-size); }
-
-.serverTimelineMetricBandLabel::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 2px;
-  background: var(--band-swatch, currentColor);
-  vertical-align: 1px;
-}
-.serverTimelineMetricBandLabel.tone-cpu { --band-swatch: var(--timeline-cpu); }
-.serverTimelineMetricBandLabel.tone-memory { --band-swatch: var(--timeline-memory); }
-.serverTimelineMetricBandLabel.tone-network { --band-swatch: var(--timeline-network-in); }
-.serverTimelineMetricBandLabel.tone-network-out { --band-swatch: var(--timeline-network-out); }
+.serverTimelineMetricBandLabel.tone-cpu { --series-swatch: var(--timeline-cpu); }
+.serverTimelineMetricBandLabel.tone-memory { --series-swatch: var(--timeline-memory); }
+.serverTimelineMetricBandLabel.tone-network { --series-swatch: var(--timeline-network-in); }
+.serverTimelineMetricBandLabel.tone-network-out { --series-swatch: var(--timeline-network-out); }
 .serverTimelineMetricBandLabel.tone-network-both::before { display: none; }
-.serverTimelineMetricBandLabel.tone-players { --band-swatch: var(--timeline-players); }
+.serverTimelineMetricBandLabel.tone-players { --series-swatch: var(--timeline-players); }
 
-.serverTimelineHoverTooltip {
-  position: absolute;
-  z-index: 4;
-  pointer-events: none;
-}
+.serverTimelineEmpty { padding-block: var(--space-4); color: var(--text-muted); font-size: var(--type-helper-size); }
 
-.serverTimelineHoverTooltip.align-end { transform: translateX(-100%); }
-.serverTimelineHoverTooltip.is-pinned .serverTimelineTooltip { border-color: var(--accent); }
-
+/* Crosshair and tooltip */
 .serverTimelineSharedGuide {
   --timeline-guide-color: var(--accent);
   position: absolute;
@@ -893,157 +638,66 @@ button.overviewCardRow:focus-visible {
   pointer-events: none;
 }
 
-.serverTimelineSharedGuide.is-pinned {
-  width: 2px;
-  background: var(--timeline-guide-color);
-}
-
+.serverTimelineSharedGuide.is-pinned { width: 2px; background: var(--timeline-guide-color); }
 .serverTimelineSharedGuide.tone-server { --timeline-guide-color: var(--timeline-server); }
 .serverTimelineSharedGuide.tone-automation { --timeline-guide-color: var(--timeline-schedule); }
 
+.serverTimelineHoverTooltip { position: absolute; z-index: 4; pointer-events: none; }
+.serverTimelineHoverTooltip.align-end { transform: translateX(-100%); }
+.serverTimelineHoverTooltip.is-pinned .serverTimelineTooltip { border-color: var(--accent); }
+
+.serverTimelineTooltip {
+  min-width: 190px;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: var(--border-subtle) solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--glass-surface-menu);
+  color: var(--text-muted);
+  box-shadow: var(--glass-shadow-floating);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  font-size: var(--type-meta-size);
+}
+
+.serverTimelineTooltip > strong { font-weight: var(--weight-meta); }
+.serverTimelineTooltip > span { display: flex; align-items: center; gap: 7px; }
+
+.serverTimelineTooltip b {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+  color: var(--text);
+  font-weight: var(--weight-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.serverTimelineTooltip .timelineTooltipEvent {
+  padding-top: 6px;
+  border-top: var(--border-subtle) solid var(--border-row);
+  color: var(--text);
+}
+
+.timelineTooltipSwatch {
+  width: 10px;
+  height: 3px;
+  flex: none;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.timelineTooltipSwatch.series-cpuUtilizationPercent { color: var(--timeline-cpu); }
+.timelineTooltipSwatch.series-memoryUsageBytes { color: var(--timeline-memory); }
+.timelineTooltipSwatch.series-networkRxBytesPerSecond { color: var(--timeline-network-in); }
+.timelineTooltipSwatch.series-networkTxBytesPerSecond { color: var(--timeline-network-out); }
+.timelineTooltipSwatch.series-playersOnline { color: var(--timeline-players); }
+
+/* Event markers */
 .serverTimelineAnnotations {
   position: absolute;
   z-index: 2;
   inset: 0;
   pointer-events: none;
-}
-
-.serverTimelineActiveSchedules {
-  position: absolute;
-  z-index: 3;
-  right: 0;
-  left: 0;
-  pointer-events: none;
-}
-
-.timelineActiveScheduleRun {
-  --active-schedule-color: var(--timeline-schedule);
-  position: absolute;
-  height: 28px;
-  min-width: 3px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text);
-  padding: 0;
-  font: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.timelineActiveScheduleLine {
-  position: absolute;
-  top: 13px;
-  right: 0;
-  left: 0;
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--active-schedule-color) 78%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--active-schedule-color) 18%, transparent);
-}
-
-.timelineActiveScheduleStart,
-.timelineActiveScheduleEnd {
-  position: absolute;
-  z-index: 1;
-  top: 10px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--surface-raised);
-  border-radius: 50%;
-  background: var(--active-schedule-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--active-schedule-color) 28%, transparent);
-}
-
-.timelineActiveScheduleStart { left: -5px; }
-.timelineActiveScheduleEnd { right: -5px; }
-
-.timelineActiveScheduleRun.is-clipped-start .timelineActiveScheduleStart {
-  width: 7px;
-  border-radius: 0;
-  transform: rotate(45deg);
-}
-
-.timelineActiveScheduleRun:not(.is-clipped-end) .timelineActiveScheduleEnd {
-  animation: timeline-active-schedule-pulse 1.8s ease-out infinite;
-}
-
-.timelineActiveScheduleRun.is-clipped-end .timelineActiveScheduleEnd {
-  width: 7px;
-  border-radius: 0;
-  transform: rotate(45deg);
-}
-
-.timelineActiveScheduleLabel {
-  position: absolute;
-  z-index: 2;
-  top: 2px;
-  left: 50%;
-  max-width: min(260px, 88vw);
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  transform: translateX(-50%);
-  border: 1px solid color-mix(in srgb, var(--active-schedule-color) 35%, var(--border-muted));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--active-schedule-color) 10%, var(--surface-raised));
-  padding: 3px 8px;
-  box-shadow: var(--shadow-xs);
-  white-space: nowrap;
-}
-
-.timelineActiveScheduleRun.align-start .timelineActiveScheduleLabel {
-  left: 0;
-  transform: none;
-}
-
-.timelineActiveScheduleRun.align-end .timelineActiveScheduleLabel {
-  right: 0;
-  left: auto;
-  transform: none;
-}
-
-.timelineActiveScheduleLabel strong,
-.timelineActiveScheduleLabel small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.timelineActiveScheduleLabel strong {
-  flex: 0 1 auto;
-  color: var(--text);
-  font-size: 11px;
-}
-
-.timelineActiveScheduleLabel small {
-  flex: 1 1 auto;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.timelineActiveScheduleRun:hover:not(:disabled),
-.timelineActiveScheduleRun:active:not(:disabled) {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text);
-  transform: none;
-  filter: none;
-}
-
-.timelineActiveScheduleRun:hover:not(:disabled) .timelineActiveScheduleLabel {
-  border-color: var(--active-schedule-color);
-  background: color-mix(in srgb, var(--active-schedule-color) 16%, var(--surface-raised));
-}
-
-.timelineActiveScheduleRun:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@keyframes timeline-active-schedule-pulse {
-  0%, 45% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--active-schedule-color) 34%, transparent); }
-  100% { box-shadow: 0 0 0 7px transparent; }
 }
 
 .timelineAnnotationMarker {
@@ -1052,16 +706,15 @@ button.overviewCardRow:focus-visible {
   top: 0;
   bottom: 0;
   width: 0;
-  pointer-events: none;
 }
+
+.timelineAnnotationMarker.tone-automation { --annotation-color: var(--timeline-schedule); }
 
 .timelineAnnotationCluster {
   position: absolute;
   height: 30px;
-  min-height: 30px;
   min-width: 28px;
-  display: flex;
-  align-items: center;
+  min-height: 30px;
   gap: 5px;
   transform: translateX(-14px);
   border: 0;
@@ -1069,57 +722,62 @@ button.overviewCardRow:focus-visible {
   background: transparent;
   color: var(--text);
   padding: 0;
-  font: inherit;
-  font-weight: var(--weight-title);
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
   pointer-events: auto;
 }
 
 .timelineAnnotationCluster.is-multiple {
   min-width: max-content;
-  gap: 8px;
+  gap: var(--space-2);
   border: var(--border-subtle) solid var(--border-muted);
-  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
-  padding: 1px 8px 1px 4px;
-  box-shadow: var(--shadow-xs);
+  background: var(--surface-raised);
+  padding: 1px 8px 1px 3px;
 }
 
-.timelineAnnotationCluster.is-labeled {
-  width: max-content;
-  padding-right: 6px;
+.timelineAnnotationCluster.is-labeled { width: max-content; padding-right: 6px; }
+.timelineAnnotationCluster.align-end { flex-direction: row-reverse; transform: translateX(calc(-100% + 14px)); }
+.timelineAnnotationCluster.align-end.is-multiple { padding: 1px 3px 1px 8px; }
+
+.timelineAnnotationCluster:hover:not(:disabled) { background: transparent; color: var(--text); }
+.timelineAnnotationCluster.is-multiple:hover:not(:disabled) { border-color: var(--border); background: var(--surface-raised); }
+
+.timelineAnnotationCluster[aria-expanded="true"],
+.timelineAnnotationCluster[aria-expanded="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--annotation-color) 10%, var(--surface-raised));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--annotation-color) 18%, transparent);
 }
 
-.timelineAnnotationIconStack {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
+.timelineAnnotationIconStack { display: inline-flex; align-items: center; flex: none; }
 
-.timelineAnnotationClusterIcon {
-  --cluster-icon-color: var(--timeline-server);
-  width: 26px;
-  height: 26px;
-  flex: 0 0 auto;
+.timelineAnnotationClusterIcon,
+.serverTimelineAnnotationPopoverGlyph {
+  --marker-color: var(--timeline-server);
+  position: relative;
+  width: 24px;
+  height: 24px;
+  flex: none;
   display: inline-grid;
   place-items: center;
-  border: 2px solid var(--cluster-icon-color);
-  border-radius: 999px;
+  border: 1.5px solid var(--marker-color);
+  border-radius: 50%;
   background: var(--surface-raised);
-  color: var(--cluster-icon-color);
-  box-shadow: 0 0 0 2px var(--surface-raised);
+  color: var(--marker-color);
 }
 
+.timelineAnnotationClusterIcon { box-shadow: 0 0 0 2px var(--surface-raised); }
 .timelineAnnotationClusterIcon + .timelineAnnotationClusterIcon { margin-left: -6px; }
-.timelineAnnotationClusterIcon.tone-server { --cluster-icon-color: var(--timeline-server); }
-.timelineAnnotationClusterIcon.tone-automation { --cluster-icon-color: var(--timeline-schedule); }
+
+.timelineAnnotationClusterIcon.tone-automation,
+.serverTimelineAnnotationPopoverItem.tone-automation .serverTimelineAnnotationPopoverGlyph { --marker-color: var(--timeline-schedule); }
+
+.timelineAnnotationCluster:hover:not(:disabled) .timelineAnnotationClusterIcon {
+  background: color-mix(in srgb, var(--marker-color) 14%, var(--surface-raised));
+}
 
 .timelineAnnotationClusterIcon svg,
 .serverTimelineAnnotationPopoverGlyph svg {
   display: block;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -1135,17 +793,12 @@ button.overviewCardRow:focus-visible {
   stroke: none;
 }
 
-.timelineAnnotationClusterIcon .controlGlyph-restart {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-}
+.timelineAnnotationClusterIcon .controlGlyph-restart { stroke-width: 2.5; }
 
 .timelineAnnotationClusterCount,
 .timelineAnnotationClusterLabel {
-  color: var(--text);
-  font-size: 11px;
-  font-weight: var(--weight-title);
+  font-size: var(--type-meta-size);
+  font-weight: var(--weight-meta);
 }
 
 .timelineAnnotationOccurrenceBadge,
@@ -1154,57 +807,21 @@ button.overviewCardRow:focus-visible {
   z-index: 2;
   top: -6px;
   right: -8px;
-  min-width: 22px;
-  height: 18px;
+  min-width: 20px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid var(--surface-raised);
   border-radius: 999px;
-  background: var(--annotation-color, var(--accent));
-  color: var(--swiss-white);
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--surface-raised);
+  color: var(--surface);
   padding: 0 5px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: var(--weight-title);
   line-height: 1;
-  box-shadow: var(--shadow-xs);
   white-space: nowrap;
 }
-
-.timelineAnnotationCluster.align-end { flex-direction: row-reverse; transform: translateX(calc(-100% + 14px)); }
-.timelineAnnotationCluster.align-end.is-multiple { padding: 1px 4px 1px 8px; }
-
-.timelineAnnotationCluster:hover:not(:disabled),
-.timelineAnnotationCluster:active:not(:disabled) {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text);
-  transform: translateX(-14px);
-  filter: none;
-}
-
-.timelineAnnotationCluster.align-end:hover:not(:disabled),
-.timelineAnnotationCluster.align-end:active:not(:disabled) {
-  transform: translateX(calc(-100% + 14px));
-}
-
-.timelineAnnotationCluster:hover:not(:disabled) .timelineAnnotationClusterIcon {
-  background: color-mix(in srgb, var(--cluster-icon-color) 9%, var(--surface-raised));
-  box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px color-mix(in srgb, var(--cluster-icon-color) 13%, transparent);
-}
-
-.timelineAnnotationCluster.is-multiple:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--annotation-color) 30%, var(--border-muted));
-  background: color-mix(in srgb, var(--annotation-color) 6%, var(--surface-raised));
-  box-shadow: var(--shadow-xs);
-}
-
-.timelineAnnotationCluster[aria-expanded="true"],
-.timelineAnnotationCluster[aria-expanded="true"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--annotation-color) 10%, var(--surface-raised));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--annotation-color) 18%, transparent);
-}
-.timelineAnnotationCluster:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .serverTimelineAnnotationPopover {
   position: absolute;
@@ -1212,673 +829,211 @@ button.overviewCardRow:focus-visible {
   top: 44px;
   width: min(360px, calc(100% - 24px));
   max-height: 250px;
-  display: grid;
-  gap: var(--space-2);
   overflow: auto;
   transform: translateX(-50%);
-  border: var(--border-strong) solid var(--border);
+  border: var(--border-subtle) solid var(--border-muted);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-raised) 78%, var(--surface-muted));
+  background: var(--surface-overlay);
   padding: var(--space-3);
   box-shadow: var(--shadow-elevated);
 }
 
-.serverTimelineAnnotationPopoverHeader,
-.serverTimelineAnnotationPopoverHeader > div,
-.serverTimelineAnnotationPopoverItem,
-.serverTimelineAnnotationPopoverItemBody {
+.serverTimelineAnnotationPopoverHeader {
   display: flex;
   align-items: center;
-}
-
-.serverTimelineAnnotationPopoverHeader {
   justify-content: space-between;
   gap: var(--space-3);
   padding-bottom: var(--space-2);
-  border-bottom: var(--border-subtle) solid var(--border-muted);
 }
 
-.serverTimelineAnnotationPopoverHeader > div {
-  min-width: 0;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 2px;
-}
+.serverTimelineAnnotationPopoverHeader > div { min-width: 0; display: grid; gap: 2px; }
+.serverTimelineAnnotationPopoverHeader strong { font-size: var(--type-helper-size); font-weight: var(--weight-title); }
 
-.serverTimelineAnnotationPopoverHeader strong { color: var(--text); font-size: 13px; }
-.serverTimelineAnnotationPopoverHeader span { color: var(--text-muted); font-size: 11px; }
-
-.serverTimelineAnnotationPopoverList {
-  display: grid;
-  gap: 5px;
-}
+.serverTimelineAnnotationPopoverHeader span,
+.serverTimelineAnnotationPopoverItem small,
+.serverTimelineAnnotationPopoverTimestamp { color: var(--text-muted); font-size: var(--type-meta-size); }
 
 .serverTimelineAnnotationPopoverItem {
+  width: 100%;
   min-width: 0;
-  min-height: 42px;
-  gap: var(--space-2);
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--text);
-  padding: 6px 8px;
-  text-align: left;
-}
-
-.serverTimelineAnnotationPopoverItem.is-interactive {
-  cursor: pointer;
-}
-
-.serverTimelineAnnotationPopoverItem.is-interactive:hover:not(:disabled) {
-  transform: none;
-  border-color: color-mix(in srgb, var(--annotation-color) 48%, var(--border-muted));
-  background: color-mix(in srgb, var(--annotation-color) 6%, var(--surface-raised));
-  color: var(--text);
-}
-
-.serverTimelineAnnotationPopoverItem.is-interactive:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.serverTimelineAnnotationPopoverItem.tone-server { --annotation-color: var(--timeline-server); }
-.serverTimelineAnnotationPopoverItem.tone-automation { --annotation-color: var(--timeline-schedule); }
-
-.serverTimelineAnnotationPopoverGlyph {
-  position: relative;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--annotation-color);
-  border-radius: 999px;
-  background: var(--surface-raised);
-  color: var(--annotation-color);
-  font-size: 12px;
-  font-weight: var(--weight-title);
-}
-
-.serverTimelineAnnotationPopoverItemBody {
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--text);
-}
-
-.serverTimelineAnnotationPopoverItem strong {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.serverTimelineAnnotationPopoverItem small {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.serverTimelineAnnotationPopoverTimestamp {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.serverTimelineTooltip {
-  min-width: 190px;
-  display: grid;
-  gap: 5px;
-  padding: 10px 12px;
-  border: var(--border-subtle) solid var(--surface-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-surface-menu);
-  color: var(--text);
-  box-shadow: var(--glass-shadow-floating);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  font-size: 12px;
-}
-
-.serverTimelineTooltip > span {
+  min-height: 44px;
   display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.serverTimelineTooltip > span small {
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.serverTimelineTooltip .timelineTooltipEvent {
-  padding-top: 4px;
-  border-top: var(--border-subtle) solid var(--border-row);
-  color: var(--text-muted);
-}
-
-.serverTimelineEmpty {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  background: var(--surface-muted);
-  font-size: 12px;
-}
-
-@media (min-width: 981px) and (max-width: 1180px) {
-  .serverTimelinePanel .uiPanelHeader {
-    display: grid;
-    gap: var(--space-3);
-  }
-
-  .serverTimelineToolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: flex-start;
-  }
-
-  .serverTimelineHeaderControls { flex-wrap: wrap; justify-content: flex-end; }
-  .serverTimelineNavigation { justify-content: flex-end; }
-
-  .serverTimelineChart {
-    height: 360px;
-  }
-
-  .serverTimelineMetricBand.is-prominent { height: 176px; }
-  .serverTimelineMetricBand.is-compact { height: 145px; }
-}
-
-.overviewSupportMore {
-  justify-self: start;
-  max-width: 100%;
-  color: var(--text-muted);
-  font-size: var(--type-helper-size);
-  line-height: 1.45;
-  text-align: left;
-}
-
-.overviewSupportList {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-auto-rows: minmax(52px, auto);
-  align-content: start;
-  gap: var(--space-2);
-}
-
-.overviewSupportListItem {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--space-3);
-  padding: 7px;
-}
-
-.overviewSupportListItem > .buttonIcon {
-  width: 15px;
-  height: 15px;
-  color: var(--text-muted);
-}
-
-.overviewSupportListItem > img,
-.overviewSupportListItem > .modsWorkspaceFallback,
-.overviewSupportListIcon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-}
-
-.overviewSupportListIcon {
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--text-muted) 12%, var(--surface-raised));
-  color: var(--text-muted);
-}
-
-.overviewSupportListIcon > .sideIcon {
-  width: 17px;
-  height: 17px;
-}
-
-.overviewSupportListCopy {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.overviewSupportListCopy > strong {
-  overflow: hidden;
+  border: 0;
+  border-top: var(--border-subtle) solid var(--border-row);
+  border-radius: 0;
+  background: transparent;
   color: var(--text);
-  font-size: 13px;
-  font-weight: var(--weight-title);
-  line-height: 17px;
+  padding: 6px 0;
+  text-align: left;
+}
+
+.serverTimelineAnnotationPopoverItem.is-interactive:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
+.serverTimelineAnnotationPopoverItemBody { min-width: 0; flex: 1 1 auto; display: grid; gap: 2px; }
+
+.serverTimelineAnnotationPopoverItem strong {
+  overflow: hidden;
+  font-size: var(--type-helper-size);
+  font-weight: var(--weight-row-title);
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.overviewSupportListCopy > small {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
+.serverTimelineAnnotationPopoverTimestamp { flex: none; white-space: nowrap; }
 
-.modUpdatesListCopy > small > span {
-  min-width: 0;
-}
-
-.modUpdatesListCopy > small > span:first-child:not(:last-child) {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.modUpdatesListCopy > small > span[aria-hidden="true"] {
-  flex: 0 0 auto;
-  overflow: visible;
-}
-
-.modUpdatesListCopy > small > span:last-child {
-  flex: 1 1 auto;
-  overflow: hidden;
-  color: var(--sentinel-warning);
-  font-weight: var(--weight-title);
-  text-overflow: ellipsis;
-}
-
-.modUpdatesChevronSkeleton {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-}
-
-.modUpdatesIconSkeleton {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-}
-
-.modUpdatesNameSkeleton {
-  width: min(188px, 45%);
-  height: 12px;
-}
-
-.modUpdatesVersionSkeleton {
-  width: min(142px, 34%);
-  height: 10px;
-}
-
-.schedulePanel {
-  align-self: stretch;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.scheduleUpcomingItem {
-  cursor: pointer;
-}
-
-.scheduleUpcomingItem time {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.scheduleActiveItem .overviewSupportListCopy > small > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--timeline-schedule);
-  font-weight: var(--weight-title);
-  text-overflow: ellipsis;
-}
-
-.scheduleActiveItem time {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-
-.scheduleActiveIcon {
-  position: relative;
-  background: color-mix(in srgb, var(--timeline-schedule) 13%, var(--surface-raised));
-  color: var(--timeline-schedule);
-}
-
-.scheduleActiveIcon > i {
+/* Schedules that are still running */
+.serverTimelineActiveSchedules {
   position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 7px;
-  height: 7px;
-  border: 2px solid var(--surface-raised);
+  z-index: 3;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.timelineActiveScheduleRun {
+  position: absolute;
+  height: 28px;
+  min-width: 3px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  pointer-events: auto;
+}
+
+.timelineActiveScheduleRun:hover:not(:disabled) { background: transparent; color: var(--text); }
+
+.timelineActiveScheduleLine {
+  position: absolute;
+  top: 13px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--timeline-schedule);
+}
+
+.timelineActiveScheduleStart,
+.timelineActiveScheduleEnd {
+  position: absolute;
+  z-index: 1;
+  top: 9px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--timeline-schedule);
   border-radius: 50%;
   background: var(--timeline-schedule);
 }
 
-.overviewPage .consolePanel {
-  grid-column: 1 / -1;
+.timelineActiveScheduleStart { left: -5px; }
+.timelineActiveScheduleEnd { right: -5px; background: var(--surface-raised); }
+
+.timelineActiveScheduleRun.is-clipped-start .timelineActiveScheduleStart,
+.timelineActiveScheduleRun.is-clipped-end .timelineActiveScheduleEnd {
+  width: 7px;
+  height: 7px;
+  top: 10px;
+  border-radius: 0;
+  background: var(--timeline-schedule);
+  transform: rotate(45deg);
 }
 
-.overviewSummaryValueSkeleton { width: min(92px, 86%); height: 17px; }
-.eventSkeletonRow { pointer-events: none; }
-.eventMarkerSkeleton { width: 8px; height: 8px; border-radius: 999px; }
-.eventTextSkeleton { width: min(230px, 82%); height: 13px; }
-.eventTimeSkeleton { width: 64px; height: 11px; }
-
-.overviewPage .eventsPanel .eventIcon {
-  position: relative;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  justify-self: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
-  color: var(--accent);
-}
-
-.overviewPage .eventsPanel .eventOccurrenceBadge {
-  top: -5px;
-  right: -9px;
-  background: var(--accent);
-}
-
-.overviewPage .eventsPanel .serverEventRow.success .eventOccurrenceBadge { background: var(--sentinel-success); }
-.overviewPage .eventsPanel .serverEventRow.warning .eventOccurrenceBadge { background: var(--sentinel-warning); }
-.overviewPage .eventsPanel .serverEventRow.error .eventOccurrenceBadge { background: var(--sentinel-danger); }
-
-.overviewPage .eventsPanel .eventIcon svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.overviewPage .eventsPanel .serverEventRow.success .eventIcon {
-  background: color-mix(in srgb, var(--sentinel-success) 14%, var(--surface-raised));
-  color: var(--sentinel-success);
-}
-
-.overviewPage .eventsPanel .serverEventRow.eventKind--server_restarted .eventIcon {
-  background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised));
-  color: var(--accent);
-  box-shadow: inset 0 0 0 var(--border-subtle) color-mix(in srgb, var(--accent) 34%, transparent);
-}
-
-.overviewPage .eventsPanel .serverEventRow.eventKind--player_reconnected .eventIcon,
-.overviewPage .eventsPanel .serverEventRow.warning .eventIcon {
-  background: color-mix(in srgb, var(--sentinel-warning) 16%, var(--surface-raised));
-  color: var(--sentinel-warning);
-}
-
-.overviewPage .eventsPanel .serverEventRow.eventKind--player_left .eventIcon,
-.overviewPage .eventsPanel .serverEventRow.error .eventIcon {
-  background: color-mix(in srgb, var(--sentinel-danger) 14%, var(--surface-raised));
-  color: var(--sentinel-danger);
-}
-
-.overviewPage .eventsPanel .eventIcon.eventIcon--withPlayerHead {
-  border-radius: 7px;
-  background: var(--surface-raised);
-  color: var(--accent);
-  box-shadow: 0 0 0 var(--border-subtle) var(--border-muted);
-}
-
-.overviewPage .eventsPanel .eventPlayerHead {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  image-rendering: pixelated;
-}
-
-.overviewPage .eventsPanel .eventPlayerIconBadge {
+.timelineActiveScheduleLabel {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--surface);
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--swiss-white);
-  box-shadow: var(--shadow-xs);
-}
-
-.overviewPage .eventsPanel .eventPlayerIconBadge svg {
-  width: 12px;
-  height: 12px;
-  stroke-width: 2.2;
-}
-
-.overviewPage .eventsPanel .serverEventRow.eventKind--player_joined .eventPlayerIconBadge {
-  background: var(--sentinel-success);
-}
-
-.overviewPage .eventsPanel .serverEventRow.eventKind--player_left .eventPlayerIconBadge {
-  background: var(--sentinel-danger);
-}
-
-.overviewPage .eventsPanel .serverEventRow.eventKind--player_reconnected .eventPlayerIconBadge {
-  background: var(--sentinel-warning);
-}
-
-.overviewPage .eventsPanel .eventCount {
-  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  border-radius: 999px;
-  padding: 2px 7px;
-  color: inherit;
-  font-size: 11px;
-  font-weight: var(--weight-meta);
-  line-height: 1.2;
+  z-index: 2;
+  top: 2px;
+  left: 50%;
+  max-width: min(320px, 88vw);
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  transform: translateX(-50%);
+  background: var(--surface-raised);
+  padding: 5px 8px;
+  font-size: var(--type-meta-size);
   white-space: nowrap;
 }
 
+.timelineActiveScheduleRun.align-start .timelineActiveScheduleLabel { left: 12px; transform: none; }
+.timelineActiveScheduleRun.align-end .timelineActiveScheduleLabel { right: 12px; left: auto; transform: none; }
 
-.overviewPage .eventsPanel .serverEventsBody {
+.timelineActiveScheduleLabel strong,
+.timelineActiveScheduleLabel small { overflow: hidden; font-size: inherit; text-overflow: ellipsis; }
+
+.timelineActiveScheduleLabel strong { font-weight: var(--weight-row-title); }
+.timelineActiveScheduleLabel small { color: var(--text-muted); }
+.timelineActiveScheduleRun:hover:not(:disabled) .timelineActiveScheduleLabel strong { text-decoration: underline; }
+
+@media (pointer: coarse) {
+  .serverTimelinePanel .uiButton,
+  .serverTimelinePanel .timelineSeriesToggle,
+  .serverTimelinePanel .timelineAnnotationCluster { min-width: 44px; min-height: 44px; }
+}
+
+@media (max-width: 1180px) {
+  .serverTimelineHeaderControls { justify-content: flex-start; }
+}
+
+/* Placeholder while the timeline code loads; the chart block matches the default lanes. */
+.serverTimelineSkeletonContent { display: grid; gap: var(--space-2); }
+.serverTimelineSkeletonHeader { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.serverTimelineSkeletonTitle { width: min(220px, 42%); height: 18px; }
+.serverTimelineSkeletonRange { width: min(360px, 46%); height: 38px; }
+.serverTimelineSkeletonToolbar { width: min(620px, 100%); height: 32px; }
+.serverTimelineSkeletonChart { width: 100%; height: 620px; }
+
+/* Server events */
+.eventsPanel { overflow: hidden; }
+.eventsPanel .textLinkButton { min-height: var(--control-height-compact); }
+
+.serverEventsBody {
   min-width: 0;
-  min-height: 0;
-  height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  align-content: start;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .serverEventFilters {
-  width: 100%;
   max-width: 100%;
-  min-width: 0;
+  width: fit-content;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  contain: inline-size;
 }
 
-.serverEventFilters .uiButton {
-  border-color: var(--border-muted);
-  background: var(--surface-muted);
-  color: var(--text-muted);
-}
-
-.serverEventFilters .uiButton.active {
-  border-color: color-mix(in srgb, var(--accent) 44%, var(--border-muted));
-  background: var(--sentinel-accent-soft);
-  color: var(--sentinel-accent-strong);
-}
-
-.serverEventFilterCount {
-  min-width: 19px;
-  border-radius: 999px;
-  padding-inline: 5px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  font-size: var(--type-badge-size);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.serverEventsSkeleton {
-  display: grid;
-  align-content: start;
-}
-
-.serverEventsSkeleton .eventSkeletonRow {
-  min-height: 58px;
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 80px;
-  align-items: center;
-  gap: var(--space-3);
-  border-bottom: var(--border-subtle) solid var(--border-row);
-}
+.serverEventFilterCount { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 .serverEventsTableViewport {
+  width: auto;
+  max-width: none;
+  margin-inline: calc(-1 * var(--space-4));
   overflow-y: hidden;
 }
 
-.serverEventsTable {
-  min-width: 640px;
-  table-layout: fixed;
-}
-
-.serverEventsTable thead th:nth-child(1) { width: 30%; }
+.serverEventsTable { min-width: 640px; table-layout: fixed; }
+.serverEventsTable thead th:nth-child(1) { width: 32%; }
 .serverEventsTable thead th:nth-child(2) { width: 16%; }
-.serverEventsTable thead th:nth-child(3) { width: 35%; }
-.serverEventsTable thead th:nth-child(4) { width: 19%; }
-
-@media (max-width: 800px) {
-  .serverEventsTable thead th:nth-child(2) { width: 19%; }
-  .serverEventsTable thead th:nth-child(3) { width: 32%; }
-  .serverEventsTable .serverEventTime { white-space: normal; }
-}
-
-.serverEventsTable tbody tr {
-  height: 58px;
-}
-
-.serverEventsTable tbody tr.error {
-  background: color-mix(in srgb, var(--sentinel-danger) 3.5%, transparent);
-}
-
-@media (max-width: 720px) {
-  .serverEventsTable { min-width: 0; }
-  .serverEventsTable thead,
-  .serverEventsTable tbody { display: block; }
-  .serverEventsTable thead tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .serverEventsTable thead th:nth-child(n) { width: auto; }
-  .serverEventsTable .uiSortHeaderButton { width: 100%; white-space: normal; text-align: left; }
-  .serverEventsTable .serverEventIdentity .eventCopy strong { white-space: normal; overflow-wrap: anywhere; }
-  .serverEventsTable tbody tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    height: auto;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-2);
-    border-bottom: 1px solid var(--border-row);
-  }
-  .serverEventsTable tbody tr > th,
-  .serverEventsTable tbody tr > td { padding: 0; border: 0; }
-  .serverEventsTable tbody th,
-  .serverEventsTable .serverEventDetails { grid-column: 1 / -1; }
-  .serverEventsTable tbody td:nth-child(2) { grid-row: 3; }
-  .serverEventsTable .serverEventTime { grid-column: 2; grid-row: 3; align-self: center; white-space: normal; }
-  .serverEventsTable .serverEventDetails > span { display: block; white-space: normal; overflow-wrap: anywhere; }
-  .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) .serverEventDetails { display: none; }
-  .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) td:nth-child(2),
-  .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) .serverEventTime { grid-row: 2; }
-}
+.serverEventsTable thead th:nth-child(3) { width: 36%; }
+.serverEventsTable thead th:nth-child(4) { width: 16%; }
+.serverEventsTable tr > :first-child { padding-inline-start: var(--space-4); }
+.serverEventsTable tr > :last-child { padding-inline-end: var(--space-4); text-align: right; }
+.serverEventsTable thead th:last-child .uiSortHeaderButton { justify-content: flex-end; }
+.serverEventsTable tbody tr { height: 52px; }
 
 .serverEventIdentity {
   min-width: 0;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
-}
-
-.overviewPage .eventsPanel .serverEventIdentity .eventIcon {
-  width: 32px;
-  height: 32px;
-}
-
-.overviewPage .eventsPanel .serverEventIdentity > .eventIcon > svg {
-  width: 18px;
-  height: 18px;
-}
-
-.overviewPage .eventsPanel .serverEventRelatedTooltip {
-  display: inline-flex;
-  margin-top: 3px;
-}
-
-.overviewPage .eventsPanel .serverEventRelatedTooltip .uiHelpTooltipButton {
-  width: auto;
-  padding-inline: 0;
-}
-
-.overviewPage .eventsPanel .serverEventRelatedTooltip .uiHelpTooltipButton:hover,
-.overviewPage .eventsPanel .serverEventRelatedTooltip .uiHelpTooltipButton:focus-visible,
-.overviewPage .eventsPanel .serverEventRelatedTooltip.uiHelpTooltip--open .uiHelpTooltipButton {
-  background: transparent;
-}
-
-.overviewPage .eventsPanel .serverEventRelatedTooltip .uiHelpTooltipButton:hover .eventCount,
-.overviewPage .eventsPanel .serverEventRelatedTooltip .uiHelpTooltipButton:focus-visible .eventCount,
-.overviewPage .eventsPanel .serverEventRelatedTooltip.uiHelpTooltip--open .eventCount {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  background: var(--sentinel-accent-soft);
-  color: var(--sentinel-accent-strong);
-}
-
-.serverEventRelatedList,
-.serverEventRelatedItem,
-.serverEventRelatedHeading {
-  display: grid;
-}
-
-.serverEventRelatedList {
-  gap: var(--space-2);
-}
-
-.serverEventRelatedItem {
-  gap: 2px;
-}
-
-.serverEventRelatedItem + .serverEventRelatedItem {
-  border-top: var(--border-subtle) solid var(--border-muted);
-  padding-top: var(--space-2);
-}
-
-.serverEventRelatedHeading {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
   gap: var(--space-3);
 }
 
-.serverEventRelatedHeading time,
-.serverEventRelatedItem small {
-  color: var(--text-muted);
-  font-size: var(--type-meta-size);
-}
-
-.serverEventIdentity .eventCopy {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
+.serverEventIdentity .eventCopy { min-width: 0; display: grid; gap: 1px; }
 
 .serverEventIdentity .eventCopy strong,
 .serverEventIdentity .eventCopy small,
-.serverEventDetails > span {
+.serverEventDetails > span:first-child {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1888,250 +1043,138 @@ button.overviewCardRow:focus-visible {
 .serverEventIdentity .eventCopy strong {
   color: var(--text);
   font-size: var(--type-row-title-size);
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-row-title);
 }
 
 .serverEventIdentity .eventCopy small,
+.serverEventCategory,
 .serverEventDetails,
 .serverEventTime {
   color: var(--text-muted);
   font-size: var(--type-meta-size);
-  font-weight: var(--weight-meta);
+  font-weight: var(--weight-body);
 }
 
-.serverEventCategory {
-  display: inline-flex;
-  max-width: 100%;
-  overflow: hidden;
-  border: var(--border-subtle) solid var(--border-muted);
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: var(--surface-muted);
+.serverEventTime { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.eventsPanel .eventIcon {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--fill-hover);
   color: var(--text-muted);
-  font-size: var(--type-badge-size);
-  font-weight: var(--weight-title);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.serverEventCategory.tone-player {
-  border-color: color-mix(in srgb, var(--sentinel-success) 30%, var(--border-muted));
-  color: var(--status-success-foreground);
+.eventsPanel .eventIcon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.serverEventCategory.tone-automation {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-muted));
-  color: var(--sentinel-accent-strong);
+.eventsPanel .serverEventRow.warning:not(.eventKind--player_left) .eventIcon {
+  background: color-mix(in srgb, var(--sentinel-warning) 14%, transparent);
+  color: var(--status-warning-foreground);
 }
 
-.serverEventDetails {
-  min-width: 0;
+.eventsPanel .serverEventRow.error .eventIcon {
+  background: color-mix(in srgb, var(--sentinel-danger) 14%, transparent);
+  color: var(--status-danger-foreground);
 }
 
-.serverEventDetails .eventCount { display: inline-flex; }
-
-.serverEventTime {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-@media (min-width: 1920px) and (min-height: 1200px) {
-  .overviewDashboardGrid {
-    min-height: calc(var(--visual-viewport-height, 100dvh) - 156px);
-    grid-template-rows: auto auto auto minmax(420px, 1fr);
-  }
-}
-
-@media (max-width: 720px) {
-  .serverEventFilters {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .serverEventFilters .uiButton {
-    min-width: 0;
-    white-space: normal;
-    justify-content: space-between;
-    text-align: left;
-  }
-
-}
-
-@media (max-width: 540px) {
-  .overviewCardStateItem {
-    padding-block: var(--space-2);
-  }
-
-  .overviewCardStateCopy > small {
-    display: -webkit-box;
-    overflow: hidden;
-    line-height: 1.35;
-    white-space: normal;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-}
-
-@media (min-width: 721px) and (max-width: 980px) {
-  .overviewDashboardGrid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "summary"
-      "timeline"
-      "mods"
-      "automation"
-      "events";
-  }
-
-  .overviewDashboardGrid--chartless {
-    grid-template-areas:
-      "summary"
-      "players"
-      "mods"
-      "automation"
-      "events";
-  }
-}
-
-@media (max-width: 720px) {
-  .overviewDashboardGrid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "summary"
-      "timeline"
-      "mods"
-      "automation"
-      "events";
-  }
-
-  .overviewDashboardGrid--chartless {
-    grid-template-areas:
-      "summary"
-      "players"
-      "mods"
-      "automation"
-      "events";
-  }
-
-}
-
-@media (min-width: 541px) and (max-width: 720px) {
-
-  .overviewDashboardGrid .activePlayerGrid,
-  .overviewDashboardGrid .overviewPanelSkeleton {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-}
-
-@media (max-width: 980px) {
-  .activePlayer,
-  .playerNameSkeleton {
-    min-height: 32px;
-  }
-
-  .playerNameSkeleton { height: 32px; }
-
-  .activePlayer {
-    grid-template-columns: 8px minmax(0, 1fr);
-    gap: 6px;
-    padding: 5px 8px;
-  }
-
-  .activePlayer--withHead {
-    grid-template-columns: 20px minmax(0, 1fr);
-  }
-
-  .activePlayerHead {
-    width: 20px;
-    height: 20px;
-  }
-
-  .activePlayerHeadStatus {
-    width: 6px;
-    height: 6px;
-    border-width: 1px;
-  }
-
-  .activePlayerDot {
-    width: 6px;
-    height: 6px;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--sentinel-success) 14%, transparent);
-  }
-}
-
-@media (max-width: 980px) and (orientation: landscape) {
-  .overviewDashboardGrid .activePlayerGrid,
-  .overviewDashboardGrid .overviewPanelSkeleton {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .serverTimelinePanel {
-    padding: var(--space-3);
-    border-color: var(--border-panel);
-    border-radius: var(--radius-md);
-    background: var(--surface-raised);
-  }
-
-  .serverTimelinePanel > .uiPanelHeader,
-  .serverTimelineSkeletonHeader {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-2);
-  }
-
-  .serverTimelineHeaderControls,
-  .serverTimelineRangeControls,
-  .serverTimelineNavigation {
-    max-width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-
-  .serverTimelineToolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: flex-start;
-  }
-
-  .serverTimelineLayerGroup {
-    flex-basis: 100%;
-  }
-
-  .serverTimelineChart {
-    height: 320px;
-    min-height: 320px;
-  }
-
-  .serverTimelineMetricBand.is-prominent { height: 176px; }
-  .serverTimelineMetricBand.is-compact { height: 145px; }
-}
-
-@media (min-width: 2560px) {
-  .workspace.workspacePage-overview {
-    max-width: none;
-  }
-
-  .workspacePage-overview > .workspaceHeader,
-  .workspacePage-overview > .activeServerStrip,
-  .workspacePage-overview > .overviewPage.layoutWide {
-    width: 100%;
-    max-width: 3200px;
-    margin-inline: auto;
-  }
-
-}
-
-.overviewSummary .overviewSummaryTextState {
+.eventPlayerHead {
   display: block;
-  color: inherit;
-  font-size: var(--type-row-title-size);
-  font-weight: inherit;
-  letter-spacing: inherit;
-  line-height: 1.15;
-  white-space: normal;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  image-rendering: pixelated;
 }
+
+.eventPlayerIconBadge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--status-neutral-foreground);
+  color: var(--surface);
+}
+
+.eventsPanel .eventPlayerIconBadge svg { width: 12px; height: 12px; stroke-width: 2.2; }
+.serverEventRow.eventKind--player_joined .eventPlayerIconBadge,
+.serverEventRow.eventKind--player_reconnected .eventPlayerIconBadge { background: var(--status-success-foreground); }
+
+.serverEventRelatedTooltip { display: inline-flex; margin-top: 2px; }
+
+.serverEventRelatedTooltip .uiHelpTooltipButton {
+  width: auto;
+  height: auto;
+  min-height: 24px;
+  padding: 0;
+  background: transparent;
+}
+
+.eventCount {
+  color: var(--text-muted);
+  font-size: var(--type-meta-size);
+  font-weight: var(--weight-meta);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.serverEventRelatedTooltip .uiHelpTooltipButton:is(:hover, :focus-visible) { background: transparent; }
+.serverEventRelatedTooltip .uiHelpTooltipButton:is(:hover, :focus-visible) .eventCount { color: var(--text); }
+
+.serverEventRelatedList { display: grid; gap: var(--space-2); }
+.serverEventRelatedItem { display: grid; gap: 2px; }
+
+.serverEventRelatedItem + .serverEventRelatedItem {
+  border-top: var(--border-subtle) solid var(--border-muted);
+  padding-top: var(--space-2);
+}
+
+.serverEventRelatedHeading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.serverEventRelatedHeading time,
+.serverEventRelatedItem small { color: var(--text-muted); font-size: var(--type-meta-size); }
+
+.serverEventsBody > .uiEmptyState {
+  min-height: 156px;
+  align-content: center;
+  border: 0;
+  background: transparent;
+}
+
+.serverEventsSkeleton .eventSkeletonRow {
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 80px;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.serverEventsSkeleton .eventSkeletonRow + .eventSkeletonRow { border-top: var(--border-subtle) solid var(--border-row); }
+.eventMarkerSkeleton { width: 32px; height: 32px; border-radius: var(--radius-sm); }
+.eventTextSkeleton { width: min(230px, 82%); height: 13px; }
+.eventTimeSkeleton { width: 64px; height: 11px; justify-self: end; }
 
 .scheduledRunTime {
   color: var(--text-muted);
@@ -2139,137 +1182,42 @@ button.overviewCardRow:focus-visible {
   font-weight: var(--weight-meta);
 }
 
-@media (min-width: 981px) {
-  .overviewDashboardGrid {
-    grid-template-areas:
-      "summary summary summary summary summary summary summary summary summary summary summary summary"
-      "timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline timeline"
-      "support support support support support support support support support support support support"
-      "events events events events events events events events events events events events";
-  }
-
-  .overviewSupportStack {
-    grid-area: support;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-self: stretch;
-    align-items: stretch;
-    align-content: start;
-    gap: var(--space-4);
-  }
-
-  .overviewSupportStack > .modsHealthPanel,
-  .overviewSupportStack > .schedulePanel {
-    grid-area: auto;
-  }
-
-  .serverTimelinePanel {
-    padding: var(--space-4);
-    border-color: var(--border-panel);
-    border-radius: var(--radius-md);
-    background: var(--surface-raised);
-    box-shadow: none;
-  }
-
-  .serverTimelinePanel > .uiPanelHeader {
-    min-height: 36px;
-  }
-
-  .playersPanel .overviewCardBody,
-  .activePlayerRoster {
-    height: 100%;
-  }
-
-  .activePlayerGrid,
-  .overviewPanelSkeleton {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .activePlayerGrid { align-content: start; }
-
-  .modUpdatesCard,
-  .schedulePanel {
-    align-self: stretch;
-  }
-
-  .overviewSupportList {
-    gap: var(--space-1);
-  }
-
-  .overviewSupportListItem {
-    min-height: 52px;
-    height: 52px;
-  }
-
-  .overviewSupportMore {
-    justify-self: start;
-    margin-top: var(--space-1);
-  }
-
-  .eventsPanel {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
+@media (max-width: 800px) {
+  .serverEventsTable .serverEventTime { white-space: normal; }
 }
-
-@media (min-width: 1321px) {
-  .activePlayerGrid,
-  .overviewPanelSkeleton {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 2000px) {
-  .activePlayerGrid,
-  .overviewPanelSkeleton {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 1320px) {
-
-  .overviewPage {
-    grid-template-columns: 1fr;
-  }
-
-  .overviewPage > .eventsPanel {
-    grid-column: 1 / -1;
-    grid-row: auto;
-  }
-}
-
-@media (max-width: 1100px) {
-
-  .overviewPage {
-    grid-template-columns: 1fr;
-  }
-
-  .overviewPage > .eventsPanel {
-    grid-column: 1 / -1;
-    grid-row: auto;
-  }
-}
-
-.serverTimelinePanel { background: var(--surface-raised); box-shadow: none; }
 
 @media (max-width: 720px) {
+  .overviewCard,
+  .eventsPanel,
+  .serverTimelinePanel { padding: var(--space-3); }
 
-  .workspacePage-overview > .overviewPage {
-    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  .serverEventFilters { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .serverEventFilters .uiButton { min-width: 0; min-height: 40px; justify-content: space-between; }
+
+  .serverEventsTableViewport { margin-inline: calc(-1 * var(--space-3)); }
+  .serverEventsTable { min-width: 0; }
+  .serverEventsTable thead,
+  .serverEventsTable tbody { display: block; }
+  .serverEventsTable thead tr { display: flex; justify-content: space-between; padding-inline: var(--space-3); border-bottom: var(--border-subtle) solid var(--border-row); }
+  .serverEventsTable thead th:nth-child(n) { width: auto; padding: 0; border: 0; }
+
+  .serverEventsTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    align-items: baseline;
+    gap: 2px var(--space-3);
+    padding: 10px var(--space-3);
   }
-}
 
-.serverTimelinePanel { border-color: var(--border-panel); box-shadow: none; }
-
-@media (min-width: 721px) and (max-width: 980px) {
-
-  .overviewPage {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .overviewPage > *,
-  .overviewPage > .eventsPanel {
-    grid-column: 1 / -1;
-  }
+  .serverEventsTable tbody tr + tr { border-top: var(--border-subtle) solid var(--border-row); }
+  .serverEventsTable tbody tr > :nth-child(n) { padding: 0; border: 0; }
+  .serverEventsTable tbody th,
+  .serverEventsTable .serverEventDetails { grid-column: 1 / -1; }
+  .serverEventsTable tbody tr > td:not(.serverEventTime) { padding-inline-start: 44px; }
+  .serverEventsTable .eventCopy strong,
+  .serverEventsTable .serverEventDetails > span:first-child { white-space: normal; overflow-wrap: anywhere; }
+  .serverEventsTable tbody td:nth-child(2),
+  .serverEventsTable .serverEventTime { grid-row: 3; }
+  .serverEventsTable tbody tr:has(.serverEventDetailsEmpty:only-child) .serverEventDetails { display: none; }
 }

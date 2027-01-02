@@ -4,7 +4,8 @@ import type { MarkerCluster, SeriesKey, TimelineWindow } from "./timelineTypes";
 
 export const timelineRetentionMs = 7 * 24 * 60 * 60 * 1000;
 export const timelineChartGrid = { top: 48 } as const;
-export const timelineMetricBandGrid = { left: 220, right: 24, top: 22, bottom: 34 } as const;
+export const timelineMetricBandGrid = { left: 220, right: 24, top: 14, bottom: 14 } as const;
+export const timelineAxisHeight = 28;
 const timelineTimeDataZoomId = "timeline-inside";
 
 export function buildTimelineTimeAxisOption({
@@ -45,6 +46,51 @@ export function buildTimelineTimeAxisOption({
       }
     },
     splitLine: { show: true, lineStyle: { color: palette.border, type: "dashed", opacity: 0.4 } }
+  };
+}
+
+export function buildHiddenTimelineTimeAxisOption(id: string, query: TimelineWindow) {
+  return { id, type: "time" as const, show: false, min: query.from, max: query.to };
+}
+
+/** The axis, vertical grid and current-time line that every lane of the timeline shares. */
+export function buildTimelineAxisChartOption({ query, viewport, now, palette, grid, formatTime, formatShortTime, formatDay }: {
+  query: TimelineWindow;
+  viewport: TimelineWindow;
+  now: number;
+  palette: ServerTimelinePalette;
+  grid: { left: number; right: number };
+  formatTime: (value: string | number | Date) => string;
+  formatShortTime: (value: string | number | Date) => string;
+  formatDay?: (value: string | number | Date) => string;
+}): EChartsCoreOption {
+  return {
+    animation: false,
+    textStyle: { fontFamily: palette.fontFamily },
+    grid: { id: "timeline-axis-grid", left: grid.left, right: grid.right, top: timelineAxisHeight, bottom: 0, containLabel: false },
+    xAxis: {
+      ...buildTimelineTimeAxisOption({ id: "timeline-time-axis", query, viewport, palette, formatTime, formatShortTime, formatDay, position: "top" }),
+      axisLine: { show: false },
+      splitLine: { show: true, lineStyle: { color: palette.gridLine, type: "solid", width: 1 } }
+    },
+    yAxis: { id: "timeline-axis-span", type: "value", show: false, min: 0, max: 1 },
+    dataZoom: [buildTimelineTimeDataZoomOption({ viewport })],
+    series: [{
+      id: "timeline-now",
+      type: "line",
+      data: [[query.from, 0], [query.to, 0]],
+      showSymbol: false,
+      silent: true,
+      lineStyle: { opacity: 0 },
+      markLine: {
+        silent: true,
+        symbol: ["none", "none"],
+        animation: false,
+        data: now >= viewport.from && now <= viewport.to
+          ? [{ xAxis: now, lineStyle: { color: palette.accent, type: "solid", width: 1, opacity: 0.6 }, label: { show: false } }]
+          : []
+      }
+    }]
   };
 }
 
@@ -210,7 +256,9 @@ export type TimelinePalette = {
   fontFamily: string;
 };
 
-export const defaultTimelinePalette: TimelinePalette = {
+export type ServerTimelinePalette = TimelinePalette & { gridLine: string };
+
+export const defaultTimelinePalette: ServerTimelinePalette = {
   cpu: "#4169ff",
   memory: "#8b4cf6",
   networkIn: "#34a853",
@@ -224,6 +272,7 @@ export const defaultTimelinePalette: TimelinePalette = {
   text: "#1f2530",
   textMuted: "#697386",
   border: "#d9dee8",
+  gridLine: "#e9edf3",
   surface: "#ffffff",
   fontFamily: "\"Switzer\", Inter, \"Helvetica Neue\", Helvetica, Arial, sans-serif"
 };
@@ -338,8 +387,8 @@ export function timelineHoverTooltipHtml(
     const value = sample?.[key];
     if ((key !== "playersOnline" && !enabled[key]) || typeof value !== "number" || !Number.isFinite(value)) return [];
     const limit = key === "memoryUsageBytes" ? sample?.memoryLimitBytes : undefined;
-    const detail = limit && limit > 0 ? ` <small>${escapeTimelineHtml(`Limit ${formatBytes(limit)}`)}</small>` : "";
-    return [`<span><i class="timelineTooltipSwatch series-${key}"></i>${metricNames[key]}: ${escapeTimelineHtml(formatTimelineMetric(key, value))}${detail}</span>`];
+    const reading = limit && limit > 0 ? `${formatBytes(value)} of ${formatBytes(limit)}` : formatTimelineMetric(key, value);
+    return [`<span><i class="timelineTooltipSwatch series-${key}"></i>${metricNames[key]} <b>${escapeTimelineHtml(reading)}</b></span>`];
   });
   const nearby = clusters
     .filter((cluster) => Math.abs(cluster.occurredAt - sampledAt) <= span / 80)
@@ -348,30 +397,40 @@ export function timelineHoverTooltipHtml(
   return `<div class="serverTimelineTooltip"><strong>${escapeTimelineHtml(formatDate(sampledAt))}</strong>${rows.join("")}${nearby.join("")}</div>`;
 }
 
-function metricBandAxis(key: SeriesKey, samples: ServerTimelineResourcePoint[], viewport: TimelineWindow, palette: TimelinePalette) {
+function networkAxisBounds(samples: ServerTimelineResourcePoint[], viewport: TimelineWindow, keys: readonly SeriesKey[]) {
+  let observed = 0;
+  for (const sample of samples) {
+    if (sample.sampledAt < viewport.from || sample.sampledAt > viewport.to) continue;
+    for (const key of keys) observed = Math.max(observed, Number(sample[key]) || 0);
+  }
+  const unit = observed < 1024 ? 1 : 1024 ** Math.min(3, Math.floor(Math.log(observed) / Math.log(1024)));
+  const interval = niceAxisStep(Math.max(1, observed / unit) / 3, false) * unit;
+  return { max: Math.max(1, Math.ceil(observed / interval)) * interval, interval };
+}
+
+function metricBandAxis(seriesKeys: readonly SeriesKey[], samples: ServerTimelineResourcePoint[], viewport: TimelineWindow, palette: ServerTimelinePalette) {
+  const key = seriesKeys[0];
+  const hasReadings = seriesKeys.some((series) => timelineMetricSummary(samples, series, viewport).latest !== undefined);
   const axis = (id: string, options: Record<string, unknown>, formatter: (value: number) => string) => ({
     id,
     type: "value",
     position: "left",
     min: 0,
-    axisLine: { show: true, lineStyle: { color: palette.border } },
+    axisLine: { show: false },
     axisTick: { show: false },
-    axisLabel: { color: palette.textMuted, formatter },
-    splitLine: { show: false },
+    axisLabel: { show: hasReadings, color: palette.textMuted, fontSize: 11, formatter },
+    splitLine: { show: hasReadings, lineStyle: { color: palette.gridLine, type: "solid", width: 1 } },
+    splitNumber: 3,
     ...options
   });
+  const cpuMaximum = cpuAxisMaximum(samples, viewport);
   if (key === "cpuUtilizationPercent") return axis("timeline-cpu-axis", {
-    max: cpuAxisMaximum(samples, viewport),
-    splitNumber: 4,
-    splitLine: { lineStyle: { color: palette.border, type: "dashed", opacity: 0.7 } }
+    max: cpuMaximum,
+    interval: [5, 10, 20, 25].find((step) => cpuMaximum % step === 0 && cpuMaximum / step <= 4)
   }, (value) => `${value.toFixed(0)}%`);
-  if (key === "memoryUsageBytes") return axis("timeline-memory-axis", {
-    ...memoryAxisBounds(samples, viewport),
-    axisLine: { show: true, lineStyle: { color: palette.memory, opacity: 0.6 } },
-    splitLine: { lineStyle: { color: palette.border, type: "dashed", opacity: 0.55 } }
-  }, formatBytes);
+  if (key === "memoryUsageBytes") return axis("timeline-memory-axis", memoryAxisBounds(samples, viewport), formatBytes);
   if (key === "playersOnline") return axis("timeline-players-axis", { minInterval: 1 }, (value) => `${Math.round(value)}`);
-  return axis("timeline-network-axis", {}, (value) => `${formatBytes(value)}/s`);
+  return axis("timeline-network-axis", networkAxisBounds(samples, viewport, seriesKeys), (value) => `${formatBytes(value)}/s`);
 }
 
 /** Options for one metric band. The series in `seriesKeys` share the band's axis. */
@@ -381,10 +440,6 @@ export function buildTimelineChartOption({
   viewport,
   clusters,
   palette,
-  formatTime,
-  formatShortTime,
-  formatDay,
-  now,
   grid,
   seriesKeys
 }: {
@@ -392,25 +447,18 @@ export function buildTimelineChartOption({
   query: TimelineWindow;
   viewport: TimelineWindow;
   clusters: MarkerCluster[];
-  palette: TimelinePalette;
-  formatTime: (value: string | number | Date) => string;
-  formatShortTime: (value: string | number | Date) => string;
-  formatDay?: (value: string | number | Date) => string;
-  now: number;
+  palette: ServerTimelinePalette;
   grid: { left: number; right: number; top: number; bottom: number };
   seriesKeys: SeriesKey[];
 }): EChartsCoreOption {
-  const yAxis = metricBandAxis(seriesKeys[0], samples, viewport, palette);
+  const yAxis = metricBandAxis(seriesKeys, samples, viewport, palette);
   const metricSeries: Array<{ key: SeriesKey; color: string; width: number; opacity: number; step?: "end" }> = [
-    { key: "cpuUtilizationPercent", color: palette.cpu, width: 2.4, opacity: 0.96 },
-    { key: "memoryUsageBytes", color: palette.memory, width: 2.2, opacity: 0.9 },
-    { key: "networkRxBytesPerSecond", color: palette.networkIn, width: 1.25, opacity: 0.52 },
-    { key: "networkTxBytesPerSecond", color: palette.networkOut, width: 1.25, opacity: 0.52 },
-    { key: "playersOnline", color: palette.players, width: 1.6, opacity: 0.72, step: "end" }
+    { key: "cpuUtilizationPercent", color: palette.cpu, width: 2, opacity: 1 },
+    { key: "memoryUsageBytes", color: palette.memory, width: 2, opacity: 1 },
+    { key: "networkRxBytesPerSecond", color: palette.networkIn, width: 1.5, opacity: 0.85 },
+    { key: "networkTxBytesPerSecond", color: palette.networkOut, width: 1.5, opacity: 0.85 },
+    { key: "playersOnline", color: palette.players, width: 2, opacity: 1, step: "end" }
   ];
-  const nowLine = now >= viewport.from && now <= viewport.to
-    ? [{ xAxis: now, lineStyle: { color: palette.accent, type: "dashed" as const, width: 1.5, opacity: 0.8 }, label: { show: false } }]
-    : [];
 
   return {
     animation: false,
@@ -420,19 +468,10 @@ export function buildTimelineChartOption({
     },
     textStyle: { fontFamily: palette.fontFamily },
     grid: { id: "timeline-grid", ...grid, containLabel: false },
-    xAxis: buildTimelineTimeAxisOption({
-      id: "timeline-time-axis",
-      query,
-      viewport,
-      palette,
-      formatTime,
-      formatShortTime,
-      formatDay
-    }),
+    xAxis: buildHiddenTimelineTimeAxisOption("timeline-metric-time-axis", query),
     yAxis: [yAxis],
     dataZoom: [buildTimelineTimeDataZoomOption({ viewport })],
-    series: [
-      ...metricSeries.filter((series) => seriesKeys.includes(series.key)).flatMap((series) => {
+    series: metricSeries.filter((series) => seriesKeys.includes(series.key)).flatMap((series) => {
         const buckets = series.key === "cpuUtilizationPercent" || series.key === "memoryUsageBytes"
           ? bucketTimelineMetric(samples, series.key, viewport, query)
           : undefined;
@@ -457,25 +496,7 @@ export function buildTimelineChartOption({
         emphasis: { disabled: true },
         animation: false
       }];
-      }),
-      {
-        id: "timeline-annotations",
-        name: "Timeline annotations",
-        type: "line",
-        yAxisId: yAxis.id,
-        data: [[query.from, 0], [query.to, 0]],
-        showSymbol: false,
-        silent: true,
-        tooltip: { show: false },
-        lineStyle: { opacity: 0 },
-        markLine: {
-          silent: true,
-          symbol: ["none", "none"],
-          animation: false,
-          data: nowLine
-        }
-      }
-    ]
+      })
   };
 }
 

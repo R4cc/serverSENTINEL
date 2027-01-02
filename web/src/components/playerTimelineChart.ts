@@ -7,9 +7,9 @@ import { format, type EChartsCoreOption } from "echarts/core";
 import type { ServerTimelinePlayerSession } from "../types";
 import { playerEventIconShapes, type PlayerEventIconKind } from "./EventIcon";
 import {
-  buildTimelineTimeAxisOption,
+  buildHiddenTimelineTimeAxisOption,
   buildTimelineTimeDataZoomOption,
-  type TimelinePalette
+  type ServerTimelinePalette
 } from "./serverTimelineChart";
 
 type PlayerTimelineWindow = { from: number; to: number };
@@ -21,11 +21,8 @@ export type PlayerTimelineRow = {
 };
 
 type PlayerTimelineGroupLane = {
-  key: "group:online" | "group:offline";
+  key: "group:offline";
   kind: "group";
-  online: boolean;
-  label: "Online now" | "Played in this time range";
-  count: number;
 };
 
 type PlayerTimelinePlayerLane = {
@@ -87,7 +84,6 @@ type CartesianRect = {
 };
 
 const playerTimelineRowHeight = 40;
-const playerTimelineAxisHeight = 30;
 const playerTimelineCollapsedLaneCount = 6;
 const playerTimelineExpandedLaneCount = 16;
 export const playerTimelineReconnectWindowMs = 15 * 60_000;
@@ -110,9 +106,8 @@ export function playerTimelineLanes(rows: PlayerTimelineRow[]): PlayerTimelineLa
   const onlineRows = rows.filter((row) => row.online).sort(byName);
   const offlineRows = rows.filter((row) => !row.online).sort(byName);
   return [
-    ...(onlineRows.length ? [{ key: "group:online", kind: "group", online: true, label: "Online now", count: onlineRows.length } as const] : []),
     ...onlineRows.map((row): PlayerTimelinePlayerLane => ({ key: playerTimelineLaneKey(row), kind: "player", online: true, player: row.player, row })),
-    ...(offlineRows.length ? [{ key: "group:offline", kind: "group", online: false, label: "Played in this time range", count: offlineRows.length } as const] : []),
+    ...(onlineRows.length && offlineRows.length ? [{ key: "group:offline", kind: "group" } as const] : []),
     ...offlineRows.map((row): PlayerTimelinePlayerLane => ({ key: playerTimelineLaneKey(row), kind: "player", online: false, player: row.player, row }))
   ];
 }
@@ -207,7 +202,7 @@ export function playerTimelineLanePositionFromZoom(
 }
 
 export function playerTimelineChartHeight(laneCount: number, expanded = false) {
-  return playerTimelineAxisHeight + playerTimelineLaneWindowSize(laneCount, expanded) * playerTimelineRowHeight;
+  return playerTimelineLaneWindowSize(laneCount, expanded) * playerTimelineRowHeight;
 }
 
 export function timelineSessionGeometry(session: ServerTimelinePlayerSession, viewport: PlayerTimelineWindow, now: number): TimelineSessionGeometry | null {
@@ -349,7 +344,7 @@ export function playerTimelineChartItems(
 function rowChromeRenderItem(
   lanes: PlayerTimelineLane[],
   query: PlayerTimelineWindow,
-  palette: TimelinePalette,
+  palette: ServerTimelinePalette,
   playerHeadSource?: (player: string) => string
 ): CustomSeriesRenderItem {
   return (params, api): CustomSeriesRenderItemReturn => {
@@ -362,61 +357,47 @@ function rowChromeRenderItem(
     const bandHeight = Number.isFinite(measuredBand) && measuredBand > 0 ? measuredBand : playerTimelineRowHeight;
     const top = y - bandHeight / 2;
     const plotRight = coordSys.x + coordSys.width;
-    const color = lane.online ? palette.join : palette.leave;
+    const separator: CustomElementOption = {
+      type: "line",
+      shape: { x1: 0, y1: top + bandHeight - 0.5, x2: plotRight, y2: top + bandHeight - 0.5 },
+      style: { stroke: palette.gridLine, lineWidth: 1 },
+      silent: true
+    };
 
     if (lane.kind === "group") {
-      const groupFont = `600 11px ${palette.fontFamily}`;
-      const groupLabel = `${lane.label} (${lane.count})`;
-      const labelX = 22;
-      const ruleStart = labelX + format.getTextRect(groupLabel, groupFont).width + 10;
       return {
         type: "group",
-        name: `${lane.label}, ${lane.count} players`,
+        name: "Earlier in this range",
         children: [
-          {
-            type: "circle",
-            shape: { cx: labelX - 8, cy: y, r: 3 },
-            style: { fill: color },
-            silent: true
-          },
+          separator,
           {
             type: "text",
             style: {
-              x: labelX,
-              y,
-              text: groupLabel,
+              x: 0,
+              y: top + bandHeight - 9,
+              text: "Earlier in this range",
               align: "left",
-              verticalAlign: "middle",
+              verticalAlign: "bottom",
               fill: palette.textMuted,
-              font: groupFont
+              font: `500 12px ${palette.fontFamily}`
             },
-            silent: true
-          },
-          {
-            type: "line",
-            shape: { x1: ruleStart, y1: y, x2: plotRight, y2: y },
-            style: { stroke: palette.border, lineWidth: 1, opacity: 0.6 },
             silent: true
           }
         ]
       };
     }
 
-    const badgeRadius = Math.max(8, Math.min(11, bandHeight * 0.275));
-    const badgeCornerRadius = Math.max(3, badgeRadius / 3);
-    const badgeX = 22;
-    const iconSize = badgeRadius * 1.28;
-    const headSize = badgeRadius * 1.4;
-    const iconX = badgeX - iconSize / 2;
-    const iconY = y - iconSize / 2;
+    const headSize = Math.max(16, Math.min(22, bandHeight * 0.55));
+    const iconSize = headSize * 0.8;
+    const headY = y - headSize / 2;
     const iconKind: PlayerEventIconKind = lane.online ? "player_joined" : "player_left";
     const headSource = playerHeadSource?.(lane.player);
     // ECharts caches `pathData`; move glyphs with the transform instead.
     const iconScale = iconSize / 24;
     const iconChildren: CustomElementOption[] = headSource ? [] : [{
       type: "group",
-      x: iconX,
-      y: iconY,
+      x: (headSize - iconSize) / 2,
+      y: y - iconSize / 2,
       scaleX: iconScale,
       scaleY: iconScale,
       silent: true,
@@ -424,13 +405,13 @@ function rowChromeRenderItem(
         ? {
             type: "circle",
             shape: { cx: shape.cx, cy: shape.cy, r: shape.r },
-            style: { fill: "none", stroke: color, lineWidth: 1.35 / iconScale },
+            style: { fill: "none", stroke: palette.textMuted, lineWidth: 1.35 / iconScale },
             silent: true
           }
         : {
             type: "path",
             shape: { pathData: shape.d },
-            style: { fill: "none", stroke: color, lineWidth: 1.35 / iconScale, lineCap: "round", lineJoin: "round" },
+            style: { fill: "none", stroke: palette.textMuted, lineWidth: 1.35 / iconScale, lineCap: "round", lineJoin: "round" },
             silent: true
           })
     }];
@@ -439,55 +420,33 @@ function rowChromeRenderItem(
       type: "group",
       name: `${lane.player}, ${lane.online ? "online now" : "offline now"}`,
       children: [
-        {
-          type: "line",
-          shape: { x1: 0, y1: top + bandHeight - 0.5, x2: plotRight, y2: top + bandHeight - 0.5 },
-          style: { stroke: palette.border, lineWidth: 1, opacity: 0.35 },
-          silent: true
-        },
-        {
-          type: "line",
-          shape: { x1: coordSys.x, y1: top, x2: coordSys.x, y2: top + bandHeight },
-          style: { stroke: palette.border, lineWidth: 1, opacity: 0.7 },
-          silent: true
-        },
-        {
-          type: "rect",
-          shape: {
-            x: badgeX - badgeRadius,
-            y: y - badgeRadius,
-            width: badgeRadius * 2,
-            height: badgeRadius * 2,
-            r: badgeCornerRadius
-          },
-          style: { fill: palette.surface, stroke: color, lineWidth: 1.5 },
-          silent: true
-        },
+        separator,
         ...iconChildren,
         ...(headSource ? [{
           type: "image" as const,
           style: {
             image: headSource,
-            x: badgeX - headSize / 2,
-            y: y - headSize / 2,
+            x: 0,
+            y: headY,
             width: headSize,
             height: headSize
           },
+          clipPath: { type: "rect" as const, shape: { x: 0, y: headY, width: headSize, height: headSize, r: 4 } },
           silent: true
         }] : []),
         {
           type: "text",
           style: {
-            x: badgeX + badgeRadius + 8,
+            x: headSize + 8,
             y,
-            width: Math.max(0, coordSys.x - badgeX - badgeRadius - 20),
+            width: Math.max(0, coordSys.x - headSize - 24),
             overflow: "truncate",
             ellipsis: "…",
             text: lane.player,
             align: "left",
             verticalAlign: "middle",
-            fill: palette.text,
-            font: `600 12px ${palette.fontFamily}`
+            fill: lane.online ? palette.text : palette.textMuted,
+            font: `500 13px ${palette.fontFamily}`
           },
           silent: true
         }
@@ -496,7 +455,7 @@ function rowChromeRenderItem(
   };
 }
 
-function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePalette): CustomSeriesRenderItem {
+function sessionRenderItem(items: PlayerTimelineChartItem[], palette: ServerTimelinePalette): CustomSeriesRenderItem {
   const adjacent = new Map<PlayerTimelineChartItem, { previous?: PlayerTimelineChartItem; next?: PlayerTimelineChartItem }>();
   const rows = new Map<string, PlayerTimelineChartItem[]>();
   for (const item of items) {
@@ -523,7 +482,7 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     const startClipped = item.startBoundary === "history-boundary" || rawStartX < plotLeft;
     const endClipped = item.endBoundary === "history-boundary" || rawEndX > plotRight;
     const open = item.endBoundary === "online" && rawEndX >= plotLeft && rawEndX <= plotRight;
-    const durationFont = `600 11px ${palette.fontFamily}`;
+    const durationFont = `500 11px ${palette.fontFamily}`;
     const neighbors = adjacent.get(item);
     const labelLeft = neighbors?.previous
       ? Math.max(plotLeft, (api.coord([neighbors.previous.visibleEnd, item.laneKey])[0] + startX) / 2 + 4)
@@ -542,13 +501,7 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
       {
         type: "line",
         shape: { x1: startX, y1: y, x2: endX, y2: y },
-        style: { stroke: color, lineWidth: 7, opacity: 0.1, lineCap: "round" },
-        silent: true
-      },
-      {
-        type: "line",
-        shape: { x1: startX, y1: y, x2: endX, y2: y },
-        style: { stroke: color, lineWidth: 2.25, opacity: 0.96, lineCap: "round" },
+        style: { stroke: color, lineWidth: 2, lineCap: "round" },
         silent: true
       }
     ];
@@ -568,7 +521,7 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     if (startClipped) {
       children.push({
         type: "polygon",
-        shape: { points: [[plotLeft, y], [plotLeft + 8, y - 4], [plotLeft + 8, y + 4]] },
+        shape: { points: [[startX, y], [startX + 8, y - 4], [startX + 8, y + 4]] },
         style: { fill: color, opacity: 0.9 },
         silent: true
       });
@@ -584,23 +537,17 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
     if (endClipped) {
       children.push({
         type: "polygon",
-        shape: { points: [[plotRight, y], [plotRight - 8, y - 4], [plotRight - 8, y + 4]] },
+        shape: { points: [[endX, y], [endX - 8, y - 4], [endX - 8, y + 4]] },
         style: { fill: color, opacity: 0.9 },
         silent: true
       });
     } else {
-      if (open) {
-        children.push({
-          type: "circle",
-          shape: { cx: endX, cy: y, r: 7.5 },
-          style: { fill: color, opacity: 0.13 },
-          silent: true
-        });
-      }
       children.push({
         type: "circle",
         shape: { cx: endX, cy: y, r: 4.2 },
-        style: { fill: palette.surface, stroke: color, lineWidth: 1.7 },
+        style: open
+          ? { fill: palette.surface, stroke: color, lineWidth: 2 }
+          : { fill: color, stroke: palette.surface, lineWidth: 1.5 },
         silent: true
       });
     }
@@ -613,7 +560,7 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
         text: item.durationLabel,
         align: "center",
         verticalAlign: "bottom",
-        fill: palette.text,
+        fill: palette.textMuted,
         font: durationFont,
         backgroundColor: palette.surface,
         borderRadius: 5,
@@ -631,20 +578,6 @@ function sessionRenderItem(items: PlayerTimelineChartItem[], palette: TimelinePa
   };
 }
 
-function nowGuideRenderItem(now: number, palette: TimelinePalette): CustomSeriesRenderItem {
-  return (params, api): CustomSeriesRenderItemReturn => {
-    const coordSys = params.coordSys as unknown as CartesianRect;
-    const x = api.coord([now, 0])[0];
-    if (x < coordSys.x || x > coordSys.x + coordSys.width) return null;
-    return {
-      type: "line",
-      shape: { x1: x, y1: coordSys.y, x2: x, y2: coordSys.y + coordSys.height },
-      style: { stroke: palette.accent, lineWidth: 1.25, lineDash: [4, 4], opacity: 0.72 },
-      silent: true
-    };
-  };
-}
-
 export function buildPlayerTimelineChartOption({
   rows,
   lanes = playerTimelineLanes(rows),
@@ -654,9 +587,7 @@ export function buildPlayerTimelineChartOption({
   visibleLaneCount,
   now,
   palette,
-  formatTime,
   formatShortTime,
-  formatDay,
   gridLeft = 220,
   playerHeadSource
 }: {
@@ -667,18 +598,13 @@ export function buildPlayerTimelineChartOption({
   verticalPosition?: PlayerTimelineLanePosition;
   visibleLaneCount?: number;
   now: number;
-  palette: TimelinePalette;
-  formatTime?: (value: string | number | Date) => string;
+  palette: ServerTimelinePalette;
   formatShortTime: (value: string | number | Date) => string;
-  formatDay?: (value: string | number | Date) => string;
   gridLeft?: number;
   playerHeadSource?: (player: string) => string;
 }): EChartsCoreOption {
-  const effectiveFormatTime = formatTime ?? formatShortTime;
   const items = playerTimelineChartItems(rows, viewport, now, formatShortTime);
-  const nowVisible = now >= viewport.from && now <= viewport.to;
   const laneWindow = resolvePlayerTimelineLaneWindow(lanes, verticalPosition, visibleLaneCount ?? playerTimelineCollapsedLaneCount);
-  const visibleLaneKeys = new Set(lanes.slice(laneWindow.startIndex, laneWindow.endIndex + 1).map((lane) => lane.key));
   const visiblePlayers = lanes
     .slice(laneWindow.startIndex, laneWindow.endIndex + 1)
     .filter((lane): lane is PlayerTimelinePlayerLane => lane.kind === "player");
@@ -686,8 +612,7 @@ export function buildPlayerTimelineChartOption({
     const sessions = items.filter((item) => item.laneKey === lane.key).map((item) => item.accessibleLabel);
     return sessions.length ? sessions : [`${lane.player}: ${lane.online ? "online now" : "offline now"}; no visible session range`];
   });
-  const onlineCount = lanes.find((lane): lane is PlayerTimelineGroupLane => lane.kind === "group" && lane.online)?.count ?? 0;
-  const offlineCount = lanes.find((lane): lane is PlayerTimelineGroupLane => lane.kind === "group" && !lane.online)?.count ?? 0;
+  const onlineCount = rows.filter((row) => row.online).length;
   const hasVerticalOverflow = lanes.length > laneWindow.visibleCount;
   const dataZoom: Array<Record<string, unknown>> = [
     buildTimelineTimeDataZoomOption({ id: playerTimelineTimeDataZoomId, viewport, filterMode: "weakFilter" })
@@ -717,7 +642,7 @@ export function buildPlayerTimelineChartOption({
         filterMode: "weakFilter",
         zoomLock: true,
         right: 8,
-        top: playerTimelineAxisHeight + 4,
+        top: 4,
         bottom: 4,
         width: 5,
         showDataShadow: false,
@@ -736,20 +661,11 @@ export function buildPlayerTimelineChartOption({
     animation: false,
     aria: {
       enabled: true,
-      description: `Player session timeline. Online now: ${onlineCount}. Played in this time range: ${offlineCount}. ${visibleDescriptions.join(". ")}`
+      description: `Player session timeline. Online now: ${onlineCount}. Earlier in this range: ${rows.length - onlineCount}. ${visibleDescriptions.join(". ")}`
     },
     textStyle: { fontFamily: palette.fontFamily },
-    grid: { id: "player-timeline-grid", left: gridLeft, right: 24, top: playerTimelineAxisHeight, bottom: 0, containLabel: false },
-    xAxis: buildTimelineTimeAxisOption({
-      id: "player-timeline-time-axis",
-      query,
-      viewport,
-      palette,
-      formatTime: effectiveFormatTime,
-      formatShortTime,
-      formatDay,
-      position: "top"
-    }),
+    grid: { id: "player-timeline-grid", left: gridLeft, right: 24, top: 0, bottom: 0, containLabel: false },
+    xAxis: buildHiddenTimelineTimeAxisOption("player-timeline-time-axis", query),
     yAxis: {
       id: "player-timeline-row-axis",
       type: "category",
@@ -789,20 +705,7 @@ export function buildPlayerTimelineChartOption({
         animation: false,
         clip: false,
         z: 2
-      },
-      ...(nowVisible && visibleLaneKeys.size ? [{
-        id: "player-now-guide",
-        name: "Current time",
-        type: "custom" as const,
-        coordinateSystem: "cartesian2d",
-        renderItem: nowGuideRenderItem(now, palette),
-        encode: { x: 0 },
-        data: [[now]],
-        silent: true,
-        animation: false,
-        clip: true,
-        z: 3
-      }] : [])
+      }
     ]
   };
 }
