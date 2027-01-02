@@ -42,7 +42,7 @@ function ApplicationSkeletonContent({ page }: { page: ActivePage }) {
         <SkeletonMetrics count={6} />
         <div className="applicationSkeletonPanel applicationSkeletonTimeline">
           <SkeletonHeader action />
-          <SkeletonBlock className="applicationSkeletonChart" />
+          <SkeletonRows count={8} />
         </div>
         <div className="applicationSkeletonPanel applicationSkeletonPlayers">
           <SkeletonHeader />

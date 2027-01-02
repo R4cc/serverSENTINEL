@@ -621,6 +621,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .authSkeletonButton { margin-top: var(--space-3); }
 
 .serverStripLoadingTitle { width: min(112px, 40vw); height: 14px; margin-block: 3px; }
+.activeServerStripLoadingSkeleton .serverStripTitleRow { min-height: 22px; }
 .serverStripLoadingBadge { width: 64px; height: 14px; }
 .serverStripLoadingMeta { width: min(260px, 54vw); height: 14px; }
 .serverStripLoadingButton { width: 96px; height: var(--control-height); }
@@ -641,6 +642,7 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .applicationSkeletonMetricLabel { width: 64px; height: 12px; margin-block: 2px; }
 .applicationSkeletonMetricValue { width: min(96px, 80%); height: 18px; margin-block: 4px; }
 .applicationSkeletonMetricDetail { width: min(120px, 90%); height: 12px; margin-block: 2px; }
+.applicationSkeletonMetrics--6 .applicationSkeletonMetricDetail { margin-top: 18px; }
 .applicationSkeletonRows { display: grid; }
 .applicationSkeletonRow { display: grid; grid-template-columns: 32px minmax(0, 1fr) 64px; align-items: center; gap: var(--space-3); min-height: 56px; border-top: var(--border-subtle) solid var(--border-row); }
 .applicationSkeletonRow > div { display: grid; gap: var(--space-2); }
@@ -653,7 +655,6 @@ input.uiRange { height: var(--ui-range-thumb-size); }
 .applicationSkeletonFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-4); }
 .applicationSkeletonFields > div { display: grid; gap: var(--space-2); }
 .applicationSkeletonInput { height: var(--control-input-height); }
-.applicationSkeletonChart { height: min(560px, 60vh); }
 .applicationSkeletonPlayers { display: none; }
 .applicationConsoleSkeleton { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
 .applicationConsoleSkeleton .terminalLoadingSkeleton { border-radius: var(--radius-sm); }

@@ -1273,25 +1273,6 @@ button .buttonIcon {
   letter-spacing: 0;
 }
 
-.advanced {
-  border: var(--border-strong) solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
-  background: var(--surface-muted);
-}
-
-.advanced summary {
-  cursor: pointer;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-label);
-}
-
-.advanced label {
-  margin-top: var(--space-3);
-}
-
 .tabPage {
   display: grid;
   gap: var(--space-4);
